@@ -24,8 +24,10 @@ function detectPackSize(packLabel: string, weightG: number | null | undefined): 
   return '500';
 }
 
+const MAX_TIER_DISCOUNT_PERCENT = 5;
+
 function tierDiscountValid(pct: number) {
-  return pct > 0 && pct < 100;
+  return pct > 0 && pct <= MAX_TIER_DISCOUNT_PERCENT;
 }
 
 export function VariantFormModal({
@@ -153,11 +155,11 @@ export function VariantFormModal({
                 aria-label={`% giảm, bậc ${i + 1}`}
                 type="number"
                 min={0.01}
-                max={99.99}
+                max={MAX_TIER_DISCOUNT_PERCENT}
                 step="0.01"
                 inputMode="decimal"
                 autoComplete="off"
-                placeholder="% giảm"
+                placeholder="% giảm (tối đa 5)"
                 value={tier.discountPercent}
                 onChange={(e) =>
                   setTiers(tiers.map((t, j) => (j === i ? { ...t, discountPercent: e.target.value } : t)))
@@ -167,7 +169,9 @@ export function VariantFormModal({
             </div>
           ))}
         </div>
-        {touched && !tiersValid && <p className="mt-1 text-small text-red-fg">Mỗi bậc cần số khay &gt; 0 và % giảm trong (0, 100).</p>}
+        {touched && !tiersValid && (
+          <p className="mt-1 text-small text-red-fg">Mỗi bậc cần số khay &gt; 0 và % giảm trong (0, {MAX_TIER_DISCOUNT_PERCENT}].</p>
+        )}
       </div>
     </Modal>
   );

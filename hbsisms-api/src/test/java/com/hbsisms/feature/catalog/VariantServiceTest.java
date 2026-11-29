@@ -79,8 +79,8 @@ class VariantServiceTest {
                         " 123 ",
                         true,
                         List.of(
-                                new TierInput(20, new BigDecimal("10")),
-                                new TierInput(10, new BigDecimal("5")))));
+                                new TierInput(20, new BigDecimal("5")),
+                                new TierInput(10, new BigDecimal("3")))));
 
         ArgumentCaptor<ProductVariant> variantCaptor = ArgumentCaptor.forClass(ProductVariant.class);
         verify(productVariantRepository).save(variantCaptor.capture());
@@ -103,8 +103,8 @@ class VariantServiceTest {
         assertThat(tierCaptor.getAllValues())
                 .extracting(VolumeTier::getMinQtyKhay)
                 .containsExactly(10, 20);
-        assertThat(tierCaptor.getAllValues().get(0).getDiscountPercent()).isEqualByComparingTo("5");
-        assertThat(tierCaptor.getAllValues().get(1).getDiscountPercent()).isEqualByComparingTo("10");
+        assertThat(tierCaptor.getAllValues().get(0).getDiscountPercent()).isEqualByComparingTo("3");
+        assertThat(tierCaptor.getAllValues().get(1).getDiscountPercent()).isEqualByComparingTo("5");
     }
 
     @Test
@@ -316,7 +316,7 @@ class VariantServiceTest {
                         1,
                         null,
                         true,
-                        List.of(new TierInput(10, bd("5")), new TierInput(10, bd("8"))))));
+                        List.of(new TierInput(10, bd("3")), new TierInput(10, bd("5"))))));
     }
 
     @Test
@@ -348,7 +348,7 @@ class VariantServiceTest {
                         1,
                         null,
                         true,
-                        List.of(new TierInput(10, bd("100"))))));
+                        List.of(new TierInput(10, bd("5.01"))))));
     }
 
     @Test
@@ -365,7 +365,7 @@ class VariantServiceTest {
                                 1,
                                 null,
                                 true,
-                                List.of(new TierInput(10, bd("10")), new TierInput(20, bd("5"))))))
+                                List.of(new TierInput(10, bd("5")), new TierInput(20, bd("3"))))))
                 .isInstanceOf(ApiException.class)
                 .satisfies(ex -> {
                     ApiException api = (ApiException) ex;
