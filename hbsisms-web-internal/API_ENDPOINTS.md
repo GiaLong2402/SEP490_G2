@@ -74,7 +74,7 @@ Contract FE: `features/deliveries/api.ts`. **Không có người giao nội bộ
 | Phương thức | Đường dẫn | Ghi chú |
 |---|---|---|
 | GET | `/deliveries` | Long — lọc `q`, `state`, `date`, `timeWindow`, `fulfillmentMethod`; sort `asc`; trả `startedAt`, `deliveredAt`, tổng khay |
-| POST | `/deliveries` | Long — **201** + `DeliveryListItem`. Đơn Chờ giao / Giao một phần; ngày ≥ hôm nay; `timeWindow` ∈ 4 khung (`08:00-10:00`…`16:00-18:00`); giao tận nơi cần địa chỉ thuộc khách; không gán người giao; một đơn giao một lần, trọn đơn: đã có chuyến chưa thất bại → 409, thất bại thì tạo lại được (giao lại); `items` phải đủ khay mọi dòng (bỏ trống = BE tự lấy đủ). BE tự đặt `legLabel` = "Trọn đơn", mã `DL-<năm>-<số>` (dãy chung), khoảng cách |
+| POST | `/deliveries` | Long — **201** + `DeliveryListItem`. Đơn Chờ giao / Giao một phần; ngày ≥ hôm nay; `timeWindow` ∈ 4 khung (`08:00-10:00`…`16:00-18:00`); giao tận nơi cần địa chỉ thuộc khách; không gán người giao; một đơn giao một lần, trọn đơn: đã có chuyến chưa thất bại → 409; thất bại thì tạo lại được (giao lại), trừ khi đã có phiếu nhận hàng về (TH gắn delivery) chưa hủy → 409; `items` phải đủ khay mọi dòng (bỏ trống = BE tự lấy đủ). BE tự đặt `legLabel` = "Trọn đơn", mã `DL-<năm>-<số>` (dãy chung), khoảng cách |
 | PATCH | `/deliveries/:id` | Body `{ state?, note? }`. Khóa đợt giao khi cập nhật. `ready → going` (Bắt đầu giao, không cần người giao): lưu `startedAt`, sự kiện "Bắt đầu giao … · <cách giao>" cho khách thấy; lấy tại quầy không có bước này (409). Đơn phải Chờ giao / Giao một phần. **DELIVERED → OUT theo đợt** (`refType=delivery`) |
 
 ## inventory

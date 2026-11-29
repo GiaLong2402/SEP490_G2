@@ -13,6 +13,7 @@ import com.hbsisms.common.exception.ApiException;
 import com.hbsisms.feature.customer.CustomerAddressRepository;
 import com.hbsisms.feature.payment.PaymentMethod;
 import com.hbsisms.feature.payment.PaymentStatus;
+import com.hbsisms.feature.sales.dto.DeliveryCreateRequest;
 import com.hbsisms.feature.sales.dto.DeliveryUpdateRequest;
 import com.hbsisms.feature.system.AuditLogService;
 import com.hbsisms.feature.system.BusinessCodeService;
@@ -46,6 +47,8 @@ class DeliveryServiceTest {
     @Mock
     private OrderAllocationService orderAllocationService;
     @Mock
+    private SalesReturnRepository salesReturnRepository;
+    @Mock
     private UserRepository userRepository;
     @Mock
     private CustomerAddressRepository customerAddressRepository;
@@ -66,6 +69,7 @@ class DeliveryServiceTest {
                 salesOrderLineRepository,
                 orderEventRepository,
                 orderAllocationService,
+                salesReturnRepository,
                 userRepository,
                 customerAddressRepository,
                 businessCodeService,
@@ -336,6 +340,57 @@ class DeliveryServiceTest {
 
         assertThat(order.getState()).isEqualTo(OrderState.PARTIAL);
         verify(orderAllocationService, never()).issueOutHeldForOrder(any(), any());
+    }
+
+    @Test
+    void create_afterFailedWithReceiveBack_returns409() {
+        SalesOrder order = order(90L, PaymentMethod.CASH, PaymentStatus.PAID, OrderState.TO_SHIP);
+        Delivery failed = delivery(91L, order, DeliveryState.FAILED);
+        SalesReturn receiveBack = new SalesReturn();
+        setId(receiveBack, 92L);
+        receiveBack.setDelivery(failed);
+        receiveBack.setStatus(ReturnStatus.RECEIVED);
+
+        when(salesOrderRepository.findByIdForUpdate(90L)).thenReturn(Optional.of(order));
+        when(deliveryRepository.findByOrder_IdOrderByIdAsc(90L)).thenReturn(List.of(failed));
+        when(salesReturnRepository.findByDelivery_IdAndStatusNot(91L, ReturnStatus.REJECTED))
+                .thenReturn(List.of(receiveBack));
+
+        assertConflict(
+                () -> service.create(
+                        new DeliveryCreateRequest(
+                                90L, "2026-11-20", "10:00-12:00", FulfillmentMethod.PICKUP, null, List.of(), null),
+                        9L),
+                "đã nhận hàng về kho");
+    }
+
+    @Test
+    void create_afterFailedWithoutReceiveBack_allowsRedelivery() {
+        SalesOrder order = order(93L, PaymentMethod.CASH, PaymentStatus.PAID, OrderState.TO_SHIP);
+        order.setFulfillmentMethod(FulfillmentMethod.PICKUP);
+        Delivery failed = delivery(94L, order, DeliveryState.FAILED);
+        SalesOrderLine orderLine = line(95L, 2);
+
+        when(salesOrderRepository.findByIdForUpdate(93L)).thenReturn(Optional.of(order));
+        when(deliveryRepository.findByOrder_IdOrderByIdAsc(93L)).thenReturn(List.of(failed));
+        when(salesReturnRepository.findByDelivery_IdAndStatusNot(94L, ReturnStatus.REJECTED))
+                .thenReturn(List.of());
+        when(salesOrderLineRepository.findByOrder_IdOrderByIdAsc(93L)).thenReturn(List.of(orderLine));
+        when(businessCodeService.nextDeliveryCode()).thenReturn("DL-2026-0099");
+        when(deliveryRepository.save(any(Delivery.class))).thenAnswer(inv -> {
+            Delivery d = inv.getArgument(0);
+            setId(d, 96L);
+            return d;
+        });
+
+        var result = service.create(
+                new DeliveryCreateRequest(
+                        93L, "2026-11-20", "10:00-12:00", FulfillmentMethod.PICKUP, null, List.of(), null),
+                9L);
+
+        assertThat(result.code()).isEqualTo("DL-2026-0099");
+        assertThat(result.state()).isEqualTo(DeliveryState.READY);
+        verify(deliveryRepository).save(any(Delivery.class));
     }
 
     private static SalesOrderLine line(long id, int qtyKhay) {
