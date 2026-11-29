@@ -6,6 +6,9 @@ import com.hbsisms.feature.inventory.dto.FinishedPutAwayResponse;
 import com.hbsisms.feature.production.MaterialIssue;
 import com.hbsisms.feature.production.ProductionOrder;
 import com.hbsisms.feature.production.ProductionOrderStatus;
+import com.hbsisms.feature.sales.Quote;
+import com.hbsisms.feature.sales.SalesOrder;
+import com.hbsisms.feature.sales.SalesRequest;
 import java.math.BigDecimal;
 import java.time.Instant;
 import java.time.LocalDate;
@@ -31,6 +34,8 @@ public record ProductionOrderResponse(
         String defectReason,
         Long finishedVariantId,
         String finishedVariantSku,
+        /** Nhãn quy cách (vd. Khay 0,5 kg). */
+        String finishedVariantPackLabel,
         /** Cân nặng 1 khay thành phẩm (kg) — null nếu lệnh chưa chọn khay. */
         BigDecimal finishedTrayKg,
         Long finishedReceiptId,
@@ -57,7 +62,14 @@ public record ProductionOrderResponse(
         /** Lô / HSD / vị trí thành phẩm đã nhập kho (null nếu chưa nhập). */
         FinishedPutAwayResponse finishedPutAway,
         List<ProductionOrderMaterialLineResponse> materials,
-        List<ProductionLeftoverResponse> leftovers) {
+        List<ProductionLeftoverResponse> leftovers,
+        /** Đơn bán gắn lệnh (đặt trước) — null nếu lệnh SX tay. */
+        Long salesOrderId,
+        String salesOrderCode,
+        /** Ngày dự kiến giao khách từ yêu cầu (SalesRequest.expectedDate). */
+        LocalDate customerPromisedDate,
+        /** Khóa quy cách/SL theo đơn đặt trước — không chọn lại lúc plan/complete. */
+        boolean packLocked) {
 
     public static ProductionOrderResponse from(
             ProductionOrder order,
@@ -82,6 +94,9 @@ public record ProductionOrderResponse(
         Instant completedAt = order.getStatus() == ProductionOrderStatus.COMPLETED && finished != null
                 ? finished.getCompletedAt()
                 : null;
+        SalesOrder salesOrder = order.getSalesOrder();
+        LocalDate promised = resolveCustomerPromisedDate(salesOrder);
+        boolean packLocked = salesOrder != null && variant != null;
         return new ProductionOrderResponse(
                 order.getId(),
                 order.getCode(),
@@ -102,6 +117,7 @@ public record ProductionOrderResponse(
                 order.getDefectReason(),
                 variant == null ? null : variant.getId(),
                 variant == null ? null : variant.getSku(),
+                variant == null ? null : variant.getPackLabel(),
                 variant == null ? null : PackSizes.weightKg(variant),
                 finished == null ? null : finished.getId(),
                 finished == null ? null : finished.getCode(),
@@ -123,6 +139,22 @@ public record ProductionOrderResponse(
                 trayPrices == null ? List.of() : trayPrices,
                 finishedPutAway,
                 materials,
-                leftovers == null ? List.of() : leftovers);
+                leftovers == null ? List.of() : leftovers,
+                salesOrder == null ? null : salesOrder.getId(),
+                salesOrder == null ? null : salesOrder.getCode(),
+                promised,
+                packLocked);
+    }
+
+    private static LocalDate resolveCustomerPromisedDate(SalesOrder salesOrder) {
+        if (salesOrder == null) {
+            return null;
+        }
+        Quote quote = salesOrder.getSourceQuote();
+        if (quote == null) {
+            return null;
+        }
+        SalesRequest request = quote.getRequest();
+        return request == null ? null : request.getExpectedDate();
     }
 }

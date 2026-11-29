@@ -12,7 +12,7 @@ import { ReceiptDialog } from '@/features/pos/components/ReceiptDialog';
 import type { Receipt } from '@/features/pos/types';
 import { useAction } from '@/shared/api/useAction';
 import type { SalesReturn } from '@/shared/domain/entities';
-import { allocationStatusMeta, deliveryStateMeta, fulfillmentLabels, fulfillmentMeta, orderStateMeta, payDirectionLabels, paymentMethodLabels, paymentStatusMeta, payTxnStatusMeta, priceBasisMeta, returnStatusMeta, saleChannelLabels, sellUnitLabels, type OrderState } from '@/shared/domain/enums';
+import { allocationStatusMeta, deliveryStateMeta, fulfillmentLabels, fulfillmentMeta, orderStateMeta, payDirectionLabels, paymentMethodLabels, paymentStatusMeta, payTxnStatusMeta, priceBasisMeta, returnStatusMeta, saleChannelLabels, type OrderState } from '@/shared/domain/enums';
 import { date, dateTime, money, num } from '@/shared/lib/format';
 import { Alert, Button, Card, Chip, ConfirmDialog, DataTable, ErrorState, InfoList, LinkButton, Meter, PageHeader, PageLoading, StatusChip, type Column } from '@/shared/ui';
 import { ordersApi } from '../api';
@@ -22,6 +22,19 @@ import { useOrder } from '../hooks';
 import type { OrderAuditTrailItem, OrderDeliveryView, OrderLineView } from '../types';
 
 const NEXT_LABEL: Partial<Record<OrderState, string>> = { confirmed: 'Xác nhận đơn', preparing: 'Bắt đầu chuẩn bị', to_ship: 'Sẵn sàng giao', completed: 'Hoàn tất đơn' };
+
+/** "Khay 0,5 kg" / "Khay 1 kg" → "0,5 kg" / "1 kg". */
+function packWeightOnly(packLabel: string | null | undefined) {
+  const t = (packLabel ?? '').trim();
+  if (!t) return '—';
+  const m = t.match(/(\d+[.,]?\d*)\s*(kg|g)\b/i);
+  if (m) {
+    const n = m[1].replace('.', ',');
+    const unit = m[2].toLowerCase() === 'g' ? 'g' : 'kg';
+    return `${n} ${unit}`;
+  }
+  return t.replace(/^khay\s+/i, '').trim() || t;
+}
 
 const AUDIT_ACTION_LABEL: Record<string, string> = {
   create: 'Tạo đơn',
@@ -120,8 +133,8 @@ export default function OrderDetailPage() {
 
   const lineColumns: Column<OrderLineView>[] = [
     { key: 'product', header: 'Sản phẩm', cell: (l) => <div><div className="font-medium">{l.productName}</div><div className="num text-ink-faint">{l.sku} · {l.packLabel}</div></div> },
-    { key: 'qty', header: 'SL', align: 'right', cell: (l) => <span className="num whitespace-nowrap">{num(l.qty)} {sellUnitLabels[l.unit]}</span> },
-    { key: 'khay', header: 'Khay', align: 'right', cell: (l) => <span className="num">{num(l.qtyKhay)}</span> },
+    { key: 'qty', header: 'SL', align: 'right', cell: (l) => <span className="num whitespace-nowrap">{num(l.qty)} Khay</span> },
+    { key: 'khay', header: 'Quy cách', align: 'right', cell: (l) => <span className="num whitespace-nowrap">{packWeightOnly(l.packLabel)}</span> },
     { key: 'shipped', header: 'Đã giao', align: 'right', hideOnMobile: true, cell: (l) => <span className="num">{num(l.deliveredKhay)}</span> },
     { key: 'price', header: 'Đơn giá', align: 'right', cell: (l) => <span className="num">{money(l.unitPrice)}</span> },
     { key: 'basis', header: 'Nguồn giá', hideOnMobile: true, cell: (l) => <StatusChip meta={priceBasisMeta} value={l.priceBasis} /> },
@@ -132,7 +145,24 @@ export default function OrderDetailPage() {
     { key: 'when', header: 'Lịch giao', cell: (d) => <span className="whitespace-nowrap">{date(d.scheduledDate)}{d.timeWindow ? ` · ${d.timeWindow}` : ''}</span> },
     { key: 'who', header: 'Cách giao', cell: (d) => <StatusChip meta={fulfillmentMeta} value={d.fulfillmentMethod} /> },
     // Đợt "Trọn đơn" checkout web không có danh sách hàng → giao cả đơn.
-    { key: 'qty', header: 'Khay', align: 'right', cell: (d) => <span className="num">{num(d.items?.length ? d.items.reduce((s, i) => s + i.qtyKhay, 0) : orderedKhay)}</span> },
+    {
+      key: 'qty',
+      header: 'SL',
+      align: 'right',
+      cell: (d) => {
+        const qty = d.items?.length ? d.items.reduce((s, i) => s + i.qtyKhay, 0) : orderedKhay;
+        return <span className="num whitespace-nowrap">{num(qty)} Khay</span>;
+      },
+    },
+    {
+      key: 'pack',
+      header: 'Quy cách',
+      align: 'right',
+      cell: () => {
+        const packs = [...new Set(order.lines.map((l) => packWeightOnly(l.packLabel)).filter((x) => x && x !== '—'))];
+        return <span className="num whitespace-nowrap">{packs.length ? packs.join(', ') : '—'}</span>;
+      },
+    },
     { key: 'state', header: 'Trạng thái', cell: (d) => <StatusChip meta={deliveryStateMeta} value={d.state} /> },
     {
       key: 'note',

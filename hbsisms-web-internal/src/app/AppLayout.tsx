@@ -4,6 +4,7 @@ import { NavLink, Outlet, useLocation } from 'react-router-dom';
 import { useAuth } from '@/features/auth';
 import { NotificationBell } from '@/features/notifications';
 import { isMockMode } from '@/shared/api/config';
+import { useRealtimeEvents } from '@/shared/realtime/useRealtimeEvents';
 import { IconButton, PageLoading } from '@/shared/ui';
 import { navigation } from './navigation';
 
@@ -145,6 +146,7 @@ export function AppLayout() {
   const location = useLocation();
   const [collapsed, setCollapsed] = useState(readCollapsed);
   const [mobileOpen, setMobileOpen] = useState(false);
+  useRealtimeEvents();
 
   useEffect(() => setMobileOpen(false), [location.pathname]);
   useEffect(() => {

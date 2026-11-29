@@ -175,14 +175,42 @@ public class CostItemBalance {
         refreshDerived();
     }
 
-    /** Task 56 — cộng xuất (giá trị tạm = SL × ĐG bình quân hiện hành). */
+    /**
+     * Task 56 — cộng xuất (giá trị tạm = SL × ĐG bình quân hiện hành).
+     * Không để {@code closing_qty}/{@code closing_value} âm (chk_cost_bal_nonneg) — sổ kỳ
+     * có thể lệch ĐG so với WAC liên hoàn khi xuất NVL.
+     */
     public void applyOutbound(BigDecimal qty, BigDecimal unitCost) {
         BigDecimal q = scaleQty(qty);
+        if (q.signum() <= 0) {
+            return;
+        }
+        BigDecimal availableQty = openingQty.add(inboundQty).subtract(outboundQty);
+        if (q.compareTo(availableQty) > 0) {
+            q = availableQty.max(BigDecimal.ZERO.setScale(QTY_SCALE, RoundingMode.HALF_UP));
+        }
+        if (q.signum() <= 0) {
+            return;
+        }
         BigDecimal unit = unitCost == null ? BigDecimal.ZERO : unitCost;
         BigDecimal value = q.multiply(unit).setScale(MONEY_SCALE, RoundingMode.HALF_UP);
+        BigDecimal availableValue = openingValue.add(inboundValue).subtract(outboundValue);
+        if (value.compareTo(availableValue) > 0) {
+            value = availableValue.max(BigDecimal.ZERO.setScale(MONEY_SCALE, RoundingMode.HALF_UP));
+        }
         outboundQty = outboundQty.add(q);
         outboundValue = outboundValue.add(value);
         refreshDerived();
+        if (closingValue.signum() < 0) {
+            outboundValue = outboundValue.add(closingValue).setScale(MONEY_SCALE, RoundingMode.HALF_UP);
+            if (outboundValue.signum() < 0) {
+                outboundValue = BigDecimal.ZERO.setScale(MONEY_SCALE, RoundingMode.HALF_UP);
+            }
+            closingValue = BigDecimal.ZERO.setScale(MONEY_SCALE, RoundingMode.HALF_UP);
+        }
+        if (closingQty.signum() < 0) {
+            closingQty = BigDecimal.ZERO.setScale(QTY_SCALE, RoundingMode.HALF_UP);
+        }
     }
 
     static BigDecimal scaleQty(BigDecimal q) {

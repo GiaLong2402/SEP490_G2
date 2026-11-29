@@ -4,10 +4,22 @@ import { productionApi, type ProductionOrderQuery } from './api';
 import type { ProductionBomProduct, ProductionTrayOption } from './types';
 
 export const useProductionOrders = (query: ProductionOrderQuery) =>
-  useQuery({ queryKey: ['production-orders', query], queryFn: ({ signal }) => productionApi.list(query, signal), placeholderData: keepPreviousData });
+  useQuery({
+    queryKey: ['production-orders', query],
+    queryFn: ({ signal }) => productionApi.list(query, signal),
+    placeholderData: keepPreviousData,
+    refetchInterval: 15_000,
+    refetchOnMount: 'always',
+  });
 
 export const useProductionOrder = (id: ID) =>
-  useQuery({ queryKey: ['production-order', id], queryFn: ({ signal }) => productionApi.get(id, signal), enabled: Number.isFinite(id) && id > 0 });
+  useQuery({
+    queryKey: ['production-order', id],
+    queryFn: ({ signal }) => productionApi.get(id, signal),
+    enabled: Number.isFinite(id) && id > 0,
+    refetchInterval: 15_000,
+    refetchOnMount: 'always',
+  });
 
 export const useMaterialIssue = (id: ID | null) =>
   useQuery({ queryKey: ['material-issue', id], queryFn: ({ signal }) => productionApi.materialIssue(id as ID, signal), enabled: id !== null });

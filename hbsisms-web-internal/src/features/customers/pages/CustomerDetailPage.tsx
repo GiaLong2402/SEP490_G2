@@ -181,7 +181,13 @@ export default function CustomerDetailPage() {
                         <div className="mt-0.5 text-small text-ink-faint">{a.recipientName} · {a.phone}</div>
                         <div className="mt-2 flex flex-wrap gap-1.5">
                           {a.isDefault && <Chip tone="blue">Mặc định</Chip>}
-                          <Chip tone={a.inDeliveryRadius ? 'green' : 'amber'}>{a.inDeliveryRadius ? 'Trong bán kính' : 'Ngoài bán kính'}{a.distanceKm !== null ? ` · ${a.distanceKm} km` : ''}</Chip>
+                          {a.distanceKm != null ? (
+                            <Chip tone={a.inDeliveryRadius ? 'green' : 'amber'}>
+                              {a.inDeliveryRadius ? 'Trong bán kính' : 'Ngoài bán kính'} · {a.distanceKm} km
+                            </Chip>
+                          ) : (
+                            <Chip tone="amber">Chưa gắn khoảng cách — sửa và chọn trên bản đồ</Chip>
+                          )}
                         </div>
                       </div>
                       <div className="flex shrink-0 gap-1">

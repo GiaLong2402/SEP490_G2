@@ -58,7 +58,7 @@ public class VariantController {
 
     /** Task 59 — xem giá gợi ý (không đổi listPrice). */
     @GetMapping("/variants/{id}/sell-price-suggestion")
-    @PreAuthorize("hasAuthority('products')")
+    @PreAuthorize("hasAuthority('products') and @roles.ownerOrAdmin()")
     public SellPriceSuggestionResponse suggest(
             @PathVariable Long id,
             @RequestParam(defaultValue = "WAC") SellPriceCostSource costSource) {

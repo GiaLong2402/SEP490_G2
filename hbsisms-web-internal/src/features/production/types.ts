@@ -39,6 +39,8 @@ export interface ProductionOrder {
   /** Loại khay chọn lúc lập lệnh (báo làm xong dùng luôn loại này). */
   finishedVariantId: ID | null;
   finishedVariantSku: string | null;
+  /** Nhãn quy cách (vd. Khay 0,5 kg). */
+  finishedVariantPackLabel?: string | null;
   /** Cân nặng 1 khay thành phẩm (kg), vd. 0.5 — null nếu lệnh chưa chọn khay / API cũ. */
   finishedTrayKg?: number | null;
   finishedReceiptId: ID | null;
@@ -74,6 +76,13 @@ export interface ProductionOrder {
   trayPrices?: ProductionTrayPrice[] | null;
   /** Lô / HSD / vị trí thành phẩm đã nhập kho (null nếu chưa nhập). */
   finishedPutAway?: FinishedPutAway | null;
+  /** Đơn bán gắn lệnh (đặt trước). */
+  salesOrderId?: ID | null;
+  salesOrderCode?: string | null;
+  /** Ngày dự kiến giao khách từ yêu cầu (SalesRequest.expectedDate). */
+  customerPromisedDate?: ISODate | null;
+  /** Khóa quy cách/SL theo đơn đặt trước. */
+  packLocked?: boolean;
 }
 
 export interface FinishedPutAway {

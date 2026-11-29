@@ -3,11 +3,13 @@ package com.hbsisms.feature.sales;
 import com.hbsisms.common.exception.ApiException;
 import com.hbsisms.feature.payment.PaymentStatus;
 import com.hbsisms.feature.sales.dto.OrderDetailResponse;
+import com.hbsisms.feature.realtime.RealtimeEventService;
 import com.hbsisms.feature.system.AuditLogService;
 import com.hbsisms.feature.user.AppUser;
 import com.hbsisms.feature.user.UserRepository;
 import java.util.HashMap;
 import java.util.Map;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -23,6 +25,12 @@ public class CounterFulfillmentService {
     private final SalesOrderService salesOrderService;
     private final UserRepository userRepository;
     private final AuditLogService auditLogService;
+    private RealtimeEventService realtimeEvents;
+
+    @Autowired
+    void setRealtimeEventService(RealtimeEventService realtimeEvents) {
+        this.realtimeEvents = realtimeEvents;
+    }
 
     public CounterFulfillmentService(
             SalesOrderRepository salesOrderRepository,
@@ -85,6 +93,9 @@ public class CounterFulfillmentService {
         Map<String, Object> detail = new HashMap<>();
         detail.put("issuedQty", issued);
         auditLogService.record(actorId, "complete_counter", "sales_order", order.getId(), detail);
+        if (realtimeEvents != null) {
+            realtimeEvents.orderUpdated(order);
+        }
 
         return salesOrderService.getDetail(orderId);
     }

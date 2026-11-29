@@ -1,4 +1,4 @@
-import { useState } from 'react'
+import { useCallback, useState } from 'react'
 import { Link, useNavigate, useParams } from 'react-router-dom'
 import AccountShell from '@/components/storefront/AccountShell/AccountShell'
 import LoadState from '@/components/ui/LoadState'
@@ -16,6 +16,7 @@ import { salesRequestsApi } from '@/api/salesRequests'
 import { REQUEST_STATUS } from '@/constants/orderStatus'
 import { ROUTES, orderDetailPath } from '@/constants/routes'
 import { useAsync } from '@/hooks/useAsync'
+import { useRealtimeSubscription } from '@/hooks/useCustomerRealtime'
 import { formatDate, formatDateTime } from '@/utils/date'
 import { formatPrice } from '@/utils/formatPrice'
 import './RequestDetailPage.css'
@@ -41,6 +42,10 @@ const unitLabel = (u) => (u === 'case' ? 'thùng' : 'khay')
 export default function RequestDetailPage() {
   const { code } = useParams()
   const { data: req, loading, error, reload } = useAsync((signal) => salesRequestsApi.getMine(code, signal), [code])
+  const onRealtime = useCallback(() => {
+    void reload()
+  }, [reload])
+  useRealtimeSubscription(['ORDER_UPDATED', 'NOTIFICATION'], onRealtime)
 
   const breadcrumbs = [
     { label: 'Trang chủ', to: ROUTES.HOME },

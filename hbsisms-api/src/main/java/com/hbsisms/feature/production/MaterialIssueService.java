@@ -9,6 +9,7 @@ import com.hbsisms.feature.inventory.RawMaterialStockService.IssueSlice;
 import com.hbsisms.feature.production.dto.MaterialIssueConfirmRequest;
 import com.hbsisms.feature.production.dto.MaterialIssueLineResponse;
 import com.hbsisms.feature.production.dto.MaterialIssueResponse;
+import com.hbsisms.feature.realtime.RealtimeEventService;
 import com.hbsisms.feature.system.BusinessCodeService;
 import com.hbsisms.feature.user.AppUser;
 import com.hbsisms.feature.user.UserRepository;
@@ -20,6 +21,7 @@ import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -35,6 +37,12 @@ public class MaterialIssueService {
     private final BusinessCodeService businessCodeService;
     private final UserRepository userRepository;
     private final Clock clock;
+    private RealtimeEventService realtimeEvents;
+
+    @Autowired
+    void setRealtimeEventService(RealtimeEventService realtimeEvents) {
+        this.realtimeEvents = realtimeEvents;
+    }
 
     public MaterialIssueService(
             MaterialIssueRepository materialIssueRepository,
@@ -181,6 +189,9 @@ public class MaterialIssueService {
         order.setStatus(ProductionOrderStatus.IN_PROGRESS);
         order.setActualMaterialCost(totalCost.setScale(2, RoundingMode.HALF_UP));
         productionOrderRepository.save(order);
+        if (realtimeEvents != null) {
+            realtimeEvents.productionUpdated(order.getId());
+        }
 
         return toResponse(locked);
     }

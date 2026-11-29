@@ -109,6 +109,11 @@
   color: var(--color-muted);
 }
 
+.addr-map-distance.is-ready {
+  color: var(--color-brand, #073653);
+  font-weight: 600;
+}
+
 .addr-form__error {
   grid-column: 1 / -1;
   margin: 0;

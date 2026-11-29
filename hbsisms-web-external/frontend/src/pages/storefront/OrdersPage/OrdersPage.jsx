@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react'
+import { useCallback, useEffect, useState } from 'react'
 import { Link, useSearchParams } from 'react-router-dom'
 import AccountShell from '@/components/storefront/AccountShell/AccountShell'
 import Pagination from '@/components/storefront/Pagination/Pagination'
@@ -25,6 +25,7 @@ import {
 } from '@/constants/orderStatus'
 import { ROUTES, orderDetailPath, requestDetailPath, resumePaymentPath } from '@/constants/routes'
 import { useAsync } from '@/hooks/useAsync'
+import { useRealtimeSubscription } from '@/hooks/useCustomerRealtime'
 import { formatDate, formatDateTime, formatSchedule } from '@/utils/date'
 import { formatPrice } from '@/utils/formatPrice'
 import OrdersSearch from './OrdersSearch'
@@ -84,6 +85,11 @@ export default function OrdersPage() {
   const ordersQuery = useAsync((signal) => ordersApi.listMine(signal), [])
   const requestsQuery = useAsync((signal) => salesRequestsApi.listMine(signal), [])
   const [now, setNow] = useState(() => Date.now())
+  const onRealtime = useCallback(() => {
+    void ordersQuery.reload()
+    void requestsQuery.reload()
+  }, [ordersQuery.reload, requestsQuery.reload])
+  useRealtimeSubscription(['ORDER_UPDATED', 'PAYMENT_UPDATED', 'NOTIFICATION'], onRealtime)
 
   // Trang đang mở mà đơn chờ thanh toán tới mốc đổi giai đoạn (QR đóng → đang kiểm tra → hết hạn)
   // thì tự cập nhật thẻ đơn, không cần tải lại

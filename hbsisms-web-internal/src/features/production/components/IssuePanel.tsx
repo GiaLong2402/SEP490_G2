@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import { PackageMinus, Printer, TriangleAlert } from 'lucide-react';
-import { useQueries } from '@tanstack/react-query';
+import { useQueries, useQueryClient } from '@tanstack/react-query';
 import { isOwnerOrAdmin, useAuth } from '@/features/auth';
 import { DiscardLotDialog, isLotExpired, RawMaterialLotsModal, receiptsApi, useUnitLabel, type LotsModalMaterial, type RawMaterialLot } from '@/features/receipts';
 import { useAction } from '@/shared/api/useAction';
@@ -8,6 +8,7 @@ import { date, dateTimeFull, daysUntil, money, num } from '@/shared/lib/format';
 import { Button, Chip, ErrorState, Field, InfoTip, Input, PageLoading } from '@/shared/ui';
 import { productionApi } from '../api';
 import { useMaterialIssue } from '../hooks';
+import { formatPlannedQty } from '../qtyDisplay';
 import type { MaterialIssueLine, ProductionOrder } from '../types';
 import { ActionBar, HistoryCard, OverviewCard, Section, StepLayout, orderHistory } from './OrderShell';
 
@@ -134,7 +135,15 @@ export function IssuePanel({ order }: { order: ProductionOrder }) {
         }))
       : [],
   });
-  const confirm = useAction(() => productionApi.confirmIssue(order.materialIssueId!, note.trim() || null), { success: (r) => `Đã xuất kho ${r.code} - lệnh chuyển Đang sản xuất` });
+  const queryClient = useQueryClient();
+  const confirm = useAction(() => productionApi.confirmIssue(order.materialIssueId!, note.trim() || null), {
+    success: (r) => `Đã xuất kho ${r.code} - lệnh chuyển Đang sản xuất`,
+    onDone: () => {
+      void queryClient.invalidateQueries({ queryKey: ['production-orders'], refetchType: 'all' });
+      void queryClient.invalidateQueries({ queryKey: ['production-order', order.id], refetchType: 'all' });
+      void queryClient.invalidateQueries({ queryKey: ['material-issue'], refetchType: 'all' });
+    },
+  });
 
   const aside = (
     <>
@@ -142,7 +151,7 @@ export function IssuePanel({ order }: { order: ProductionOrder }) {
         items={[
           ['Trạng thái', 'Đã duyệt'],
           ['Thành phẩm', order.productName],
-          ['Số lượng', `${num(order.plannedQty)} khay`],
+          ['Số lượng', formatPlannedQty(order)],
           ['Cần xong', date(order.plannedDueDate)],
           ['Người duyệt', order.approverName ?? '—'],
           ['Phiếu xuất', <span className="font-mono">{order.materialIssueCode ?? '—'}</span>],

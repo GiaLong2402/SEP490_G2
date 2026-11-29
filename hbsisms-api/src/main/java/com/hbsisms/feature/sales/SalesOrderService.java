@@ -42,12 +42,14 @@ import com.hbsisms.feature.sales.dto.OrderListItemResponse;
 import com.hbsisms.feature.sales.dto.OrderReceiptLineResponse;
 import com.hbsisms.feature.sales.dto.OrderReceiptResponse;
 import com.hbsisms.feature.sales.dto.ShipAddressInput;
+import com.hbsisms.feature.realtime.RealtimeEventService;
 import com.hbsisms.feature.system.AppConfigService;
 import com.hbsisms.feature.system.AuditLogService;
 import com.hbsisms.feature.system.BusinessCodeService;
 import com.hbsisms.feature.system.NotificationService;
 import com.hbsisms.feature.user.AppUser;
 import com.hbsisms.feature.user.UserRepository;
+import org.springframework.beans.factory.annotation.Autowired;
 import java.math.BigDecimal;
 import java.math.RoundingMode;
 import java.time.Clock;
@@ -112,6 +114,18 @@ public class SalesOrderService {
     private final OrderDetailAssembler orderDetailAssembler;
     private final NotificationService notificationService;
     private final Clock clock;
+    private RealtimeEventService realtimeEvents;
+
+    @Autowired
+    void setRealtimeEventService(RealtimeEventService realtimeEvents) {
+        this.realtimeEvents = realtimeEvents;
+    }
+
+    private void emitOrderUpdated(SalesOrder order) {
+        if (realtimeEvents != null) {
+            realtimeEvents.orderUpdated(order);
+        }
+    }
 
     public SalesOrderService(
             SalesOrderRepository salesOrderRepository,
@@ -357,6 +371,7 @@ public class SalesOrderService {
             auditDetail.put("total", order.getTotal());
             auditDetail.put("awaitingPriceApproval", true);
             auditLogService.record(actorId, "create", "sales_order", order.getId(), auditDetail);
+            emitOrderUpdated(order);
             return getDetail(order.getId());
         }
 
@@ -639,6 +654,7 @@ public class SalesOrderService {
         };
         addEvent(order, target.code(), label, actor);
         salesOrderRepository.save(order);
+        emitOrderUpdated(order);
     }
 
     @Transactional
@@ -679,6 +695,7 @@ public class SalesOrderService {
                 "Xác nhận đơn — giữ " + held + " khay (FEFO, " + fresh.getAllocationStatus().code() + ")",
                 actor);
         salesOrderRepository.save(fresh);
+        emitOrderUpdated(fresh);
     }
 
     private void cancelOrderInternal(SalesOrder order, String reason, AppUser actor, boolean rejectPendingApproval) {
@@ -751,6 +768,7 @@ public class SalesOrderService {
                         : "Hủy đơn: " + reason;
         addEvent(order, "cancelled", eventDesc, actor);
         salesOrderRepository.save(order);
+        emitOrderUpdated(order);
     }
 
     private void assertReadyForPreparing(SalesOrder order) {
@@ -1101,6 +1119,7 @@ public class SalesOrderService {
             auditDetail.put("depositAmount", order.getDepositAmount());
         }
         auditLogService.record(actorId, "create", "sales_order", order.getId(), auditDetail);
+        emitOrderUpdated(order);
 
         return getDetail(order.getId());
     }

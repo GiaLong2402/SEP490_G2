@@ -1,6 +1,7 @@
 package com.hbsisms.feature.sales;
 
 import com.hbsisms.common.exception.ApiException;
+import com.hbsisms.feature.catalog.PackSizes;
 import com.hbsisms.feature.catalog.Product;
 import com.hbsisms.feature.catalog.ProductVariant;
 import com.hbsisms.feature.customer.Customer;
@@ -9,6 +10,7 @@ import com.hbsisms.feature.production.BomExplosionService;
 import com.hbsisms.feature.production.ProductionOrder;
 import com.hbsisms.feature.production.ProductionOrderRepository;
 import com.hbsisms.feature.production.ProductionOrderStatus;
+import com.hbsisms.feature.realtime.RealtimeEventService;
 import com.hbsisms.feature.system.BusinessCodeService;
 import com.hbsisms.feature.system.NotificationService;
 import com.hbsisms.feature.user.AppUser;
@@ -24,6 +26,7 @@ import java.util.Locale;
 import java.util.Map;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.PlatformTransactionManager;
 import org.springframework.transaction.TransactionDefinition;
@@ -31,8 +34,9 @@ import org.springframework.transaction.annotation.Transactional;
 import org.springframework.transaction.support.TransactionTemplate;
 
 /**
- * Sau khi thu đủ cọc: giữ TP có sẵn + tạo lệnh SX nháp phần thiếu → {@link OrderState#IN_PRODUCTION}.
- * Khi SX/nhập kho xong: chuyển {@link OrderState#AWAITING_SETTLEMENT}.
+ * Sau khi thu đủ cọc: không hold tồn web; tạo lệnh SX nháp đủ số lượng theo đơn
+ * → {@link OrderState#IN_PRODUCTION}. Khi SX/nhập kho xong (hold sau nhập TP): chuyển
+ * {@link OrderState#AWAITING_SETTLEMENT}.
  */
 @Service
 public class PreorderFulfillmentService {
@@ -48,6 +52,18 @@ public class PreorderFulfillmentService {
     private final NotificationService notificationService;
     private final Clock clock;
     private final TransactionTemplate requiresNewTx;
+    private RealtimeEventService realtimeEvents;
+
+    @Autowired
+    void setRealtimeEventService(RealtimeEventService realtimeEvents) {
+        this.realtimeEvents = realtimeEvents;
+    }
+
+    private void emitOrder(SalesOrder order) {
+        if (realtimeEvents != null && order != null) {
+            realtimeEvents.orderUpdated(order);
+        }
+    }
 
     public PreorderFulfillmentService(
             SalesOrderRepository salesOrderRepository,
@@ -100,28 +116,30 @@ public class PreorderFulfillmentService {
             throw ApiException.conflict("Chưa thu đủ tiền cọc");
         }
 
-        Long actorId = actor == null ? null : actor.getId();
-        int held = orderAllocationService.holdForOrder(order, actorId, true);
-        SalesOrder fresh = salesOrderRepository
-                .findWithDetailsById(orderId)
-                .orElseThrow(() -> ApiException.notFound("Không tìm thấy đơn"));
+        // Không hold tồn web lúc cọc — SX đủ số lượng yêu cầu; hold sau khi nhập TP.
+        markFullOutstandingForProduction(order);
+        order.setAllocationStatus(AllocationStatus.INCOMING);
+        salesOrderRepository.save(order);
 
-        int drafts = createProductionDraftsForShortage(fresh, actor);
-        fresh.setState(OrderState.IN_PRODUCTION);
-        fresh.setDepositDueAt(null);
-        salesOrderRepository.save(fresh);
+        int drafts = createProductionDraftsForOrderQty(order, actor);
+        order.setState(OrderState.IN_PRODUCTION);
+        order.setDepositDueAt(null);
+        salesOrderRepository.save(order);
 
         OrderEvent event = new OrderEvent();
-        event.setOrder(fresh);
+        event.setOrder(order);
         event.setEventType("deposit_confirmed");
         event.setDescription(
-                "Đã cọc — giữ " + held + " khay, tạo " + drafts + " lệnh SX nháp; chuyển Đang sản xuất");
+                "Đã cọc — không giữ tồn web, tạo " + drafts + " lệnh SX nháp đủ SL; chuyển Đang sản xuất");
         event.setCreatedBy(actor);
         orderEventRepository.save(event);
+        emitOrder(order);
+    }
 
-        // Nếu không thiếu hàng (đã giữ đủ) → chờ tất toán luôn.
-        if (drafts == 0 && fresh.getAllocationStatus() == AllocationStatus.FULL) {
-            advanceToSettlement(fresh.getId(), actor);
+    /** Ghi outstanding = đủ số khay đơn để sau nhập TP còn hold được. */
+    private void markFullOutstandingForProduction(SalesOrder order) {
+        for (SalesOrderLine line : order.getLines()) {
+            line.setOutstandingQty(Math.max(0, line.getQtyKhay()));
         }
     }
 
@@ -166,6 +184,7 @@ public class PreorderFulfillmentService {
         event.setDescription("Tất toán xong — bắt đầu chuẩn bị hàng");
         event.setCreatedBy(actor);
         orderEventRepository.save(event);
+        emitOrder(order);
     }
 
     /**
@@ -291,6 +310,7 @@ public class PreorderFulfillmentService {
         event.setDescription("Hàng sẵn sàng — chờ tất toán phần còn lại");
         event.setCreatedBy(actor);
         orderEventRepository.save(event);
+        emitOrder(order);
 
         notifyCustomerSettlementReady(order);
     }
@@ -322,14 +342,17 @@ public class PreorderFulfillmentService {
                 "/thanh-toan/don/" + code);
     }
 
-    private int createProductionDraftsForShortage(SalesOrder order, AppUser actor) {
-        // Gom phần thiếu theo loại khay (quy cách): mỗi loại khay một lệnh — BOM 1 kg nhân theo cân nặng khay,
-        // nhập kho đúng khay khách đặt.
-        Map<Long, BigDecimal> shortageByVariant = new LinkedHashMap<>();
+    /**
+     * Tạo lệnh SX nháp đủ số lượng theo đơn (gom theo quy cách khay).
+     * {@code plannedQty} = khay quy đổi 1 kg (= số khay vật lý × cân nặng khay); khóa
+     * {@code finishedVariant} để đóng gói đúng khay khách đặt.
+     */
+    private int createProductionDraftsForOrderQty(SalesOrder order, AppUser actor) {
+        Map<Long, BigDecimal> physicalByVariant = new LinkedHashMap<>();
         Map<Long, ProductVariant> variantById = new HashMap<>();
         for (SalesOrderLine line : order.getLines()) {
-            int shortQty = line.getOutstandingQty();
-            if (shortQty <= 0) {
+            int qty = line.getQtyKhay();
+            if (qty <= 0) {
                 continue;
             }
             ProductVariant variant = line.getVariant();
@@ -337,15 +360,15 @@ public class PreorderFulfillmentService {
                 continue;
             }
             variantById.put(variant.getId(), variant);
-            shortageByVariant.merge(
+            physicalByVariant.merge(
                     variant.getId(),
-                    BigDecimal.valueOf(shortQty).setScale(4, RoundingMode.HALF_UP),
+                    BigDecimal.valueOf(qty).setScale(4, RoundingMode.HALF_UP),
                     BigDecimal::add);
         }
 
         List<ProductionOrder> existing = productionOrderRepository.findBySalesOrder_Id(order.getId());
         int created = 0;
-        for (Map.Entry<Long, BigDecimal> entry : shortageByVariant.entrySet()) {
+        for (Map.Entry<Long, BigDecimal> entry : physicalByVariant.entrySet()) {
             if (entry.getValue().signum() <= 0) {
                 continue;
             }
@@ -361,14 +384,17 @@ public class PreorderFulfillmentService {
             if (exists) {
                 continue;
             }
+            BigDecimal trayKg = PackSizes.trayWeightKg(variant);
+            BigDecimal plannedOneKg =
+                    entry.getValue().multiply(trayKg).setScale(4, RoundingMode.HALF_UP);
             try {
                 BomExplosionService.ExplosionResult explosion =
-                        bomExplosionService.explode(product.getId(), entry.getValue(), variant);
+                        bomExplosionService.explode(product.getId(), plannedOneKg);
                 ProductionOrder po = new ProductionOrder();
                 po.setCode(businessCodeService.nextProductionOrderCode());
                 po.setProduct(product);
                 po.setFinishedVariant(variant);
-                po.setPlannedQty(entry.getValue());
+                po.setPlannedQty(plannedOneKg);
                 po.setNote("Tự tạo từ đơn đặt trước " + order.getCode());
                 po.setEstimatedMaterialCost(explosion.estimatedMaterialCost());
                 po.setStatus(ProductionOrderStatus.DRAFT);
@@ -408,6 +434,7 @@ public class PreorderFulfillmentService {
                 event.setEventType("deposit_expired");
                 event.setDescription("Hủy đơn đặt trước — quá hạn trả cọc");
                 orderEventRepository.save(event);
+                emitOrder(order);
                 count++;
             } catch (RuntimeException ex) {
                 log.warn("expire deposit order {}: {}", order.getCode(), ex.getMessage());

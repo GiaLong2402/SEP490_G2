@@ -7,6 +7,7 @@ import { Card, DataTable, FilterBar, FilterSelect, InfoTip, LinkButton, PageHead
 import { StepDots } from '../components/StepTracker';
 import { productionApi } from '../api';
 import { useProductionOrders } from '../hooks';
+import { formatPlannedQty } from '../qtyDisplay';
 import type { ProductionOrder } from '../types';
 
 /** Người / thời điểm của thay đổi gần nhất theo trạng thái. */
@@ -31,14 +32,17 @@ export default function ProductionOrdersPage() {
   const counts = useQueries({
     queries: STAT_STATUSES.map((st) => ({
       queryKey: ['production-orders', 'count', st.status],
-      queryFn: ({ signal }: { signal: AbortSignal }) => productionApi.list({ status: st.status, page: 1, pageSize: 1 }, signal),
+      queryFn: ({ signal }: { signal: AbortSignal }) =>
+        productionApi.list({ status: st.status, page: 1, pageSize: 1 }, signal),
+      refetchInterval: 15_000,
+      refetchOnMount: 'always' as const,
     })),
   });
 
   const columns: Column<ProductionOrder>[] = [
     { key: 'code', header: <span className="inline-flex items-center gap-1">Mã lệnh <ArrowDown size={13} aria-label="mới nhất trước" /></span>, cell: (o) => <Link to={`/production-orders/${o.id}`} className="whitespace-nowrap font-mono text-primary hover:underline">{o.code}</Link> },
     { key: 'product', header: 'Sản phẩm', cell: (o) => <div className="min-w-[160px]"><div>{o.productName}</div><div className="text-small text-ink-faint">{o.productCode}</div></div> },
-    { key: 'qty', header: 'Số lượng', align: 'right', cell: (o) => <span className="num whitespace-nowrap">{num(o.plannedQty)} khay</span> },
+    { key: 'qty', header: 'Số lượng', align: 'right', cell: (o) => <span className="num whitespace-nowrap">{formatPlannedQty(o)}</span> },
     { key: 'due', header: 'Hạn hoàn thành', hideOnMobile: true, cell: (o) => <span className="whitespace-nowrap">{date(o.plannedDueDate)}</span> },
     { key: 'step', header: 'Tiến trình', hideOnMobile: true, cell: (o) => <StepDots status={o.status} /> },
     {

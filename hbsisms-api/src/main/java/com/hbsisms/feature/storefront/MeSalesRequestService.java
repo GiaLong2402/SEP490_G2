@@ -78,7 +78,7 @@ public class MeSalesRequestService {
                         customer.getId(),
                         null,
                         request.contactPhone(),
-                        null,
+                        request.contactAddress(),
                         SaleChannel.WEB,
                         request.summary(),
                         request.neededDate(),

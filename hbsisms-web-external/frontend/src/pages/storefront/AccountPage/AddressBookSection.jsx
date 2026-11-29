@@ -97,6 +97,21 @@ export default function AddressBookSection() {
                 </div>
 
                 <p className="account-address-card__line">{addr.fullText}</p>
+                <p
+                  className={`account-address-card__distance ${
+                    addr.distanceKm != null
+                      ? addr.inDeliveryRadius
+                        ? 'is-in'
+                        : 'is-out'
+                      : 'is-missing'
+                  }`}
+                >
+                  {addr.distanceKm != null
+                    ? `~${Number(addr.distanceKm).toLocaleString('vi-VN')} km tới cửa hàng${
+                        addr.inDeliveryRadius ? ' · trong bán kính giao' : ' · ngoài bán kính giao'
+                      }`
+                    : 'Chưa gắn khoảng cách — sửa địa chỉ và chọn vị trí trên bản đồ'}
+                </p>
 
                 <div className="account-address-card__actions">
                   <button

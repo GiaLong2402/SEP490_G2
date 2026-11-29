@@ -1,10 +1,11 @@
-import { useEffect, useState } from 'react'
+import { useCallback, useEffect, useState } from 'react'
 import { Link, useParams } from 'react-router-dom'
 import PageBanner from '@/components/storefront/PageBanner/PageBanner'
 import LoadState from '@/components/ui/LoadState'
 import { ordersApi } from '@/api/orders'
 import { paymentsApi } from '@/api/payments'
 import { ROUTES, orderDetailPath } from '@/constants/routes'
+import { useRealtimeSubscription } from '@/hooks/useCustomerRealtime'
 import PaymentStep from '@/pages/storefront/CheckoutPage/PaymentStep'
 import '@/pages/storefront/CheckoutPage/CheckoutPage.css'
 
@@ -19,6 +20,9 @@ export default function ResumePaymentPage() {
   const [payment, setPayment] = useState(null)
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState(null)
+  const [reloadNonce, setReloadNonce] = useState(0)
+  const onRealtime = useCallback(() => setReloadNonce((n) => n + 1), [])
+  useRealtimeSubscription(['ORDER_UPDATED', 'PAYMENT_UPDATED'], onRealtime)
 
   useEffect(() => {
     if (!code) return undefined
@@ -112,7 +116,7 @@ export default function ResumePaymentPage() {
       alive = false
       ac.abort()
     }
-  }, [code])
+  }, [code, reloadNonce])
 
   const isSettlement =
     order?.paymentStatus === 'DEPOSITED' &&

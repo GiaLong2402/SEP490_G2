@@ -1,13 +1,90 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
+import { useQuery } from '@tanstack/react-query';
 import { CheckCircle2, FileText, Plus } from 'lucide-react';
-import { CustomerSearchField } from '@/features/customers';
+import { Link } from 'react-router-dom';
+import { customersApi, CustomerSearchField } from '@/features/customers';
 import { useAction } from '@/shared/api/useAction';
+import type { CustomerAddress } from '@/shared/domain/entities';
 import { requestStatusMeta, saleChannelLabels, staffSaleChannelLabels, type SaleChannel } from '@/shared/domain/enums';
-import { date, dateTime } from '@/shared/lib/format';
-import { Button, Card, Chip, DataTable, Field, FilterBar, FilterSelect, Input, LinkButton, Modal, PageHeader, Pagination, SearchBox, Select, StatusChip, Textarea, enumOptions, useListParams, type Column } from '@/shared/ui';
+import { date, dateTime, num, todayISO } from '@/shared/lib/format';
+import { Button, Card, Chip, DataTable, DateInput, Field, FilterBar, FilterSelect, Input, LinkButton, Modal, PageHeader, Pagination, SearchBox, Select, StatusChip, Textarea, enumOptions, useListParams, type Column } from '@/shared/ui';
 import { requestsApi } from '../api';
 import { useRequest, useRequests } from '../hooks';
 import type { RequestListItem } from '../types';
+
+function normAddr(s: string) {
+  return s.toLowerCase().replace(/\s+/g, ' ').trim();
+}
+
+function formatCustomerAddress(a: CustomerAddress) {
+  return [a.line1, a.ward, a.province || a.district].filter(Boolean).join(', ');
+}
+
+/** Khớp địa chỉ chữ trên yêu cầu với sổ địa chỉ khách để lấy khoảng cách tới shop. */
+function matchAddress(addresses: CustomerAddress[], contactAddress: string | null | undefined) {
+  if (!addresses.length) return null;
+  if (contactAddress?.trim()) {
+    const target = normAddr(contactAddress);
+    const hit = addresses.find((a) => {
+      const full = normAddr(formatCustomerAddress(a));
+      return full === target || full.includes(target) || target.includes(full) || target.includes(normAddr(a.line1));
+    });
+    if (hit) return hit;
+  }
+  return addresses.find((a) => a.isDefault) ?? (addresses.length === 1 ? addresses[0] : null);
+}
+
+function matchDistanceKm(addresses: CustomerAddress[], contactAddress: string | null | undefined) {
+  return matchAddress(addresses, contactAddress)?.distanceKm ?? null;
+}
+
+/** Tách phần sản phẩm khỏi summary dạng portal: "SP · quy cách × N khay — SĐT… — Địa chỉ…" */
+function summaryProductPart(summary: string | null | undefined) {
+  if (!summary?.trim()) return null;
+  const head = summary.split(/\s*[—–]\s*/)[0]?.trim() || summary.trim();
+  return head.replace(/\s*[×x]\s*\d+\s*khay\s*$/i, '').trim() || head;
+}
+
+function summaryAddressPart(summary: string | null | undefined) {
+  if (!summary?.trim()) return null;
+  const m = summary.match(/Địa chỉ nhận:\s*(.+?)(?:\s*[—–]\s*Ghi chú:|$)/i);
+  return m?.[1]?.trim() || null;
+}
+
+function requestShipAddress(
+  r: RequestListItem,
+  addresses: CustomerAddress[],
+) {
+  if (r.contactAddress?.trim()) return r.contactAddress.trim();
+  const fromSummary = summaryAddressPart(r.summary);
+  if (fromSummary) return fromSummary;
+  const matched = matchAddress(addresses, r.contactAddress);
+  return matched ? formatCustomerAddress(matched) : null;
+}
+
+function summaryTrayQty(summary: string | null | undefined) {
+  if (!summary) return null;
+  const m = summary.match(/[×x]\s*(\d+)\s*khay/i) ?? summary.match(/(\d+)\s*khay/i);
+  return m ? Number(m[1]) : null;
+}
+
+function requestTrayQty(r: RequestListItem) {
+  if (r.requestedQty != null && r.requestedQty > 0) return r.requestedQty;
+  const lines = r.lines ?? [];
+  if (lines.length) return lines.reduce((s, l) => s + (l.qtyKhay || l.qty || 0), 0);
+  return summaryTrayQty(r.summary);
+}
+
+function requestProductLabel(r: RequestListItem) {
+  const lines = r.lines ?? [];
+  if (lines.length) {
+    const first = lines[0];
+    const pack = first.packLabel ? ` · ${first.packLabel}` : '';
+    const more = lines.length > 1 ? ` (+${lines.length - 1} dòng)` : '';
+    return `${first.productName ?? first.sku}${pack}${more}`;
+  }
+  return summaryProductPart(r.summary);
+}
 
 const emptyForm = {
   walkIn: true,
@@ -33,6 +110,22 @@ export default function RequestsPage() {
   const feasibilityDetail = useRequest(feasibilityId);
   const feasibility = feasibilityDetail.data ?? data?.items.find((r) => r.id === feasibilityId) ?? null;
 
+  const customerAddresses = useQuery({
+    queryKey: ['customer-addresses', feasibility?.customerId],
+    queryFn: ({ signal }) => customersApi.addresses(feasibility!.customerId!, signal),
+    enabled: feasibilityId != null && feasibility?.customerId != null,
+  });
+
+  const shipAddressText = useMemo(
+    () => (feasibility ? requestShipAddress(feasibility, customerAddresses.data ?? []) : null),
+    [feasibility, customerAddresses.data],
+  );
+
+  const shipDistanceKm = useMemo(
+    () => matchDistanceKm(customerAddresses.data ?? [], feasibility?.contactAddress ?? shipAddressText),
+    [customerAddresses.data, feasibility?.contactAddress, shipAddressText],
+  );
+
   useEffect(() => {
     if (!feasibilityDetail.data) return;
     const r = feasibilityDetail.data;
@@ -48,6 +141,17 @@ export default function RequestsPage() {
   const customerOk = form.walkIn ? walkInOk : systemOk;
   const summaryOk = form.summary.trim().length > 0;
   const rejectReasonOk = feasForm.note.trim().length > 0;
+  const expectedDateOk =
+    !feasForm.feasible
+    || (!!feasForm.expectedDate && feasForm.expectedDate >= todayISO());
+  const expectedDateError =
+    feasForm.feasible && feasTouched
+      ? !feasForm.expectedDate
+        ? 'Chọn ngày dự kiến'
+        : feasForm.expectedDate < todayISO()
+          ? 'Không chọn ngày quá khứ'
+          : undefined
+      : undefined;
 
   const create = useAction(
     () =>
@@ -87,6 +191,7 @@ export default function RequestsPage() {
   function submitFeasibility() {
     setFeasTouched(true);
     if (!feasForm.feasible && !rejectReasonOk) return;
+    if (feasForm.feasible && !expectedDateOk) return;
     saveFeasibility.mutate();
   }
 
@@ -278,10 +383,61 @@ export default function RequestsPage() {
       >
         <div className="space-y-3">
           {feasibilityDetail.isLoading && <p className="text-small text-ink-muted">Đang tải chi tiết yêu cầu…</p>}
-          {feasibility?.summary && (
-            <p className="rounded border border-line bg-surface-muted px-3 py-2 text-small text-ink-muted whitespace-pre-wrap">
-              {feasibility.summary}
-            </p>
+          {feasibility && (
+            <dl className="grid gap-2 rounded border border-line bg-rowalt/40 px-3 py-2.5 text-small sm:grid-cols-2">
+              <div className="sm:col-span-2">
+                <dt className="text-ink-muted">Sản phẩm</dt>
+                <dd className="font-medium text-ink">{requestProductLabel(feasibility) ?? '—'}</dd>
+              </div>
+              <div>
+                <dt className="text-ink-muted">Số khay</dt>
+                <dd className="font-semibold tabular-nums text-ink">
+                  {requestTrayQty(feasibility) != null ? `${num(requestTrayQty(feasibility)!)} khay` : '—'}
+                </dd>
+              </div>
+              <div>
+                <dt className="text-ink-muted">Khách hàng</dt>
+                <dd className="font-medium text-ink">{feasibility.customerName ?? '—'}</dd>
+              </div>
+              <div>
+                <dt className="text-ink-muted">SĐT</dt>
+                <dd className="tabular-nums text-ink">{feasibility.contactPhone ?? '—'}</dd>
+              </div>
+              <div>
+                <dt className="text-ink-muted">Khoảng cách tới shop</dt>
+                <dd className="font-medium text-ink">
+                  {!feasibility.customerId
+                    ? '—'
+                    : customerAddresses.isLoading
+                      ? 'Đang tính…'
+                      : shipDistanceKm != null
+                        ? `~${num(shipDistanceKm)} km`
+                        : (
+                          <span className="space-y-1">
+                            <span className="block text-ink-muted">Chưa gắn khoảng cách trên sổ địa chỉ</span>
+                            <Link
+                              to={`/customers/${feasibility.customerId}`}
+                              className="text-small font-medium text-primary underline-offset-2 hover:underline"
+                              target="_blank"
+                              rel="noreferrer"
+                            >
+                              Mở sổ địa chỉ → sửa và chọn trên bản đồ
+                            </Link>
+                          </span>
+                        )}
+                </dd>
+              </div>
+              <div className="sm:col-span-2">
+                <dt className="text-ink-muted">Địa chỉ nhận</dt>
+                <dd className="text-ink whitespace-pre-wrap">
+                  {shipAddressText
+                    ?? (customerAddresses.isLoading ? 'Đang tải…' : '—')}
+                </dd>
+              </div>
+              <p className="sm:col-span-2 text-ink-faint">
+                Dựa vào địa chỉ và khoảng cách để chọn Ngày dự kiến giao bên dưới.
+              </p>
+            </dl>
           )}
           <Field label="Đáp ứng được?" required>
             <Select
@@ -299,11 +455,11 @@ export default function RequestsPage() {
           </Field>
           {feasForm.feasible ? (
             <>
-              <Field label="Ngày dự kiến">
-                <Input
-                  type="date"
+              <Field label="Ngày dự kiến" required error={expectedDateError}>
+                <DateInput
+                  min={todayISO()}
                   value={feasForm.expectedDate}
-                  onChange={(e) => setFeasForm({ ...feasForm, expectedDate: e.target.value })}
+                  onChange={(v) => setFeasForm({ ...feasForm, expectedDate: v })}
                 />
               </Field>
               <Field label="Ghi chú">

@@ -20,11 +20,13 @@ import com.hbsisms.feature.inventory.dto.ReceiptLineResponse;
 import com.hbsisms.feature.production.ProductionOrder;
 import com.hbsisms.feature.production.ProductionOrderRepository;
 import com.hbsisms.feature.production.ProductionOrderStatus;
+import com.hbsisms.feature.realtime.RealtimeEventService;
 import com.hbsisms.feature.sales.PreorderFulfillmentService;
 import com.hbsisms.feature.system.AppConfigService;
 import com.hbsisms.feature.system.AuditLogService;
 import com.hbsisms.feature.user.AppUser;
 import com.hbsisms.feature.user.UserRepository;
+import org.springframework.beans.factory.annotation.Autowired;
 import jakarta.persistence.criteria.Predicate;
 import java.math.BigDecimal;
 import java.math.RoundingMode;
@@ -101,6 +103,12 @@ public class GoodsReceiptService {
     private final AppConfigService appConfigService;
     private final AuditLogService auditLogService;
     private final Clock clock;
+    private RealtimeEventService realtimeEvents;
+
+    @Autowired
+    void setRealtimeEventService(RealtimeEventService realtimeEvents) {
+        this.realtimeEvents = realtimeEvents;
+    }
 
     public GoodsReceiptService(
             GoodsReceiptRepository goodsReceiptRepository,
@@ -487,13 +495,7 @@ public class GoodsReceiptService {
         if (receipt.getProductionOrderId() == null) {
             throw ApiException.conflict("Phiếu thành phẩm này không gắn lệnh sản xuất — hãy tạo phiếu nhập tay");
         }
-        if (request.mfgDate() != null && request.expDate().isBefore(request.mfgDate())) {
-            throw ApiException.badRequest("HSD không được trước ngày sản xuất");
-        }
         LocalDate today = LocalDate.now(clock.withZone(VN));
-        if (request.expDate().isBefore(today)) {
-            throw ApiException.badRequest("HSD đã qua — không nhập kho lô hết hạn");
-        }
         Location putAway = locationRepository
                 .findById(request.locationId())
                 .orElseThrow(() -> ApiException.notFound("Không tìm thấy vị trí"));
@@ -576,7 +578,19 @@ public class GoodsReceiptService {
         String orderCode = order.getCode();
         LocalDate finishedDate = order.getFinishedDate();
         Long orderId = order.getId();
-        LocalDate mfg = request.mfgDate() != null ? request.mfgDate() : finishedDate;
+        LocalDate mfg = request.mfgDate() != null
+                ? request.mfgDate()
+                : (finishedDate != null ? finishedDate : today);
+        // Thành phẩm từ lệnh SX: HSD cố định = NSX + 6 tháng.
+        LocalDate lockedExp = mfg.plusMonths(6);
+        if (request.expDate() != null && !request.expDate().equals(lockedExp)) {
+            throw ApiException.badRequest(
+                    "HSD thành phẩm từ lệnh SX cố định NSX + 6 tháng (" + lockedExp + ")");
+        }
+        if (lockedExp.isBefore(today)) {
+            throw ApiException.badRequest("HSD đã qua — không nhập kho lô hết hạn");
+        }
+        LocalDate expDate = lockedExp;
 
         AppUser actor = actorId == null ? null : userRepository.findById(actorId).orElse(null);
         String baseLot = Strings.trimToNull(request.lotCode());
@@ -596,7 +610,7 @@ public class GoodsReceiptService {
                 lotCode = lotCode + "-" + (i + 1);
             }
             FinishedReceiptLineRequest stockLine = new FinishedReceiptLineRequest(
-                    variant.getId(), lotCode, mfg, request.expDate(), request.locationId(), qty);
+                    variant.getId(), lotCode, mfg, expDate, request.locationId(), qty);
             Lot lot = resolveLot(variant, stockLine);
             lot.setUnitCost(unitCost);
             lotRepository.save(lot);
@@ -613,7 +627,7 @@ public class GoodsReceiptService {
             line.setQtyReceived(BigDecimal.valueOf(qty));
             line.setLotCode(lot.getLotCode());
             line.setMfgDate(mfg);
-            line.setExpDate(request.expDate());
+            line.setExpDate(expDate);
             line.setUnitPrice(unitCost);
             goodsReceiptLineRepository.save(line);
 
@@ -637,6 +651,9 @@ public class GoodsReceiptService {
         int closed = productionOrderRepository.markCompletedAfterFinishedReceipt(orderId);
         if (closed == 0) {
             throw ApiException.conflict("Lệnh sản xuất không còn ở trạng thái chờ nhập kho");
+        }
+        if (realtimeEvents != null) {
+            realtimeEvents.productionUpdated(orderId);
         }
 
         // Sau commit: giữ hàng cho mọi đơn còn thiếu + chuyển Chờ tất toán (không cần lệnh gắn đơn).

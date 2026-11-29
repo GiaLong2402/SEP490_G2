@@ -25,6 +25,10 @@ import com.hbsisms.feature.production.dto.ProductionOrderMaterialLineResponse;
 import com.hbsisms.feature.production.dto.ProductionOrderResponse;
 import com.hbsisms.feature.production.dto.ProductionOrderUpdateRequest;
 import com.hbsisms.feature.production.dto.TrayPriceResponse;
+import com.hbsisms.feature.sales.Quote;
+import com.hbsisms.feature.sales.SalesOrder;
+import com.hbsisms.feature.sales.SalesRequest;
+import com.hbsisms.feature.realtime.RealtimeEventService;
 import com.hbsisms.feature.system.AppConfigService;
 import com.hbsisms.feature.system.AuditLogService;
 import com.hbsisms.feature.system.BusinessCodeService;
@@ -43,6 +47,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.Sort;
 import org.springframework.stereotype.Service;
@@ -71,6 +76,18 @@ public class ProductionOrderService {
     private final AuditLogService auditLogService;
     private final UserRepository userRepository;
     private final Clock clock;
+    private RealtimeEventService realtimeEvents;
+
+    @Autowired
+    void setRealtimeEventService(RealtimeEventService realtimeEvents) {
+        this.realtimeEvents = realtimeEvents;
+    }
+
+    private void emitProduction(Long productionOrderId) {
+        if (realtimeEvents != null) {
+            realtimeEvents.productionUpdated(productionOrderId);
+        }
+    }
 
     public ProductionOrderService(
             ProductionOrderRepository productionOrderRepository,
@@ -169,11 +186,29 @@ public class ProductionOrderService {
         if (order.getStatus() != ProductionOrderStatus.DRAFT) {
             throw ApiException.conflict("Chỉ sửa được lệnh đang ở trạng thái bản nháp");
         }
-        requireWholeTrays(request.plannedQty());
+        boolean packLocked = isPackLocked(order);
+        BigDecimal plannedQty = request.plannedQty();
+        if (packLocked) {
+            if (plannedQty == null
+                    || order.getPlannedQty() == null
+                    || plannedQty.compareTo(order.getPlannedQty()) != 0) {
+                throw ApiException.badRequest(
+                        "Lệnh từ đơn đặt trước — không đổi số lượng / quy cách đã khóa");
+            }
+            if (request.variantId() != null
+                    && order.getFinishedVariant() != null
+                    && !request.variantId().equals(order.getFinishedVariant().getId())) {
+                throw ApiException.badRequest(
+                        "Lệnh từ đơn đặt trước — không đổi quy cách đã khóa");
+            }
+        } else {
+            requireWholeTrays(plannedQty);
+            order.setPlannedQty(plannedQty);
+            order.setFinishedVariant(null);
+        }
+        validatePlannedDueForPreorder(order, request.plannedDueDate());
         BomExplosionService.ExplosionResult explosion =
-                bomExplosionService.explode(order.getProduct().getId(), request.plannedQty());
-        order.setPlannedQty(request.plannedQty());
-        order.setFinishedVariant(null);
+                bomExplosionService.explode(order.getProduct().getId(), order.getPlannedQty());
         order.setPlannedDueDate(request.plannedDueDate());
         order.setNote(blankToNull(request.note()));
         order.setEstimatedProductionCost(request.estimatedProductionCost());
@@ -194,6 +229,7 @@ public class ProductionOrderService {
         if (order.getStatus() != ProductionOrderStatus.DRAFT) {
             throw ApiException.conflict("Chỉ duyệt được lệnh đang ở trạng thái bản nháp");
         }
+        validatePlannedDueForPreorder(order, order.getPlannedDueDate());
         BomExplosionService.ExplosionResult explosion =
                 bomExplosionService.explode(order.getProduct().getId(), order.getPlannedQty());
         order.setEstimatedMaterialCost(explosion.estimatedMaterialCost());
@@ -217,6 +253,7 @@ public class ProductionOrderService {
         detail.put("status", ProductionOrderStatus.APPROVED.code());
         detail.put("plannedQty", order.getPlannedQty());
         auditLogService.record(actorId, "approve", REF_TYPE, order.getId(), detail);
+        emitProduction(order.getId());
         return toResponse(order);
     }
 
@@ -240,6 +277,7 @@ public class ProductionOrderService {
         detail.put("code", order.getCode());
         detail.put("status", ProductionOrderStatus.CANCELLED.code());
         auditLogService.record(actorId, "cancel", REF_TYPE, order.getId(), detail);
+        emitProduction(order.getId());
         return toResponse(order);
     }
 
@@ -288,7 +326,12 @@ public class ProductionOrderService {
         }
 
         LocalDate today = LocalDate.now(clock.withZone(VN));
-        order.setFinishedDate(request.finishedDate() != null ? request.finishedDate() : today);
+        // Lệnh từ đơn đặt trước: ngày làm xong = hôm nay, không cho client sửa.
+        if (isPackLocked(order)) {
+            order.setFinishedDate(today);
+        } else {
+            order.setFinishedDate(request.finishedDate() != null ? request.finishedDate() : today);
+        }
         applyDefect(order, request);
 
         List<GoodsReceiptService.FinishedPackLine> packs = resolveFinishedPacks(order, request);
@@ -336,15 +379,47 @@ public class ProductionOrderService {
         detail.put("packCount", packs.size());
         detail.put("receiptCode", receipt.getCode());
         auditLogService.record(actorId, "complete", REF_TYPE, order.getId(), detail);
+        emitProduction(order.getId());
         return toResponse(requireOrder(id));
     }
 
     /**
      * Đóng gói sau SX: nhiều quy cách (1 kg / 0,5 kg) hoặc một dòng theo {@code variantId}.
      * Mỗi dòng = số khay vật lý nguyên; tổng khối lượng quy đổi phải = {@code actualQty}.
+     * Lệnh đặt trước (packLocked): chỉ đúng {@code finishedVariant} đã khóa.
      */
     private List<GoodsReceiptService.FinishedPackLine> resolveFinishedPacks(
             ProductionOrder order, ProductionOrderCompleteRequest request) {
+        if (isPackLocked(order)) {
+            ProductVariant locked = order.getFinishedVariant();
+            List<FinishedPackInput> inputs = request.packs();
+            if (inputs != null && !inputs.isEmpty()) {
+                if (inputs.size() != 1) {
+                    throw ApiException.badRequest(
+                            "Lệnh từ đơn đặt trước — chỉ đóng gói đúng một quy cách đã khóa");
+                }
+                FinishedPackInput input = inputs.get(0);
+                if (input == null
+                        || input.variantId() == null
+                        || !input.variantId().equals(locked.getId())) {
+                    throw ApiException.badRequest(
+                            "Lệnh từ đơn đặt trước — quy cách đóng gói phải khớp khay đã khóa");
+                }
+                if (input.qty() == null || input.qty().signum() <= 0) {
+                    throw ApiException.badRequest("Chưa chọn quy cách đóng gói");
+                }
+                requireWholeTrays(input.qty());
+                return List.of(new GoodsReceiptService.FinishedPackLine(locked, input.qty()));
+            }
+            requireWholeTrays(request.actualQty());
+            BigDecimal trayKg = PackSizes.trayWeightKg(locked);
+            if (trayKg.signum() <= 0) {
+                throw ApiException.badRequest("Quy cách thành phẩm chưa có khối lượng khay hợp lệ");
+            }
+            BigDecimal physical = request.actualQty().divide(trayKg, 0, RoundingMode.UNNECESSARY);
+            requireWholeTrays(physical);
+            return List.of(new GoodsReceiptService.FinishedPackLine(locked, physical));
+        }
         List<FinishedPackInput> inputs = request.packs();
         if (inputs != null && !inputs.isEmpty()) {
             Set<Long> seen = new HashSet<>();
@@ -375,6 +450,44 @@ public class ProductionOrderService {
         BigDecimal physical = request.actualQty().divide(trayKg, 0, RoundingMode.UNNECESSARY);
         requireWholeTrays(physical);
         return List.of(new GoodsReceiptService.FinishedPackLine(variant, physical));
+    }
+
+    private static boolean isPackLocked(ProductionOrder order) {
+        return order.getSalesOrder() != null && order.getFinishedVariant() != null;
+    }
+
+    /**
+     * Ngày cần xong ≤ Ngày dự kiến trên yêu cầu khách (SalesRequest.expectedDate).
+     * Chỉ bắt buộc với lệnh gắn đơn đặt trước.
+     */
+    private static void validatePlannedDueForPreorder(ProductionOrder order, LocalDate plannedDueDate) {
+        if (!isPackLocked(order)) {
+            return;
+        }
+        LocalDate promised = resolveCustomerPromisedDate(order.getSalesOrder());
+        if (promised == null) {
+            throw ApiException.badRequest(
+                    "Yêu cầu khách chưa có Ngày dự kiến — cập nhật Khả năng đáp ứng trước khi lập kế hoạch");
+        }
+        if (plannedDueDate == null) {
+            throw ApiException.badRequest("Nhập ngày cần hoàn thành (không sau Ngày dự kiến khách)");
+        }
+        if (plannedDueDate.isAfter(promised)) {
+            throw ApiException.badRequest(
+                    "Ngày cần hoàn thành phải trước hoặc bằng Ngày dự kiến khách (" + promised + ")");
+        }
+    }
+
+    private static LocalDate resolveCustomerPromisedDate(SalesOrder salesOrder) {
+        if (salesOrder == null) {
+            return null;
+        }
+        Quote quote = salesOrder.getSourceQuote();
+        if (quote == null) {
+            return null;
+        }
+        SalesRequest request = quote.getRequest();
+        return request == null ? null : request.getExpectedDate();
     }
 
     private void applyDefect(ProductionOrder order, ProductionOrderCompleteRequest request) {
