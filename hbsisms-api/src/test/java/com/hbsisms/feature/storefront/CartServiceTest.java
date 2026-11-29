@@ -14,9 +14,14 @@ import com.hbsisms.feature.catalog.ProductVariant;
 import com.hbsisms.feature.catalog.ProductVariantRepository;
 import com.hbsisms.feature.customer.pricing.PriceResolver;
 import com.hbsisms.feature.customer.pricing.ResolvedPrice;
+import com.hbsisms.feature.inventory.StockRepository;
 import com.hbsisms.feature.sales.PriceBasis;
 import com.hbsisms.feature.storefront.dto.CartResponse;
 import java.math.BigDecimal;
+import java.time.Clock;
+import java.time.Instant;
+import java.time.LocalDate;
+import java.time.ZoneId;
 import java.util.Optional;
 import java.util.UUID;
 import org.junit.jupiter.api.BeforeEach;
@@ -42,13 +47,18 @@ class CartServiceTest {
     private ProductVariantRepository productVariantRepository;
     @Mock
     private PriceResolver priceResolver;
+    @Mock
+    private StockRepository stockRepository;
+
+    private final Clock clock = Clock.fixed(Instant.parse("2026-11-30T03:00:00Z"), ZoneId.of("Asia/Ho_Chi_Minh"));
 
     private CartService cartService;
     private UUID session;
 
     @BeforeEach
     void setUp() {
-        cartService = new CartService(cartRepository, cartItemRepository, productVariantRepository, priceResolver);
+        cartService = new CartService(
+                cartRepository, cartItemRepository, productVariantRepository, priceResolver, stockRepository, clock);
         session = UUID.randomUUID();
     }
 
@@ -75,10 +85,13 @@ class CartServiceTest {
         });
         when(priceResolver.resolve(eq(null), eq(20L), eq(2)))
                 .thenReturn(new ResolvedPrice(new BigDecimal("189000.00"), PriceBasis.LIST));
+        when(stockRepository.sumAvailableByVariantExcludingExpired(20L, LocalDate.of(2026, 11, 30)))
+                .thenReturn(7L);
 
         CartResponse response = cartService.addItem(session, 20L, 2);
 
         assertThat(response.items()).hasSize(1);
+        assertThat(response.items().get(0).availableQty()).isEqualTo(7);
         assertThat(response.items().get(0).unitPrice()).isEqualByComparingTo("189000.00");
         assertThat(response.items().get(0).priceBasis()).isEqualTo(PriceBasis.LIST);
         assertThat(response.totalQty()).isEqualTo(2);
