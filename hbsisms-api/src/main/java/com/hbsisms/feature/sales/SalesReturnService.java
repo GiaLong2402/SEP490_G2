@@ -15,7 +15,13 @@ import com.hbsisms.feature.inventory.StockLedgerRepository;
 import com.hbsisms.feature.inventory.StockMutation;
 import com.hbsisms.feature.inventory.StockRepository;
 import com.hbsisms.feature.inventory.StockService;
+import com.hbsisms.feature.payment.PayDirection;
+import com.hbsisms.feature.payment.Payment;
+import com.hbsisms.feature.payment.PaymentRepository;
 import com.hbsisms.feature.payment.PaymentService;
+import com.hbsisms.feature.payment.PaymentStatus;
+import com.hbsisms.feature.payment.PayTxnStatus;
+import com.hbsisms.feature.payment.payos.PayosLinkCanceller;
 import com.hbsisms.feature.sales.dto.ReturnInputRequest;
 import com.hbsisms.feature.sales.dto.ReturnInspectDefaultsResponse;
 import com.hbsisms.feature.sales.dto.ReturnInspectLine;
@@ -84,6 +90,8 @@ public class SalesReturnService {
     private final LocationRepository locationRepository;
     private final OrderAllocationService orderAllocationService;
     private final PaymentService paymentService;
+    private final PaymentRepository paymentRepository;
+    private final PayosLinkCanceller payosLinkCanceller;
     private final Clock clock;
 
     public SalesReturnService(
@@ -101,6 +109,8 @@ public class SalesReturnService {
             LocationRepository locationRepository,
             OrderAllocationService orderAllocationService,
             PaymentService paymentService,
+            PaymentRepository paymentRepository,
+            PayosLinkCanceller payosLinkCanceller,
             Clock clock) {
         this.salesReturnRepository = salesReturnRepository;
         this.salesOrderRepository = salesOrderRepository;
@@ -116,6 +126,8 @@ public class SalesReturnService {
         this.locationRepository = locationRepository;
         this.orderAllocationService = orderAllocationService;
         this.paymentService = paymentService;
+        this.paymentRepository = paymentRepository;
+        this.payosLinkCanceller = payosLinkCanceller;
         this.clock = clock;
     }
 
@@ -342,7 +354,71 @@ public class SalesReturnService {
             };
             addEvent(row.getOrder(), "return", "Phiếu trả " + row.getCode() + ": " + label, actor);
         }
+
+        // Nhận về / bỏ hàng từ giao thất bại → đóng đơn (không dùng cancel() — chặn to_ship).
+        if ((target == ReturnStatus.RECEIVED || target == ReturnStatus.DISCARDED)
+                && row.getDelivery() != null
+                && row.getOrder() != null) {
+            String closeReason = target == ReturnStatus.RECEIVED
+                    ? "nhận hàng về phiếu " + row.getCode()
+                    : "bỏ hàng phiếu " + row.getCode();
+            closeOrderAfterFailedDeliveryReceiveBack(row.getOrder(), actor, closeReason);
+        }
+
         auditLogService.record(actorId, "update", "sales_return", row.getId(), Map.of("status", target.code()));
+    }
+
+    /**
+     * Sau nhận về / bỏ hàng từ đợt giao thất bại: Giữ hàng → none, Trạng thái → cancelled.
+     * Đã thu → refund_pending; chưa thu → unpaid. Không gọi {@code cancelOrderInternal} (chặn TO_SHIP).
+     */
+    private void closeOrderAfterFailedDeliveryReceiveBack(SalesOrder source, AppUser actor, String reason) {
+        Long orderId = source.getId();
+        if (orderId == null) {
+            return;
+        }
+        SalesOrder order = salesOrderRepository.findWithDetailsById(orderId).orElse(source);
+        OrderState state = order.getState();
+        if (state == OrderState.CANCELLED || state == OrderState.COMPLETED || state == OrderState.EXPIRED) {
+            return;
+        }
+
+        boolean hadPaid = order.getPaymentStatus() == PaymentStatus.PAID
+                || order.getPaymentStatus() == PaymentStatus.PARTIAL;
+
+        order.setAllocationStatus(AllocationStatus.NONE);
+        order.setHoldExpiresAt(null);
+        order.setState(OrderState.CANCELLED);
+        if (hadPaid) {
+            order.setPaymentStatus(PaymentStatus.REFUND_PENDING);
+            markPaymentsNeedRefund(order);
+        } else {
+            order.setPaymentStatus(PaymentStatus.UNPAID);
+        }
+
+        payosLinkCanceller.cancelPendingLinks(order, "Hủy sau nhận hàng về / bỏ hàng giao thất bại");
+        addEvent(
+                order,
+                "cancelled",
+                (hadPaid
+                        ? "Hủy sau " + reason + " (đã thu tiền — chờ hoàn tiền)"
+                        : "Hủy sau " + reason),
+                actor);
+        salesOrderRepository.save(order);
+    }
+
+    private void markPaymentsNeedRefund(SalesOrder order) {
+        for (Payment payment : paymentRepository.findByOrder_IdOrderByPaidAtAscIdAsc(order.getId())) {
+            if (payment.getDirection() != PayDirection.IN || payment.getStatus() != PayTxnStatus.SUCCESS) {
+                continue;
+            }
+            Map<String, Object> raw = payment.getRawPayload() == null
+                    ? new HashMap<>()
+                    : new HashMap<>(payment.getRawPayload());
+            raw.put("needsRefund", true);
+            payment.setRawPayload(raw);
+            paymentRepository.save(payment);
+        }
     }
 
     /** Task #31 — ghi phiếu hoàn / giảm nợ theo {@code amount} phiếu trả. */

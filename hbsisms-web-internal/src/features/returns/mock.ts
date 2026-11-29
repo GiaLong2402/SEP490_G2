@@ -226,5 +226,23 @@ mock('PATCH', '/returns/:id/status', ({ params, body, userId }) => {
             : 'đã hủy';
     addOrderEvent(row.orderId, 'return', `Phiếu trả ${row.code}: ${label}`, userId);
   }
+  // Nhận về / bỏ hàng từ giao thất bại → đóng đơn (giống BE).
+  if ((body.status === 'received' || body.status === 'discarded') && row.deliveryId != null && row.orderId) {
+    const order = db.orders.find((o) => o.id === row.orderId);
+    if (order && order.state !== 'cancelled' && order.state !== 'completed' && order.state !== 'expired') {
+      const hadPaid = order.paymentStatus === 'paid' || order.paymentStatus === 'partial';
+      order.allocationStatus = 'none';
+      order.state = 'cancelled';
+      order.paymentStatus = hadPaid ? 'refund_pending' : 'unpaid';
+      addOrderEvent(
+        order.id,
+        'cancelled',
+        hadPaid
+          ? `Hủy sau ${body.status === 'received' ? 'nhận hàng về' : 'bỏ hàng'} phiếu ${row.code} (đã thu tiền — chờ hoàn tiền)`
+          : `Hủy sau ${body.status === 'received' ? 'nhận hàng về' : 'bỏ hàng'} phiếu ${row.code}`,
+        userId,
+      );
+    }
+  }
   audit(userId, 'update', 'sales_return', row.id, { status: body.status });
 });

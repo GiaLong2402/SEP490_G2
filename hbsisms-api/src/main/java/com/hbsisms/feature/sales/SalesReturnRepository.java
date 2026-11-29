@@ -19,7 +19,7 @@ public interface SalesReturnRepository extends JpaRepository<SalesReturn, Long>,
     @EntityGraph(attributePaths = {"order"})
     List<SalesReturn> findByStatusOrderByCreatedAtDesc(ReturnStatus status);
 
-    @EntityGraph(attributePaths = {"createdBy"})
+    @EntityGraph(attributePaths = {"createdBy", "delivery"})
     List<SalesReturn> findByOrder_IdOrderByCreatedAtDesc(Long orderId);
 
     @EntityGraph(attributePaths = {"order", "customer", "createdBy", "delivery"})
