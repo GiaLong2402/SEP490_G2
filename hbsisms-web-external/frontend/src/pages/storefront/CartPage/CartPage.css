@@ -16,14 +16,6 @@
   color: var(--color-muted);
 }
 
-.cart-row__basis {
-  display: block;
-  margin-top: 2px;
-  color: var(--color-muted);
-  font-size: 12px;
-  font-weight: 400;
-  text-transform: uppercase;
-}
 
 .cart-page__body {
   padding-block: 28px 56px;
@@ -67,7 +59,7 @@
 .cart-box__head,
 .cart-row {
   display: grid;
-  grid-template-columns: minmax(0, 1.8fr) 0.8fr 1fr 0.9fr 48px;
+  grid-template-columns: minmax(0, 1.8fr) 0.8fr minmax(172px, 1fr) 0.9fr 48px;
   gap: 12px;
   align-items: center;
   padding: 0 20px;
@@ -152,7 +144,17 @@
 /* Cột 3: ô số lượng [ − | 2 | + ] — cùng kiểu với trang chi tiết */
 .cart-row__qty {
   display: flex;
-  justify-content: center;
+  flex-direction: column;
+  align-items: center;
+  gap: 6px;
+}
+
+/* Dòng đã hết hàng */
+.cart-row__qty-note {
+  margin: 0;
+  color: var(--color-danger);
+  font-size: 13px;
+  font-weight: 600;
 }
 
 .cart-stepper {
@@ -164,8 +166,8 @@
 }
 
 .cart-stepper button {
-  width: 40px;
-  height: 40px;
+  width: 52px;
+  height: 46px;
   border: none;
   background: #f4f8fb;
   color: var(--color-brand);
@@ -180,17 +182,41 @@
   color: var(--color-accent);
 }
 
-.cart-stepper span {
-  min-width: 46px;
-  height: 40px;
+/* Ô số ở giữa — cùng cỡ với ô số lượng trang chi tiết sản phẩm */
+.cart-stepper input {
+  width: 64px;
+  height: 46px;
+  padding: 0;
+  border: none;
   border-left: 1px solid #cbd9e2;
   border-right: 1px solid #cbd9e2;
+  border-radius: 0;
+  background: var(--color-white);
   color: var(--color-brand);
-  font-size: 17px;
+  font-size: 18px;
   font-weight: 700;
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
+  text-align: center;
+  cursor: text;
+  -moz-appearance: textfield; /* Firefox: ẩn mũi tên lên/xuống */
+  appearance: textfield;
+}
+
+/* Chrome / Edge / Safari: ẩn mũi tên lên/xuống của ô số (đã có nút - + rồi) */
+.cart-stepper input::-webkit-outer-spin-button,
+.cart-stepper input::-webkit-inner-spin-button {
+  -webkit-appearance: none;
+  margin: 0;
+}
+
+.cart-stepper input:focus {
+  outline: 2px solid var(--color-accent);
+  outline-offset: -2px;
+}
+
+.cart-stepper button:disabled,
+.cart-stepper input:disabled {
+  opacity: 0.5;
+  cursor: not-allowed;
 }
 
 /* Cột 4: thành tiền (cam, to) */
@@ -322,7 +348,7 @@
 
   .cart-row__qty {
     grid-column: 1 / -1;
-    justify-content: flex-start;
+    align-items: flex-start;
   }
 
   .cart-label {

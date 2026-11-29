@@ -37,3 +37,40 @@
   opacity: 0.5;
   cursor: not-allowed;
 }
+
+/* Chỗ rút gọn "…" giữa các số trang */
+.pagination__gap {
+  display: inline-flex;
+  align-items: flex-end;
+  justify-content: center;
+  min-width: 24px;
+  height: 42px;
+  padding-bottom: 10px;
+  color: var(--color-muted);
+  font-weight: 700;
+  letter-spacing: 1px;
+  user-select: none;
+}
+
+
+.pagination {
+  flex-wrap: wrap;
+}
+
+@media (max-width: 600px) {
+  .pagination {
+    gap: 6px;
+  }
+
+  .pagination__arrow,
+  .pagination__page {
+    min-width: 36px;
+    height: 36px;
+  }
+
+  .pagination__gap {
+    height: 36px;
+    padding-bottom: 8px;
+  }
+
+}

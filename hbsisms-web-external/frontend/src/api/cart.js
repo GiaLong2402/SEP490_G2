@@ -29,6 +29,8 @@ function mapCart(data) {
     name: line.productName,
     image: line.imageUrl || '/images/demo-products/product-tom-su.png',
     quantity: line.qty,
+    /** Số khay còn bán được; null nếu API cũ chưa trả → không chặn. */
+    available: line.availableQty == null ? null : Math.max(0, Number(line.availableQty) || 0),
     unitPrice: Number(line.unitPrice || 0),
     priceBasis: line.priceBasis,
     lineTotal: Number(line.lineTotal || 0),

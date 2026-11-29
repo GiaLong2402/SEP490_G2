@@ -68,7 +68,7 @@ function saveTiers(variantId: number, tiers: { minQtyKhay: number; discountPerce
   for (const t of sorted) {
     const pct = Number(t.discountPercent);
     if (!(Number(t.minQtyKhay) > 0)) fail(400, 'Mỗi bậc cần số khay lớn hơn 0');
-    if (!(pct > 0 && pct < 100)) fail(400, 'Mỗi bậc cần % giảm lớn hơn 0 và nhỏ hơn 100');
+    if (!(pct > 0 && pct <= 5)) fail(400, 'Mỗi bậc cần % giảm lớn hơn 0 và tối đa 5');
     if (pct < prev) fail(400, '% giảm bậc sau phải lớn hơn hoặc bằng bậc trước');
     prev = pct;
   }

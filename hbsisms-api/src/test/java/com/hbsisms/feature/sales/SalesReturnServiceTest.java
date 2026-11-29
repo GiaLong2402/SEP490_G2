@@ -18,7 +18,10 @@ import com.hbsisms.feature.inventory.LocationRepository;
 import com.hbsisms.feature.inventory.StockLedgerRepository;
 import com.hbsisms.feature.inventory.StockRepository;
 import com.hbsisms.feature.inventory.StockService;
+import com.hbsisms.feature.payment.PaymentRepository;
 import com.hbsisms.feature.payment.PaymentService;
+import com.hbsisms.feature.payment.PaymentStatus;
+import com.hbsisms.feature.payment.payos.PayosLinkCanceller;
 import com.hbsisms.feature.sales.dto.ReturnInputRequest;
 import com.hbsisms.feature.sales.dto.ReturnLineInput;
 import com.hbsisms.feature.sales.dto.ReturnListItemResponse;
@@ -78,6 +81,10 @@ class SalesReturnServiceTest {
     private OrderAllocationService orderAllocationService;
     @Mock
     private PaymentService paymentService;
+    @Mock
+    private PaymentRepository paymentRepository;
+    @Mock
+    private PayosLinkCanceller payosLinkCanceller;
 
     private SalesReturnService service;
     private SalesOrder order;
@@ -101,6 +108,8 @@ class SalesReturnServiceTest {
                 locationRepository,
                 orderAllocationService,
                 paymentService,
+                paymentRepository,
+                payosLinkCanceller,
                 Clock.fixed(NOW, ZoneOffset.UTC));
 
         actor = TestFixtures.staff(7L, "khoi", TestFixtures.role((short) 3, "sales", java.util.Set.of()));
@@ -163,6 +172,9 @@ class SalesReturnServiceTest {
         });
         when(productVariantRepository.findAllById(any())).thenReturn(List.of(variant));
         when(orderEventRepository.save(any(OrderEvent.class))).thenAnswer(inv -> inv.getArgument(0));
+        when(payosLinkCanceller.cancelPendingLinks(any(), any())).thenReturn(0);
+        when(paymentRepository.findByOrder_IdOrderByPaidAtAscIdAsc(100L)).thenReturn(List.of());
+        when(salesOrderRepository.save(any(SalesOrder.class))).thenAnswer(inv -> inv.getArgument(0));
     }
 
     @Test
@@ -290,10 +302,16 @@ class SalesReturnServiceTest {
         assertThat(row.getStatus()).isEqualTo(ReturnStatus.RECEIVED);
         assertThat(row.getInspectedBy()).isEqualTo(actor);
         assertThat(row.getInspectedAt()).isEqualTo(NOW);
+        // Trả khách (không gắn delivery) — không hủy đơn.
+        assertThat(order.getState()).isEqualTo(OrderState.DELIVERED);
+        verify(payosLinkCanceller, never()).cancelPendingLinks(any(), any());
     }
 
     @Test
     void setStatus_received_failedDeliveryReleasesHoldWithoutStockIn() {
+        order.setState(OrderState.TO_SHIP);
+        order.setAllocationStatus(AllocationStatus.FULL);
+        order.setPaymentStatus(PaymentStatus.UNPAID);
         Delivery delivery = new Delivery();
         ReflectionTestUtils.setField(delivery, "id", 9L);
         delivery.setOrder(order);
@@ -308,6 +326,11 @@ class SalesReturnServiceTest {
 
         verify(orderAllocationService).releaseHeldForVariants(eq(order), any(), eq(7L), any());
         verify(stockService, never()).receiveReturn(any());
+        assertThat(order.getState()).isEqualTo(OrderState.CANCELLED);
+        assertThat(order.getAllocationStatus()).isEqualTo(AllocationStatus.NONE);
+        assertThat(order.getPaymentStatus()).isEqualTo(PaymentStatus.UNPAID);
+        verify(payosLinkCanceller).cancelPendingLinks(eq(order), any());
+        verify(salesOrderRepository).save(order);
     }
 
     @Test
@@ -340,6 +363,9 @@ class SalesReturnServiceTest {
 
     @Test
     void setStatus_discarded_failedDeliveryWritesOffHold() {
+        order.setState(OrderState.TO_SHIP);
+        order.setAllocationStatus(AllocationStatus.INCOMING);
+        order.setPaymentStatus(PaymentStatus.PAID);
         Delivery delivery = new Delivery();
         ReflectionTestUtils.setField(delivery, "id", 9L);
         delivery.setOrder(order);
@@ -355,6 +381,10 @@ class SalesReturnServiceTest {
         verify(orderAllocationService).discardHeldForVariants(eq(order), any(), eq(7L), any());
         verify(stockService, never()).receiveReturn(any());
         assertThat(row.getStatus()).isEqualTo(ReturnStatus.DISCARDED);
+        assertThat(order.getState()).isEqualTo(OrderState.CANCELLED);
+        assertThat(order.getAllocationStatus()).isEqualTo(AllocationStatus.NONE);
+        assertThat(order.getPaymentStatus()).isEqualTo(PaymentStatus.REFUND_PENDING);
+        verify(payosLinkCanceller).cancelPendingLinks(eq(order), any());
     }
 
     private SalesReturn pendingReturn(Delivery delivery) {

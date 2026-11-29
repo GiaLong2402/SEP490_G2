@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useState } from 'react'
-import { Link } from 'react-router-dom'
+import { Link, useSearchParams } from 'react-router-dom'
 import AccountShell from '@/components/storefront/AccountShell/AccountShell'
 import Pagination from '@/components/storefront/Pagination/Pagination'
 import LoadState from '@/components/ui/LoadState'
@@ -9,7 +9,6 @@ import {
   ClipboardIcon,
   InfoIcon,
   PackageIcon,
-  SearchIcon,
 } from '@/components/icons/Icons'
 import { ordersApi } from '@/api/orders'
 import { salesRequestsApi } from '@/api/salesRequests'
@@ -29,6 +28,8 @@ import { useAsync } from '@/hooks/useAsync'
 import { useRealtimeSubscription } from '@/hooks/useCustomerRealtime'
 import { formatDate, formatDateTime, formatSchedule } from '@/utils/date'
 import { formatPrice } from '@/utils/formatPrice'
+import OrdersSearch from './OrdersSearch'
+import { orderMatches, requestMatches } from './ordersMatch'
 import TimeFilter from './TimeFilter'
 import { withinRange } from './timeRange'
 import './OrdersPage.css'
@@ -103,9 +104,17 @@ export default function OrdersPage() {
     return () => window.clearTimeout(timer)
   }, [nextChange])
 
-  const [tab, setTab] = useState('orders')
+  // Mở từ link "?tab=requests&q=<mã>" (vd. vừa gửi Đặt số lượng lớn) → vào thẳng tab, lọc sẵn mã.
+  const [searchParams] = useSearchParams()
+  const [tab, setTab] = useState(() => (searchParams.get('tab') === 'requests' ? 'requests' : 'orders'))
   const [filter, setFilter] = useState('all')
-  const [query, setQuery] = useState('')
+  // Mỗi tab một ô tìm kiếm riêng: chuyển tab qua lại vẫn giữ chữ đã gõ của từng tab.
+  const [queries, setQueries] = useState(() => {
+    const fromUrl = searchParams.get('q') || ''
+    return searchParams.get('tab') === 'requests'
+      ? { orders: '', requests: fromUrl }
+      : { orders: fromUrl, requests: '' }
+  })
   const [time, setTime] = useState('all')
   const [page, setPage] = useState(1)
   const [openReason, setOpenReason] = useState(null)
@@ -135,16 +144,13 @@ export default function OrdersPage() {
     },
   ]
   const current = tabs.find((t) => t.id === tab)
+  const query = queries[tab]
 
-  const keyword = query.trim().toLowerCase()
+  // Cùng cách so khớp với ô gợi ý (không phân biệt dấu): mã, tên sản phẩm, nội dung yêu cầu.
   const matched = current.list.filter(
     (item) =>
       withinRange(item.date, time, now) &&
-      (keyword === '' ||
-        item.code.toLowerCase().includes(keyword) ||
-        (isOrders
-          ? item.lines.some((l) => l.name.toLowerCase().includes(keyword))
-          : item.summary.toLowerCase().includes(keyword))),
+      (isOrders ? orderMatches(item, query) : requestMatches(item, query)),
   )
   const visible = filter === 'all' ? matched : matched.filter((i) => i.status === filter)
   const pageCount = Math.max(1, Math.ceil(visible.length / PAGE_SIZE))
@@ -233,18 +239,17 @@ export default function OrdersPage() {
         </div>
 
         <div className="orders-toolbar">
-          <label className="orders-search">
-            <SearchIcon size={18} />
-            <input
-              type="search"
-              value={query}
-              onChange={(e) => {
-                setQuery(e.target.value)
-                setPage(1)
-              }}
-              placeholder={isOrders ? 'Tìm theo mã đơn hoặc tên sản phẩm' : 'Tìm theo mã yêu cầu hoặc nội dung'}
-            />
-          </label>
+          <OrdersSearch
+            value={query}
+            onChange={(v) => {
+              setQueries((prev) => ({ ...prev, [tab]: v }))
+              setPage(1)
+            }}
+            key={tab}
+            kind={tab}
+            items={current.list}
+            placeholder={isOrders ? 'Tìm theo mã đơn hoặc tên sản phẩm' : 'Tìm theo mã yêu cầu hoặc nội dung'}
+          />
           <TimeFilter
             value={time}
             onChange={(v) => {

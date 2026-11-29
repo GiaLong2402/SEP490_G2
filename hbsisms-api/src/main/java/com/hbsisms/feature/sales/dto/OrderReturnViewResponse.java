@@ -12,6 +12,8 @@ public record OrderReturnViewResponse(
         Long id,
         String code,
         Long orderId,
+        /** Đợt giao thất bại khi phiếu là nhận hàng về; null = khách trả sau khi nhận. */
+        Long deliveryId,
         Long customerId,
         String reason,
         BigDecimal amount,
@@ -25,6 +27,7 @@ public record OrderReturnViewResponse(
                 ret.getId(),
                 ret.getCode(),
                 ret.getOrder() == null ? null : ret.getOrder().getId(),
+                ret.getDelivery() == null ? null : ret.getDelivery().getId(),
                 ret.getCustomer() == null ? null : ret.getCustomer().getId(),
                 ret.getReason(),
                 ret.getAmount(),

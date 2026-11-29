@@ -14,6 +14,8 @@ public interface CategoryRepository extends JpaRepository<Category, Long> {
 
     Optional<Category> findByCodeIgnoreCase(String code);
 
+    boolean existsByParent_Id(Long parentId);
+
     @Override
     @EntityGraph(attributePaths = "parent")
     List<Category> findAll(Sort sort);

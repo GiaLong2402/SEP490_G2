@@ -3,140 +3,316 @@
    ========================================================= */
 
 .filter-sidebar {
-  padding: 24px 20px;
+  padding: 16px 14px 18px;
   border-radius: var(--radius-md);
   background: linear-gradient(180deg, #eaf6fb 0%, #f4fafd 100%);
 }
 
+/* Hàng đầu: [nút thu gọn / mở] Danh mục sản phẩm [Đóng — chỉ điện thoại] */
 .filter-sidebar__head {
   display: flex;
   align-items: center;
-  justify-content: space-between;
-  margin-bottom: 18px;
-}
-
-.filter-sidebar__head h2 {
-  display: inline-flex;
-  align-items: center;
   gap: 10px;
-  color: var(--color-brand);
-  font-size: 26px;
-  font-weight: 800;
-}
-
-/* Nút "Đóng" chỉ hiện trên mobile */
-.filter-sidebar__close {
-  display: none;
-  border: none;
-  background: transparent;
-  color: var(--color-muted);
-}
-
-/* Mỗi nhóm lọc có đường kẻ ngăn cách ở dưới */
-.filter-sidebar__group {
-  margin: 0 0 18px;
-  padding: 0 0 18px;
-  border: none;
+  padding: 0 2px 14px;
   border-bottom: 1px solid #d3e4ec;
 }
 
-.filter-sidebar__group legend {
-  margin-bottom: 12px;
-  padding: 0;
+.filter-sidebar__toggle {
+  position: relative;
+  flex-shrink: 0;
+  display: inline-grid;
+  place-items: center;
+  width: 36px;
+  height: 36px;
+  border: 1px solid #d3e4ec;
+  border-radius: 10px;
+  background: var(--color-white);
   color: var(--color-brand);
-  font-size: 18px;
+  cursor: pointer;
+  transition: background 0.15s ease, color 0.15s ease, border-color 0.15s ease;
+}
+
+.filter-sidebar__toggle:hover {
+  border-color: var(--color-accent);
+  color: var(--color-accent);
+}
+
+.filter-sidebar__toggle[aria-expanded='true'] {
+  border-color: var(--color-brand);
+  background: var(--color-brand);
+  color: var(--color-white);
+}
+
+/* Số điều kiện lọc đang bật (khi thu gọn) */
+.filter-sidebar__badge {
+  position: absolute;
+  top: -6px;
+  right: -6px;
+  display: grid;
+  place-items: center;
+  min-width: 18px;
+  height: 18px;
+  padding: 0 4px;
+  border-radius: var(--radius-pill);
+  background: var(--color-action);
+  color: var(--color-white);
+  font-size: 11px;
   font-weight: 700;
 }
 
+.filter-sidebar__title {
+  flex: 1;
+  min-width: 0;
+  margin: 0;
+  color: var(--color-brand);
+  font-size: 16px;
+  font-weight: 800;
+  white-space: nowrap;
+}
+
+/* Nút "Đóng" chỉ hiện trên điện thoại */
+.filter-sidebar__close {
+  display: none;
+  width: 36px;
+  height: 36px;
+  place-items: center;
+  border: none;
+  border-radius: 10px;
+  background: var(--color-white);
+  color: var(--color-brand);
+}
+
+/* ---------- Các nhóm lọc ---------- */
+.filter-sidebar__group {
+  padding: 14px 0;
+  border-bottom: 1px solid #d3e4ec;
+}
+
+.filter-sidebar__group:last-of-type {
+  border-bottom: none;
+}
+
+.filter-sidebar__label {
+  margin: 0 4px 10px;
+  color: var(--color-muted);
+  font-size: 12px;
+  font-weight: 700;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+}
+
+/* ---------- Cây danh mục ---------- */
 .filter-sidebar__option {
   display: flex;
   align-items: center;
-  gap: 12px;
-  padding: 6px 0;
+  gap: 6px;
+  min-height: 38px;
+  padding: 0 4px 0 8px;
+  border-radius: 10px;
   color: var(--color-text);
-  font-size: 16px;
-  cursor: pointer;
-  transition: color 0.15s ease, transform 0.15s ease;
+  font-size: 15px;
+  transition: background 0.12s ease;
 }
 
 .filter-sidebar__option:hover {
-  color: var(--color-accent);
-  transform: translateX(3px);
+  background: rgba(255, 255, 255, 0.75);
 }
 
-.filter-sidebar__option--tree {
-  justify-content: space-between;
-  gap: 8px;
-  transform: none;
-}
-
-.filter-sidebar__option--tree:hover {
-  transform: none;
-}
-
-.filter-sidebar__option--tree.is-selected .filter-sidebar__option-main span {
-  color: var(--color-accent);
+.filter-sidebar__option.is-selected .filter-sidebar__option-main span {
+  color: var(--color-brand);
   font-weight: 700;
 }
 
 .filter-sidebar__option-main {
-  display: inline-flex;
-  align-items: center;
-  gap: 12px;
-  min-width: 0;
+  display: flex;
   flex: 1;
+  align-items: center;
+  gap: 10px;
+  min-width: 0;
+  padding: 8px 0;
   cursor: pointer;
+}
+
+.filter-sidebar__option-main span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 
 .filter-sidebar__expand {
   flex-shrink: 0;
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
+  display: inline-grid;
+  place-items: center;
   width: 28px;
   height: 28px;
   border: none;
   border-radius: 8px;
   background: transparent;
-  color: var(--color-brand);
+  color: var(--color-muted);
   cursor: pointer;
-  transition: background 0.15s ease, transform 0.2s ease;
+  transition: background 0.15s ease, color 0.15s ease, transform 0.2s ease;
 }
 
 .filter-sidebar__expand:hover {
-  background: rgba(7, 54, 83, 0.08);
+  background: var(--color-white);
+  color: var(--color-brand);
 }
 
 .filter-sidebar__expand.is-open {
+  color: var(--color-brand);
   transform: rotate(-180deg);
 }
 
+/* Mục con: thụt vào, có đường kẻ dẫn bên trái */
 .filter-sidebar__children {
-  margin: 0 0 4px;
+  margin: 2px 0 4px 17px;
+  padding-left: 8px;
+  border-left: 2px solid #d3e4ec;
 }
 
-/* Ô tròn / ô vuông to hơn, màu xanh ngọc khi được chọn
-   (accent-color là cách đơn giản nhất để đổi màu radio/checkbox) */
-.filter-sidebar__option input {
-  width: 22px;
-  height: 22px;
-  margin: 0;
+.filter-sidebar__children .filter-sidebar__option {
+  min-height: 34px;
+  font-size: 14px;
+}
+
+/* ---------- Ô vuông tự vẽ (đều cỡ, màu xanh nhấn) ---------- */
+.filter-check {
   flex-shrink: 0;
-  accent-color: var(--color-accent);
+  width: 18px;
+  height: 18px;
+  margin: 0;
+  border: 1.5px solid #b8cfdb;
+  border-radius: 5px;
+  background: var(--color-white) center / 12px no-repeat;
+  appearance: none;
+  cursor: pointer;
+  transition: background-color 0.12s ease, border-color 0.12s ease;
+}
+
+.filter-check:hover {
+  border-color: var(--color-accent);
+}
+
+.filter-check:checked {
+  border-color: var(--color-accent);
+  background-color: var(--color-accent);
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='white' stroke-width='3.5' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M5 12.5l4.5 4.5L19 7.5'/%3E%3C/svg%3E");
+}
+
+/* Chọn một phần mục con → dấu "−" */
+.filter-check:indeterminate {
+  border-color: var(--color-accent);
+  background-color: var(--color-accent);
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='white' stroke-width='3.5' stroke-linecap='round'%3E%3Cpath d='M6 12h12'/%3E%3C/svg%3E");
+}
+
+.filter-check:focus-visible,
+.filter-chip:focus-visible,
+.filter-switch input:focus-visible {
+  outline: 2px solid var(--color-accent);
+  outline-offset: 2px;
+}
+
+/* ---------- Khoảng giá: nút viên thuốc ---------- */
+.filter-sidebar__chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  padding: 0 4px;
+}
+
+.filter-chip {
+  padding: 7px 12px;
+  border: 1px solid #d3e4ec;
+  border-radius: var(--radius-pill);
+  background: var(--color-white);
+  color: var(--color-text);
+  font-size: 13px;
+  font-weight: 600;
+  cursor: pointer;
+  transition: background 0.15s ease, color 0.15s ease, border-color 0.15s ease;
+}
+
+.filter-chip:hover {
+  border-color: var(--color-accent);
+  color: var(--color-accent);
+}
+
+.filter-chip.is-active {
+  border-color: var(--color-brand);
+  background: var(--color-brand);
+  color: var(--color-white);
+}
+
+/* ---------- Còn hàng: công tắc gạt ---------- */
+.filter-switch {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 4px 4px 0 8px;
+  color: var(--color-text);
+  font-size: 15px;
   cursor: pointer;
 }
 
+.filter-switch input {
+  position: relative;
+  flex-shrink: 0;
+  width: 40px;
+  height: 22px;
+  margin: 0;
+  border-radius: var(--radius-pill);
+  background: #cbd9e2;
+  appearance: none;
+  cursor: pointer;
+  transition: background 0.15s ease;
+}
+
+.filter-switch input::after {
+  content: '';
+  position: absolute;
+  top: 3px;
+  left: 3px;
+  width: 16px;
+  height: 16px;
+  border-radius: 50%;
+  background: var(--color-white);
+  box-shadow: 0 1px 3px rgba(7, 54, 83, 0.25);
+  transition: transform 0.15s ease;
+}
+
+.filter-switch input:checked {
+  background: var(--color-accent);
+}
+
+.filter-switch input:checked::after {
+  transform: translateX(18px);
+}
+
+/* ---------- Xoá bộ lọc ---------- */
 .filter-sidebar__clear {
-  display: inline-flex;
+  display: flex;
   align-items: center;
+  justify-content: center;
   gap: 8px;
-  margin-top: 14px;
-  padding: 6px 0;
-  border: none;
+  width: 100%;
+  margin-top: 6px;
+  padding: 10px;
+  border: 1px dashed #b8cfdb;
+  border-radius: 10px;
   background: transparent;
+  color: var(--color-brand);
+  font-size: 14px;
+  font-weight: 600;
+  cursor: pointer;
+  transition: background 0.15s ease, color 0.15s ease, border-color 0.15s ease;
+}
+
+.filter-sidebar__clear:hover {
+  border-color: var(--color-accent);
+  background: rgba(255, 255, 255, 0.75);
   color: var(--color-accent);
-  font-size: 16px;
-  font-weight: 500;
 }
 
 .filter-sidebar__clear svg {
@@ -152,7 +328,25 @@
   display: none;
 }
 
-/* ---------- Mobile: bộ lọc trượt từ trái ra ---------- */
+/* Máy tính: thu gọn chỉ còn nút biểu tượng, danh sách sản phẩm rộng ra */
+@media (min-width: 901px) {
+  .filter-sidebar.is-collapsed {
+    padding: 8px;
+    border-radius: 14px;
+  }
+
+  .filter-sidebar.is-collapsed .filter-sidebar__head {
+    padding: 0;
+    border-bottom: none;
+  }
+
+  .filter-sidebar.is-collapsed .filter-sidebar__title,
+  .filter-sidebar.is-collapsed .filter-sidebar__body {
+    display: none;
+  }
+}
+
+/* ---------- Điện thoại: bộ lọc trượt từ trái ra ---------- */
 @media (max-width: 900px) {
   .filter-sidebar {
     position: fixed;
@@ -160,6 +354,7 @@
     z-index: 60;
     width: min(320px, 90vw);
     overflow: auto;
+    border: none;
     border-radius: 0;
     transform: translateX(-105%);
     transition: transform 0.25s ease;
@@ -170,7 +365,12 @@
   }
 
   .filter-sidebar__close {
-    display: inline-flex;
+    display: inline-grid;
+  }
+
+  /* Trong khung trượt không cần nút thu gọn */
+  .filter-sidebar__toggle {
+    display: none;
   }
 
   .filter-sidebar__backdrop {
@@ -180,5 +380,14 @@
     z-index: 55;
     border: none;
     background: rgba(15, 23, 42, 0.4);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .filter-sidebar,
+  .filter-sidebar__expand,
+  .filter-switch input::after,
+  .filter-sidebar__clear svg {
+    transition: none;
   }
 }

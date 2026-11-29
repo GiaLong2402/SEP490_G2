@@ -6,9 +6,12 @@ import com.hbsisms.feature.catalog.ProductVariant;
 import com.hbsisms.feature.catalog.ProductVariantRepository;
 import com.hbsisms.feature.customer.pricing.PriceResolver;
 import com.hbsisms.feature.customer.pricing.ResolvedPrice;
+import com.hbsisms.feature.inventory.StockRepository;
 import com.hbsisms.feature.storefront.dto.CartItemResponse;
 import com.hbsisms.feature.storefront.dto.CartResponse;
 import java.math.BigDecimal;
+import java.time.Clock;
+import java.time.LocalDate;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.UUID;
@@ -29,16 +32,22 @@ public class CartService {
     private final CartItemRepository cartItemRepository;
     private final ProductVariantRepository productVariantRepository;
     private final PriceResolver priceResolver;
+    private final StockRepository stockRepository;
+    private final Clock clock;
 
     public CartService(
             CartRepository cartRepository,
             CartItemRepository cartItemRepository,
             ProductVariantRepository productVariantRepository,
-            PriceResolver priceResolver) {
+            PriceResolver priceResolver,
+            StockRepository stockRepository,
+            Clock clock) {
         this.cartRepository = cartRepository;
         this.cartItemRepository = cartItemRepository;
         this.productVariantRepository = productVariantRepository;
         this.priceResolver = priceResolver;
+        this.stockRepository = stockRepository;
+        this.clock = clock;
     }
 
     @Transactional
@@ -141,12 +150,16 @@ public class CartService {
         List<CartItemResponse> lines = new ArrayList<>();
         int totalQty = 0;
         BigDecimal totalAmount = BigDecimal.ZERO;
+        LocalDate today = LocalDate.now(clock);
 
         for (CartItem item : cart.getItems()) {
             ProductVariant variant = item.getVariant();
             Product product = variant.getProduct();
             ResolvedPrice resolved = priceResolver.resolve(customerId, variant.getId(), item.getQty());
             BigDecimal lineTotal = resolved.unitPrice().multiply(BigDecimal.valueOf(item.getQty()));
+            // Cùng cách đếm với bước đặt hàng (CheckoutService): bỏ lô đã hết hạn.
+            long available = stockRepository.sumAvailableByVariantExcludingExpired(variant.getId(), today);
+            int availableQty = (int) Math.max(0, Math.min(Integer.MAX_VALUE, available));
             totalQty += item.getQty();
             totalAmount = totalAmount.add(lineTotal);
             lines.add(new CartItemResponse(
@@ -160,6 +173,7 @@ public class CartService {
                     variant.getPackLabel(),
                     variant.getUnitWeightG(),
                     item.getQty(),
+                    availableQty,
                     resolved.unitPrice(),
                     resolved.priceBasis(),
                     lineTotal));

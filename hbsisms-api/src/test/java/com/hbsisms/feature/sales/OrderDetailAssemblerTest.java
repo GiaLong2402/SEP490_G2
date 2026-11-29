@@ -114,6 +114,7 @@ class OrderDetailAssemblerTest {
         assertThat(detail.paidAmount()).isEqualByComparingTo("50000.00");
         assertThat(detail.returns()).hasSize(1);
         assertThat(detail.returns().get(0).code()).isEqualTo("TH-0001");
+        assertThat(detail.returns().get(0).deliveryId()).isNull();
         assertThat(detail.auditTrail()).hasSize(1);
         assertThat(detail.auditTrail().get(0).actorName()).isEqualTo("Chủ cửa hàng");
         assertThat(detail.deliveries()).isEmpty();

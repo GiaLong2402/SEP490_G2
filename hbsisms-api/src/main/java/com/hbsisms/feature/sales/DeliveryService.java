@@ -73,6 +73,7 @@ public class DeliveryService {
     private final SalesOrderLineRepository salesOrderLineRepository;
     private final OrderEventRepository orderEventRepository;
     private final OrderAllocationService orderAllocationService;
+    private final SalesReturnRepository salesReturnRepository;
     private final UserRepository userRepository;
     private final CustomerAddressRepository customerAddressRepository;
     private final BusinessCodeService businessCodeService;
@@ -102,6 +103,7 @@ public class DeliveryService {
             SalesOrderLineRepository salesOrderLineRepository,
             OrderEventRepository orderEventRepository,
             OrderAllocationService orderAllocationService,
+            SalesReturnRepository salesReturnRepository,
             UserRepository userRepository,
             CustomerAddressRepository customerAddressRepository,
             BusinessCodeService businessCodeService,
@@ -112,6 +114,7 @@ public class DeliveryService {
         this.salesOrderLineRepository = salesOrderLineRepository;
         this.orderEventRepository = orderEventRepository;
         this.orderAllocationService = orderAllocationService;
+        this.salesReturnRepository = salesReturnRepository;
         this.userRepository = userRepository;
         this.customerAddressRepository = customerAddressRepository;
         this.businessCodeService = businessCodeService;
@@ -175,7 +178,8 @@ public class DeliveryService {
      *       khoảng cách / trong bán kính chép từ địa chỉ (đã tính bằng Goong lúc lưu địa chỉ).</li>
      *   <li>Cách giao chỉ là nhãn (Shop tự giao / Khách đến lấy / Đối tác giao), không gán nhân viên giao.</li>
      *   <li>Một đơn giao một lần, trọn đơn: đơn đã có chuyến chưa thất bại → 409; chuyến trước thất bại
-     *       thì được tạo chuyến mới (giao lại). Mỗi dòng phải giao đủ số khay đặt.</li>
+     *       thì được tạo chuyến mới (giao lại), trừ khi đã có phiếu nhận hàng về kho (TH gắn delivery)
+     *       chưa hủy → 409. Mỗi dòng phải giao đủ số khay đặt.</li>
      *   <li>Mã chuyến giao theo dãy chung {@code DL-<năm>-<số>} ({@link BusinessCodeService}).</li>
      * </ul>
      * Khóa dòng đơn trong lúc kiểm tra để 2 người tạo cùng lúc không ra 2 chuyến.
@@ -218,6 +222,11 @@ public class DeliveryService {
         if (existing.stream().anyMatch(d -> d.getState() != DeliveryState.FAILED)) {
             throw ApiException.conflict(
                     "Đơn đã có chuyến giao — mỗi đơn giao một lần (trọn đơn), chỉ tạo lại khi chuyến trước thất bại");
+        }
+        // Đã nhận hàng về kho (TH gắn delivery, chưa hủy) → không giao lại.
+        if (hasActiveReceiveBack(existing)) {
+            throw ApiException.conflict(
+                    "Đơn đã nhận hàng về kho sau giao thất bại — không tạo giao lại");
         }
         int attempt = existing.size() + 1;
         List<SalesOrderLine> lines = salesOrderLineRepository.findByOrder_IdOrderByIdAsc(order.getId());
@@ -276,6 +285,24 @@ public class DeliveryService {
             throw ApiException.badRequest("Địa chỉ không thuộc khách của đơn");
         }
         return address;
+    }
+
+    /**
+     * Phiếu nhận hàng về (TH gắn delivery) chưa hủy trên bất kỳ chuyến thất bại nào của đơn.
+     * Khi đã nhận về kho / đang chờ kiểm nhận → không cho tạo giao lại.
+     */
+    private boolean hasActiveReceiveBack(List<Delivery> deliveries) {
+        for (Delivery delivery : deliveries) {
+            if (delivery.getState() != DeliveryState.FAILED) {
+                continue;
+            }
+            if (!salesReturnRepository
+                    .findByDelivery_IdAndStatusNot(delivery.getId(), ReturnStatus.REJECTED)
+                    .isEmpty()) {
+                return true;
+            }
+        }
+        return false;
     }
 
     /**

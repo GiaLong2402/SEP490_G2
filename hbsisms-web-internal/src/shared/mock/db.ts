@@ -139,8 +139,8 @@ function seed(): MockDb {
     variant(3, 2, 'cha-tom-05', 'Khay 0,5kg', 500, 95000, 20), variant(4, 3, 'muc-05', 'Khay 0,5kg', 500, 120000, 20),
   ];
   const tiers: T.VolumeTier[] = [
-    { id: 1, variantId: 1, minQtyKhay: 5, discountPercent: 3.53 }, { id: 2, variantId: 1, minQtyKhay: 20, discountPercent: 5.88 }, { id: 3, variantId: 2, minQtyKhay: 10, discountPercent: 3.03 },
-    { id: 4, variantId: 3, minQtyKhay: 5, discountPercent: 3.16 }, { id: 5, variantId: 3, minQtyKhay: 20, discountPercent: 5.26 },
+    { id: 1, variantId: 1, minQtyKhay: 5, discountPercent: 3 }, { id: 2, variantId: 1, minQtyKhay: 20, discountPercent: 5 }, { id: 3, variantId: 2, minQtyKhay: 10, discountPercent: 3 },
+    { id: 4, variantId: 3, minQtyKhay: 5, discountPercent: 3 }, { id: 5, variantId: 3, minQtyKhay: 20, discountPercent: 5 },
   ];
   const customerPrices: MockDb['customerPrices'] = [
     { id: 1, customerId: 2, variantId: 1, unitPrice: 78000, pendingPrice: null, status: 'approved', effectiveFrom: null, effectiveTo: null, approvedBy: 2, approvedAt: isoTime(-60), updatedAt: isoTime(-60) },

@@ -85,8 +85,8 @@ class VariantApiIntegrationTest {
                                 8,
                                 true,
                                 List.of(
-                                        Map.of("minQtyKhay", 20, "discountPercent", new BigDecimal("10")),
-                                        Map.of("minQtyKhay", 10, "discountPercent", new BigDecimal("5")))))))
+                                        Map.of("minQtyKhay", 20, "discountPercent", new BigDecimal("5")),
+                                        Map.of("minQtyKhay", 10, "discountPercent", new BigDecimal("3")))))))
                 .andExpect(status().isNoContent());
 
         mockMvc.perform(get("/products/" + productId).header(HttpHeaders.AUTHORIZATION, bearer(adminToken)))
@@ -98,9 +98,9 @@ class VariantApiIntegrationTest {
                 .andExpect(jsonPath("$.variants[0].packPerCase").value(8))
                 .andExpect(jsonPath("$.variants[0].tiers.length()").value(2))
                 .andExpect(jsonPath("$.variants[0].tiers[0].minQtyKhay").value(10))
-                .andExpect(jsonPath("$.variants[0].tiers[0].discountPercent").value(5))
+                .andExpect(jsonPath("$.variants[0].tiers[0].discountPercent").value(3))
                 .andExpect(jsonPath("$.variants[0].tiers[1].minQtyKhay").value(20))
-                .andExpect(jsonPath("$.variants[0].tiers[1].discountPercent").value(10));
+                .andExpect(jsonPath("$.variants[0].tiers[1].discountPercent").value(5));
     }
 
     @Test
@@ -121,8 +121,8 @@ class VariantApiIntegrationTest {
                                 12,
                                 false,
                                 List.of(
-                                        Map.of("minQtyKhay", 15, "discountPercent", new BigDecimal("8")),
-                                        Map.of("minQtyKhay", 30, "discountPercent", new BigDecimal("12")))))))
+                                        Map.of("minQtyKhay", 15, "discountPercent", new BigDecimal("3")),
+                                        Map.of("minQtyKhay", 30, "discountPercent", new BigDecimal("5")))))))
                 .andExpect(status().isNoContent());
 
         mockMvc.perform(get("/products/" + productId).header(HttpHeaders.AUTHORIZATION, bearer(adminToken)))
@@ -201,9 +201,8 @@ class VariantApiIntegrationTest {
                                 "100000",
                                 1,
                                 true,
-                                List.of(Map.of("minQtyKhay", 10, "discountPercent", new BigDecimal("100")))))))
-                .andExpect(status().isBadRequest())
-                .andExpect(jsonPath("$.message").value("Mỗi bậc cần % giảm lớn hơn 0 và nhỏ hơn 100"));
+                                List.of(Map.of("minQtyKhay", 10, "discountPercent", new BigDecimal("5.01")))))))
+                .andExpect(status().isBadRequest());
     }
 
     @Test
@@ -220,8 +219,8 @@ class VariantApiIntegrationTest {
                                 1,
                                 true,
                                 List.of(
-                                        Map.of("minQtyKhay", 10, "discountPercent", new BigDecimal("5")),
-                                        Map.of("minQtyKhay", 10, "discountPercent", new BigDecimal("8")))))))
+                                        Map.of("minQtyKhay", 10, "discountPercent", new BigDecimal("3")),
+                                        Map.of("minQtyKhay", 10, "discountPercent", new BigDecimal("5")))))))
                 .andExpect(status().isBadRequest())
                 .andExpect(jsonPath("$.message").value("Các bậc số lượng không được trùng nhau"));
     }
@@ -240,8 +239,8 @@ class VariantApiIntegrationTest {
                                 1,
                                 true,
                                 List.of(
-                                        Map.of("minQtyKhay", 10, "discountPercent", new BigDecimal("10")),
-                                        Map.of("minQtyKhay", 20, "discountPercent", new BigDecimal("5")))))))
+                                        Map.of("minQtyKhay", 10, "discountPercent", new BigDecimal("5")),
+                                        Map.of("minQtyKhay", 20, "discountPercent", new BigDecimal("3")))))))
                 .andExpect(status().isBadRequest())
                 .andExpect(jsonPath("$.message").value("% giảm bậc sau phải lớn hơn hoặc bằng bậc trước"));
     }

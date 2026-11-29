@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'react'
+import { useLocation, useNavigate } from 'react-router-dom'
 import StockBadge from '@/components/storefront/StockBadge/StockBadge'
 import {
   ArrowRightIcon,
@@ -10,12 +11,11 @@ import {
   PlusIcon,
   TruckIcon,
 } from '@/components/icons/Icons'
+import { useCart } from '@/context/CartContext'
+import { useToast } from '@/context/ToastContext'
 import { formatPrice, formatTrayLabel } from '@/utils/formatPrice'
 import BulkOrderForm from './BulkOrderForm'
 import './ProductBuyBox.css'
-
-/** Soft-cap nhập tay trên detail; không gắn với tồn (cho phép vượt để gửi yêu cầu khi checkout). */
-const SOFT_MAX_QTY = 999
 
 const BENEFITS = [
   { icon: PackageIcon, text: 'Đóng khay rõ khối lượng' },
@@ -28,29 +28,79 @@ const BENEFITS = [
  */
 export default function ProductBuyBox({ product, variant, onVariantChange, onAddToCart, onBuyNow }) {
   const [quantity, setQuantity] = useState(1)
+  const { items: cartItems } = useCart()
+  const { showToast } = useToast()
+  const navigate = useNavigate()
+  const location = useLocation()
+  // Đến từ nút "Đặt số lượng lớn" (thông báo vượt tồn) → mở sẵn form. Đổi key để form mở lại mỗi lần bấm.
+  const openBulk = location.state?.openBulk
 
   const availableTrays = Math.max(0, Number(variant?.stock) || 0)
   const variantInStock = availableTrays > 0
-  const maxQuantity = variantInStock ? SOFT_MAX_QTY : 0
+  // Đã có trong giỏ thì chỉ thêm được phần còn lại của tồn.
+  const inCart = cartItems
+    .filter((row) => String(row.variant?.id) === String(variant?.id))
+    .reduce((sum, row) => sum + (Number(row.quantity) || 0), 0)
+  const maxQuantity = Math.max(0, availableTrays - inCart)
+  const canAdd = maxQuantity > 0
   const tiers = Array.isArray(variant?.tiers) ? variant.tiers : []
 
   useEffect(() => {
     setQuantity(1)
   }, [variant?.id])
 
+  // Giỏ thay đổi (vừa thêm) thì số đang chọn tự nằm trong giới hạn mới.
+  const qty = canAdd ? Math.min(quantity, maxQuantity) : 1
+
+  function warnMax() {
+    const max = maxQuantity.toLocaleString('vi-VN')
+    const head = !canAdd
+      ? 'Giỏ hàng đã có đủ số khay còn hàng.'
+      : inCart > 0
+        ? `Giỏ đã có ${inCart.toLocaleString('vi-VN')} khay, chỉ thêm được tối đa ${max} khay.`
+        : `Tối đa ${max} khay.`
+    showToast(head, {
+      tone: 'warning',
+      description: 'Cần nhiều hơn?',
+      duration: 8000,
+      action: { label: 'Đặt số lượng lớn', onClick: openBulkOrder },
+    })
+  }
+
+  // Mở form "Đặt số lượng lớn" ngay trên trang (đổi state của đường dẫn → form mở sẵn + cuộn tới).
+  function openBulkOrder() {
+    navigate(`${location.pathname}${location.search}`, {
+      replace: true,
+      state: { openBulk: Date.now(), variantId: variant?.id },
+    })
+  }
+
   function changeQuantity(newValue) {
-    if (!variantInStock) {
+    if (!canAdd) {
       setQuantity(1)
+      warnMax()
       return
     }
-    setQuantity(Math.min(maxQuantity, Math.max(1, newValue)))
+    const wanted = Math.max(1, Math.floor(Number(newValue)) || 1)
+    if (wanted > maxQuantity) warnMax()
+    setQuantity(Math.min(maxQuantity, wanted))
+  }
+
+  function addToCart() {
+    if (!canAdd) warnMax()
+    else onAddToCart(qty)
+  }
+
+  function buyNow() {
+    if (!canAdd) warnMax()
+    else onBuyNow(qty)
   }
 
   function chooseVariant(nextId) {
     onVariantChange(nextId)
   }
 
-  const subtotal = (variant?.price || 0) * quantity
+  const subtotal = (variant?.price || 0) * qty
   const eyebrow = product.categoryId === 'che-bien' ? 'HẢI SẢN CHẾ BIẾN' : 'HẢI SẢN SƠ CHẾ'
 
   return (
@@ -118,7 +168,7 @@ export default function ProductBuyBox({ product, variant, onVariantChange, onAdd
             type="button"
             aria-label="Giảm"
             disabled={!variantInStock}
-            onClick={() => changeQuantity(quantity - 1)}
+            onClick={() => changeQuantity(qty - 1)}
           >
             <MinusIcon />
           </button>
@@ -126,22 +176,22 @@ export default function ProductBuyBox({ product, variant, onVariantChange, onAdd
             type="number"
             min={1}
             max={maxQuantity || 1}
-            value={quantity}
+            value={qty}
             disabled={!variantInStock}
             aria-label="Số lượng khay"
-            onChange={(e) => changeQuantity(Number(e.target.value) || 1)}
+            onChange={(e) => changeQuantity(e.target.value)}
           />
           <button
             type="button"
             aria-label="Tăng"
             disabled={!variantInStock}
-            onClick={() => changeQuantity(quantity + 1)}
+            onClick={() => changeQuantity(qty + 1)}
           >
             <PlusIcon />
           </button>
         </div>
         {variantInStock ? (
-          <p className="buy-box__stock-hint" aria-live="polite">
+          <p className="buy-box__stock-hint">
             {availableTrays.toLocaleString('vi-VN')} khay có sẵn
           </p>
         ) : null}
@@ -156,7 +206,7 @@ export default function ProductBuyBox({ product, variant, onVariantChange, onAdd
           type="button"
           className="buy-box__btn is-outline"
           disabled={!variantInStock}
-          onClick={() => onAddToCart(quantity)}
+          onClick={addToCart}
         >
           <CartIcon size={24} /> Thêm vào giỏ
         </button>
@@ -164,13 +214,15 @@ export default function ProductBuyBox({ product, variant, onVariantChange, onAdd
           type="button"
           className="buy-box__btn is-solid"
           disabled={!variantInStock}
-          onClick={() => onBuyNow(quantity)}
+          onClick={buyNow}
         >
           Mua ngay <ArrowRightIcon size={22} />
         </button>
       </div>
 
       <BulkOrderForm
+        key={openBulk ? `bulk-${openBulk}` : 'bulk'}
+        defaultOpen={Boolean(openBulk)}
         productName={product.name}
         variantLabel={formatTrayLabel(variant.weightGrams)}
         variantId={variant.id}

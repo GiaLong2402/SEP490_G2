@@ -113,7 +113,8 @@ public class VariantService {
 
         Set<Integer> seenQty = new HashSet<>();
         BigDecimal previousDiscount = BigDecimal.ZERO;
-        BigDecimal hundred = new BigDecimal("100");
+        // Chiết khấu số lượng thực tế chỉ vài % trên niêm yết (max 5%).
+        BigDecimal maxDiscount = new BigDecimal("5");
         for (TierInput tier : sorted) {
             int minQty = tier.minQtyKhay() == null ? 0 : tier.minQtyKhay();
             if (minQty <= 0) {
@@ -125,8 +126,8 @@ public class VariantService {
             BigDecimal discountPercent = tier.discountPercent();
             if (discountPercent == null
                     || discountPercent.compareTo(BigDecimal.ZERO) <= 0
-                    || discountPercent.compareTo(hundred) >= 0) {
-                throw ApiException.badRequest("Mỗi bậc cần % giảm lớn hơn 0 và nhỏ hơn 100");
+                    || discountPercent.compareTo(maxDiscount) > 0) {
+                throw ApiException.badRequest("Mỗi bậc cần % giảm lớn hơn 0 và tối đa 5");
             }
             if (discountPercent.compareTo(previousDiscount) < 0) {
                 throw ApiException.badRequest("% giảm bậc sau phải lớn hơn hoặc bằng bậc trước");

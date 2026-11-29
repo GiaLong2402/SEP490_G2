@@ -1,10 +1,11 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { Link, useNavigate } from 'react-router-dom'
 import { ChevronDownIcon, ChevronUpIcon, InfoIcon, TruckIcon } from '@/components/icons/Icons'
 import { addressesApi } from '@/api/addresses'
 import { salesRequestsApi } from '@/api/salesRequests'
 import { useAuth } from '@/context/AuthContext'
-import { ROUTES, requestDetailPath } from '@/constants/routes'
+import { useToast } from '@/context/ToastContext'
+import { ROUTES, myRequestFilterPath } from '@/constants/routes'
 import { formatAddress } from '@/utils/address'
 import './BulkOrderForm.css'
 
@@ -41,6 +42,20 @@ function validate(form, addresses) {
   return errors
 }
 
+/**
+ * Lời báo lỗi cho khách — không hiện nguyên văn lỗi máy chủ (khó hiểu, lộ thông tin hệ thống).
+ */
+function friendlySubmitError(err) {
+  if (!err?.status) return 'Chưa gửi được yêu cầu. Bạn kiểm tra kết nối mạng rồi thử lại nhé.'
+  if (err.status === 400) {
+    return 'Thông tin chưa hợp lệ. Bạn kiểm tra lại số khay, địa chỉ và số điện thoại nhé.'
+  }
+  if (err.status === 409) {
+    return 'Hiện chưa gửi được yêu cầu từ tài khoản này. Bạn vui lòng gọi cửa hàng để được hỗ trợ nhé.'
+  }
+  return 'Chưa gửi được yêu cầu. Bạn thử lại sau ít phút nhé.'
+}
+
 function buildSummary({ productName, variantLabel, trays, phone, addressText, note }) {
   const parts = [
     `${productName} · ${variantLabel} × ${trays} khay`,
@@ -64,16 +79,25 @@ function addressOptionLabel(a) {
  * props:
  * - productName, variantLabel, variantId
  * - availableQty: tồn khay hiện tại (để lưu kèm; không bắt vượt tồn)
+ * - defaultOpen: mở sẵn form + cuộn tới (bấm "Đặt số lượng lớn" trong thông báo vượt tồn)
  */
-export default function BulkOrderForm({ productName, variantLabel, variantId, availableQty = 0 }) {
+export default function BulkOrderForm({ productName, variantLabel, variantId, availableQty = 0, defaultOpen = false }) {
   const navigate = useNavigate()
   const { isLoggedIn, user } = useAuth()
-  const [isOpen, setIsOpen] = useState(false)
+  const { showToast } = useToast()
+  const rootRef = useRef(null)
+  // Chưa đăng nhập thì không mở sẵn (bấm nút sẽ sang trang đăng nhập như thường).
+  const [isOpen, setIsOpen] = useState(() => defaultOpen && isLoggedIn)
+
+  // Được gọi từ thông báo vượt tồn → cuộn tới form cho khách thấy ngay.
+  useEffect(() => {
+    if (!defaultOpen || !rootRef.current) return
+    rootRef.current.scrollIntoView({ behavior: 'smooth', block: 'center' })
+  }, [defaultOpen])
   const [form, setForm] = useState(EMPTY_FORM)
   const [errors, setErrors] = useState({})
   const [status, setStatus] = useState('idle') // idle | sending | sent
   const [submitError, setSubmitError] = useState('')
-  const [created, setCreated] = useState(null)
   const [addresses, setAddresses] = useState([])
   const [addressesLoading, setAddressesLoading] = useState(false)
 
@@ -127,7 +151,6 @@ export default function BulkOrderForm({ productName, variantLabel, variantId, av
   async function handleSubmit(e) {
     e.preventDefault()
     setSubmitError('')
-    setCreated(null)
 
     if (!isLoggedIn) {
       navigate(ROUTES.LOGIN, {
@@ -168,7 +191,13 @@ export default function BulkOrderForm({ productName, variantLabel, variantId, av
     setStatus('sending')
     try {
       const result = await salesRequestsApi.create(payload)
-      setCreated(result)
+      // Báo góc phải (giống các thông báo khác); bấm nút thì sang danh sách yêu cầu, lọc sẵn yêu cầu này.
+      showToast('Cảm ơn bạn, cửa hàng đã nhận yêu cầu!', {
+        action: {
+          label: 'Bấm vào đây để xem yêu cầu',
+          onClick: () => navigate(myRequestFilterPath(result.code)),
+        },
+      })
       setStatus('sent')
       const def = addresses.find((a) => a.isDefault) || addresses[0]
       setForm({
@@ -179,12 +208,12 @@ export default function BulkOrderForm({ productName, variantLabel, variantId, av
       setErrors({})
     } catch (err) {
       setStatus('idle')
-      setSubmitError(err?.message || 'Không gửi được yêu cầu. Vui lòng thử lại.')
+      setSubmitError(friendlySubmitError(err))
     }
   }
 
   return (
-    <div className="bulk-order">
+    <div className="bulk-order" ref={rootRef}>
       <button
         type="button"
         className="bulk-order__toggle"
@@ -276,15 +305,6 @@ export default function BulkOrderForm({ productName, variantLabel, variantId, av
           {submitError ? (
             <p className="bulk-order__error" role="alert">
               {submitError}
-            </p>
-          ) : null}
-
-          {status === 'sent' && created ? (
-            <p className="bulk-order__success" role="status">
-              Đã tạo yêu cầu <strong>{created.code}</strong>. Cửa hàng sẽ liên hệ lại sớm.{' '}
-              <Link to={requestDetailPath(created.code)}>Xem yêu cầu</Link>
-              {' · '}
-              <Link to={ROUTES.ORDERS}>Đơn &amp; yêu cầu của tôi</Link>
             </p>
           ) : null}
 

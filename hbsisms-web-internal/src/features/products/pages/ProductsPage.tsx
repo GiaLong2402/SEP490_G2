@@ -62,7 +62,7 @@ export default function ProductsPage() {
             <table className="w-full text-small">
               <thead>
                 <tr className="text-left text-micro font-semibold uppercase text-ink-muted">
-                  <th className="py-1">SKU</th><th>Quy cách</th><th className="text-right">Giá niêm yết</th><th className="text-right">Khay / thùng</th><th>Bậc số lượng</th><th className="text-right">Khả dụng</th>
+                  <th className="py-1">SKU</th><th>Quy cách</th><th className="text-right">Giá niêm yết</th><th className="pr-8 text-right">Khay / thùng</th><th className="pl-4">Bậc số lượng</th><th className="text-right">Khả dụng</th>
                 </tr>
               </thead>
               <tbody>
@@ -71,8 +71,8 @@ export default function ProductsPage() {
                     <td className="num py-1.5">{v.sku}</td>
                     <td>{v.packLabel}</td>
                     <td className="num text-right">{money(v.listPrice)}</td>
-                    <td className="num text-right">{v.packPerCase}</td>
-                    <td className="text-ink-muted">{v.tiers.length ? v.tiers.map((t) => `≥${t.minQtyKhay}: −${t.discountPercent}%`).join(' · ') : '—'}</td>
+                    <td className="num pr-8 text-right">{v.packPerCase}</td>
+                    <td className="pl-4 text-ink-muted">{v.tiers.length ? v.tiers.map((t) => `≥${t.minQtyKhay}: −${t.discountPercent}%`).join(' · ') : '—'}</td>
                     <td className="num text-right">{num(v.available)}</td>
                   </tr>
                 ))}
