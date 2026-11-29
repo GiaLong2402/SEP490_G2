@@ -36,8 +36,8 @@ class VariantDtoJacksonTest {
                   "barcode":null,
                   "isActive":true,
                   "tiers":[
-                    {"minQtyKhay":10,"discountPercent":5},
-                    {"minQtyKhay":20,"discountPercent":10}
+                    {"minQtyKhay":10,"discountPercent":3},
+                    {"minQtyKhay":20,"discountPercent":5}
                   ]
                 }
                 """;
@@ -47,7 +47,7 @@ class VariantDtoJacksonTest {
         assertThat(request.packPerCase()).isEqualTo(10);
         assertThat(request.isActive()).isTrue();
         assertThat(request.tiers()).hasSize(2);
-        assertThat(request.tiers().get(0)).isEqualTo(new TierInput(10, new BigDecimal("5")));
+        assertThat(request.tiers().get(0)).isEqualTo(new TierInput(10, new BigDecimal("3")));
     }
 
     @Test

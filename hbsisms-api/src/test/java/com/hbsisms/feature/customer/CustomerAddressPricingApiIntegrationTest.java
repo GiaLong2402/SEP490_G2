@@ -191,7 +191,7 @@ class CustomerAddressPricingApiIntegrationTest {
 
     @Test
     void pricing_withVolumeTier_usesTierWhenNoSpecial() throws Exception {
-        ensureTier(10, new BigDecimal("10.00"));
+        ensureTier(10, new BigDecimal("5.00"));
 
         mockMvc.perform(post("/pricing/resolve")
                         .contentType(MediaType.APPLICATION_JSON)
@@ -199,8 +199,8 @@ class CustomerAddressPricingApiIntegrationTest {
                         .content(objectMapper.writeValueAsString(resolveBody(b2b.getId(), 10))))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.lines[0].priceBasis").value("tier"))
-                // TOM-SU-05 listPrice 180000 × (1 − 10%) = 162000
-                .andExpect(jsonPath("$.lines[0].unitPrice").value(162000.0));
+                // TOM-SU-05 listPrice 180000 × (1 − 5%) = 171000
+                .andExpect(jsonPath("$.lines[0].unitPrice").value(171000.0));
     }
 
     @Test

@@ -129,13 +129,13 @@ public class StorefrontCatalogDemoSeeder implements ApplicationRunner {
         VolumeTier t10 = new VolumeTier();
         t10.setVariant(variant);
         t10.setMinQtyKhay(10);
-        t10.setDiscountPercent(new BigDecimal("5.00"));
+        t10.setDiscountPercent(new BigDecimal("3.00"));
         volumeTierRepository.save(t10);
 
         VolumeTier t50 = new VolumeTier();
         t50.setVariant(variant);
         t50.setMinQtyKhay(50);
-        t50.setDiscountPercent(new BigDecimal("10.00"));
+        t50.setDiscountPercent(new BigDecimal("5.00"));
         volumeTierRepository.save(t50);
     }
 
