@@ -2,7 +2,7 @@ import { useEffect, useState } from 'react';
 import { useAction } from '@/shared/api/useAction';
 import type { ID } from '@/shared/domain/entities';
 import { paymentMethodLabels, type PaymentMethod } from '@/shared/domain/enums';
-import { money } from '@/shared/lib/format';
+import { formatThousands, money, parseThousands } from '@/shared/lib/format';
 import { Button, Field, Input, Modal, Select } from '@/shared/ui';
 import { paymentsApi } from '../api';
 
@@ -28,20 +28,21 @@ function toStaffPaymentMethod(method: PaymentMethod): PaymentMethod {
 
 export function PaymentFormModal({ open, onClose, customerId, customerName, order, maxAmount, defaultMethod = 'bank_transfer', onSuccess }: Props) {
   const limit = order?.outstanding ?? maxAmount ?? 0;
-  const [amount, setAmount] = useState('');
+  /** Chỉ chữ số; hiển thị qua formatThousands (139000 → 139.000). */
+  const [digits, setDigits] = useState('');
   const [method, setMethod] = useState<PaymentMethod>(toStaffPaymentMethod(defaultMethod));
   const [reference, setReference] = useState('');
   const [touched, setTouched] = useState(false);
 
   useEffect(() => {
     if (!open) return;
-    setAmount(String(limit));
+    setDigits(limit > 0 ? String(Math.round(limit)) : '');
     setMethod(toStaffPaymentMethod(defaultMethod));
     setReference('');
     setTouched(false);
   }, [open, limit, defaultMethod]);
 
-  const value = Number(amount);
+  const value = Number(digits) || 0;
   /** Thu theo đơn: một lần đủ phần còn lại. Thu công nợ khách (không gắn đơn) vẫn cho nhập số. */
   const orderFullPay = order != null;
   const valid = orderFullPay
@@ -78,12 +79,12 @@ export function PaymentFormModal({ open, onClose, customerId, customerName, orde
           error={touched && !valid ? (orderFullPay ? `Phải thu đủ ${money(limit)}` : `Nhập số tiền từ 1 đến ${money(limit)}`) : undefined}
         >
           <Input
-            type="number"
-            min={1}
-            max={limit}
-            value={amount}
+            inputMode="numeric"
+            autoComplete="off"
+            className="num text-right"
+            value={formatThousands(digits)}
             readOnly={orderFullPay}
-            onChange={(e) => setAmount(e.target.value)}
+            onChange={(e) => setDigits(parseThousands(e.target.value))}
           />
         </Field>
         <Field label="Phương thức" required>
