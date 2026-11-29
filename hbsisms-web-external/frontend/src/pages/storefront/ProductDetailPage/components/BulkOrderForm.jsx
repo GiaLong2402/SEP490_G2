@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { useNavigate } from 'react-router-dom'
 import { ChevronDownIcon, ChevronUpIcon, InfoIcon, TruckIcon } from '@/components/icons/Icons'
 import { salesRequestsApi } from '@/api/salesRequests'
@@ -72,12 +72,21 @@ function buildSummary({ productName, variantLabel, trays, phone, note }) {
  * props:
  * - productName, variantLabel, variantId
  * - availableQty: tồn khay hiện tại (để lưu kèm; không bắt vượt tồn)
+ * - defaultOpen: mở sẵn form + cuộn tới (bấm "Đặt số lượng lớn" trong thông báo vượt tồn)
  */
-export default function BulkOrderForm({ productName, variantLabel, variantId, availableQty = 0 }) {
+export default function BulkOrderForm({ productName, variantLabel, variantId, availableQty = 0, defaultOpen = false }) {
   const navigate = useNavigate()
   const { isLoggedIn, user } = useAuth()
   const { showToast } = useToast()
-  const [isOpen, setIsOpen] = useState(false)
+  const rootRef = useRef(null)
+  // Chưa đăng nhập thì không mở sẵn (bấm nút sẽ sang trang đăng nhập như thường).
+  const [isOpen, setIsOpen] = useState(() => defaultOpen && isLoggedIn)
+
+  // Được gọi từ thông báo vượt tồn → cuộn tới form cho khách thấy ngay.
+  useEffect(() => {
+    if (!defaultOpen || !rootRef.current) return
+    rootRef.current.scrollIntoView({ behavior: 'smooth', block: 'center' })
+  }, [defaultOpen])
   const [form, setForm] = useState(EMPTY_FORM)
   const [errors, setErrors] = useState({})
   const [status, setStatus] = useState('idle') // idle | sending | sent
@@ -161,7 +170,7 @@ export default function BulkOrderForm({ productName, variantLabel, variantId, av
   }
 
   return (
-    <div className="bulk-order">
+    <div className="bulk-order" ref={rootRef}>
       <button
         type="button"
         className="bulk-order__toggle"

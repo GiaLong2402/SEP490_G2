@@ -15,6 +15,7 @@ const DURATION = 5000
  *   showToast('Tối đa 15 khay…', { tone: 'warning' })  // biểu tượng "i" màu cam
  *
  * Có nút bấm (`action`): thông báo đứng yên tới khi khách bấm nút hoặc ✕.
+ * Truyền thêm `duration` (ms) thì vẫn có nút nhưng tự ẩn sau thời gian đó.
  * Khung thông báo nằm ngoài Router → không đặt <Link> trong message; chuyển trang trong action.onClick.
  *
  *   showToast('Cảm ơn bạn…', {
@@ -23,7 +24,7 @@ const DURATION = 5000
  *   })
  */
 export function ToastProvider({ children }) {
-  const [toast, setToast] = useState(null) // { id, message, tone, description, action }
+  const [toast, setToast] = useState(null) // { id, message, tone, description, action, duration }
   const timer = useRef(null)
 
   const dismiss = useCallback(() => {
@@ -31,10 +32,12 @@ export function ToastProvider({ children }) {
     setToast(null)
   }, [])
 
-  const showToast = useCallback((message, { tone = 'success', description, action } = {}) => {
+  const showToast = useCallback((message, { tone = 'success', description, action, duration } = {}) => {
     window.clearTimeout(timer.current)
-    setToast({ id: Date.now(), message, tone, description, action })
-    if (!action) timer.current = window.setTimeout(() => setToast(null), DURATION)
+    // Có nút mà không truyền duration → đứng yên; còn lại tự ẩn.
+    const hideAfter = action && duration == null ? null : duration ?? DURATION
+    setToast({ id: Date.now(), message, tone, description, action, duration: hideAfter })
+    if (hideAfter != null) timer.current = window.setTimeout(() => setToast(null), hideAfter)
   }, [])
 
   useEffect(() => () => window.clearTimeout(timer.current), [])
@@ -45,7 +48,8 @@ export function ToastProvider({ children }) {
     ? [
         'toast',
         toast.tone === 'warning' ? 'toast--warning' : '',
-        toast.action ? 'toast--sticky' : '',
+        toast.action ? 'toast--action' : '',
+        toast.duration == null ? 'toast--sticky' : '',
       ]
         .filter(Boolean)
         .join(' ')
@@ -56,7 +60,12 @@ export function ToastProvider({ children }) {
       {children}
       <div className="toast-region" role="status" aria-live="polite">
         {toast && (
-          <div key={toast.id} className={classes}>
+          <div
+            key={toast.id}
+            className={classes}
+            // Mờ dần ngay trước khi tự ẩn (Toast.css)
+            style={toast.duration != null ? { '--toast-out-delay': `${toast.duration - 300}ms` } : undefined}
+          >
             <span className="toast__icon" aria-hidden="true">
               {toast.tone === 'warning' ? <InfoIcon size={18} /> : <CheckIcon size={18} />}
             </span>
