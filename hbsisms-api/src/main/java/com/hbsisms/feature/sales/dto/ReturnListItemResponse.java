@@ -21,9 +21,11 @@ public record ReturnListItemResponse(
         ReturnStatus status,
         Long createdBy,
         String creatorName,
-        Instant createdAt) {
+        Instant createdAt,
+        boolean canRefund) {
 
-    public static ReturnListItemResponse from(SalesReturn row, List<ReturnItemViewResponse> items) {
+    public static ReturnListItemResponse from(
+            SalesReturn row, List<ReturnItemViewResponse> items, boolean canRefund) {
         return new ReturnListItemResponse(
                 row.getId(),
                 row.getCode(),
@@ -38,6 +40,7 @@ public record ReturnListItemResponse(
                 row.getStatus(),
                 row.getCreatedBy() == null ? null : row.getCreatedBy().getId(),
                 row.getCreatedBy() == null ? null : row.getCreatedBy().getFullName(),
-                row.getCreatedAt());
+                row.getCreatedAt(),
+                canRefund);
     }
 }

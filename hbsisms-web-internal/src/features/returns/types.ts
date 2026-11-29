@@ -15,6 +15,7 @@ export interface ReturnListItem extends Omit<SalesReturn, 'items'> {
   customerName: string | null;
   creatorName: string | null;
   items: ReturnItemView[];
+  canRefund: boolean;
 }
 
 export interface ReturnInput {

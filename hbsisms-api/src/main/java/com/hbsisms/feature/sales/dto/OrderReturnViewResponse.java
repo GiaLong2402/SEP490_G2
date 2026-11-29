@@ -20,9 +20,10 @@ public record OrderReturnViewResponse(
         List<ReturnItem> items,
         ReturnStatus status,
         Long createdBy,
-        Instant createdAt) {
+        Instant createdAt,
+        boolean canRefund) {
 
-    public static OrderReturnViewResponse from(SalesReturn ret) {
+    public static OrderReturnViewResponse from(SalesReturn ret, boolean canRefund) {
         return new OrderReturnViewResponse(
                 ret.getId(),
                 ret.getCode(),
@@ -34,6 +35,7 @@ public record OrderReturnViewResponse(
                 ret.getItems(),
                 ret.getStatus(),
                 ret.getCreatedBy() == null ? null : ret.getCreatedBy().getId(),
-                ret.getCreatedAt());
+                ret.getCreatedAt(),
+                canRefund);
     }
 }

@@ -47,7 +47,7 @@ class DeliveryServiceTest {
     @Mock
     private OrderAllocationService orderAllocationService;
     @Mock
-    private SalesReturnRepository salesReturnRepository;
+    private OrderCloseService orderCloseService;
     @Mock
     private UserRepository userRepository;
     @Mock
@@ -69,7 +69,7 @@ class DeliveryServiceTest {
                 salesOrderLineRepository,
                 orderEventRepository,
                 orderAllocationService,
-                salesReturnRepository,
+                orderCloseService,
                 userRepository,
                 customerAddressRepository,
                 businessCodeService,
@@ -343,54 +343,34 @@ class DeliveryServiceTest {
     }
 
     @Test
-    void create_afterFailedWithReceiveBack_returns409() {
+    void create_afterFailed_returns409_noRetry() {
         SalesOrder order = order(90L, PaymentMethod.CASH, PaymentStatus.PAID, OrderState.TO_SHIP);
         Delivery failed = delivery(91L, order, DeliveryState.FAILED);
-        SalesReturn receiveBack = new SalesReturn();
-        setId(receiveBack, 92L);
-        receiveBack.setDelivery(failed);
-        receiveBack.setStatus(ReturnStatus.RECEIVED);
 
         when(salesOrderRepository.findByIdForUpdate(90L)).thenReturn(Optional.of(order));
         when(deliveryRepository.findByOrder_IdOrderByIdAsc(90L)).thenReturn(List.of(failed));
-        when(salesReturnRepository.findByDelivery_IdAndStatusNot(91L, ReturnStatus.REJECTED))
-                .thenReturn(List.of(receiveBack));
 
         assertConflict(
                 () -> service.create(
                         new DeliveryCreateRequest(
                                 90L, "2026-11-20", "10:00-12:00", FulfillmentMethod.PICKUP, null, List.of(), null),
                         9L),
-                "đã nhận hàng về kho");
+                "đã giao thất bại");
     }
 
     @Test
-    void create_afterFailedWithoutReceiveBack_allowsRedelivery() {
-        SalesOrder order = order(93L, PaymentMethod.CASH, PaymentStatus.PAID, OrderState.TO_SHIP);
-        order.setFulfillmentMethod(FulfillmentMethod.PICKUP);
-        Delivery failed = delivery(94L, order, DeliveryState.FAILED);
-        SalesOrderLine orderLine = line(95L, 2);
+    void update_failed_cancelsOrder() {
+        SalesOrder order = order(100L, PaymentMethod.COD, PaymentStatus.UNPAID, OrderState.TO_SHIP);
+        Delivery delivery = delivery(101L, order, DeliveryState.GOING);
+        when(deliveryRepository.findByIdForUpdate(101L)).thenReturn(Optional.of(delivery));
+        when(userRepository.findById(9L)).thenReturn(Optional.of(actor));
 
-        when(salesOrderRepository.findByIdForUpdate(93L)).thenReturn(Optional.of(order));
-        when(deliveryRepository.findByOrder_IdOrderByIdAsc(93L)).thenReturn(List.of(failed));
-        when(salesReturnRepository.findByDelivery_IdAndStatusNot(94L, ReturnStatus.REJECTED))
-                .thenReturn(List.of());
-        when(salesOrderLineRepository.findByOrder_IdOrderByIdAsc(93L)).thenReturn(List.of(orderLine));
-        when(businessCodeService.nextDeliveryCode()).thenReturn("DL-2026-0099");
-        when(deliveryRepository.save(any(Delivery.class))).thenAnswer(inv -> {
-            Delivery d = inv.getArgument(0);
-            setId(d, 96L);
-            return d;
-        });
+        service.update(101L, new DeliveryUpdateRequest(DeliveryState.FAILED, "khách không nghe máy"), 9L);
 
-        var result = service.create(
-                new DeliveryCreateRequest(
-                        93L, "2026-11-20", "10:00-12:00", FulfillmentMethod.PICKUP, null, List.of(), null),
-                9L);
-
-        assertThat(result.code()).isEqualTo("DL-2026-0099");
-        assertThat(result.state()).isEqualTo(DeliveryState.READY);
-        verify(deliveryRepository).save(any(Delivery.class));
+        assertThat(delivery.getState()).isEqualTo(DeliveryState.FAILED);
+        verify(orderCloseService)
+                .cancelAfterFailedDelivery(
+                        eq(order), eq(actor), org.mockito.ArgumentMatchers.contains("giao thất bại"));
     }
 
     private static SalesOrderLine line(long id, int qtyKhay) {

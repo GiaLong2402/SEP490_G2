@@ -9,6 +9,7 @@ import com.hbsisms.feature.payment.PayDirection;
 import com.hbsisms.feature.payment.Payment;
 import com.hbsisms.feature.payment.PaymentMethod;
 import com.hbsisms.feature.payment.PaymentRepository;
+import com.hbsisms.feature.payment.PaymentService;
 import com.hbsisms.feature.payment.PaymentStatus;
 import com.hbsisms.feature.payment.PayTxnStatus;
 import com.hbsisms.feature.sales.dto.OrderDetailResponse;
@@ -32,6 +33,9 @@ class OrderDetailAssemblerTest {
 
     @Mock
     private PaymentRepository paymentRepository;
+
+    @Mock
+    private PaymentService paymentService;
 
     @Mock
     private OrderEventRepository orderEventRepository;
@@ -101,6 +105,7 @@ class OrderDetailAssemblerTest {
 
         when(deliveryRepository.findByOrder_IdOrderByIdAsc(7L)).thenReturn(List.of());
         when(paymentRepository.findByOrder_IdOrderByPaidAtAscIdAsc(7L)).thenReturn(List.of(pending, success));
+        when(paymentService.netPaidForOrder(7L)).thenReturn(new BigDecimal("50000.00"));
         when(orderEventRepository.findByOrder_IdOrderByCreatedAtAscIdAsc(7L)).thenReturn(List.of());
         when(salesReturnRepository.findByOrder_IdOrderByCreatedAtDesc(7L)).thenReturn(List.of(ret));
         when(auditLogRepository.findByEntityTypeAndEntityIdOrderByCreatedAtDesc(
@@ -115,6 +120,7 @@ class OrderDetailAssemblerTest {
         assertThat(detail.returns()).hasSize(1);
         assertThat(detail.returns().get(0).code()).isEqualTo("TH-0001");
         assertThat(detail.returns().get(0).deliveryId()).isNull();
+        assertThat(detail.returns().get(0).canRefund()).isTrue();
         assertThat(detail.auditTrail()).hasSize(1);
         assertThat(detail.auditTrail().get(0).actorName()).isEqualTo("Chủ cửa hàng");
         assertThat(detail.deliveries()).isEmpty();
@@ -143,6 +149,7 @@ class OrderDetailAssemblerTest {
 
         when(deliveryRepository.findByOrder_IdOrderByIdAsc(anyLong())).thenReturn(List.of());
         when(paymentRepository.findByOrder_IdOrderByPaidAtAscIdAsc(anyLong())).thenReturn(List.of());
+        when(paymentService.netPaidForOrder(anyLong())).thenReturn(BigDecimal.ZERO.setScale(2));
         when(orderEventRepository.findByOrder_IdOrderByCreatedAtAscIdAsc(anyLong())).thenReturn(List.of());
         when(salesReturnRepository.findByOrder_IdOrderByCreatedAtDesc(anyLong())).thenReturn(List.of());
         when(auditLogRepository.findByEntityTypeAndEntityIdOrderByCreatedAtDesc(eq(SalesOrderService.REF_TYPE), anyLong()))

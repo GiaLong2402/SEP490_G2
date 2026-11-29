@@ -24,6 +24,20 @@ const toItem = (order: (typeof db.orders)[number]) => {
 function toDetail(id: number) {
   const order = db.orders.find((o) => o.id === id);
   if (!order) fail(404, 'Không tìm thấy đơn hàng');
+  // Self-heal: còn Chờ giao nhưng đã fail / nhận về → hủy (giống BE).
+  if (order.state === 'to_ship' || order.state === 'partial') {
+    const failed = db.deliveries.some((d) => d.orderId === id && d.state === 'failed');
+    const receiveBack = db.returns.some(
+      (r) => r.orderId === id && r.deliveryId != null && r.status !== 'rejected',
+    );
+    if (failed || receiveBack) {
+      const hadPaid = order.paymentStatus === 'paid' || order.paymentStatus === 'partial';
+      order.allocationStatus = 'none';
+      order.state = 'cancelled';
+      order.paymentStatus = hadPaid ? 'refund_pending' : 'unpaid';
+      addOrderEvent(order.id, 'cancelled', 'Hủy sau đối soát giao thất bại (đơn kẹt)', null);
+    }
+  }
   const deliveries = db.deliveries.filter((d) => d.orderId === id);
   const delivered = new Map<number, number>();
   deliveries.filter((d) => d.state === 'delivered').forEach((d) => d.items?.forEach((item) => delivered.set(item.orderLineId, (delivered.get(item.orderLineId) ?? 0) + item.qtyKhay)));
@@ -48,7 +62,11 @@ function toDetail(id: number) {
     deliveries,
     payments,
     events: db.orderEvents.filter((e) => e.orderId === id).sort((a, b) => b.createdAt.localeCompare(a.createdAt)).map((e) => ({ ...e, actorName: userName(e.createdBy) })),
-    returns: db.returns.filter((r) => r.orderId === id),
+    returns: db.returns.filter((r) => r.orderId === id).map((r) => {
+      const cod = isCollectOnDelivery(order.paymentMethod, order.fulfillmentMethod);
+      const canRefund = !cod && (order.paymentMethod === 'credit_net' || paidAmount > 0);
+      return { ...r, canRefund };
+    }),
     auditTrail: db.auditLog
       .filter((a) => a.entityType === 'sales_order' && a.entityId === id)
       .sort((a, b) => b.createdAt.localeCompare(a.createdAt))

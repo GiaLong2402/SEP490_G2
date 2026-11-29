@@ -110,6 +110,7 @@ public class SalesOrderService {
     private final AppConfigService appConfigService;
     private final DepositPolicy depositPolicy;
     private final OrderDetailAssembler orderDetailAssembler;
+    private final OrderCloseService orderCloseService;
     private final NotificationService notificationService;
     private final Clock clock;
 
@@ -134,6 +135,7 @@ public class SalesOrderService {
             AppConfigService appConfigService,
             DepositPolicy depositPolicy,
             OrderDetailAssembler orderDetailAssembler,
+            OrderCloseService orderCloseService,
             NotificationService notificationService,
             Clock clock) {
         this.salesOrderRepository = salesOrderRepository;
@@ -156,6 +158,7 @@ public class SalesOrderService {
         this.appConfigService = appConfigService;
         this.depositPolicy = depositPolicy;
         this.orderDetailAssembler = orderDetailAssembler;
+        this.orderCloseService = orderCloseService;
         this.notificationService = notificationService;
         this.clock = clock;
     }
@@ -247,8 +250,9 @@ public class SalesOrderService {
         return salesOrderRepository.count(Specification.allOf(shared, OrderSpecifications.groupSpec(group)));
     }
 
-    @Transactional(readOnly = true)
+    @Transactional
     public OrderDetailResponse getDetail(Long id) {
+        orderCloseService.reconcileIfStuckAfterFailedDelivery(id);
         SalesOrder order = salesOrderRepository
                 .findWithDetailsById(id)
                 .orElseThrow(() -> ApiException.notFound("Không tìm thấy đơn hàng"));

@@ -4,7 +4,9 @@ import com.hbsisms.feature.customer.Customer;
 import com.hbsisms.feature.customer.dto.AddressResponse;
 import com.hbsisms.feature.payment.PayDirection;
 import com.hbsisms.feature.payment.Payment;
+import com.hbsisms.feature.payment.PaymentMethod;
 import com.hbsisms.feature.payment.PaymentRepository;
+import com.hbsisms.feature.payment.PaymentService;
 import com.hbsisms.feature.payment.PayTxnStatus;
 import com.hbsisms.feature.sales.dto.OrderAuditTrailItemResponse;
 import com.hbsisms.feature.sales.dto.OrderCustomerResponse;
@@ -35,6 +37,7 @@ public class OrderDetailAssembler {
 
     private final DeliveryRepository deliveryRepository;
     private final PaymentRepository paymentRepository;
+    private final PaymentService paymentService;
     private final OrderEventRepository orderEventRepository;
     private final SalesReturnRepository salesReturnRepository;
     private final AuditLogRepository auditLogRepository;
@@ -42,11 +45,13 @@ public class OrderDetailAssembler {
     public OrderDetailAssembler(
             DeliveryRepository deliveryRepository,
             PaymentRepository paymentRepository,
+            PaymentService paymentService,
             OrderEventRepository orderEventRepository,
             SalesReturnRepository salesReturnRepository,
             AuditLogRepository auditLogRepository) {
         this.deliveryRepository = deliveryRepository;
         this.paymentRepository = paymentRepository;
+        this.paymentService = paymentService;
         this.orderEventRepository = orderEventRepository;
         this.salesReturnRepository = salesReturnRepository;
         this.auditLogRepository = auditLogRepository;
@@ -98,10 +103,11 @@ public class OrderDetailAssembler {
                 .map(OrderEventViewResponse::from)
                 .toList();
 
+        boolean canRefund = canRefundSalesReturn(order);
         List<OrderReturnViewResponse> returns = List.of();
         try {
             returns = salesReturnRepository.findByOrder_IdOrderByCreatedAtDesc(order.getId()).stream()
-                    .map(OrderReturnViewResponse::from)
+                    .map(r -> OrderReturnViewResponse.from(r, canRefund))
                     .toList();
         } catch (Exception ignored) {
             // Khôi chưa ship bảng/repo — detail không 500.
@@ -176,5 +182,24 @@ public class OrderDetailAssembler {
                 order.getApprovedBy() == null ? null : order.getApprovedBy().getFullName(),
                 nextStates,
                 canCancel);
+    }
+
+    /** COD / chưa thu → false; credit_net → true; còn lại netPaid &gt; 0. */
+    private boolean canRefundSalesReturn(SalesOrder order) {
+        if (order == null) {
+            return false;
+        }
+        if (CollectOnDelivery.matches(order)) {
+            return false;
+        }
+        if (order.getPaymentMethod() == PaymentMethod.CREDIT_NET) {
+            return true;
+        }
+        Long orderId = order.getId();
+        if (orderId == null) {
+            return false;
+        }
+        BigDecimal net = paymentService.netPaidForOrder(orderId);
+        return net != null && net.signum() > 0;
     }
 }

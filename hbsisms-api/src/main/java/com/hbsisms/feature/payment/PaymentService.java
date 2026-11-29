@@ -508,6 +508,11 @@ public class PaymentService {
         customerDebtLedgerRepository.save(entry);
     }
 
+    /** Tiền thu net (IN success − REFUND success) của đơn — dùng chặn hoàn phiếu trả COD/chưa thu. */
+    public BigDecimal netPaidForOrder(Long orderId) {
+        return netPaid(orderId);
+    }
+
     private BigDecimal netPaid(Long orderId) {
         BigDecimal in = paymentRepository.sumSuccessfulInByOrderId(orderId);
         BigDecimal refund = paymentRepository.sumSuccessfulRefundByOrderId(orderId);

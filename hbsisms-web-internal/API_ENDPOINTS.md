@@ -245,12 +245,14 @@ Contract FE: `features/requests/api.ts` → `/sales-requests` (path const `API_P
 
 ## returns
 
-| Phương thức | Đường dẫn |
-|---|---|
-| GET | `/returns/returnable-orders` |
-| GET | `/returns` |
-| POST | `/returns` |
-| PATCH | `/returns/:id/status` |
+| Phương thức | Đường dẫn | Ghi chú |
+|---|---|---|
+| GET | `/returns/returnable-orders` | |
+| GET | `/returns` | Item có `canRefund` (COD / chưa thu → false) |
+| POST | `/returns` | |
+| PATCH | `/returns/:id/status` | `refunded` → 409 nếu COD / chưa thu |
+
+Giao hàng: mỗi đơn **một lần**. `PATCH` delivery → `failed` hủy đơn ngay; không tạo chuyến mới sau thất bại.
 
 ## stocktakes
 

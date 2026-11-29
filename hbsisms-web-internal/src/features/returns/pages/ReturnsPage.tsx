@@ -94,7 +94,7 @@ export default function ReturnsPage() {
           setConfirm({ id: existing.id, status: 'received', code: existing.code, receiveBack: true });
           return;
         }
-        toast.success(`Đợt giao #${deliveryId} đã nhận về xong — xem phiếu trên danh sách (Đã nhận hàng / Hoàn tiền).`);
+        toast.success(`Đợt giao #${deliveryId} đã nhận về xong — xem phiếu trên danh sách.`);
       })
       .catch(() => {
         if (!cancelled) {
@@ -221,7 +221,7 @@ export default function ReturnsPage() {
               <Button onClick={() => askReceive(r)}>Nhận hàng</Button>
             </>
           )}
-          {(r.status === 'received' || r.status === 'discarded') && (
+          {(r.status === 'received' || r.status === 'discarded') && r.canRefund && (
             <Button variant="primary" onClick={() => setConfirm({ id: r.id, status: 'refunded', code: r.code })}>Hoàn tiền</Button>
           )}
         </div>

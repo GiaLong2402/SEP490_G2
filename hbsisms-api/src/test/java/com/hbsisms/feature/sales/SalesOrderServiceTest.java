@@ -99,6 +99,8 @@ class SalesOrderServiceTest {
     @Mock
     private OrderDetailAssembler orderDetailAssembler;
     @Mock
+    private OrderCloseService orderCloseService;
+    @Mock
     private NotificationService notificationService;
 
     private SalesOrderService service;
@@ -132,6 +134,7 @@ class SalesOrderServiceTest {
                 appConfigService,
                 new DepositPolicy(appConfigService),
                 orderDetailAssembler,
+                orderCloseService,
                 notificationService,
                 clock);
         lenient()

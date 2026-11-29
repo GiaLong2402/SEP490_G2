@@ -40,12 +40,9 @@ mock('GET', '/deliveries', ({ query }) => {
 mock('POST', '/deliveries', ({ body, userId }) => {
   const order = db.orders.find((o) => o.id === body.orderId);
   if (!order) fail(404, 'Không tìm thấy đơn hàng');
-  const active = db.deliveries.filter((d) => d.orderId === order.id && d.state !== 'failed');
-  if (active.length > 0) fail(409, 'Đơn chỉ được giao một lần — đã có chuyến giao');
-  const receiveBack = db.returns.some(
-    (r) => r.orderId === order.id && r.deliveryId != null && r.status !== 'rejected',
-  );
-  if (receiveBack) fail(409, 'Đơn đã nhận hàng về kho sau giao thất bại — không tạo giao lại');
+  const existing = db.deliveries.filter((d) => d.orderId === order.id);
+  if (existing.some((d) => d.state === 'failed')) fail(409, 'Đơn đã giao thất bại — không tạo chuyến mới');
+  if (existing.length > 0) fail(409, 'Đơn chỉ được giao một lần — đã có chuyến giao');
   const items = body.items.filter((i: any) => i.qtyKhay > 0);
   if (!items.length) fail(400, 'Giao hàng phải có ít nhất một khay');
   // Một lần giao = đủ toàn bộ khay từng dòng.
@@ -91,6 +88,20 @@ mock('PATCH', '/deliveries/:id', ({ params, body, userId }) => {
       syncOrderState(row.orderId, userId);
     } else if (body.state === 'failed') {
       addOrderEvent(row.orderId, 'delivery', `Giao thất bại ${row.legLabel}${body.note ? `: ${body.note}` : ''}`, userId);
+      if (order && order.state !== 'cancelled' && order.state !== 'completed' && order.state !== 'expired') {
+        const hadPaid = order.paymentStatus === 'paid' || order.paymentStatus === 'partial';
+        order.allocationStatus = 'none';
+        order.state = 'cancelled';
+        order.paymentStatus = hadPaid ? 'refund_pending' : 'unpaid';
+        addOrderEvent(
+          order.id,
+          'cancelled',
+          hadPaid
+            ? `Hủy sau giao thất bại ${row.legLabel}${body.note ? `: ${body.note}` : ''} (đã thu tiền — chờ hoàn tiền)`
+            : `Hủy sau giao thất bại ${row.legLabel}${body.note ? `: ${body.note}` : ''}`,
+          userId,
+        );
+      }
     } else if (body.state === 'going') {
       row.startedAt = new Date().toISOString();
       addOrderEvent(row.orderId, 'delivery', `Bắt đầu giao ${row.legLabel} · ${fulfillmentLabels[row.fulfillmentMethod]}`, userId);

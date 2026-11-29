@@ -87,6 +87,8 @@ class SalesOrderStockGuardTest {
     @Mock
     private OrderDetailAssembler orderDetailAssembler;
     @Mock
+    private OrderCloseService orderCloseService;
+    @Mock
     private NotificationService notificationService;
 
     private SalesOrderService service;
@@ -114,6 +116,7 @@ class SalesOrderStockGuardTest {
                 appConfigService,
                 new DepositPolicy(appConfigService),
                 orderDetailAssembler,
+                orderCloseService,
                 notificationService,
                 Clock.fixed(Instant.parse("2026-11-11T00:00:00Z"), ZoneOffset.UTC));
 

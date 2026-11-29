@@ -75,8 +75,13 @@ export default function OrderDetailPage() {
   // Đợt "Trọn đơn" (checkout web) có items rỗng = đã xếp lịch cả đơn.
   const scheduledKhay = order.deliveries.filter((d) => d.state !== 'failed').reduce((s, d) => s + ((d.items ?? []).length === 0 ? orderedKhay : (d.items ?? []).reduce((a, i) => a + i.qtyKhay, 0)), 0);
   // Đã có phiếu nhận hàng về (TH gắn delivery, chưa hủy) → không tạo giao lại.
+  const hasFailedDelivery = order.deliveries.some((d) => d.state === 'failed');
   const hasReceiveBack = (order.returns ?? []).some((r) => r.deliveryId != null && r.status !== 'rejected');
-  const canDeliver = ['to_ship', 'partial'].includes(order.state) && scheduledKhay < orderedKhay && !hasReceiveBack;
+  // Một lần giao: thất bại / đã nhận về → không tạo chuyến mới.
+  const canDeliver = ['to_ship', 'partial'].includes(order.state)
+    && scheduledKhay < orderedKhay
+    && !hasFailedDelivery
+    && !hasReceiveBack;
   const outstanding = order.total - order.paidAmount;
   // Inter 3 dòng 8: thu = orders|debt; chặn khi đang có link PayOS chờ thanh toán.
   const hasPendingPayos =

@@ -2,13 +2,31 @@ import { fail, matches, mock, paginate } from '@/shared/api/mockServer';
 import { db, nextCode, nextId } from '@/shared/mock/db';
 import { addOrderEvent, appendLedger, audit, customerName, locationCode, postDebtEntry, userName, variantLabel } from '@/shared/mock/services';
 
+function isCodOrder(order: (typeof db.orders)[number] | undefined) {
+  if (!order) return false;
+  return order.paymentMethod === 'cod'
+    || (order.paymentMethod === 'cash' && order.fulfillmentMethod === 'shop_delivery');
+}
+
+function canRefundOrder(order: (typeof db.orders)[number] | undefined) {
+  if (!order) return false;
+  if (isCodOrder(order)) return false;
+  if (order.paymentMethod === 'credit_net') return true;
+  const paid = db.payments
+    .filter((p) => p.orderId === order.id && p.status === 'success')
+    .reduce((s, p) => s + (p.direction === 'in' ? p.amount : -p.amount), 0);
+  return paid > 0;
+}
+
 function toItem(r: (typeof db.returns)[number]) {
+  const order = db.orders.find((o) => o.id === r.orderId);
   return {
     ...r,
-    orderCode: db.orders.find((o) => o.id === r.orderId)?.code ?? null,
+    orderCode: order?.code ?? null,
     customerName: customerName(r.customerId) ?? 'Khách lẻ',
     creatorName: userName(r.createdBy),
     items: (r.items ?? []).map((i) => ({ ...i, ...variantLabel(i.variantId) })),
+    canRefund: canRefundOrder(order),
   };
 }
 
@@ -180,6 +198,10 @@ mock('PATCH', '/returns/:id/status', ({ params, body, userId }) => {
   const row = db.returns.find((r) => r.id === Number(params.id));
   if (!row) fail(404, 'Không tìm thấy phiếu trả');
   if (!ALLOWED[row.status]?.includes(body.status)) fail(409, 'Không thể chuyển sang trạng thái này');
+  if (body.status === 'refunded') {
+    const order = db.orders.find((o) => o.id === row.orderId);
+    if (!canRefundOrder(order)) fail(409, 'Đơn COD / chưa thu tiền — không cần hoàn');
+  }
   row.status = body.status;
   if (body.status === 'received') {
     const inspections = Array.isArray(body.inspections) ? body.inspections : null;
@@ -226,20 +248,28 @@ mock('PATCH', '/returns/:id/status', ({ params, body, userId }) => {
             : 'đã hủy';
     addOrderEvent(row.orderId, 'return', `Phiếu trả ${row.code}: ${label}`, userId);
   }
-  // Nhận về / bỏ hàng từ giao thất bại → đóng đơn (giống BE).
-  if ((body.status === 'received' || body.status === 'discarded') && row.deliveryId != null && row.orderId) {
+  // Nhận về / bỏ hàng / hoàn từ giao thất bại — đóng đơn nếu còn mở (idempotent; fail đã hủy sẵn).
+  if (
+    (body.status === 'received' || body.status === 'discarded' || body.status === 'refunded')
+    && row.deliveryId != null
+    && row.orderId
+  ) {
     const order = db.orders.find((o) => o.id === row.orderId);
     if (order && order.state !== 'cancelled' && order.state !== 'completed' && order.state !== 'expired') {
       const hadPaid = order.paymentStatus === 'paid' || order.paymentStatus === 'partial';
       order.allocationStatus = 'none';
       order.state = 'cancelled';
       order.paymentStatus = hadPaid ? 'refund_pending' : 'unpaid';
+      const reason =
+        body.status === 'received' ? 'nhận hàng về'
+          : body.status === 'discarded' ? 'bỏ hàng'
+            : 'hoàn tiền';
       addOrderEvent(
         order.id,
         'cancelled',
         hadPaid
-          ? `Hủy sau ${body.status === 'received' ? 'nhận hàng về' : 'bỏ hàng'} phiếu ${row.code} (đã thu tiền — chờ hoàn tiền)`
-          : `Hủy sau ${body.status === 'received' ? 'nhận hàng về' : 'bỏ hàng'} phiếu ${row.code}`,
+          ? `Hủy sau ${reason} phiếu ${row.code} (đã thu tiền — chờ hoàn tiền)`
+          : `Hủy sau ${reason} phiếu ${row.code}`,
         userId,
       );
     }
