@@ -36,7 +36,9 @@ function CartQtyControl({ item, onChange }) {
   // Số khách đang chọn mà chưa lưu xong; null → hiện số trong giỏ.
   const [draft, setDraft] = useState(null)
   const timer = useRef(null)
+  const pending = useRef(null) // số đang chờ lưu (để lưu ngay nếu khách rời trang)
   const { showToast } = useToast()
+  const navigate = useNavigate()
 
   const soldOut = max === 0
   const qty = max > 0 ? Math.min(draft ?? item.quantity, max) : (draft ?? item.quantity)
@@ -56,11 +58,25 @@ function CartQtyControl({ item, onChange }) {
   }, [overStock, max, item.quantity])
 
   function warnMax() {
-    // Thông báo nằm ngoài Router nên không đặt <Link> vào đây.
-    showToast(
-      `Tối đa ${max.toLocaleString('vi-VN')} khay. Cần nhiều hơn, vào trang sản phẩm và bấm "Đặt số lượng lớn".`,
-      { tone: 'warning' },
-    )
+    // Nút trong thông báo → sang trang sản phẩm, chọn sẵn đúng quy cách, mở sẵn form "Đặt số lượng lớn".
+    // (Thông báo nằm ngoài Router nên chuyển trang bằng navigate, không đặt <Link>.)
+    showToast(`Tối đa ${max.toLocaleString('vi-VN')} khay.`, {
+      tone: 'warning',
+      description: 'Cần nhiều hơn?',
+      duration: 8000,
+      action: {
+        label: 'Đặt số lượng lớn',
+        onClick: () => {
+          if (timer.current !== null) {
+            window.clearTimeout(timer.current)
+            save(pending.current)
+          }
+          navigate(productDetailPath(item.slug), {
+            state: { openBulk: Date.now(), variantId: item.variant.id },
+          })
+        },
+      },
+    })
   }
 
   async function save(next) {
@@ -77,6 +93,7 @@ function CartQtyControl({ item, onChange }) {
       warnMax()
     }
     setDraft(next)
+    pending.current = next
     window.clearTimeout(timer.current)
     timer.current = window.setTimeout(() => save(next), SAVE_DELAY)
   }

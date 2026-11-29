@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'react'
+import { useLocation, useNavigate } from 'react-router-dom'
 import StockBadge from '@/components/storefront/StockBadge/StockBadge'
 import {
   ArrowRightIcon,
@@ -29,6 +30,10 @@ export default function ProductBuyBox({ product, variant, onVariantChange, onAdd
   const [quantity, setQuantity] = useState(1)
   const { items: cartItems } = useCart()
   const { showToast } = useToast()
+  const navigate = useNavigate()
+  const location = useLocation()
+  // Đến từ nút "Đặt số lượng lớn" (thông báo vượt tồn) → mở sẵn form. Đổi key để form mở lại mỗi lần bấm.
+  const openBulk = location.state?.openBulk
 
   const availableTrays = Math.max(0, Number(variant?.stock) || 0)
   const variantInStock = availableTrays > 0
@@ -54,7 +59,20 @@ export default function ProductBuyBox({ product, variant, onVariantChange, onAdd
       : inCart > 0
         ? `Giỏ đã có ${inCart.toLocaleString('vi-VN')} khay, chỉ thêm được tối đa ${max} khay.`
         : `Tối đa ${max} khay.`
-    showToast(`${head} Cần nhiều hơn, bấm "Đặt số lượng lớn".`, { tone: 'warning' })
+    showToast(head, {
+      tone: 'warning',
+      description: 'Cần nhiều hơn?',
+      duration: 8000,
+      action: { label: 'Đặt số lượng lớn', onClick: openBulkOrder },
+    })
+  }
+
+  // Mở form "Đặt số lượng lớn" ngay trên trang (đổi state của đường dẫn → form mở sẵn + cuộn tới).
+  function openBulkOrder() {
+    navigate(`${location.pathname}${location.search}`, {
+      replace: true,
+      state: { openBulk: Date.now(), variantId: variant?.id },
+    })
   }
 
   function changeQuantity(newValue) {
@@ -203,6 +221,8 @@ export default function ProductBuyBox({ product, variant, onVariantChange, onAdd
       </div>
 
       <BulkOrderForm
+        key={openBulk ? `bulk-${openBulk}` : 'bulk'}
+        defaultOpen={Boolean(openBulk)}
         productName={product.name}
         variantLabel={formatTrayLabel(variant.weightGrams)}
         variantId={variant.id}

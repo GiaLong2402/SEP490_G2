@@ -21,7 +21,7 @@
   font-size: 15px;
   font-weight: 600;
   pointer-events: auto;
-  animation: toast-in 0.2s ease, toast-out 0.3s ease 4.7s forwards;
+  animation: toast-in 0.2s ease, toast-out 0.3s ease var(--toast-out-delay, 4.7s) forwards;
 }
 
 .toast__icon {
@@ -44,10 +44,14 @@
   background: var(--color-action);
 }
 
-/* Có nút bấm: đứng yên tới khi khách bấm nút / ✕ (không tự mờ đi) */
-.toast--sticky {
+/* Có nút bấm: tiêu đề + nút xếp dọc, có ✕ */
+.toast--action {
   align-items: flex-start;
   padding: 14px 12px 14px 14px;
+}
+
+/* Đứng yên tới khi khách bấm nút / ✕ (không tự mờ đi) */
+.toast--sticky {
   animation: toast-in 0.2s ease;
 }
 

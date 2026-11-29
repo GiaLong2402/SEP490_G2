@@ -1,5 +1,5 @@
 ﻿import { useEffect, useState } from 'react'
-import { Link, useNavigate, useParams } from 'react-router-dom'
+import { Link, useLocation, useNavigate, useParams } from 'react-router-dom'
 import Breadcrumbs from '@/components/storefront/Breadcrumbs/Breadcrumbs'
 import ProductCard from '@/components/storefront/ProductCard/ProductCard'
 import { ROUTES } from '@/constants/routes'
@@ -97,7 +97,14 @@ function ProductDetailContent({ product, related }) {
   const { addToCart } = useCart()
   const { showToast } = useToast()
 
-  const [variantId, setVariantId] = useState(product.defaultVariantId)
+  const location = useLocation()
+  // Đến từ giỏ hàng (nút "Đặt số lượng lớn") → chọn sẵn đúng quy cách khay đang có trong giỏ.
+  const [variantId, setVariantId] = useState(() => {
+    const wanted = location.state?.variantId
+    return wanted && product.variants.some((v) => String(v.id) === String(wanted))
+      ? String(wanted)
+      : product.defaultVariantId
+  })
   const variant = product.variants.find((v) => v.id === variantId) || getDefaultVariant(product)
 
   async function handleAddToCart(quantity) {
