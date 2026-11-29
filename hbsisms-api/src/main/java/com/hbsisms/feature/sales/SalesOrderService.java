@@ -45,6 +45,7 @@ import com.hbsisms.feature.sales.dto.ShipAddressInput;
 import com.hbsisms.feature.system.AppConfigService;
 import com.hbsisms.feature.system.AuditLogService;
 import com.hbsisms.feature.system.BusinessCodeService;
+import com.hbsisms.feature.system.NotificationService;
 import com.hbsisms.feature.user.AppUser;
 import com.hbsisms.feature.user.UserRepository;
 import java.math.BigDecimal;
@@ -109,6 +110,7 @@ public class SalesOrderService {
     private final AppConfigService appConfigService;
     private final DepositPolicy depositPolicy;
     private final OrderDetailAssembler orderDetailAssembler;
+    private final NotificationService notificationService;
     private final Clock clock;
 
     public SalesOrderService(
@@ -132,6 +134,7 @@ public class SalesOrderService {
             AppConfigService appConfigService,
             DepositPolicy depositPolicy,
             OrderDetailAssembler orderDetailAssembler,
+            NotificationService notificationService,
             Clock clock) {
         this.salesOrderRepository = salesOrderRepository;
         this.orderEventRepository = orderEventRepository;
@@ -153,6 +156,7 @@ public class SalesOrderService {
         this.appConfigService = appConfigService;
         this.depositPolicy = depositPolicy;
         this.orderDetailAssembler = orderDetailAssembler;
+        this.notificationService = notificationService;
         this.clock = clock;
     }
 
@@ -348,6 +352,7 @@ public class SalesOrderService {
         // Giảm giá / giá tay vượt ngưỡng → chờ Chủ duyệt, chưa hold / chưa PayOS.
         if (!allowOutstandingShortage && requiresPriceApproval(priced, discountTotal)) {
             createPriceOverrideApproval(order, placedBy, priced, discountTotal);
+            notifyCustomerOrderCreatedByStaff(order, placedBy);
             Map<String, Object> auditDetail = new HashMap<>();
             auditDetail.put("total", order.getTotal());
             auditDetail.put("awaitingPriceApproval", true);
@@ -356,6 +361,7 @@ public class SalesOrderService {
         }
 
         confirmOrder(order, placedBy, allowOutstandingShortage);
+        notifyCustomerOrderCreatedByStaff(order, placedBy);
 
         Map<String, Object> auditDetail = new HashMap<>();
         auditDetail.put("total", order.getTotal());
@@ -1085,6 +1091,7 @@ public class SalesOrderService {
         } else {
             confirmOrder(order, placedBy, false);
         }
+        notifyCustomerOrderCreatedByStaff(order, placedBy);
 
         Map<String, Object> auditDetail = new HashMap<>();
         auditDetail.put("total", order.getTotal());
@@ -1096,6 +1103,36 @@ public class SalesOrderService {
         auditLogService.record(actorId, "create", "sales_order", order.getId(), auditDetail);
 
         return getDetail(order.getId());
+    }
+
+    /**
+     * Portal khách: chuông khi nhân viên tạo đơn hộ (khách đã có tài khoản, không tự đặt trên hệ thống).
+     * Bỏ qua nếu không có tài khoản portal, tài khoản khóa, hoặc chính khách tự đặt.
+     */
+    private void notifyCustomerOrderCreatedByStaff(SalesOrder order, AppUser placedBy) {
+        Customer customer = order.getCustomer();
+        if (customer == null || customer.getId() == null) {
+            return;
+        }
+        Customer withAccount = customerRepository.findWithAccountById(customer.getId()).orElse(customer);
+        AppUser account = withAccount.getAccountUser();
+        if (account == null || !account.isActive()) {
+            return;
+        }
+        if (placedBy != null
+                && account.getId() != null
+                && account.getId().equals(placedBy.getId())) {
+            return;
+        }
+        String code = order.getCode() == null ? "" : order.getCode();
+        String total = order.getTotal() == null ? "" : order.getTotal().stripTrailingZeros().toPlainString();
+        String body = "Nhân viên đã tạo đơn #"
+                + code
+                + " giúp bạn"
+                + (total.isBlank() ? "" : " · tổng " + total + "đ")
+                + ".";
+        String link = code.isBlank() ? "/don-hang" : "/don-hang/" + code;
+        notificationService.notifyUser(account, "order-confirmed", "Đơn hàng mới được tạo giúp bạn", body, link);
     }
 
     /** Hủy đơn: RELEASE hold nếu còn. */

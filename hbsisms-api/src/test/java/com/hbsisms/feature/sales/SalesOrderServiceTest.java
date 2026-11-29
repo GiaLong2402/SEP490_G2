@@ -38,6 +38,7 @@ import com.hbsisms.feature.sales.dto.OrderListItemResponse;
 import com.hbsisms.feature.system.AppConfigService;
 import com.hbsisms.feature.system.AuditLogService;
 import com.hbsisms.feature.system.BusinessCodeService;
+import com.hbsisms.feature.system.NotificationService;
 import com.hbsisms.feature.user.AppUser;
 import com.hbsisms.feature.user.UserRepository;
 import java.math.BigDecimal;
@@ -97,6 +98,8 @@ class SalesOrderServiceTest {
     private AppConfigService appConfigService;
     @Mock
     private OrderDetailAssembler orderDetailAssembler;
+    @Mock
+    private NotificationService notificationService;
 
     private SalesOrderService service;
     private final Clock clock = Clock.fixed(Instant.parse("2026-11-09T10:00:00Z"), ZoneOffset.UTC);
@@ -129,6 +132,7 @@ class SalesOrderServiceTest {
                 appConfigService,
                 new DepositPolicy(appConfigService),
                 orderDetailAssembler,
+                notificationService,
                 clock);
         lenient()
                 .when(orderDetailAssembler.assemble(any(SalesOrder.class)))
@@ -208,6 +212,117 @@ class SalesOrderServiceTest {
         verify(orderAllocationService).holdForOrder(any(SalesOrder.class), eq(9L), eq(false));
         verify(auditLogService).record(eq(9L), eq("create"), eq("sales_order"), anyLong(), any());
         verify(approvalTaskRepository, never()).save(any());
+        verify(notificationService, never()).notifyUser(any(), any(), any(), any(), any());
+    }
+
+    @Test
+    void create_notifiesPortalCustomerWhenStaffCreatesOnBehalf() {
+        AppUser portalUser = new AppUser();
+        setId(portalUser, 40L);
+        portalUser.setActive(true);
+        retailCustomer.setAccountUser(portalUser);
+
+        when(customerRepository.findById(1L)).thenReturn(Optional.of(retailCustomer));
+        when(customerRepository.findWithAccountById(1L)).thenReturn(Optional.of(retailCustomer));
+        when(userRepository.findById(9L)).thenReturn(Optional.of(actor));
+        when(pricingService.resolve(any(PricingRequest.class))).thenReturn(priced(false));
+        when(productVariantRepository.findById(10L)).thenReturn(Optional.of(variant));
+        when(salesOrderRepository.save(any(SalesOrder.class))).thenAnswer(inv -> {
+            SalesOrder o = inv.getArgument(0);
+            if (o.getId() == null) {
+                setId(o, ids.incrementAndGet());
+            }
+            return o;
+        });
+        when(orderAllocationService.holdForOrder(any(), eq(9L), eq(false))).thenAnswer(inv -> {
+            SalesOrder o = inv.getArgument(0);
+            o.setAllocationStatus(AllocationStatus.FULL);
+            return 1;
+        });
+        when(salesOrderRepository.findWithDetailsById(anyLong())).thenAnswer(inv -> {
+            SalesOrder o = new SalesOrder();
+            setId(o, inv.getArgument(0));
+            o.setCode("SO-2026-0001");
+            o.setCustomer(retailCustomer);
+            o.setOrderType(OrderType.RETAIL);
+            o.setChannel(SaleChannel.PHONE);
+            o.setPaymentMethod(PaymentMethod.CASH);
+            o.setPaymentStatus(PaymentStatus.UNPAID);
+            o.setAllocationStatus(AllocationStatus.FULL);
+            o.setFulfillmentMethod(FulfillmentMethod.PICKUP);
+            o.setState(OrderState.CONFIRMED);
+            o.setSubtotal(new BigDecimal("100000.00"));
+            o.setDiscountTotal(BigDecimal.ZERO.setScale(2));
+            o.setShippingFee(BigDecimal.ZERO.setScale(2));
+            o.setTotal(new BigDecimal("100000.00"));
+            o.setOverLimit(false);
+            o.setOverLimitAmount(BigDecimal.ZERO.setScale(2));
+            o.setPlacedAt(Instant.now(clock));
+            o.setPlacedBy(actor);
+            return Optional.of(o);
+        });
+
+        service.create(input(1L, PaymentMethod.CASH), 9L);
+
+        verify(notificationService).notifyUser(
+                eq(portalUser),
+                eq("order-confirmed"),
+                eq("Đơn hàng mới được tạo giúp bạn"),
+                org.mockito.ArgumentMatchers.contains("SO-2026-0001"),
+                eq("/don-hang/SO-2026-0001"));
+    }
+
+    @Test
+    void create_skipsNotifyWhenCustomerPlacesThemselves() {
+        AppUser portalUser = new AppUser();
+        setId(portalUser, 9L);
+        portalUser.setActive(true);
+        portalUser.setFullName("Khach Portal");
+        retailCustomer.setAccountUser(portalUser);
+
+        when(customerRepository.findById(1L)).thenReturn(Optional.of(retailCustomer));
+        when(customerRepository.findWithAccountById(1L)).thenReturn(Optional.of(retailCustomer));
+        when(userRepository.findById(9L)).thenReturn(Optional.of(portalUser));
+        when(pricingService.resolve(any(PricingRequest.class))).thenReturn(priced(false));
+        when(productVariantRepository.findById(10L)).thenReturn(Optional.of(variant));
+        when(salesOrderRepository.save(any(SalesOrder.class))).thenAnswer(inv -> {
+            SalesOrder o = inv.getArgument(0);
+            if (o.getId() == null) {
+                setId(o, ids.incrementAndGet());
+            }
+            return o;
+        });
+        when(orderAllocationService.holdForOrder(any(), eq(9L), eq(false))).thenAnswer(inv -> {
+            SalesOrder o = inv.getArgument(0);
+            o.setAllocationStatus(AllocationStatus.FULL);
+            return 1;
+        });
+        when(salesOrderRepository.findWithDetailsById(anyLong())).thenAnswer(inv -> {
+            SalesOrder o = new SalesOrder();
+            setId(o, inv.getArgument(0));
+            o.setCode("SO-2026-0001");
+            o.setCustomer(retailCustomer);
+            o.setOrderType(OrderType.RETAIL);
+            o.setChannel(SaleChannel.PHONE);
+            o.setPaymentMethod(PaymentMethod.CASH);
+            o.setPaymentStatus(PaymentStatus.UNPAID);
+            o.setAllocationStatus(AllocationStatus.FULL);
+            o.setFulfillmentMethod(FulfillmentMethod.PICKUP);
+            o.setState(OrderState.CONFIRMED);
+            o.setSubtotal(new BigDecimal("100000.00"));
+            o.setDiscountTotal(BigDecimal.ZERO.setScale(2));
+            o.setShippingFee(BigDecimal.ZERO.setScale(2));
+            o.setTotal(new BigDecimal("100000.00"));
+            o.setOverLimit(false);
+            o.setOverLimitAmount(BigDecimal.ZERO.setScale(2));
+            o.setPlacedAt(Instant.now(clock));
+            o.setPlacedBy(portalUser);
+            return Optional.of(o);
+        });
+
+        service.create(input(1L, PaymentMethod.CASH), 9L);
+
+        verify(notificationService, never()).notifyUser(any(), any(), any(), any(), any());
     }
 
     @Test

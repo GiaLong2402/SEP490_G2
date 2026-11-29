@@ -30,6 +30,7 @@ import com.hbsisms.feature.sales.dto.OrderInputRequest;
 import com.hbsisms.feature.system.AppConfigService;
 import com.hbsisms.feature.system.AuditLogService;
 import com.hbsisms.feature.system.BusinessCodeService;
+import com.hbsisms.feature.system.NotificationService;
 import com.hbsisms.feature.user.UserRepository;
 import java.math.BigDecimal;
 import java.time.Clock;
@@ -85,6 +86,8 @@ class SalesOrderStockGuardTest {
     private AppConfigService appConfigService;
     @Mock
     private OrderDetailAssembler orderDetailAssembler;
+    @Mock
+    private NotificationService notificationService;
 
     private SalesOrderService service;
 
@@ -111,6 +114,7 @@ class SalesOrderStockGuardTest {
                 appConfigService,
                 new DepositPolicy(appConfigService),
                 orderDetailAssembler,
+                notificationService,
                 Clock.fixed(Instant.parse("2026-11-11T00:00:00Z"), ZoneOffset.UTC));
 
         lenient().when(businessCodeService.nextSalesOrderCode()).thenReturn("SO-2026-0001");

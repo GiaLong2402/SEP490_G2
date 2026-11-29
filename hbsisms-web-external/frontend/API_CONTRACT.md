@@ -67,7 +67,7 @@ File FE: `src/api/profile.js`. Dùng ở trang Tài khoản.
 - `GET /auth/me` và mọi `CurrentUserResponse` trả thêm field `phone`.
 - Toggle thông báo email trên UI **không** persist (chưa có API).
 
-## 1a-bis. Thông báo (chuông) — báo giá gửi khách
+## 1a-bis. Thông báo (chuông) — báo giá / đơn tạo hộ
 
 File FE: `src/api/notifications.js` · `NotificationBell`.
 
@@ -80,6 +80,8 @@ File FE: `src/api/notifications.js` · `NotificationBell`.
 `NotificationResponse`: `{ id, userId, type, title, body, link, isRead, createdAt }`.
 
 Khi nhân viên **Gửi báo giá cho khách** (`PATCH /quotes/{id}/status` → `sent`), backend ghi thông báo `type=quote-sent` cho `customer.accountUser` (khách có tài khoản portal). `link` = `/yeu-cau/{requestCode}` nếu gắn yêu cầu, không thì `/don-hang`. Khách không có tài khoản portal → không ghi thông báo.
+
+Khi nhân viên **Tạo đơn hộ** (`POST /orders` hoặc chuyển báo giá → đơn) cho khách đã có tài khoản portal, backend ghi thông báo `type=order-confirmed`. `link` = `/don-hang/{orderCode}`. Khách vãng lai / không có tài khoản / chính khách tự đặt → không ghi thông báo.
 
 ## 1. Địa chỉ — task "Hồ sơ & địa chỉ của tôi" (Duy)
 
