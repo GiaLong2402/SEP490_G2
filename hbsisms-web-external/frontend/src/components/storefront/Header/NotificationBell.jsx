@@ -3,6 +3,7 @@ import { Link, useNavigate } from 'react-router-dom'
 import { BellIcon } from '@/components/icons/Icons'
 import { ROUTES } from '@/constants/routes'
 import { notificationsApi } from '@/api/notifications'
+import { useRealtimeSubscription } from '@/hooks/useCustomerRealtime'
 import { formatDateTime } from '@/utils/date'
 import iconOrderConfirmed from '@/assets/notifications/order-confirmed.png'
 import iconOrderShipping from '@/assets/notifications/order-shipping.png'
@@ -59,9 +60,11 @@ export default function NotificationBell({ isLoggedIn }) {
   useEffect(() => {
     load()
     if (!isLoggedIn) return undefined
-    const timer = window.setInterval(load, 60_000)
+    const timer = window.setInterval(load, 30_000)
     return () => window.clearInterval(timer)
   }, [isLoggedIn, load])
+
+  useRealtimeSubscription('NOTIFICATION', load)
 
   useEffect(() => {
     if (!isOpen) return undefined

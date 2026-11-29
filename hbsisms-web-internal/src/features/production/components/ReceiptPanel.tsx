@@ -3,18 +3,26 @@ import { PackageCheck } from 'lucide-react';
 import { useQuery } from '@tanstack/react-query';
 import { FinishedReceiptFields, receiptsApi, useFinishedReceiptForm, useUnitLabel } from '@/features/receipts';
 import { money, num } from '@/shared/lib/format';
-import { Button, Chip, ErrorState, InfoTip, PageLoading } from '@/shared/ui';
+import { Button, Chip, ErrorState, PageLoading } from '@/shared/ui';
 import { useMaterialIssue } from '../hooks';
+import { actualPhysicalQty, packLabelOf, plannedPhysicalQty } from '../qtyDisplay';
 import type { ProductionOrder } from '../types';
 import { ActionBar, HistoryCard, OverviewCard, Section, StepLayout, orderHistory, type HistoryEvent } from './OrderShell';
 
 /** Mốc "Báo làm xong" trong lịch sử: tiêu đề ngắn, mỗi việc kèm theo một dòng. */
 export function reportedEvent(o: ProductionOrder, unitLabel: (u: string) => string = (u) => u): HistoryEvent {
   const details: string[] = [];
-  if (o.defectQty) details.push(`Hỏng ${num(o.defectQty)} khay${o.defectReason ? ` (${o.defectReason.toLowerCase()})` : ''}`);
+  const plan = plannedPhysicalQty(o);
+  const actual = actualPhysicalQty(o, o.actualQty);
+  const defect = actualPhysicalQty(o, o.defectQty);
+  if (defect) details.push(`Hỏng ${num(defect)} khay${o.defectReason ? ` (${o.defectReason.toLowerCase()})` : ''}`);
   for (const l of o.leftovers ?? []) details.push(`Trả ${num(l.qty)} ${unitLabel(l.unit)} ${l.rawMaterialName.toLowerCase()} → lô ${l.lotCode}`);
   if (o.finishedReceiptCode) details.push(`Tạo phiếu nhập ${o.finishedReceiptCode}`);
-  return { what: `Báo làm xong ${num(o.actualQty)}/${num(o.plannedQty)} khay`, details, at: o.finishedDate ?? null };
+  return {
+    what: `Báo làm xong ${num(actual)}/${num(plan)} khay${o.packLocked ? ` · ${packLabelOf(o)}` : ''}`,
+    details,
+    at: o.finishedDate ?? null,
+  };
 }
 
 /** Ô giá trị nhiều dòng trong Tổng quan: dòng chính + dòng phụ nhỏ. */
@@ -27,12 +35,13 @@ export function Stacked({ main, sub, subTone }: { main: ReactNode; sub?: ReactNo
   );
 }
 
-/** Tổng chi phí thật của lệnh: NVL đã xuất (backend trừ phần dư trả lại) + chi phí sản xuất. */
+/** Tổng chi phí thật của lệnh: NVL đã xuất (backend trừ phần dư trả lại). */
 export const actualTotalCost = (o: ProductionOrder) =>
-  o.actualMaterialCost === null && o.actualProductionCost === null ? null : (o.actualMaterialCost ?? 0) + (o.actualProductionCost ?? 0);
+  o.actualMaterialCost === null ? null : o.actualMaterialCost;
 export const leftoverTotal = (o: ProductionOrder) => (o.leftovers ?? []).reduce((s, l) => s + l.amount, 0);
+/** Giá vốn tạm / khay kế hoạch — chỉ NVL (không dùng chi phí SX dự tính). */
 export const estimatedUnitCost = (o: ProductionOrder) =>
-  o.plannedQty > 0 ? Math.round(((o.estimatedMaterialCost ?? 0) + (o.estimatedProductionCost ?? 0)) / o.plannedQty) : null;
+  o.plannedQty > 0 ? Math.round((o.estimatedMaterialCost ?? 0) / o.plannedQty) : null;
 
 function FormulaBox({ label, value, sub, highlight }: { label: string; value: ReactNode; sub?: ReactNode; highlight?: boolean }) {
   return (
@@ -71,8 +80,18 @@ export function ReceiptPanel({ order }: { order: ProductionOrder }) {
         items={[
           ['Trạng thái', 'Chờ nhập kho'],
           ['Thành phẩm', order.productName],
-          ['Kế hoạch / đạt', `${num(order.plannedQty)} / ${num(order.actualQty)} khay`],
-          ['Hỏng', order.defectQty ? <Stacked main={`${num(order.defectQty)} khay`} sub={order.defectReason} /> : '0'],
+          [
+            'Kế hoạch / đạt',
+            `${num(plannedPhysicalQty(order))} / ${num(actualPhysicalQty(order, order.actualQty))} khay${
+              order.packLocked ? ` · ${packLabelOf(order)}` : ''
+            }`,
+          ],
+          [
+            'Hỏng',
+            order.defectQty
+              ? <Stacked main={`${num(actualPhysicalQty(order, order.defectQty))} khay`} sub={order.defectReason} />
+              : '0',
+          ],
           ['Phiếu nhập', <Stacked main={<span className="font-mono">{order.finishedReceiptCode ?? '—'}</span>} sub={receipt.data?.status === 'completed' ? 'Đã nhập' : 'Chờ nhập'} />],
           ...(order.leftovers?.length
             ? [[
@@ -109,36 +128,34 @@ export function ReceiptPanel({ order }: { order: ProductionOrder }) {
             <Chip tone={pending ? 'amber' : 'green'}>{pending ? 'Chờ nhập' : 'Đã nhập'}</Chip>
           </span>
         }
-        subtitle={<>Tự tạo khi báo làm xong · nguồn: lệnh {order.code} · hiện ở màn Nhập kho với nút <b>Nhập kho</b></>}
+        subtitle={`Lệnh ${order.code}`}
       >
         <FinishedReceiptFields form={form} productLabel={productLabel} />
       </Section>
 
-      <Section
-        title="Giá vốn của lô này"
-        subtitle={
-          <span className="inline-flex items-center gap-1">
-            Tính tự động khi bấm Nhập kho
-            <InfoTip label="Ghi chú giá vốn">Lưu vào đơn giá của dòng phiếu nhập. Mỗi phiếu sinh từ lệnh là một lô, nên mỗi lô có giá vốn riêng.</InfoTip>
-          </span>
-        }
-      >
+      <Section title="Giá vốn của lô này">
         <div className="flex flex-wrap items-center gap-3">
-          <FormulaBox label="Tiền nguyên liệu thật" value={money(order.actualMaterialCost)} sub={leftover > 0 ? <span className="text-green-fg">{money((order.actualMaterialCost ?? 0) + leftover)} xuất − {money(leftover)} dư trả lại</span> : undefined} />
-          <Op>+</Op>
-          <FormulaBox label="Chi phí sản xuất" value={money(order.actualProductionCost)} />
+          <FormulaBox
+            label="Tiền nguyên liệu"
+            value={money(order.actualMaterialCost)}
+            sub={leftover > 0 ? <span className="text-green-fg">−{money(leftover)} dư trả lại</span> : undefined}
+          />
           <Op>÷</Op>
           <FormulaBox
             label="Quy đổi khay 1 kg"
             value={form.qtyValid ? num(form.packWeightKg) : '—'}
-            sub={form.qtyValid ? `${num(form.n)} khay vật lý xếp kho` : undefined}
+            sub={form.qtyValid && form.n !== form.packWeightKg ? `${num(form.n)} khay vật lý` : undefined}
           />
           <Op>=</Op>
           <FormulaBox
             highlight
             label="Giá vốn / khay 1 kg"
             value={money(unit)}
-            sub={est ? `Dự tính ${money(est)}${diffPct !== null ? ` (${diffPct >= 0 ? '+' : ''}${diffPct.toFixed(1).replace('.', ',')}%${order.defectQty ? `: hỏng ${num(order.defectQty)} khay` : ''}${leftover ? ', đã trừ nguyên liệu dư' : ''})` : ''}` : undefined}
+            sub={
+              est && diffPct !== null
+                ? `${diffPct >= 0 ? '+' : ''}${diffPct.toFixed(1).replace('.', ',')}% so với tạm`
+                : undefined
+            }
           />
         </div>
       </Section>
@@ -148,8 +165,8 @@ export function ReceiptPanel({ order }: { order: ProductionOrder }) {
           actions={<Button variant="primary" icon={<PackageCheck size={15} />} loading={form.mutation.isPending} onClick={form.submit}>Nhập kho</Button>}
         >
           <span className="text-body">
-            Nhập xong: cộng {form.qtyValid ? num(form.n) : '…'} khay vật lý vào <b className="text-ink">{form.locationText ?? 'vị trí đã chọn'}</b>
-            {unit !== null && <>, giá vốn quy đổi {money(unit)}/khay 1 kg</>} · lệnh tự chuyển "Hoàn thành"
+            Vào <b className="text-ink">{form.locationText ?? 'vị trí đã chọn'}</b>
+            {unit !== null && <> · {money(unit)}/khay 1 kg</>} · lệnh → Hoàn thành
           </span>
         </ActionBar>
       )}

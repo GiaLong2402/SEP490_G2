@@ -298,6 +298,17 @@ export default function AddressFormDialog({ open, onClose, address, forceDefault
           <div className="addr-map-actions">
             {applyingMap && <span className="addr-map-distance">Đang đọc địa chỉ từ bản đồ…</span>}
             {locating && <span className="addr-map-distance">Đang định vị trên bản đồ…</span>}
+            {!locating && !applyingMap && form.distanceKm != null && (
+              <span className="addr-map-distance is-ready">
+                ~{Number(form.distanceKm).toLocaleString('vi-VN')} km tới cửa hàng
+                {form.distanceKm <= 8 ? ' · trong bán kính' : ' · ngoài bán kính'}
+              </span>
+            )}
+            {!locating && !applyingMap && form.distanceKm == null && (
+              <span className="addr-map-distance">
+                Chưa gắn khoảng cách — nhập đủ địa chỉ hoặc kéo ghim trên bản đồ
+              </span>
+            )}
           </div>
           <GoongMapPicker
             open={open}

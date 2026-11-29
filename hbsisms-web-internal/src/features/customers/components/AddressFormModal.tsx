@@ -245,11 +245,17 @@ export function AddressFormModal({
           <div className="flex flex-wrap items-center gap-2">
             {locating && <span className="text-small text-ink-muted">Đang định vị trên bản đồ…</span>}
             {applyingMap && <span className="text-small text-ink-muted">Đang đọc địa chỉ từ bản đồ…</span>}
-            {form.distanceKm != null && (
-              <span className="text-small text-ink-muted">
+            {form.distanceKm != null ? (
+              <span className="text-small font-medium text-ink">
                 ~{form.distanceKm} km
                 {form.distanceKm <= 8 ? ' · trong bán kính' : ' · ngoài bán kính'}
               </span>
+            ) : (
+              !locating && !applyingMap && (
+                <span className="text-small text-ink-muted">
+                  Chưa gắn khoảng cách — nhập đủ địa chỉ hoặc kéo ghim trên bản đồ
+                </span>
+              )
             )}
           </div>
           {locateError && <p className="text-small text-red-600">{locateError}</p>}

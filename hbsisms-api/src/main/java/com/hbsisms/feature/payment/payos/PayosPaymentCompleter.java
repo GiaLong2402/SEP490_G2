@@ -6,6 +6,7 @@ import com.hbsisms.feature.payment.Payment;
 import com.hbsisms.feature.payment.PaymentPurpose;
 import com.hbsisms.feature.payment.PaymentRepository;
 import com.hbsisms.feature.payment.PaymentStatus;
+import com.hbsisms.feature.realtime.RealtimeEventService;
 import com.hbsisms.feature.sales.OrderEvent;
 import com.hbsisms.feature.sales.OrderEventRepository;
 import com.hbsisms.feature.sales.PreorderFulfillmentService;
@@ -16,6 +17,7 @@ import java.math.RoundingMode;
 import java.time.Clock;
 import java.time.Instant;
 import java.util.Map;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Service;
 
 /**
@@ -31,6 +33,12 @@ public class PayosPaymentCompleter {
     private final OrderEventRepository orderEventRepository;
     private final PreorderFulfillmentService preorderFulfillmentService;
     private final Clock clock;
+    private RealtimeEventService realtimeEvents;
+
+    @Autowired
+    void setRealtimeEventService(RealtimeEventService realtimeEvents) {
+        this.realtimeEvents = realtimeEvents;
+    }
 
     public PayosPaymentCompleter(
             PaymentRepository paymentRepository,
@@ -96,6 +104,10 @@ public class PayosPaymentCompleter {
             } else {
                 order.setPaymentStatus(PaymentStatus.PARTIAL);
                 salesOrderRepository.save(order);
+            }
+            if (realtimeEvents != null) {
+                realtimeEvents.paymentUpdated(payment.getId(), order);
+                realtimeEvents.orderUpdated(order);
             }
         }
     }

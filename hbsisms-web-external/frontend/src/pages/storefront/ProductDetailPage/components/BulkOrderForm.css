@@ -167,3 +167,29 @@
     grid-template-columns: 1fr;
   }
 }
+
+.bulk-order__field select {
+  width: 100%;
+  min-height: 46px;
+  padding: 10px 14px;
+  border: 1px solid #d6e4ec;
+  border-radius: 6px;
+  background: var(--color-white);
+  color: var(--color-text);
+  font-weight: 400;
+}
+
+.bulk-order__muted {
+  display: block;
+  min-height: 46px;
+  padding: 12px 0;
+  color: var(--color-text);
+  font-size: 14px;
+  font-weight: 400;
+}
+
+.bulk-order__muted a {
+  color: var(--color-accent);
+  font-weight: 600;
+  text-decoration: underline;
+}

@@ -9,6 +9,7 @@ import { useAction } from '@/shared/api/useAction';
 import { date, money, num } from '@/shared/lib/format';
 import { Button, InfoTip, LinkButton } from '@/shared/ui';
 import { useMaterialIssue } from '../hooks';
+import { actualPhysicalQty, packLabelOf, plannedPhysicalQty } from '../qtyDisplay';
 import type { ProductionOrder } from '../types';
 import { ActionBar, HistoryCard, Section, StepLayout, orderHistory } from './OrderShell';
 import { actualTotalCost, estimatedUnitCost, leftoverTotal, reportedEvent } from './ReceiptPanel';
@@ -58,7 +59,8 @@ function CostLine({ k, v, note }: { k: string; v: string; note?: string }) {
 /** Bước 05: lệnh tự Hoàn thành khi nhập kho xong — tổng kết kế hoạch / thực tế và giá vốn. */
 export function SummaryPanel({ order }: { order: ProductionOrder }) {
   const { user } = useAuth();
-  const canApplyPrice = isOwnerOrAdmin(user?.roleCode);
+  /** Gợi ý / áp giá bán: chỉ Chủ & Admin — kho xem tổng kết lệnh, không xem chiến lược giá. */
+  const canManageSellPrice = isOwnerOrAdmin(user?.roleCode);
   const queryClient = useQueryClient();
   const [showPriceDetail, setShowPriceDetail] = useState(false);
   const issue = useMaterialIssue(order.materialIssueId);
@@ -67,7 +69,7 @@ export function SummaryPanel({ order }: { order: ProductionOrder }) {
   const wacSuggest = useQuery({
     queryKey: ['sell-price-suggestion', order.finishedVariantId, 'WAC'],
     queryFn: () => productsApi.sellPriceSuggestion(order.finishedVariantId!, 'WAC'),
-    enabled: order.finishedVariantId != null,
+    enabled: canManageSellPrice && order.finishedVariantId != null,
     retry: false,
   });
   const applyWacPrice = useAction(
@@ -84,7 +86,14 @@ export function SummaryPanel({ order }: { order: ProductionOrder }) {
       },
     },
   );
-  const received = order.receivedQty ?? order.actualQty ?? 0;
+  // receivedQty từ phiếu nhập = khay vật lý; actualQty API có thể là quy đổi 1 kg.
+  const planQty = plannedPhysicalQty(order);
+  const received =
+    order.receivedQty
+    ?? actualPhysicalQty(order, order.actualQty)
+    ?? 0;
+  const defectDisp = actualPhysicalQty(order, order.defectQty) ?? 0;
+  const packHint = order.packLocked ? ` · ${packLabelOf(order)}` : '';
   const est = estimatedUnitCost(order);
   const total = actualTotalCost(order);
   const unit = order.unitCost ?? (total !== null && received > 0 ? Math.round(total / received) : null);
@@ -97,7 +106,7 @@ export function SummaryPanel({ order }: { order: ProductionOrder }) {
     suggestedSellPrice != null ? Math.round(suggestedSellPrice / 2 / 1000) * 1000 : null;
   const unitDiff = unit !== null && est !== null ? unit - est : null;
   const leftover = leftoverTotal(order);
-  const pct = order.plannedQty > 0 ? Math.round((received / order.plannedQty) * 100) : 0;
+  const pct = planQty > 0 ? Math.round((received / planQty) * 100) : 0;
   const tone = (v: number, upIsBad = true) => (v === 0 ? 'text-ink-muted' : (v > 0) === upIsBad ? 'text-amber-fg' : 'text-green-fg');
   const putAway = order.finishedPutAway ?? null;
   /** Ưu tiên API; dự phòng: dòng hàng của phiếu thành phẩm có dạng "SKU · mã lô". */
@@ -106,7 +115,6 @@ export function SummaryPanel({ order }: { order: ProductionOrder }) {
   const locationMain = putAway?.locationCode ? [putAway.locationCode, putAway.locationZone].filter(Boolean).join(' · ') : '—';
   const leftoverNames = (order.leftovers ?? []).map((l) => l.rawMaterialName.toLowerCase()).join(', ');
   const materialDiff = (order.actualMaterialCost ?? 0) - (order.estimatedMaterialCost ?? 0);
-  const productionDiff = (order.actualProductionCost ?? 0) - (order.estimatedProductionCost ?? 0);
   /** Dòng VT đóng gói = trên phiếu xuất nhưng không nằm snapshot NVL kg của lệnh. */
   const weightMaterialIds = new Set((order.materials ?? []).map((m) => Number(m.rawMaterialId)));
   const packagingIssued = (() => {
@@ -130,7 +138,7 @@ export function SummaryPanel({ order }: { order: ProductionOrder }) {
 
   /** `note` = lý do chênh lệch, hiện dòng nhỏ dưới con số (không nối chung một dòng). */
   const rows: { k: string; plan: string; real: string; diff: string; cls: string; note?: string }[] = [
-    { k: 'Số khay', plan: num(order.plannedQty), real: num(received), diff: signed(received - order.plannedQty, num), cls: tone(received - order.plannedQty, false), note: order.defectQty ? `Hỏng ${num(order.defectQty)} khay` : undefined },
+    { k: `Số khay${packHint}`, plan: num(planQty), real: num(received), diff: signed(received - planQty, num), cls: tone(received - planQty, false), note: defectDisp ? `Hỏng ${num(defectDisp)} khay` : undefined },
     {
       k: 'Tiền nguyên liệu',
       plan: money(order.estimatedMaterialCost),
@@ -139,7 +147,6 @@ export function SummaryPanel({ order }: { order: ProductionOrder }) {
       cls: tone(materialDiff),
       note: leftover ? `Trả lại kho: ${leftoverNames || 'nguyên liệu dư'}` : undefined,
     },
-    { k: 'Chi phí sản xuất', plan: money(order.estimatedProductionCost), real: money(order.actualProductionCost), diff: signed(productionDiff, money), cls: tone(productionDiff) },
     {
       k: 'Giá vốn / khay',
       plan: money(est),
@@ -170,9 +177,9 @@ export function SummaryPanel({ order }: { order: ProductionOrder }) {
         <Kpi
           label="Sản lượng đạt"
           value={num(received)}
-          unit={` / ${num(order.plannedQty)} khay`}
+          unit={` / ${num(planQty)} khay${packHint}`}
           bar={pct}
-          sub={<><div>{pct}% kế hoạch</div><div>Hỏng {num(order.defectQty ?? 0)} khay{order.defectReason ? ` · ${order.defectReason.toLowerCase()}` : ''}</div></>}
+          sub={<><div>{pct}% kế hoạch</div><div>Hỏng {num(defectDisp)} khay{order.defectReason ? ` · ${order.defectReason.toLowerCase()}` : ''}</div></>}
         />
         <Kpi
           accent
@@ -183,12 +190,11 @@ export function SummaryPanel({ order }: { order: ProductionOrder }) {
           subTone={unitDiff !== null && unitDiff > 0 ? 'warn' : 'muted'}
         />
         <Kpi
-          label="Tổng chi phí"
+          label="Tổng chi phí NVL"
           value={money(total)}
           sub={
             <div className="mt-1 space-y-1">
               <CostLine k="Nguyên liệu" v={money(order.actualMaterialCost)} note={leftover ? `đã trừ ${money(leftover)} dư trả lại` : undefined} />
-              <CostLine k="Sản xuất" v={money(order.actualProductionCost)} />
             </div>
           }
         />
@@ -222,7 +228,7 @@ export function SummaryPanel({ order }: { order: ProductionOrder }) {
         </div>
       </Section>
 
-      <div className="grid gap-4 md:grid-cols-2">
+      <div className={`grid gap-4 ${canManageSellPrice ? 'md:grid-cols-2' : ''}`}>
         <section className="rounded-lg border border-line bg-card p-4 shadow-card">
           <h2 className="mb-3 text-h2 text-ink">Hàng đã nhập kho</h2>
           <dl className="space-y-3">
@@ -283,86 +289,88 @@ export function SummaryPanel({ order }: { order: ProductionOrder }) {
             )}
           </div>
         </section>
-        <section className="flex flex-col rounded-lg border border-line bg-card p-4 shadow-card">
-          <div className="flex items-start justify-between gap-2">
-            <h2 className="text-h2 text-ink">Gợi ý giá bán</h2>
-            <InfoTip label="Cách tính giá bán">
-              WAC liên hoàn sau nhập TP: (GT tồn trước + GT nhập) / (SL tồn trước + SL nhập), cập nhật mỗi lần
-              nhập (không cần kỳ giá vốn). Neo 1 kg (chỉ có khay 0,5 kg thì ×2), cộng ~{markupPercent}% lời, làm
-              tròn 1.000 ₫. Khay 0,5 kg = nửa giá. Không lấy đúng giá vốn lệnh này. Chỉ khi bấm Áp dụng mới đổi
-              giá đang bán.
-            </InfoTip>
-          </div>
-          <p className="mt-1 text-small text-ink-muted">
-            WAC liên hoàn (quy đổi 1 kg) + ~{markupPercent}% lời
-          </p>
-          {wacSuggest.error && (
-            <p className="mt-2 text-small text-amber-fg">
-              {(wacSuggest.error as Error)?.message
-                || 'Chưa lấy được giá gợi ý — cần quy cách khay 1 kg hoặc mở màn sản phẩm để thử lại'}
+        {canManageSellPrice && (
+          <section className="flex flex-col rounded-lg border border-line bg-card p-4 shadow-card">
+            <div className="flex items-start justify-between gap-2">
+              <h2 className="text-h2 text-ink">Gợi ý giá bán</h2>
+              <InfoTip label="Cách tính giá bán">
+                WAC liên hoàn sau nhập TP: (GT tồn trước + GT nhập) / (SL tồn trước + SL nhập), cập nhật mỗi lần
+                nhập (không cần kỳ giá vốn). Neo 1 kg (chỉ có khay 0,5 kg thì ×2), cộng ~{markupPercent}% lời, làm
+                tròn 1.000 ₫. Khay 0,5 kg = nửa giá. Không lấy đúng giá vốn lệnh này. Chỉ khi bấm Áp dụng mới đổi
+                giá đang bán.
+              </InfoTip>
+            </div>
+            <p className="mt-1 text-small text-ink-muted">
+              WAC liên hoàn (quy đổi 1 kg) + ~{markupPercent}% lời
             </p>
-          )}
-          {wacSuggest.data?.currentListPrice != null && (
-            <p className="mt-2 text-small text-ink-faint">
-              Đang bán: {money(wacSuggest.data.currentListPrice)}
-            </p>
-          )}
-          <div className="mt-4 grid grid-cols-2 gap-3">
-            <div className="rounded-md border border-line bg-rowalt/60 px-3 py-3">
-              <div className="text-micro font-semibold uppercase tracking-wide text-ink-muted">Khay 1 kg</div>
-              <div className="mt-1 text-h2 tabular-nums text-primary">{money(suggestedSellPrice)}</div>
-            </div>
-            <div className="rounded-md border border-line bg-rowalt/60 px-3 py-3">
-              <div className="text-micro font-semibold uppercase tracking-wide text-ink-muted">Khay 0,5 kg</div>
-              <div className="mt-1 text-h2 tabular-nums text-ink">{money(halfKgPrice)}</div>
-              <div className="mt-0.5 text-small text-ink-faint">= nửa giá 1 kg</div>
-            </div>
-          </div>
-          <button
-            type="button"
-            className="mt-3 inline-flex items-center gap-1 self-start text-small font-medium text-ink-muted hover:text-primary"
-            aria-expanded={showPriceDetail}
-            onClick={() => setShowPriceDetail((v) => !v)}
-          >
-            {showPriceDetail ? <ChevronUp size={14} aria-hidden /> : <ChevronDown size={14} aria-hidden />}
-            Chi tiết cách tính
-          </button>
-          {showPriceDetail && (
-            <div className="mt-2 grid grid-cols-2 gap-2 rounded-md border border-line bg-rowalt/50 px-3 py-2.5 text-small">
-              <div>
-                <div className="text-ink-muted">Giá vốn lệnh này</div>
-                <div className="mt-0.5 tabular-nums text-ink">{money(unit)}</div>
-                <div className="text-ink-faint">chỉ để đối chiếu</div>
-              </div>
-              <div>
-                <div className="text-ink-muted">WAC liên hoàn / 1 kg</div>
-                <div className="mt-0.5 font-semibold tabular-nums text-primary">
-                  {wacSuggest.isLoading ? '…' : wacUnit != null ? money(wacUnit) : '—'}
-                </div>
-                <div className="text-ink-faint">
-                  {wacSuggest.data?.costSourceLabel
-                    || `+${markupPercent}% rồi làm tròn 1.000 ₫`}
-                </div>
-              </div>
-            </div>
-          )}
-          <div className="mt-3 flex flex-wrap items-center gap-3">
-            {canApplyPrice && wacSuggest.data && order.finishedVariantId != null ? (
-              <Button
-                variant="primary"
-                loading={applyWacPrice.isPending}
-                onClick={() => applyWacPrice.mutate()}
-              >
-                Áp dụng giá (1 kg + 0,5 kg)
-              </Button>
-            ) : null}
-            {order.productId != null && (
-              <Link to={`/products/${order.productId}`} className="text-small font-medium text-primary hover:underline">
-                Xem trên sản phẩm →
-              </Link>
+            {wacSuggest.error && (
+              <p className="mt-2 text-small text-amber-fg">
+                {(wacSuggest.error as Error)?.message
+                  || 'Chưa lấy được giá gợi ý — cần quy cách khay 1 kg hoặc mở màn sản phẩm để thử lại'}
+              </p>
             )}
-          </div>
-        </section>
+            {wacSuggest.data?.currentListPrice != null && (
+              <p className="mt-2 text-small text-ink-faint">
+                Đang bán: {money(wacSuggest.data.currentListPrice)}
+              </p>
+            )}
+            <div className="mt-4 grid grid-cols-2 gap-3">
+              <div className="rounded-md border border-line bg-rowalt/60 px-3 py-3">
+                <div className="text-micro font-semibold uppercase tracking-wide text-ink-muted">Khay 1 kg</div>
+                <div className="mt-1 text-h2 tabular-nums text-primary">{money(suggestedSellPrice)}</div>
+              </div>
+              <div className="rounded-md border border-line bg-rowalt/60 px-3 py-3">
+                <div className="text-micro font-semibold uppercase tracking-wide text-ink-muted">Khay 0,5 kg</div>
+                <div className="mt-1 text-h2 tabular-nums text-ink">{money(halfKgPrice)}</div>
+                <div className="mt-0.5 text-small text-ink-faint">= nửa giá 1 kg</div>
+              </div>
+            </div>
+            <button
+              type="button"
+              className="mt-3 inline-flex items-center gap-1 self-start text-small font-medium text-ink-muted hover:text-primary"
+              aria-expanded={showPriceDetail}
+              onClick={() => setShowPriceDetail((v) => !v)}
+            >
+              {showPriceDetail ? <ChevronUp size={14} aria-hidden /> : <ChevronDown size={14} aria-hidden />}
+              Chi tiết cách tính
+            </button>
+            {showPriceDetail && (
+              <div className="mt-2 grid grid-cols-2 gap-2 rounded-md border border-line bg-rowalt/50 px-3 py-2.5 text-small">
+                <div>
+                  <div className="text-ink-muted">Giá vốn lệnh này</div>
+                  <div className="mt-0.5 tabular-nums text-ink">{money(unit)}</div>
+                  <div className="text-ink-faint">chỉ để đối chiếu</div>
+                </div>
+                <div>
+                  <div className="text-ink-muted">WAC liên hoàn / 1 kg</div>
+                  <div className="mt-0.5 font-semibold tabular-nums text-primary">
+                    {wacSuggest.isLoading ? '…' : wacUnit != null ? money(wacUnit) : '—'}
+                  </div>
+                  <div className="text-ink-faint">
+                    {wacSuggest.data?.costSourceLabel
+                      || `+${markupPercent}% rồi làm tròn 1.000 ₫`}
+                  </div>
+                </div>
+              </div>
+            )}
+            <div className="mt-3 flex flex-wrap items-center gap-3">
+              {wacSuggest.data && order.finishedVariantId != null ? (
+                <Button
+                  variant="primary"
+                  loading={applyWacPrice.isPending}
+                  onClick={() => applyWacPrice.mutate()}
+                >
+                  Áp dụng giá (1 kg + 0,5 kg)
+                </Button>
+              ) : null}
+              {order.productId != null && (
+                <Link to={`/products/${order.productId}`} className="text-small font-medium text-primary hover:underline">
+                  Xem trên sản phẩm →
+                </Link>
+              )}
+            </div>
+          </section>
+        )}
       </div>
 
       <ActionBar actions={<LinkButton to="/production-orders" variant="primary" className="!border-green-fg !bg-green-fg" icon={<CheckCircle2 size={15} />}>Về danh sách lệnh</LinkButton>}>

@@ -19,7 +19,7 @@ export const customersApi = {
     api.patch<CustomerDetail>(`/customers/${id}/credit`, body),
   /** API returns 200 + CustomerDetailResponse; body `{ isActive }`. */
   setActive: (id: ID, isActive: boolean) => api.patch<CustomerDetail>(`/customers/${id}/active`, { isActive }),
-  addresses: (id: ID) => api.get<CustomerAddress[]>(`/customers/${id}/addresses`),
+  addresses: (id: ID, signal?: AbortSignal) => api.get<CustomerAddress[]>(`/customers/${id}/addresses`, undefined, signal),
   /** API returns 201 + AddressResponse. */
   addAddress: (id: ID, body: AddressInput) => api.post<CustomerAddress>(`/customers/${id}/addresses`, body),
   /** API returns 200 + AddressResponse. */

@@ -17,7 +17,7 @@ export const salesRequestsApi = {
 
   /**
    * input: {
-   *   summary?, neededDate?, requestedQty?, availableQty?, contactPhone?,
+   *   summary?, neededDate?, requestedQty?, availableQty?, contactPhone?, contactAddress?,
    *   lines?: [{ variantId, unit: 'pack'|'case', qty }]
    * }
    */

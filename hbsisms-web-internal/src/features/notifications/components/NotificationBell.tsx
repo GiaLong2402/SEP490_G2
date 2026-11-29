@@ -9,7 +9,11 @@ export function NotificationBell() {
   const navigate = useNavigate();
   const [open, setOpen] = useState(false);
   const rootRef = useRef<HTMLDivElement>(null);
-  const { data } = useQuery({ queryKey: ['notifications'], queryFn: notificationsApi.list, refetchInterval: 60_000 });
+  const { data } = useQuery({
+    queryKey: ['notifications'],
+    queryFn: notificationsApi.list,
+    refetchInterval: 30_000,
+  });
   const markRead = useMutation({ mutationFn: notificationsApi.markRead });
   const markAll = useMutation({ mutationFn: notificationsApi.markAllRead });
   const unread = data?.filter((n) => !n.isRead).length ?? 0;

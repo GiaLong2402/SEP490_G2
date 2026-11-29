@@ -31,11 +31,13 @@ import com.hbsisms.feature.storefront.dto.MeOrderDetailResponse.MeCustomer;
 import com.hbsisms.feature.storefront.dto.MeOrderDetailResponse.MeDelivery;
 import com.hbsisms.feature.storefront.dto.MeOrderDetailResponse.MeEvent;
 import com.hbsisms.feature.storefront.dto.MeOrderDetailResponse.MeLine;
+import com.hbsisms.feature.realtime.RealtimeEventService;
 import com.hbsisms.feature.storefront.dto.MeOrderDetailResponse.MePayment;
 import java.math.BigDecimal;
 import java.time.Instant;
 import java.util.Comparator;
 import java.util.List;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.data.domain.Sort;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -57,6 +59,12 @@ public class MeOrderService {
     private final OrderAllocationService orderAllocationService;
     private final PayosClient payosClient;
     private final PayosLinkService payosLinkService;
+    private RealtimeEventService realtimeEvents;
+
+    @Autowired
+    void setRealtimeEventService(RealtimeEventService realtimeEvents) {
+        this.realtimeEvents = realtimeEvents;
+    }
 
     public MeOrderService(
             SalesOrderRepository salesOrderRepository,
@@ -243,6 +251,9 @@ public class MeOrderService {
                         : "Khách hủy đơn chưa thanh toán");
         event.setCreatedBy(customer.getAccountUser());
         orderEventRepository.save(event);
+        if (realtimeEvents != null) {
+            realtimeEvents.orderUpdated(order);
+        }
 
         return toMeDetail(requireDetailed(order.getId()));
     }

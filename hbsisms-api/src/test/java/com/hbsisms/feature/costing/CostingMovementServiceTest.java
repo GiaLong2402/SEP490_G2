@@ -63,6 +63,27 @@ class CostingMovementServiceTest {
     }
 
     @Test
+    void outbound_withOpenPeriod_shortClosing_skipsNegativeMirror() {
+        CostPeriod period = new CostPeriod();
+        period.setStatus(CostPeriodStatus.OPEN);
+        setId(period, 100L);
+        when(periodRepository.findByStatus(CostPeriodStatus.OPEN)).thenReturn(Optional.of(period));
+        when(runningWacService.applyOutbound(CostItemType.RAW_MATERIAL, 3L, new BigDecimal("10")))
+                .thenReturn(new BigDecimal("50000"));
+
+        CostItemBalance row = CostItemBalance.opening(period, CostItemType.RAW_MATERIAL, 3L, BigDecimal.ZERO, BigDecimal.ZERO);
+        setId(row, 55L);
+        when(balanceRepository.findForUpdate(100L, CostItemType.RAW_MATERIAL, 3L))
+                .thenReturn(Optional.of(row));
+
+        service.recordOutbound(CostItemType.RAW_MATERIAL, 3L, new BigDecimal("10"), "issue", 7L);
+
+        verify(runningWacService).applyOutbound(CostItemType.RAW_MATERIAL, 3L, new BigDecimal("10"));
+        verify(balanceRepository, never()).save(any());
+        assertThat(row.getClosingQty()).isEqualByComparingTo("0");
+    }
+
+    @Test
     void inbound_withOpenPeriod_mirrorsBalance() {
         CostPeriod period = new CostPeriod();
         period.setStatus(CostPeriodStatus.OPEN);

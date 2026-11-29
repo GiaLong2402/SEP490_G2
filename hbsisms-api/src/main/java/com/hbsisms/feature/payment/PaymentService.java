@@ -16,6 +16,7 @@ import com.hbsisms.feature.sales.PreorderFulfillmentService;
 import com.hbsisms.feature.sales.SaleChannel;
 import com.hbsisms.feature.sales.SalesOrder;
 import com.hbsisms.feature.sales.SalesOrderRepository;
+import com.hbsisms.feature.realtime.RealtimeEventService;
 import com.hbsisms.feature.system.AuditLogService;
 import com.hbsisms.feature.system.BusinessCodeService;
 import com.hbsisms.feature.user.AppUser;
@@ -28,6 +29,7 @@ import java.util.HashMap;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.data.domain.Sort;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -51,6 +53,22 @@ public class PaymentService {
     private final BusinessCodeService businessCodeService;
     private final PreorderFulfillmentService preorderFulfillmentService;
     private final Clock clock;
+    private RealtimeEventService realtimeEvents;
+
+    @Autowired
+    void setRealtimeEventService(RealtimeEventService realtimeEvents) {
+        this.realtimeEvents = realtimeEvents;
+    }
+
+    private void emitPayment(Payment payment, SalesOrder order) {
+        if (realtimeEvents == null || payment == null) {
+            return;
+        }
+        realtimeEvents.paymentUpdated(payment.getId(), order);
+        if (order != null) {
+            realtimeEvents.orderUpdated(order);
+        }
+    }
 
     public PaymentService(
             PaymentRepository paymentRepository,
@@ -257,6 +275,7 @@ public class PaymentService {
         Map<String, Object> audit = new HashMap<>();
         audit.put("amount", amount);
         auditLogService.record(actorId, "create", "payment", payment.getId(), audit);
+        emitPayment(payment, order);
 
         return PaymentListItemResponse.from(
                 paymentRepository.findWithDetailsById(payment.getId()).orElse(payment));
@@ -349,6 +368,7 @@ public class PaymentService {
             audit.put("sourcePaymentId", source.getId());
         }
         auditLogService.record(actorId, "refund", "payment", refund.getId(), audit);
+        emitPayment(refund, order);
 
         return PaymentListItemResponse.from(
                 paymentRepository.findWithDetailsById(refund.getId()).orElse(refund));

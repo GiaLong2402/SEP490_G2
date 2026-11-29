@@ -23,6 +23,7 @@ import com.hbsisms.feature.user.UserRepository;
 import java.time.Clock;
 import java.time.Instant;
 import java.time.LocalDate;
+import java.time.ZoneId;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.stream.Collectors;
@@ -34,6 +35,7 @@ import org.springframework.transaction.annotation.Transactional;
 public class SalesRequestService {
 
     private static final Sort LIST_SORT = Sort.by(Sort.Direction.DESC, "receivedAt", "id");
+    private static final ZoneId VN = ZoneId.of("Asia/Ho_Chi_Minh");
 
     private final SalesRequestRepository salesRequestRepository;
     private final CustomerRepository customerRepository;
@@ -157,6 +159,7 @@ public class SalesRequestService {
         }
 
         row.setFeasible(true);
+        requireNotPastDate(request.expectedDate(), "Ngày dự kiến");
         row.setExpectedDate(request.expectedDate());
         if (Strings.trimToNull(request.note()) != null) {
             row.setNote(Strings.trimToNull(request.note()));
@@ -192,10 +195,21 @@ public class SalesRequestService {
     }
 
     /** Shared by staff create and portal {@code /me/sales-requests}. */
-    public static void applyCustomerQtyFields(SalesRequest row, SalesRequestInputRequest request) {
+    public void applyCustomerQtyFields(SalesRequest row, SalesRequestInputRequest request) {
+        requireNotPastDate(request.neededDate(), "Ngày cần nhận");
         row.setNeededDate(request.neededDate());
         row.setRequestedQty(request.requestedQty());
         row.setAvailableQty(request.availableQty());
+    }
+
+    private void requireNotPastDate(LocalDate value, String fieldLabel) {
+        if (value == null) {
+            return;
+        }
+        LocalDate today = LocalDate.now(clock.withZone(VN));
+        if (value.isBefore(today)) {
+            throw ApiException.badRequest(fieldLabel + " không được trước hôm nay");
+        }
     }
 
     @Transactional

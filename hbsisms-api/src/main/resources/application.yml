@@ -14,6 +14,10 @@ spring:
     username: ${DB_USERNAME:postgres}
     password: ${DB_PASSWORD}
 
+  mvc:
+    # SSE realtime: không cắt kết nối async sau 30s mặc định.
+    async:
+      request-timeout: ${MVC_ASYNC_TIMEOUT:-1}
   jpa:
     open-in-view: false
     hibernate:

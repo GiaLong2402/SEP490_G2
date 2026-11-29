@@ -30,7 +30,7 @@ import org.mockito.junit.jupiter.MockitoExtension;
 import org.springframework.test.util.ReflectionTestUtils;
 import org.springframework.transaction.PlatformTransactionManager;
 
-/** Lệnh SX nháp tự tạo khi đơn đặt trước thiếu hàng — tách theo loại khay. */
+/** Lệnh SX nháp tự tạo sau cọc đơn đặt trước — đủ SL theo đơn, tách theo loại khay. */
 @ExtendWith(MockitoExtension.class)
 class PreorderFulfillmentServiceTest {
 
@@ -75,27 +75,30 @@ class PreorderFulfillmentServiceTest {
     }
 
     @Test
-    void onDepositReceived_shortOfTwoTraySizes_createsOneDraftPerTray() {
+    void onDepositReceived_twoTraySizes_createsOneDraftPerTrayFullQty() {
         SalesOrder order = preorder(line(halfKg, 3), line(oneKg, 2), line(halfKg, 1));
         stubOrder(order);
         when(productionOrderRepository.findBySalesOrder_Id(1L)).thenReturn(List.of());
         when(businessCodeService.nextProductionOrderCode()).thenReturn("LSX-1", "LSX-2");
-        when(bomExplosionService.explode(eq(10L), any(), any())).thenReturn(emptyExplosion());
+        when(bomExplosionService.explode(eq(10L), any())).thenReturn(emptyExplosion());
 
         service.onDepositReceived(1L, null);
 
+        verify(orderAllocationService, never()).holdForOrder(any(), any(), org.mockito.ArgumentMatchers.anyBoolean());
         ArgumentCaptor<ProductionOrder> saved = ArgumentCaptor.forClass(ProductionOrder.class);
         verify(productionOrderRepository, times(2)).save(saved.capture());
         ProductionOrder first = saved.getAllValues().get(0);
         ProductionOrder second = saved.getAllValues().get(1);
         assertThat(first.getFinishedVariant()).isSameAs(halfKg);
-        assertThat(first.getPlannedQty()).isEqualByComparingTo("4");
+        // 4 khay 0,5 kg → plannedQty quy đổi 1 kg = 2
+        assertThat(first.getPlannedQty()).isEqualByComparingTo("2");
         assertThat(second.getFinishedVariant()).isSameAs(oneKg);
         assertThat(second.getPlannedQty()).isEqualByComparingTo("2");
-        // BOM tính theo đúng khay: 0,5 kg và 1 kg
-        verify(bomExplosionService).explode(eq(10L), argEq("4"), eq(halfKg));
-        verify(bomExplosionService).explode(eq(10L), argEq("2"), eq(oneKg));
+        // 4×0,5 kg → 2; 2×1 kg → 2 — cả hai lệnh explode cùng plannedQty quy đổi 1 kg
+        verify(bomExplosionService, times(2)).explode(eq(10L), argEq("2"));
         assertThat(order.getState()).isEqualTo(OrderState.IN_PRODUCTION);
+        assertThat(order.getAllocationStatus()).isEqualTo(AllocationStatus.INCOMING);
+        assertThat(order.getLines()).allMatch(l -> l.getOutstandingQty() == l.getQtyKhay());
     }
 
     @Test
@@ -105,13 +108,14 @@ class PreorderFulfillmentServiceTest {
         when(productionOrderRepository.findBySalesOrder_Id(1L))
                 .thenReturn(List.of(existingDraft(halfKg, ProductionOrderStatus.DRAFT)));
         when(businessCodeService.nextProductionOrderCode()).thenReturn("LSX-2");
-        when(bomExplosionService.explode(eq(10L), any(), any())).thenReturn(emptyExplosion());
+        when(bomExplosionService.explode(eq(10L), any())).thenReturn(emptyExplosion());
 
         service.onDepositReceived(1L, null);
 
         ArgumentCaptor<ProductionOrder> saved = ArgumentCaptor.forClass(ProductionOrder.class);
         verify(productionOrderRepository).save(saved.capture());
         assertThat(saved.getValue().getFinishedVariant()).isSameAs(oneKg);
+        assertThat(saved.getValue().getPlannedQty()).isEqualByComparingTo("2");
     }
 
     @Test
@@ -121,7 +125,7 @@ class PreorderFulfillmentServiceTest {
         when(productionOrderRepository.findBySalesOrder_Id(1L))
                 .thenReturn(List.of(existingDraft(halfKg, ProductionOrderStatus.CANCELLED)));
         when(businessCodeService.nextProductionOrderCode()).thenReturn("LSX-2");
-        when(bomExplosionService.explode(eq(10L), any(), any())).thenReturn(emptyExplosion());
+        when(bomExplosionService.explode(eq(10L), any())).thenReturn(emptyExplosion());
 
         service.onDepositReceived(1L, null);
 
@@ -138,12 +142,11 @@ class PreorderFulfillmentServiceTest {
         service.onDepositReceived(1L, null);
 
         verify(productionOrderRepository, never()).save(any(ProductionOrder.class));
-        verify(bomExplosionService, never()).explode(any(), any(), any());
+        verify(bomExplosionService, never()).explode(any(), any());
     }
 
     private void stubOrder(SalesOrder order) {
         when(salesOrderRepository.findWithDetailsById(1L)).thenReturn(Optional.of(order));
-        when(orderAllocationService.holdForOrder(eq(order), any(), eq(true))).thenReturn(0);
     }
 
     private SalesOrder preorder(SalesOrderLine... lines) {
@@ -153,17 +156,19 @@ class PreorderFulfillmentServiceTest {
         order.setPreorder(true);
         order.setState(OrderState.AWAITING_DEPOSIT);
         order.setPaymentStatus(PaymentStatus.DEPOSITED);
+        order.setAllocationStatus(AllocationStatus.NONE);
         for (SalesOrderLine line : lines) {
             order.addLine(line);
         }
         return order;
     }
 
-    private static SalesOrderLine line(ProductVariant variant, int outstanding) {
+    private static SalesOrderLine line(ProductVariant variant, int qtyKhay) {
         SalesOrderLine line = new SalesOrderLine();
         line.setVariant(variant);
-        line.setQty(outstanding);
-        line.setOutstandingQty(outstanding);
+        line.setQty(qtyKhay);
+        line.setQtyKhay(qtyKhay);
+        line.setOutstandingQty(0);
         return line;
     }
 

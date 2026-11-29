@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { Link, useNavigate, useParams, useSearchParams } from 'react-router-dom';
 import { CustomerSearchField, useCustomerOptions } from '@/features/customers';
-import { LineItemsEditor, isCompleteLine, newLine, toPricingLines, usePricing, type EditableLine } from '@/features/pricing';
+import { LineItemsEditor, isCompleteLine, newLine, roundToThousand, toPricingLines, usePricing, type EditableLine } from '@/features/pricing';
 import { useVariantOptions } from '@/features/products';
 import { useRequest } from '@/features/requests';
 import { useAction } from '@/shared/api/useAction';
@@ -75,18 +75,56 @@ export default function QuoteFormPage() {
     const reqLines = request.lines ?? [];
     if (reqLines.length === 0) return;
     prefilledRef.current = true;
+    const lockPack = request.channel === 'web';
     setLines(
       reqLines.map((l) => {
         const row = newLine(l.variantId, String(l.fulfillableQty ?? l.qty));
-        row.unit = l.unit;
+        row.unit = lockPack ? 'pack' : l.unit;
+        row.manualPrice = '';
         return row;
       }),
     );
   }, [isEdit, request]);
 
-  const pricingLines = useMemo(() => toPricingLines(lines), [lines]);
-  const pricing = usePricing({ customerId, lines: toPricingLines(lines.filter(isCompleteLine)) });
-  const linesValid = lines.every(isCompleteLine);
+  /** Yêu cầu từ portal web: không thêm dòng, đơn vị khay, giá hệ thống không sửa tay. */
+  const webRequestQuote = request?.channel === 'web';
+  const webNormalizedRef = useRef(false);
+
+  useEffect(() => {
+    if (!webRequestQuote || webNormalizedRef.current) return;
+    webNormalizedRef.current = true;
+    setLines((prev) => prev.map((l) => ({ ...l, unit: 'pack' as const, manualPrice: '' })));
+  }, [webRequestQuote]);
+
+  const editorLines = useMemo(
+    () => (webRequestQuote ? lines.map((l) => ({ ...l, unit: 'pack' as const, manualPrice: '' })) : lines),
+    [lines, webRequestQuote],
+  );
+  const pricing = usePricing({ customerId, lines: toPricingLines(editorLines.filter(isCompleteLine)) });
+  const linesValid = editorLines.every(isCompleteLine);
+
+  /** Báo giá web: chốt đơn giá đã làm tròn 1000 ₫ để lưu đúng số hiện trên form. */
+  const saveLines = useMemo(() => {
+    const complete = editorLines.filter(isCompleteLine);
+    if (!webRequestQuote) return toPricingLines(complete);
+    return complete.map((l) => {
+      const hit = pricing.data?.lines.find(
+        (p) => p.variantId === l.variantId && p.unit === l.unit && p.qty === Number(l.qty),
+      );
+      const rounded = hit != null ? roundToThousand(hit.unitPrice) : null;
+      return {
+        variantId: l.variantId,
+        unit: 'pack' as const,
+        qty: Number(l.qty),
+        manualPrice: rounded,
+      };
+    });
+  }, [editorLines, webRequestQuote, pricing.data?.lines]);
+
+  const displayTotal = useMemo(() => {
+    if (!webRequestQuote || !pricing.data?.lines.length) return pricing.data?.total ?? 0;
+    return pricing.data.lines.reduce((s, p) => s + roundToThousand(p.unitPrice) * p.qtyKhay, 0);
+  }, [webRequestQuote, pricing.data]);
 
   const save = useAction(
     () => {
@@ -95,7 +133,7 @@ export default function QuoteFormPage() {
         requestId: requestId ?? null,
         validUntil: validUntil || null,
         note: note.trim() || null,
-        lines: pricingLines,
+        lines: saveLines,
       };
       return isEdit ? quotesApi.update(editId!, body) : quotesApi.create(body);
     },
@@ -223,17 +261,31 @@ export default function QuoteFormPage() {
           </div>
         </Card>
         <Card title="Dòng hàng" flush>
-          <LineItemsEditor lines={lines} onChange={setLines} variants={variants.data ?? []} priced={pricing.data?.lines} showStock={false} />
+          <LineItemsEditor
+            lines={editorLines}
+            onChange={setLines}
+            variants={variants.data ?? []}
+            priced={pricing.data?.lines}
+            showStock={false}
+            allowAddLine={!webRequestQuote}
+            allowRemoveLine={!webRequestQuote}
+            priceEditable={!webRequestQuote}
+            qtyEditable={!webRequestQuote}
+            unitLockedToPack={webRequestQuote}
+            roundPriceToThousand={webRequestQuote}
+          />
           {touched && !linesValid && <p className="px-3 pb-3 text-small text-red-fg">Mỗi dòng cần chọn sản phẩm và số lượng là số nguyên dương.</p>}
         </Card>
         <div className="flex items-center justify-end gap-4">
-          <span className="text-h2">Tổng cộng: <span className="tabular-nums">{money(pricing.data?.total ?? 0)}</span></span>
+          <span className="text-h2">Tổng cộng: <span className="tabular-nums">{money(displayTotal)}</span></span>
           <Button
             variant="primary"
             loading={save.isPending}
             onClick={() => {
               setTouched(true);
-              if (customerId && linesValid) save.mutate();
+              if (!customerId || !linesValid) return;
+              if (webRequestQuote && saveLines.some((l) => l.manualPrice == null)) return;
+              save.mutate();
             }}
           >
             {isEdit ? 'Lưu thay đổi' : 'Lưu báo giá'}

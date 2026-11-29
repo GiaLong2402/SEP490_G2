@@ -137,6 +137,10 @@ export interface SalesRequest {
   shortageQty: number | null;
   expectedDate: ISODate | null;
   rejectReason: string | null;
+  /** Số khay khách yêu cầu (portal / bulk). */
+  requestedQty?: number | null;
+  availableQty?: number | null;
+  orderCode?: string | null;
   /** Dòng hàng (detail); list thường trả []. */
   lines?: SalesRequestLine[];
 }

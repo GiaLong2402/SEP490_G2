@@ -1,14 +1,16 @@
 import { useEffect, useState } from 'react'
 import { Link, useNavigate } from 'react-router-dom'
 import { ChevronDownIcon, ChevronUpIcon, InfoIcon, TruckIcon } from '@/components/icons/Icons'
+import { addressesApi } from '@/api/addresses'
 import { salesRequestsApi } from '@/api/salesRequests'
 import { useAuth } from '@/context/AuthContext'
 import { ROUTES, requestDetailPath } from '@/constants/routes'
+import { formatAddress } from '@/utils/address'
 import './BulkOrderForm.css'
 
 const EMPTY_FORM = {
   trays: '',
-  date: '',
+  addressId: '',
   phone: '',
   note: '',
 }
@@ -17,7 +19,7 @@ const EMPTY_FORM = {
  * Kiểm tra dữ liệu form. Trả về object lỗi, ví dụ { phone: 'Số điện thoại chưa hợp lệ.' }
  * Không có lỗi => trả về {}
  */
-function validate(form) {
+function validate(form, addresses) {
   const errors = {}
 
   const trays = Number(form.trays)
@@ -25,12 +27,10 @@ function validate(form) {
     errors.trays = 'Nhập số khay nguyên dương.'
   }
 
-  if (!form.date) {
-    errors.date = 'Chọn ngày cần nhận.'
-  } else {
-    const today = new Date()
-    today.setHours(0, 0, 0, 0)
-    if (new Date(form.date) < today) errors.date = 'Ngày nhận phải từ hôm nay trở đi.'
+  if (!addresses.length) {
+    errors.addressId = 'Bạn chưa có địa chỉ nhận hàng — thêm trong sổ địa chỉ.'
+  } else if (!form.addressId) {
+    errors.addressId = 'Chọn địa chỉ nhận hàng.'
   }
 
   // Số VN: bắt đầu bằng 0 hoặc +84, sau đó 8–10 chữ số
@@ -41,14 +41,21 @@ function validate(form) {
   return errors
 }
 
-function buildSummary({ productName, variantLabel, trays, phone, note }) {
+function buildSummary({ productName, variantLabel, trays, phone, addressText, note }) {
   const parts = [
     `${productName} · ${variantLabel} × ${trays} khay`,
     `SĐT liên hệ: ${phone.replace(/\s/g, '')}`,
   ]
+  if (addressText) parts.push(`Địa chỉ nhận: ${addressText}`)
   const noteText = String(note || '').trim()
   if (noteText) parts.push(`Ghi chú: ${noteText}`)
   return parts.join(' — ')
+}
+
+function addressOptionLabel(a) {
+  const where = a.fullText || formatAddress(a)
+  const who = a.recipientName ? `${a.recipientName} · ` : ''
+  return `${who}${where}${a.isDefault ? ' (mặc định)' : ''}`
 }
 
 /**
@@ -67,11 +74,41 @@ export default function BulkOrderForm({ productName, variantLabel, variantId, av
   const [status, setStatus] = useState('idle') // idle | sending | sent
   const [submitError, setSubmitError] = useState('')
   const [created, setCreated] = useState(null)
+  const [addresses, setAddresses] = useState([])
+  const [addressesLoading, setAddressesLoading] = useState(false)
 
   useEffect(() => {
     if (!isOpen || !user?.phone) return
     setForm((prev) => (prev.phone ? prev : { ...prev, phone: user.phone }))
   }, [isOpen, user?.phone])
+
+  useEffect(() => {
+    if (!isOpen || !isLoggedIn) return
+    let cancelled = false
+    setAddressesLoading(true)
+    addressesApi
+      .list()
+      .then((list) => {
+        if (cancelled) return
+        const items = Array.isArray(list) ? list : []
+        setAddresses(items)
+        const def = items.find((a) => a.isDefault) || items[0]
+        setForm((prev) => ({
+          ...prev,
+          addressId: prev.addressId || (def ? String(def.id) : ''),
+          phone: prev.phone || user?.phone || def?.phone || '',
+        }))
+      })
+      .catch(() => {
+        if (!cancelled) setAddresses([])
+      })
+      .finally(() => {
+        if (!cancelled) setAddressesLoading(false)
+      })
+    return () => {
+      cancelled = true
+    }
+  }, [isOpen, isLoggedIn, user?.phone])
 
   function updateField(field, value) {
     setForm((prev) => ({ ...prev, [field]: value }))
@@ -99,25 +136,26 @@ export default function BulkOrderForm({ productName, variantLabel, variantId, av
       return
     }
 
-    const newErrors = validate(form)
+    const newErrors = validate(form, addresses)
     setErrors(newErrors)
     if (Object.keys(newErrors).length > 0) return
 
     const trays = Number(form.trays)
     const stock = Math.max(0, Number(availableQty) || 0)
-    // Portal cho phép chỉ requestedQty; nếu gửi cả available thì API yêu cầu vượt tồn.
-    // Đặt số lượng lớn / tư vấn: chỉ gửi requestedQty (+ summary, ngày, SĐT).
+    const selected = addresses.find((a) => String(a.id) === String(form.addressId))
+    const addressText = selected ? selected.fullText || formatAddress(selected) : ''
     const payload = {
       summary: buildSummary({
         productName,
         variantLabel,
         trays,
         phone: form.phone,
+        addressText,
         note: form.note,
       }),
-      neededDate: form.date,
       requestedQty: trays,
       contactPhone: form.phone.replace(/\s/g, ''),
+      contactAddress: addressText || null,
       lines: variantId
         ? [{ variantId: Number(variantId), unit: 'pack', qty: trays }]
         : undefined,
@@ -132,7 +170,12 @@ export default function BulkOrderForm({ productName, variantLabel, variantId, av
       const result = await salesRequestsApi.create(payload)
       setCreated(result)
       setStatus('sent')
-      setForm({ ...EMPTY_FORM, phone: user?.phone || '' })
+      const def = addresses.find((a) => a.isDefault) || addresses[0]
+      setForm({
+        ...EMPTY_FORM,
+        phone: user?.phone || '',
+        addressId: def ? String(def.id) : '',
+      })
       setErrors({})
     } catch (err) {
       setStatus('idle')
@@ -180,13 +223,28 @@ export default function BulkOrderForm({ productName, variantLabel, variantId, av
             </label>
 
             <label className="bulk-order__field">
-              Ngày cần nhận
-              <input
-                type="date"
-                value={form.date}
-                onChange={(e) => updateField('date', e.target.value)}
-              />
-              {errors.date && <span className="field-error">{errors.date}</span>}
+              Địa chỉ nhận hàng
+              {addressesLoading ? (
+                <span className="bulk-order__muted">Đang tải sổ địa chỉ…</span>
+              ) : addresses.length === 0 ? (
+                <span className="bulk-order__muted">
+                  Chưa có địa chỉ.{' '}
+                  <Link to={ROUTES.ADDRESSES}>Thêm địa chỉ</Link>
+                </span>
+              ) : (
+                <select
+                  value={form.addressId}
+                  onChange={(e) => updateField('addressId', e.target.value)}
+                >
+                  <option value="">Chọn địa chỉ</option>
+                  {addresses.map((a) => (
+                    <option key={a.id} value={String(a.id)}>
+                      {addressOptionLabel(a)}
+                    </option>
+                  ))}
+                </select>
+              )}
+              {errors.addressId && <span className="field-error">{errors.addressId}</span>}
             </label>
           </div>
 

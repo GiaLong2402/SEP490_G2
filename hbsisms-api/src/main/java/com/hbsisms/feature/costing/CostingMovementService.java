@@ -5,6 +5,7 @@ import java.math.BigDecimal;
 import java.util.Optional;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
+import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -77,7 +78,31 @@ public class CostingMovementService {
         CostPeriod period = open.get();
         assertMutable(period);
         CostItemBalance row = getOrCreateForUpdate(period, itemType, itemId);
-        row.applyOutbound(qty, unit);
+        // Sổ kỳ có thể lệch tồn vật lý (NVL nhập trước khi mở kỳ). Không để closing_qty âm
+        // → chk_cost_bal_nonneg → toast "vi phạm ràng buộc" khi xác nhận xuất kho.
+        BigDecimal available = row.getClosingQty() == null ? BigDecimal.ZERO : row.getClosingQty();
+        if (available.signum() <= 0) {
+            log.warn(
+                    "Skip period outbound mirror — sổ kỳ hết tồn {} #{} (xuất {}, {}/{})",
+                    itemType,
+                    itemId,
+                    qty,
+                    refType,
+                    refId);
+            return;
+        }
+        BigDecimal mirrored = qty.min(available);
+        if (mirrored.compareTo(qty) < 0) {
+            log.warn(
+                    "Period balance short for {} #{}: xuất {}, mirror {} ({}/{})",
+                    itemType,
+                    itemId,
+                    qty,
+                    mirrored,
+                    refType,
+                    refId);
+        }
+        row.applyOutbound(mirrored, unit);
         balanceRepository.save(row);
     }
 
@@ -88,7 +113,14 @@ public class CostingMovementService {
             return existing.get();
         }
         CostItemBalance created = CostItemBalance.opening(period, type, itemId, BigDecimal.ZERO, BigDecimal.ZERO);
-        balanceRepository.saveAndFlush(created);
+        try {
+            balanceRepository.saveAndFlush(created);
+        } catch (DataIntegrityViolationException race) {
+            // Concurrent create cùng (period, item) — đọc lại dòng đã có.
+            return balanceRepository
+                    .findForUpdate(period.getId(), type, itemId)
+                    .orElseThrow(() -> race);
+        }
         return balanceRepository
                 .findForUpdate(period.getId(), type, itemId)
                 .orElse(created);

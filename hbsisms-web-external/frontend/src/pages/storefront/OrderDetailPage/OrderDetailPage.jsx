@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react'
+import { useCallback, useEffect, useState } from 'react'
 import { Link, useParams } from 'react-router-dom'
 import AccountShell from '@/components/storefront/AccountShell/AccountShell'
 import CancelOrderDialog from '@/components/storefront/CancelOrderDialog/CancelOrderDialog'
@@ -31,6 +31,7 @@ import {
 } from '@/constants/orderStatus'
 import { ROUTES, orderReceiptPath, resumePaymentPath } from '@/constants/routes'
 import { useAsync } from '@/hooks/useAsync'
+import { useRealtimeSubscription } from '@/hooks/useCustomerRealtime'
 import { formatDateTime, formatSchedule } from '@/utils/date'
 import { formatPrice } from '@/utils/formatPrice'
 
@@ -76,6 +77,10 @@ function journeySteps(isDelivery) {
 export default function OrderDetailPage() {
   const { code } = useParams()
   const { data: order, loading, error, reload, setData } = useAsync((signal) => ordersApi.getMine(code, signal), [code])
+  const onRealtime = useCallback(() => {
+    void reload()
+  }, [reload])
+  useRealtimeSubscription(['ORDER_UPDATED', 'PAYMENT_UPDATED'], onRealtime)
 
   const breadcrumbs = [
     { label: 'Trang chủ', to: ROUTES.HOME },

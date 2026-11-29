@@ -20,7 +20,10 @@ public interface ProductionOrderRepository extends JpaRepository<ProductionOrder
         "approvedBy",
         "materialIssue",
         "finishedVariant",
-        "finishedReceipt"
+        "finishedReceipt",
+        "salesOrder",
+        "salesOrder.sourceQuote",
+        "salesOrder.sourceQuote.request"
     })
     @Query("select o from ProductionOrder o where o.id = :id")
     Optional<ProductionOrder> findWithHeaderById(@Param("id") Long id);
@@ -41,7 +44,14 @@ public interface ProductionOrderRepository extends JpaRepository<ProductionOrder
             """)
     int markCompletedAfterFinishedReceipt(@Param("id") Long id);
 
-    @EntityGraph(attributePaths = {"product", "createdBy", "approvedBy", "materialIssue"})
+    @EntityGraph(attributePaths = {
+        "product",
+        "createdBy",
+        "approvedBy",
+        "materialIssue",
+        "finishedVariant",
+        "salesOrder"
+    })
     @Query("""
             select o from ProductionOrder o
             where (:status is null or o.status = :status)

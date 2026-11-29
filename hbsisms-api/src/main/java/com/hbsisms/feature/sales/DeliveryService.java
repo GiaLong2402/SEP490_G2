@@ -10,6 +10,7 @@ import com.hbsisms.common.web.PageResponse;
 import com.hbsisms.feature.sales.dto.DeliveryCreateRequest;
 import com.hbsisms.feature.sales.dto.DeliveryListItemResponse;
 import com.hbsisms.feature.sales.dto.DeliveryUpdateRequest;
+import com.hbsisms.feature.realtime.RealtimeEventService;
 import com.hbsisms.feature.system.AuditLogService;
 import com.hbsisms.feature.system.BusinessCodeService;
 import com.hbsisms.feature.user.AppUser;
@@ -25,6 +26,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.Set;
 import java.util.stream.Collectors;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.Sort;
 import org.springframework.stereotype.Service;
@@ -76,6 +78,23 @@ public class DeliveryService {
     private final BusinessCodeService businessCodeService;
     private final AuditLogService auditLogService;
     private final Clock clock;
+    private RealtimeEventService realtimeEvents;
+
+    @Autowired
+    void setRealtimeEventService(RealtimeEventService realtimeEvents) {
+        this.realtimeEvents = realtimeEvents;
+    }
+
+    private void emitDelivery(Delivery delivery) {
+        if (realtimeEvents == null || delivery == null || delivery.getId() == null) {
+            return;
+        }
+        Long orderId = delivery.getOrder() == null ? null : delivery.getOrder().getId();
+        realtimeEvents.deliveryUpdated(delivery.getId(), orderId);
+        if (delivery.getOrder() != null) {
+            realtimeEvents.orderUpdated(delivery.getOrder());
+        }
+    }
 
     public DeliveryService(
             DeliveryRepository deliveryRepository,
@@ -235,6 +254,7 @@ public class DeliveryService {
         detail.put("fulfillmentMethod", method.code());
         detail.put("qtyKhay", qtyKhay);
         auditLogService.record(actorId, "create", "delivery", saved.getId(), detail);
+        emitDelivery(saved);
 
         return DeliveryListItemResponse.from(saved, null);
     }
@@ -325,6 +345,7 @@ public class DeliveryService {
             applyState(delivery, request.state(), note, actor, actorId);
         }
         deliveryRepository.save(delivery);
+        emitDelivery(delivery);
     }
 
     private void applyState(

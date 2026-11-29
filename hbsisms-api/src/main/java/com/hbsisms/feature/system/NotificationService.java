@@ -1,9 +1,11 @@
 package com.hbsisms.feature.system;
 
 import com.hbsisms.common.exception.ApiException;
+import com.hbsisms.feature.realtime.RealtimeEventService;
 import com.hbsisms.feature.system.dto.NotificationResponse;
 import com.hbsisms.feature.user.AppUser;
 import java.util.List;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -12,9 +14,15 @@ import org.springframework.transaction.annotation.Transactional;
 public class NotificationService {
 
     private final NotificationRepository notificationRepository;
+    private RealtimeEventService realtimeEvents;
 
     public NotificationService(NotificationRepository notificationRepository) {
         this.notificationRepository = notificationRepository;
+    }
+
+    @Autowired
+    void setRealtimeEventService(RealtimeEventService realtimeEvents) {
+        this.realtimeEvents = realtimeEvents;
     }
 
     @Transactional(readOnly = true)
@@ -53,5 +61,8 @@ public class NotificationService {
         n.setLink(link);
         n.setRead(false);
         notificationRepository.save(n);
+        if (realtimeEvents != null) {
+            realtimeEvents.notificationCreated(n.getId(), user);
+        }
     }
 }
