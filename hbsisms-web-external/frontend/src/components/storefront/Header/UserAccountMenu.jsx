@@ -5,7 +5,6 @@ import {
   ChevronRightIcon,
   ClipboardIcon,
   LogoutIcon,
-  TextAaIcon,
   UserIcon,
 } from '@/components/icons/Icons'
 import { ROUTES } from '@/constants/routes'
@@ -123,22 +122,6 @@ export default function UserAccountMenu({ userName, onLogout }) {
               <span className="site-account__text">
                 <strong>Đơn &amp; Yêu cầu của tôi</strong>
                 <span>Theo dõi đơn và yêu cầu</span>
-              </span>
-              <ChevronRightIcon size={18} className="site-account__arrow" />
-            </Link>
-
-            <Link
-              role="menuitem"
-              to={ROUTES.DISPLAY_SETTINGS}
-              className="site-account__item"
-              onClick={closeMenu}
-            >
-              <span className="site-account__icon">
-                <TextAaIcon size={24} />
-              </span>
-              <span className="site-account__text">
-                <strong>Cài đặt chữ lớn &amp; Hiển thị</strong>
-                <span>Phóng to chữ cho dễ đọc</span>
               </span>
               <ChevronRightIcon size={18} className="site-account__arrow" />
             </Link>

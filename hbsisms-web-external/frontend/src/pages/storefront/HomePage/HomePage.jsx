@@ -23,6 +23,9 @@ import './HomePage.css'
 
 /* ---------- Dữ liệu tĩnh của trang chủ ---------- */
 
+/** Banner tự chuyển slide sau mỗi 6 giây (đủ đọc tiêu đề + mô tả). */
+const HERO_AUTOPLAY_MS = 6000
+
 // Muốn thêm slide: chỉ cần thêm 1 object vào mảng này
 const HERO_SLIDES = [
   {
@@ -91,7 +94,21 @@ const FEATURED_LIMIT = 8
 export default function HomePage() {
   const navigate = useNavigate()
   const [slideIndex, setSlideIndex] = useState(0)
+  // Rê chuột / đang dùng bàn phím trong banner → tạm dừng tự chuyển.
+  const [heroPaused, setHeroPaused] = useState(false)
   const [catPage, setCatPage] = useState(0)
+
+  // Tự chuyển slide. Đổi slide (tự động hoặc bấm) thì đếm lại từ đầu.
+  // Máy chọn "giảm chuyển động" thì không tự chuyển.
+  useEffect(() => {
+    if (HERO_SLIDES.length < 2 || heroPaused) return undefined
+    if (window.matchMedia('(prefers-reduced-motion: reduce)').matches) return undefined
+    const timer = window.setTimeout(
+      () => setSlideIndex((i) => (i + 1) % HERO_SLIDES.length),
+      HERO_AUTOPLAY_MS,
+    )
+    return () => window.clearTimeout(timer)
+  }, [slideIndex, heroPaused])
   const { products, categories, loading: catalogLoading } = useStoreCatalog({ pageSize: 24 })
 
   const slide = HERO_SLIDES[slideIndex]
@@ -160,6 +177,12 @@ export default function HomePage() {
         className="home-hero"
         aria-roledescription="carousel"
         aria-label="Banner trang chủ"
+        onMouseEnter={() => setHeroPaused(true)}
+        onMouseLeave={() => setHeroPaused(false)}
+        onFocus={() => setHeroPaused(true)}
+        onBlur={(e) => {
+          if (!e.currentTarget.contains(e.relatedTarget)) setHeroPaused(false)
+        }}
       >
         <img
           key={slide.id}
@@ -177,7 +200,7 @@ export default function HomePage() {
         />
 
         <div className="container home-hero__inner">
-          <div className="home-hero__content">
+          <div key={slide.id} className="home-hero__content">
             <p className="home-hero__eyebrow">
               HẢI SẢN HÒA BÌNH
               <span className="home-hero__eyebrow-line" aria-hidden="true" />

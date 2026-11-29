@@ -1,12 +1,11 @@
 import { useEffect, useRef, useState } from 'react'
-import { Link, NavLink, useNavigate } from 'react-router-dom'
+import { Link, NavLink } from 'react-router-dom'
 import BrandLogo from '@/components/brand/BrandLogo'
 import {
   CartIcon,
   ChevronDownIcon,
   ChevronRightIcon,
   MenuIcon,
-  SearchIcon,
   UserIcon,
 } from '@/components/icons/Icons'
 import { api } from '@/api/client'
@@ -14,6 +13,7 @@ import { ROUTES } from '@/constants/routes'
 import { useAuth } from '@/context/AuthContext'
 import { useCart } from '@/context/CartContext'
 import { getRootCategoriesWithChildren } from '@/utils/categoryTree'
+import HeaderSearch from './HeaderSearch'
 import NotificationBell from './NotificationBell'
 import UserAccountMenu from './UserAccountMenu'
 import './Header.css'
@@ -42,8 +42,6 @@ export default function Header() {
     return () => ac.abort()
   }, [])
 
-  const navigate = useNavigate()
-  const [keyword, setKeyword] = useState('')
   const [openCategories, setOpenCategories] = useState(false)
 
   useEffect(() => {
@@ -67,12 +65,6 @@ export default function Header() {
     }
   }, [openCategories])
 
-  function handleSearch(e) {
-    e.preventDefault()
-    const q = keyword.trim()
-    navigate(q ? `${ROUTES.PRODUCTS}?q=${encodeURIComponent(q)}` : ROUTES.PRODUCTS)
-  }
-
   return (
     <header className="site-header">
       <div className="site-header__top container">
@@ -80,16 +72,7 @@ export default function Header() {
           <BrandLogo />
         </Link>
 
-        <form className="site-search" onSubmit={handleSearch} role="search">
-          <SearchIcon className="site-search__icon" />
-          <input
-            type="search"
-            placeholder="Tìm hải sản, sản phẩm bạn muốn..."
-            value={keyword}
-            onChange={(e) => setKeyword(e.target.value)}
-            aria-label="Tìm kiếm sản phẩm"
-          />
-        </form>
+        <HeaderSearch />
 
         <div className="site-header__actions">
           <Link

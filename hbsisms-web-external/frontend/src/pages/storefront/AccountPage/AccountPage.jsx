@@ -2,18 +2,10 @@ import { useEffect, useState } from 'react'
 import { useLocation } from 'react-router-dom'
 import AccountShell from '@/components/storefront/AccountShell/AccountShell'
 import Button from '@/components/ui/Button'
-import Modal from '@/components/ui/Modal'
 import { CheckIcon, MailIcon, PhoneIcon, UserIcon } from '@/components/icons/Icons'
 import { profileApi } from '@/api/profile'
-import {
-  clearPhoneAuthSession,
-  confirmPhoneOtp,
-  mapFirebaseAuthError,
-  sendPhoneOtp,
-} from '@/auth/phoneAuth'
 import { ROUTES } from '@/constants/routes'
 import { useAuth } from '@/context/AuthContext'
-import { isValidVietnamPhone } from '@/utils/phone'
 import AddressBookSection from './AddressBookSection'
 import './AccountPage.css'
 
@@ -39,14 +31,6 @@ export default function AccountPage() {
   }))
   const [form, setForm] = useState(savedForm)
   const isDirty = ['fullName', 'email'].some((key) => form[key] !== savedForm[key])
-
-  const [phoneDialog, setPhoneDialog] = useState(false)
-  const [phoneStep, setPhoneStep] = useState('phone') // phone | code
-  const [newPhone, setNewPhone] = useState('')
-  const [otpCode, setOtpCode] = useState('')
-  const [otpMode, setOtpMode] = useState('stub')
-  const [phoneBusy, setPhoneBusy] = useState(false)
-  const [phoneError, setPhoneError] = useState('')
 
   useEffect(() => {
     if (!user) return
@@ -101,70 +85,6 @@ export default function AccountPage() {
     setSaveError('')
   }
 
-  function openPhoneDialog() {
-    clearPhoneAuthSession()
-    setPhoneDialog(true)
-    setPhoneStep('phone')
-    setNewPhone('')
-    setOtpCode('')
-    setPhoneError('')
-    setOtpMode('stub')
-  }
-
-  function closePhoneDialog() {
-    clearPhoneAuthSession()
-    setPhoneDialog(false)
-    setPhoneBusy(false)
-    setPhoneError('')
-  }
-
-  async function submitNewPhone(e) {
-    e.preventDefault()
-    if (phoneBusy) return
-    if (!isValidVietnamPhone(newPhone)) {
-      setPhoneError('Vui lòng nhập số điện thoại Việt Nam hợp lệ.')
-      return
-    }
-    setPhoneBusy(true)
-    setPhoneError('')
-    try {
-      const { mode } = await sendPhoneOtp(newPhone)
-      setOtpMode(mode)
-      setPhoneStep('code')
-      setOtpCode('')
-    } catch (err) {
-      setPhoneError(mapFirebaseAuthError(err))
-      clearPhoneAuthSession()
-    } finally {
-      setPhoneBusy(false)
-    }
-  }
-
-  async function submitPhoneOtp(e) {
-    e.preventDefault()
-    if (phoneBusy) return
-    if (!/^\d{6}$/.test(otpCode.trim())) {
-      setPhoneError('Nhập đủ 6 số OTP.')
-      return
-    }
-    setPhoneBusy(true)
-    setPhoneError('')
-    try {
-      const idToken = await confirmPhoneOtp(otpCode.trim(), newPhone)
-      const updated = await profileApi.changePhone(idToken)
-      applyUser(updated)
-      setSavedForm((prev) => ({ ...prev, phone: updated.phone || '' }))
-      setForm((prev) => ({ ...prev, phone: updated.phone || '' }))
-      closePhoneDialog()
-      setSavedFlash(true)
-      window.setTimeout(() => setSavedFlash(false), 2200)
-    } catch (err) {
-      setPhoneError(err.message || mapFirebaseAuthError(err))
-    } finally {
-      setPhoneBusy(false)
-    }
-  }
-
   return (
     <AccountShell
       title="Tài khoản"
@@ -209,14 +129,6 @@ export default function AccountPage() {
                     autoComplete="tel"
                     placeholder="Chưa có số điện thoại"
                   />
-                  <button
-                    type="button"
-                    className="account-input__action"
-                    onClick={openPhoneDialog}
-                    disabled={!isLoggedIn || saving}
-                  >
-                    Đổi SĐT
-                  </button>
                 </span>
               </label>
 
@@ -233,7 +145,6 @@ export default function AccountPage() {
                     disabled={!isLoggedIn || saving}
                   />
                 </span>
-                <span className="account-field__hint">Chỉ để lưu thông tin liên hệ — hệ thống chưa gửi email.</span>
               </label>
             </div>
 
@@ -261,88 +172,6 @@ export default function AccountPage() {
 
         <AddressBookSection />
       </div>
-
-      <Modal
-        open={phoneDialog}
-        onClose={closePhoneDialog}
-        title="Đổi số điện thoại"
-        size="sm"
-      >
-        <div id="recaptcha-container" />
-        {phoneError && (
-          <p className="account-note" role="alert">
-            {phoneError}
-          </p>
-        )}
-        {phoneStep === 'phone' ? (
-          <form onSubmit={submitNewPhone} className="account-phone-form">
-            <label className="account-field account-field--full">
-              <span className="account-field__label">Số điện thoại mới</span>
-              <span className="account-input">
-                <PhoneIcon size={18} />
-                <input
-                  type="tel"
-                  value={newPhone}
-                  onChange={(e) => setNewPhone(e.target.value)}
-                  placeholder="09xxxxxxxx"
-                  autoComplete="tel"
-                  disabled={phoneBusy}
-                />
-              </span>
-            </label>
-            <p className="account-note">Cần xác minh OTP trước khi đổi số đăng nhập.</p>
-            <div className="account-actions">
-              <Button type="button" variant="ghost" pill onClick={closePhoneDialog} disabled={phoneBusy}>
-                Hủy
-              </Button>
-              <Button type="submit" variant="primary" pill disabled={phoneBusy}>
-                {phoneBusy ? 'Đang gửi…' : 'Nhận mã OTP'}
-              </Button>
-            </div>
-          </form>
-        ) : (
-          <form onSubmit={submitPhoneOtp} className="account-phone-form">
-            <p className="account-note">
-              {otpMode === 'stub'
-                ? `Stub: nhập bất kỳ 6 số cho ${newPhone}.`
-                : `Đã gửi OTP tới ${newPhone}.`}
-            </p>
-            <label className="account-field account-field--full">
-              <span className="account-field__label">Mã OTP</span>
-              <span className="account-input">
-                <input
-                  type="text"
-                  inputMode="numeric"
-                  maxLength={6}
-                  value={otpCode}
-                  onChange={(e) => setOtpCode(e.target.value.replace(/\D/g, '').slice(0, 6))}
-                  placeholder="6 số"
-                  disabled={phoneBusy}
-                />
-              </span>
-            </label>
-            <div className="account-actions">
-              <Button
-                type="button"
-                variant="ghost"
-                pill
-                onClick={() => {
-                  clearPhoneAuthSession()
-                  setPhoneStep('phone')
-                  setOtpCode('')
-                  setPhoneError('')
-                }}
-                disabled={phoneBusy}
-              >
-                Đổi số khác
-              </Button>
-              <Button type="submit" variant="primary" pill disabled={phoneBusy}>
-                {phoneBusy ? 'Đang xác nhận…' : 'Xác nhận'}
-              </Button>
-            </div>
-          </form>
-        )}
-      </Modal>
     </AccountShell>
   )
 }

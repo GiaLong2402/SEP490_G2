@@ -203,6 +203,18 @@ FE gửi kèm `unitPrice, productName, packLabel, imageUrl` trong `lines` chỉ 
 
 Đơn tạo xong: backend xóa giỏ theo `X-Cart-Session`; FE cũng `clearCart()` trên client.
 
+## 4a. Giỏ hàng — chặn chọn quá tồn (Long)
+
+File FE: `src/api/cart.js` (`mapCart`). Mọi API giỏ (`GET /carts/current`, thêm / sửa / xóa dòng) trả mỗi dòng `items[]` thêm:
+
+| Field | Ý nghĩa |
+|---|---|
+| `availableQty` | Số khay còn bán được của quy cách, bỏ lô đã hết hạn (cùng cách đếm với `POST /checkout`). |
+
+- FE (`CartPage`, `ProductBuyBox`) không cho chọn quá số này: tự kéo về mức tối đa, báo góc phải và gợi ý "Đặt số lượng lớn".
+- Trang chi tiết dùng `variants[].available` của API sản phẩm, trừ số khay quy cách đó đang có trong giỏ.
+- Backend **không** chặn ở API giỏ; khi đặt hàng vẫn kiểm tra tồn như mục 4.
+
 ## 5. PayOS — task "Trạng thái khi khách quay về" + tạo lại link (Long)
 
 File FE: `src/api/payments.js`. Dùng ở màn quét QR (bước 4) và trang kết quả `/thanh-toan/ket-qua`.

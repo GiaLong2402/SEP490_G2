@@ -4,7 +4,7 @@ import PageBanner from '@/components/storefront/PageBanner/PageBanner'
 import Pagination from '@/components/storefront/Pagination/Pagination'
 import ProductCard from '@/components/storefront/ProductCard/ProductCard'
 import Button from '@/components/ui/Button'
-import { SlidersIcon } from '@/components/icons/Icons'
+import { SlidersIcon, SortAscIcon, SortDescIcon } from '@/components/icons/Icons'
 import { getListingItemsFromProducts } from '@/api/mappers/product'
 import { PRICE_RANGES, SORT_OPTIONS } from '@/constants/categories'
 import { ROUTES } from '@/constants/routes'
@@ -15,25 +15,25 @@ import {
   getCategoryAndDescendantIds,
 } from '@/utils/categoryTree'
 import FilterSidebar from './components/FilterSidebar'
+import { countActiveFilters } from './filters'
 import './ProductsPage.css'
 
 const PAGE_SIZE = 6
 
 const DEFAULT_FILTERS = {
-  categoryId: 'all',
+  /** Danh mục đang tick (rỗng = tất cả). Tick mục cha đã gồm sẵn id các mục con. */
+  categoryIds: [],
   priceRangeId: 'all',
   inStockOnly: false,
   sortId: 'default',
 }
 
-function filterAndSortItems(items, filters, categories) {
+function filterAndSortItems(items, filters) {
   let result = [...items]
 
-  if (filters.categoryId !== 'all') {
-    const allowed = getCategoryAndDescendantIds(categories, filters.categoryId)
-    if (allowed) {
-      result = result.filter((item) => allowed.has(catId(item.categoryId)))
-    }
+  if (filters.categoryIds.length > 0) {
+    const allowed = new Set(filters.categoryIds.map(catId))
+    result = result.filter((item) => allowed.has(catId(item.categoryId)))
   }
 
   if (filters.priceRangeId !== 'all') {
@@ -61,33 +61,30 @@ function filterAndSortItems(items, filters, categories) {
 export default function ProductsPage() {
   const [searchParams] = useSearchParams()
   const categoryFromUrl = searchParams.get('category')
+  // Từ khóa từ ô tìm kiếm header (?q=…): API tự tìm, gõ không dấu vẫn ra.
+  const keyword = (searchParams.get('q') || '').trim()
 
-  const { products, categories, loading, error } = useStoreCatalog({ pageSize: 100 })
+  const { products, categories, loading, error } = useStoreCatalog({
+    q: keyword || undefined,
+    pageSize: 100,
+  })
 
-  const startCategory =
-    categoryFromUrl && findCategory(categories, categoryFromUrl)
-      ? catId(categoryFromUrl)
-      : 'all'
-
-  const [draft, setDraft] = useState({ ...DEFAULT_FILTERS, categoryId: startCategory })
-  const [applied, setApplied] = useState({ ...DEFAULT_FILTERS, categoryId: startCategory })
+  const [filters, setFilters] = useState(DEFAULT_FILTERS)
   const [page, setPage] = useState(1)
-  const [filterOpen, setFilterOpen] = useState(false)
+  const [filterOpen, setFilterOpen] = useState(false) // điện thoại: khung trượt
+  const [filterCollapsed, setFilterCollapsed] = useState(false) // máy tính: thu gọn
 
+  // Vào từ link danh mục (?category=…) → tick sẵn danh mục đó (gồm mục con).
   useEffect(() => {
     if (!categoryFromUrl) return
     if (!findCategory(categories, categoryFromUrl)) return
-    const id = catId(categoryFromUrl)
-    setDraft((prev) => ({ ...prev, categoryId: id }))
-    setApplied((prev) => ({ ...prev, categoryId: id }))
+    const ids = getCategoryAndDescendantIds(categories, categoryFromUrl)
+    setFilters((prev) => ({ ...prev, categoryIds: ids ? [...ids] : [] }))
     setPage(1)
   }, [categoryFromUrl, categories])
 
   const allItems = useMemo(() => getListingItemsFromProducts(products), [products])
-  const filtered = useMemo(
-    () => filterAndSortItems(allItems, applied, categories),
-    [allItems, applied, categories],
-  )
+  const filtered = useMemo(() => filterAndSortItems(allItems, filters), [allItems, filters])
 
   const totalPages = Math.max(1, Math.ceil(filtered.length / PAGE_SIZE))
   const currentPage = Math.min(page, totalPages)
@@ -96,30 +93,30 @@ export default function ProductsPage() {
   const showingFrom = filtered.length === 0 ? 0 : start + 1
   const showingTo = Math.min(start + PAGE_SIZE, filtered.length)
 
-  const title =
-    applied.categoryId === 'all'
+  // Tên danh mục đang chọn: chỉ lấy mục "ngoài cùng" (mục cha đã tick thì không kể mục con).
+  const pickedNames = useMemo(() => {
+    const picked = new Set(filters.categoryIds.map(catId))
+    return categories
+      .filter((c) => picked.has(catId(c.id)) && !picked.has(catId(c.parentId)))
+      .map((c) => c.name)
+  }, [filters.categoryIds, categories])
+
+  const title = keyword
+    ? `Kết quả tìm “${keyword}”`
+    : pickedNames.length === 0
       ? 'Tất cả sản phẩm'
-      : findCategory(categories, applied.categoryId)?.name || 'Sản phẩm'
+      : pickedNames.length <= 2
+        ? pickedNames.join(' & ')
+        : `${pickedNames.slice(0, 2).join(', ')} và ${pickedNames.length - 2} danh mục khác`
 
-  function updateDraft(change) {
-    setDraft((prev) => ({ ...prev, ...change }))
-  }
-
-  function applyFilters() {
-    setApplied(draft)
+  // Đổi bộ lọc là lọc ngay, quay về trang 1.
+  function changeFilters(change) {
+    setFilters((prev) => ({ ...prev, ...change }))
     setPage(1)
-    setFilterOpen(false)
   }
 
   function clearFilters() {
-    setDraft(DEFAULT_FILTERS)
-    setApplied(DEFAULT_FILTERS)
-    setPage(1)
-  }
-
-  function changeSort(sortId) {
-    setDraft((prev) => ({ ...prev, sortId }))
-    setApplied((prev) => ({ ...prev, sortId }))
+    setFilters((prev) => ({ ...DEFAULT_FILTERS, sortId: prev.sortId }))
     setPage(1)
   }
 
@@ -130,21 +127,27 @@ export default function ProductsPage() {
         breadcrumbs={[{ label: 'Trang chủ', to: ROUTES.HOME }, { label: 'Sản phẩm' }]}
       />
 
-      <div className="container products-layout">
+      <div className={`container products-layout ${filterCollapsed ? 'is-filter-collapsed' : ''}`}>
         <button
           type="button"
           className="products-filter-toggle"
+          aria-label="Mở bộ lọc"
+          title="Mở bộ lọc"
           onClick={() => setFilterOpen(true)}
         >
-          <SlidersIcon size={20} /> Bộ lọc
+          <SlidersIcon size={20} />
+          {countActiveFilters(filters) > 0 ? (
+            <span className="products-filter-toggle__badge">{countActiveFilters(filters)}</span>
+          ) : null}
         </button>
 
         <FilterSidebar
-          draft={draft}
+          filters={filters}
           categories={categories}
-          onChange={updateDraft}
-          onApply={applyFilters}
+          onChange={changeFilters}
           onClear={clearFilters}
+          collapsed={filterCollapsed}
+          onToggleCollapsed={() => setFilterCollapsed((v) => !v)}
           isOpen={filterOpen}
           onClose={() => setFilterOpen(false)}
         />
@@ -162,16 +165,26 @@ export default function ProductsPage() {
               </p>
             </div>
 
-            <label className="products-sort">
-              <span className="visually-hidden">Sắp xếp</span>
-              <select value={applied.sortId} onChange={(e) => changeSort(e.target.value)}>
-                {SORT_OPTIONS.map((opt) => (
-                  <option key={opt.id} value={opt.id}>
+            {/* Bấm lại nút đang chọn → về thứ tự mặc định */}
+            <div className="products-sort" role="group" aria-label="Sắp xếp theo giá">
+              <span className="products-sort__label">Sắp xếp</span>
+              {SORT_OPTIONS.map((opt) => {
+                const active = filters.sortId === opt.id
+                const Icon = opt.id === 'price-asc' ? SortAscIcon : SortDescIcon
+                return (
+                  <button
+                    key={opt.id}
+                    type="button"
+                    className={`products-sort__btn ${active ? 'is-active' : ''}`}
+                    aria-pressed={active}
+                    onClick={() => changeFilters({ sortId: active ? 'default' : opt.id })}
+                  >
+                    <Icon size={16} />
                     {opt.label}
-                  </option>
-                ))}
-              </select>
-            </label>
+                  </button>
+                )
+              })}
+            </div>
           </div>
 
           {loading ? (

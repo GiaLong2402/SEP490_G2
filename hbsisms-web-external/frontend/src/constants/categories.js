@@ -25,10 +25,8 @@ export const PRICE_RANGES = [
   { id: 'over-200', label: 'Trên 200.000đ', min: 200001, max: Infinity },
 ]
 
-/** Tuỳ chọn sắp xếp */
+/** Tuỳ chọn sắp xếp (trang Sản phẩm): chỉ theo giá; bấm lại nút đang chọn → thứ tự mặc định. */
 export const SORT_OPTIONS = [
-  { id: 'default', label: 'Sắp xếp: Mặc định' },
   { id: 'price-asc', label: 'Giá tăng dần' },
   { id: 'price-desc', label: 'Giá giảm dần' },
-  { id: 'newest', label: 'Mới nhất' },
 ]

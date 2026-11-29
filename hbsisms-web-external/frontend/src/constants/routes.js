@@ -21,7 +21,6 @@ export const ROUTES = {
   ORDER_DETAIL: '/don-hang/:code',
   ORDER_RECEIPT: '/don-hang/:code/bien-lai',
   REQUEST_DETAIL: '/yeu-cau/:code',
-  DISPLAY_SETTINGS: '/cai-dat-hien-thi',
 
   // Chung
   NOT_FOUND: '*',
@@ -50,4 +49,9 @@ export function orderReceiptPath(code) {
 /** URL chi tiết yêu cầu: "YC-0007" -> /yeu-cau/YC-0007 */
 export function requestDetailPath(code) {
   return `/yeu-cau/${encodeURIComponent(code)}`
+}
+
+/** Trang "Đơn & yêu cầu của tôi" mở sẵn tab Yêu cầu, lọc đúng một yêu cầu theo mã. */
+export function myRequestFilterPath(code) {
+  return `${ROUTES.ORDERS}?tab=requests&q=${encodeURIComponent(code)}`
 }

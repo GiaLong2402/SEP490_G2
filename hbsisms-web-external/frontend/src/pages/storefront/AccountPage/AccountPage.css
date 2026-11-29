@@ -59,12 +59,6 @@
   font-weight: 700;
 }
 
-.account-field__hint {
-  margin: 0;
-  color: #7a93a1;
-  font-size: 12px;
-  line-height: 1.4;
-}
 
 /* Ô nhập có icon bên trái */
 .account-input {
@@ -111,23 +105,7 @@
   color: #9fb2bd;
 }
 
-.account-input__action {
-  flex-shrink: 0;
-  min-height: 34px;
-  padding: 0 12px;
-  border: none;
-  border-radius: 8px;
-  background: rgba(18, 184, 208, 0.1);
-  color: #0b7f95;
-  font-size: 13px;
-  font-weight: 700;
-  white-space: nowrap;
-  cursor: pointer;
-}
 
-.account-input__action:hover {
-  background: rgba(18, 184, 208, 0.18);
-}
 
 /* ---------- Công tắc thông báo ---------- */
 .account-note {
