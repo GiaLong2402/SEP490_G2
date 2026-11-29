@@ -1,4 +1,4 @@
-import { useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { Link, useNavigate } from 'react-router-dom'
 import PageBanner from '@/components/storefront/PageBanner/PageBanner'
 import {
@@ -10,6 +10,7 @@ import {
 } from '@/components/icons/Icons'
 import { ROUTES, productDetailPath } from '@/constants/routes'
 import { useCart } from '@/context/CartContext'
+import { useToast } from '@/context/ToastContext'
 import { formatPrice, formatTrayLabel } from '@/utils/formatPrice'
 import './CartPage.css'
 
@@ -20,6 +21,110 @@ import './CartPage.css'
 function shortProductName(name) {
   const words = name.trim().split(/\s+/)
   return words.slice(0, 2).join(' ')
+}
+
+/** Chờ khách bấm / gõ xong rồi mới lưu giỏ (ms). */
+const SAVE_DELAY = 500
+
+/**
+ * Ô số lượng một dòng giỏ — xử lý giống ô số lượng trang chi tiết:
+ * nhỏ nhất 1 khay (bỏ sản phẩm thì bấm thùng rác), lớn nhất bằng số khay còn bán được
+ * (item.available; null = API cũ, không chặn). Vượt thì tự về mức tối đa và báo góc phải.
+ */
+function CartQtyControl({ item, onChange }) {
+  const max = item.available
+  // Số khách đang chọn mà chưa lưu xong; null → hiện số trong giỏ.
+  const [draft, setDraft] = useState(null)
+  const timer = useRef(null)
+  const { showToast } = useToast()
+
+  const soldOut = max === 0
+  const qty = max > 0 ? Math.min(draft ?? item.quantity, max) : (draft ?? item.quantity)
+
+  useEffect(() => () => window.clearTimeout(timer.current), [])
+
+  // Giỏ đang nhiều hơn số còn bán được (thêm từ trước / hàng vừa bán bớt) → tự chỉnh về mức tối đa.
+  const overStock = max != null && max > 0 && item.quantity > max
+  useEffect(() => {
+    if (!overStock) return
+    onChange(max)
+    showToast(`${item.name} chỉ còn ${max.toLocaleString('vi-VN')} khay, giỏ hàng đã được chỉnh lại.`, {
+      tone: 'warning',
+    })
+    // Chỉ chạy khi số trong giỏ / số còn bán thay đổi.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [overStock, max, item.quantity])
+
+  function warnMax() {
+    // Thông báo nằm ngoài Router nên không đặt <Link> vào đây.
+    showToast(
+      `Tối đa ${max.toLocaleString('vi-VN')} khay. Cần nhiều hơn, vào trang sản phẩm và bấm "Đặt số lượng lớn".`,
+      { tone: 'warning' },
+    )
+  }
+
+  async function save(next) {
+    timer.current = null
+    if (next !== item.quantity) await onChange(next)
+    setDraft((d) => (d === next ? null : d))
+  }
+
+  function changeQuantity(newValue) {
+    const wanted = Math.max(1, Math.floor(Number(newValue)) || 1)
+    let next = wanted
+    if (max != null && max > 0 && wanted > max) {
+      next = max
+      warnMax()
+    }
+    setDraft(next)
+    window.clearTimeout(timer.current)
+    timer.current = window.setTimeout(() => save(next), SAVE_DELAY)
+  }
+
+  function saveNow() {
+    if (timer.current === null || draft === null) return
+    window.clearTimeout(timer.current)
+    save(draft)
+  }
+
+  return (
+    <div className="cart-row__qty">
+      <div className="cart-stepper">
+        <button
+          type="button"
+          aria-label="Giảm số lượng"
+          disabled={soldOut}
+          onClick={() => changeQuantity(qty - 1)}
+        >
+          <MinusIcon />
+        </button>
+        <input
+          type="number"
+          min={1}
+          max={max || undefined}
+          aria-label={`Số lượng khay ${item.name}`}
+          value={qty}
+          disabled={soldOut}
+          onChange={(e) => changeQuantity(e.target.value)}
+          onBlur={saveNow}
+          onKeyDown={(e) => {
+            if (e.key === 'Enter') e.currentTarget.blur()
+          }}
+        />
+        <button
+          type="button"
+          aria-label="Tăng số lượng"
+          disabled={soldOut}
+          onClick={() => changeQuantity(qty + 1)}
+        >
+          <PlusIcon />
+        </button>
+      </div>
+
+      {/* Giữ lại: hết hàng là tình trạng của dòng, không phải lỗi lúc bấm. */}
+      {soldOut ? <p className="cart-row__qty-note">Đã hết hàng</p> : null}
+    </div>
+  )
 }
 
 /**
@@ -47,8 +152,10 @@ export default function CartPage() {
     setBusy(true)
     try {
       await action()
+      return true
     } catch {
       // error đã hiện qua CartContext.error
+      return false
     } finally {
       setBusy(false)
     }
@@ -116,33 +223,13 @@ export default function CartPage() {
                       <p className="cart-row__unit">
                         <span className="cart-label">Đơn giá</span>
                         {formatPrice(item.unitPrice ?? item.variant.price)}
-                        {item.priceBasis ? (
-                          <span className="cart-row__basis"> · {String(item.priceBasis)}</span>
-                        ) : null}
                       </p>
 
-                      {/* Cột 3: tăng / giảm số lượng */}
-                      <div className="cart-row__qty">
-                        <div className="cart-stepper">
-                          <button
-                            type="button"
-                            aria-label="Giảm số lượng"
-                            disabled={busy}
-                            onClick={() => run(() => updateQuantity(item.key, item.quantity - 1))}
-                          >
-                            <MinusIcon size={18} />
-                          </button>
-                          <span>{item.quantity}</span>
-                          <button
-                            type="button"
-                            aria-label="Tăng số lượng"
-                            disabled={busy}
-                            onClick={() => run(() => updateQuantity(item.key, item.quantity + 1))}
-                          >
-                            <PlusIcon size={18} />
-                          </button>
-                        </div>
-                      </div>
+                      {/* Cột 3: tăng / giảm / gõ số lượng */}
+                      <CartQtyControl
+                        item={item}
+                        onChange={(qty) => run(() => updateQuantity(item.key, qty))}
+                      />
 
                       {/* Cột 4: thành tiền từ API (PriceResolver) */}
                       <p className="cart-row__total">

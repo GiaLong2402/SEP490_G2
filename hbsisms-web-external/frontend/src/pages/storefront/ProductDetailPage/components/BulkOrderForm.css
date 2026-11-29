@@ -136,12 +136,6 @@
   line-height: 1.4;
 }
 
-.bulk-order__success {
-  color: var(--color-success);
-  font-size: 14px;
-  font-weight: 600;
-}
-
 /* Dòng lưu ý có icon chữ "i" màu xanh */
 .bulk-order__note {
   display: flex;

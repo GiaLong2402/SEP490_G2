@@ -1,9 +1,10 @@
 import { useEffect, useState } from 'react'
-import { Link, useNavigate } from 'react-router-dom'
+import { useNavigate } from 'react-router-dom'
 import { ChevronDownIcon, ChevronUpIcon, InfoIcon, TruckIcon } from '@/components/icons/Icons'
 import { salesRequestsApi } from '@/api/salesRequests'
 import { useAuth } from '@/context/AuthContext'
-import { ROUTES, requestDetailPath } from '@/constants/routes'
+import { useToast } from '@/context/ToastContext'
+import { ROUTES, myRequestFilterPath } from '@/constants/routes'
 import './BulkOrderForm.css'
 
 const EMPTY_FORM = {
@@ -41,6 +42,20 @@ function validate(form) {
   return errors
 }
 
+/**
+ * Lời báo lỗi cho khách — không hiện nguyên văn lỗi máy chủ (khó hiểu, lộ thông tin hệ thống).
+ */
+function friendlySubmitError(err) {
+  if (!err?.status) return 'Chưa gửi được yêu cầu. Bạn kiểm tra kết nối mạng rồi thử lại nhé.'
+  if (err.status === 400) {
+    return 'Thông tin chưa hợp lệ. Bạn kiểm tra lại số khay, ngày nhận và số điện thoại nhé.'
+  }
+  if (err.status === 409) {
+    return 'Hiện chưa gửi được yêu cầu từ tài khoản này. Bạn vui lòng gọi cửa hàng để được hỗ trợ nhé.'
+  }
+  return 'Chưa gửi được yêu cầu. Bạn thử lại sau ít phút nhé.'
+}
+
 function buildSummary({ productName, variantLabel, trays, phone, note }) {
   const parts = [
     `${productName} · ${variantLabel} × ${trays} khay`,
@@ -61,12 +76,12 @@ function buildSummary({ productName, variantLabel, trays, phone, note }) {
 export default function BulkOrderForm({ productName, variantLabel, variantId, availableQty = 0 }) {
   const navigate = useNavigate()
   const { isLoggedIn, user } = useAuth()
+  const { showToast } = useToast()
   const [isOpen, setIsOpen] = useState(false)
   const [form, setForm] = useState(EMPTY_FORM)
   const [errors, setErrors] = useState({})
   const [status, setStatus] = useState('idle') // idle | sending | sent
   const [submitError, setSubmitError] = useState('')
-  const [created, setCreated] = useState(null)
 
   useEffect(() => {
     if (!isOpen || !user?.phone) return
@@ -90,7 +105,6 @@ export default function BulkOrderForm({ productName, variantLabel, variantId, av
   async function handleSubmit(e) {
     e.preventDefault()
     setSubmitError('')
-    setCreated(null)
 
     if (!isLoggedIn) {
       navigate(ROUTES.LOGIN, {
@@ -130,13 +144,19 @@ export default function BulkOrderForm({ productName, variantLabel, variantId, av
     setStatus('sending')
     try {
       const result = await salesRequestsApi.create(payload)
-      setCreated(result)
+      // Báo góc phải (giống các thông báo khác); bấm nút thì sang danh sách yêu cầu, lọc sẵn yêu cầu này.
+      showToast('Cảm ơn bạn, cửa hàng đã nhận yêu cầu!', {
+        action: {
+          label: 'Bấm vào đây để xem yêu cầu',
+          onClick: () => navigate(myRequestFilterPath(result.code)),
+        },
+      })
       setStatus('sent')
       setForm({ ...EMPTY_FORM, phone: user?.phone || '' })
       setErrors({})
     } catch (err) {
       setStatus('idle')
-      setSubmitError(err?.message || 'Không gửi được yêu cầu. Vui lòng thử lại.')
+      setSubmitError(friendlySubmitError(err))
     }
   }
 
@@ -218,15 +238,6 @@ export default function BulkOrderForm({ productName, variantLabel, variantId, av
           {submitError ? (
             <p className="bulk-order__error" role="alert">
               {submitError}
-            </p>
-          ) : null}
-
-          {status === 'sent' && created ? (
-            <p className="bulk-order__success" role="status">
-              Đã tạo yêu cầu <strong>{created.code}</strong>. Cửa hàng sẽ liên hệ lại sớm.{' '}
-              <Link to={requestDetailPath(created.code)}>Xem yêu cầu</Link>
-              {' · '}
-              <Link to={ROUTES.ORDERS}>Đơn &amp; yêu cầu của tôi</Link>
             </p>
           ) : null}
 

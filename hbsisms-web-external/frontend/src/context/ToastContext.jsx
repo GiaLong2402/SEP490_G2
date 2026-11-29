@@ -1,5 +1,5 @@
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react'
-import { CheckIcon } from '@/components/icons/Icons'
+import { ArrowRightIcon, CheckIcon, CloseIcon, InfoIcon } from '@/components/icons/Icons'
 import '@/components/ui/Toast.css'
 
 const ToastContext = createContext(null)
@@ -12,31 +12,82 @@ const DURATION = 5000
  *
  *   const { showToast } = useToast()
  *   showToast('Sản phẩm đã được thêm vào giỏ hàng')
+ *   showToast('Tối đa 15 khay…', { tone: 'warning' })  // biểu tượng "i" màu cam
+ *
+ * Có nút bấm (`action`): thông báo đứng yên tới khi khách bấm nút hoặc ✕.
+ * Khung thông báo nằm ngoài Router → không đặt <Link> trong message; chuyển trang trong action.onClick.
+ *
+ *   showToast('Cảm ơn bạn…', {
+ *     description: 'Để xem yêu cầu thì',
+ *     action: { label: 'bấm vào đây', onClick: () => navigate('/…') },
+ *   })
  */
 export function ToastProvider({ children }) {
-  const [toast, setToast] = useState(null) // { id, message }
+  const [toast, setToast] = useState(null) // { id, message, tone, description, action }
   const timer = useRef(null)
 
-  const showToast = useCallback((message) => {
+  const dismiss = useCallback(() => {
     window.clearTimeout(timer.current)
-    setToast({ id: Date.now(), message })
-    timer.current = window.setTimeout(() => setToast(null), DURATION)
+    setToast(null)
+  }, [])
+
+  const showToast = useCallback((message, { tone = 'success', description, action } = {}) => {
+    window.clearTimeout(timer.current)
+    setToast({ id: Date.now(), message, tone, description, action })
+    if (!action) timer.current = window.setTimeout(() => setToast(null), DURATION)
   }, [])
 
   useEffect(() => () => window.clearTimeout(timer.current), [])
 
-  const value = useMemo(() => ({ showToast }), [showToast])
+  const value = useMemo(() => ({ showToast, dismissToast: dismiss }), [showToast, dismiss])
+
+  const classes = toast
+    ? [
+        'toast',
+        toast.tone === 'warning' ? 'toast--warning' : '',
+        toast.action ? 'toast--sticky' : '',
+      ]
+        .filter(Boolean)
+        .join(' ')
+    : ''
 
   return (
     <ToastContext.Provider value={value}>
       {children}
       <div className="toast-region" role="status" aria-live="polite">
         {toast && (
-          <div key={toast.id} className="toast">
+          <div key={toast.id} className={classes}>
             <span className="toast__icon" aria-hidden="true">
-              <CheckIcon size={18} />
+              {toast.tone === 'warning' ? <InfoIcon size={18} /> : <CheckIcon size={18} />}
             </span>
-            <span>{toast.message}</span>
+
+            {toast.action ? (
+              <div className="toast__body">
+                <strong className="toast__title">{toast.message}</strong>
+                <span className="toast__desc">
+                  {toast.description ? `${toast.description} ` : null}
+                  <button
+                    type="button"
+                    className="toast__action"
+                    onClick={() => {
+                      dismiss()
+                      toast.action.onClick()
+                    }}
+                  >
+                    {toast.action.label}
+                    <ArrowRightIcon size={16} />
+                  </button>
+                </span>
+              </div>
+            ) : (
+              <span>{toast.message}</span>
+            )}
+
+            {toast.action ? (
+              <button type="button" className="toast__close" aria-label="Đóng thông báo" onClick={dismiss}>
+                <CloseIcon size={16} />
+              </button>
+            ) : null}
           </div>
         )}
       </div>

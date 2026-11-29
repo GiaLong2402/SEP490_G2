@@ -15,6 +15,18 @@
   gap: 28px;
   align-items: start;
   margin-top: 24px;
+  transition: grid-template-columns 0.2s ease;
+}
+
+/* Bộ lọc thu gọn: cột trái chỉ còn nút, sản phẩm hiện 4 cột */
+.products-layout.is-filter-collapsed {
+  grid-template-columns: auto 1fr;
+}
+
+@media (min-width: 1200px) {
+  .products-layout.is-filter-collapsed .products-grid {
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+  }
 }
 
 /* ---------- Tiêu đề + sắp xếp ---------- */
@@ -38,20 +50,45 @@
   font-size: 16px;
 }
 
-.products-sort select {
-  min-height: 46px;
-  min-width: 210px;
-  padding: 0 14px;
-  border: 1px solid #d6e4ec;
-  border-radius: 8px;
-  background: var(--color-white);
-  color: var(--color-brand);
-  font-size: 16px;
-  cursor: pointer;
+/* Sắp xếp theo giá: 2 nút dạng viên thuốc */
+.products-sort {
+  display: inline-flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
 }
 
-.products-sort select:hover {
+.products-sort__label {
+  margin-right: 2px;
+  color: var(--color-muted);
+  font-size: 14px;
+}
+
+.products-sort__btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  height: 38px;
+  padding: 0 14px;
+  border: 1px solid #d6e4ec;
+  border-radius: var(--radius-pill);
+  background: var(--color-white);
+  color: var(--color-brand);
+  font-size: 14px;
+  font-weight: 600;
+  cursor: pointer;
+  transition: background 0.15s ease, color 0.15s ease, border-color 0.15s ease;
+}
+
+.products-sort__btn:hover {
   border-color: var(--color-accent);
+  color: var(--color-accent);
+}
+
+.products-sort__btn.is-active {
+  border-color: var(--color-brand);
+  background: var(--color-brand);
+  color: var(--color-white);
 }
 
 /* ---------- Lưới sản phẩm ---------- */
@@ -69,19 +106,36 @@
   border-radius: 12px;
 }
 
-/* Nút "Bộ lọc" trên mobile (desktop ẩn) */
+/* Nút mở bộ lọc trên điện thoại (máy tính ẩn) — chỉ biểu tượng */
 .products-filter-toggle {
+  position: relative;
   display: none;
   align-items: center;
-  gap: 8px;
-  min-height: 44px;
-  padding: 0 16px;
+  justify-content: center;
+  width: 44px;
+  height: 44px;
+  padding: 0;
   border: 1px solid var(--color-border);
-  border-radius: 8px;
+  border-radius: 10px;
   background: var(--color-white);
   color: var(--color-brand);
-  font-weight: 600;
   justify-self: start;
+}
+
+.products-filter-toggle__badge {
+  position: absolute;
+  top: -6px;
+  right: -6px;
+  display: grid;
+  place-items: center;
+  min-width: 18px;
+  height: 18px;
+  padding: 0 4px;
+  border-radius: var(--radius-pill);
+  background: var(--color-action);
+  color: var(--color-white);
+  font-size: 11px;
+  font-weight: 700;
 }
 
 /* Ẩn chữ nhưng screen reader vẫn đọc được */

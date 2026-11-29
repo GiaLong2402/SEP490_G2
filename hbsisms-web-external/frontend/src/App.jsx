@@ -19,7 +19,6 @@ import AddressBookPage from '@/pages/storefront/AccountPage/AddressBookPage'
 import OrdersPage from '@/pages/storefront/OrdersPage/OrdersPage'
 import OrderDetailPage from '@/pages/storefront/OrderDetailPage/OrderDetailPage'
 import ReceiptPage from '@/pages/storefront/ReceiptPage/ReceiptPage'
-import DisplaySettingsPage from '@/pages/storefront/DisplaySettingsPage/DisplaySettingsPage'
 
 import NotFoundPage from '@/pages/shared/NotFoundPage'
 
@@ -44,7 +43,6 @@ export default function App() {
           <Route path="don-hang/:code" element={<OrderDetailPage />} />
           <Route path="don-hang/:code/bien-lai" element={<ReceiptPage />} />
           <Route path="yeu-cau/:code" element={<RequestDetailPage />} />
-          <Route path="cai-dat-hien-thi" element={<DisplaySettingsPage />} />
           {/* 404 — đặt cuối cùng */}
           <Route path="*" element={<NotFoundPage />} />
         </Route>

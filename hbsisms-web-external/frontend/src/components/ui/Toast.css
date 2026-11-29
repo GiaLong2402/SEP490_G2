@@ -35,6 +35,103 @@
   color: var(--color-white);
 }
 
+/* Báo nhắc (vd. chạm mức tối đa tồn) */
+.toast--warning {
+  border-color: #ffd3b8;
+}
+
+.toast--warning .toast__icon {
+  background: var(--color-action);
+}
+
+/* Có nút bấm: đứng yên tới khi khách bấm nút / ✕ (không tự mờ đi) */
+.toast--sticky {
+  align-items: flex-start;
+  padding: 14px 12px 14px 14px;
+  animation: toast-in 0.2s ease;
+}
+
+.toast__body {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  min-width: 0;
+}
+
+.toast__title {
+  font-size: 15px;
+  font-weight: 700;
+  line-height: 1.35;
+}
+
+.toast__desc {
+  color: var(--color-text);
+  font-size: 14px;
+  font-weight: 500;
+  line-height: 1.9;
+}
+
+/* Nút "bấm vào đây": viên thuốc cam, nổi bật, có vòng sáng nhấp nháy nhẹ để mời bấm */
+.toast__action {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 5px 14px;
+  border: none;
+  border-radius: var(--radius-pill);
+  background: var(--color-action);
+  color: var(--color-white);
+  font-size: 14px;
+  font-weight: 700;
+  line-height: 1.4;
+  white-space: nowrap;
+  cursor: pointer;
+  box-shadow: 0 6px 14px rgba(255, 101, 13, 0.3);
+  animation: toast-action-glow 1.8s ease-out 0.4s infinite;
+  transition: background 0.15s ease, transform 0.15s ease;
+}
+
+.toast__action:hover {
+  background: var(--color-action-hover);
+  transform: translateX(2px);
+}
+
+.toast__action:focus-visible {
+  outline: 2px solid var(--color-action);
+  outline-offset: 2px;
+}
+
+@keyframes toast-action-glow {
+  0% { box-shadow: 0 6px 14px rgba(255, 101, 13, 0.3), 0 0 0 0 rgba(255, 101, 13, 0.45); }
+  70% { box-shadow: 0 6px 14px rgba(255, 101, 13, 0.3), 0 0 0 10px rgba(255, 101, 13, 0); }
+  100% { box-shadow: 0 6px 14px rgba(255, 101, 13, 0.3), 0 0 0 0 rgba(255, 101, 13, 0); }
+}
+
+.toast__close {
+  flex-shrink: 0;
+  display: grid;
+  place-items: center;
+  width: 28px;
+  height: 28px;
+  margin: -4px -2px 0 2px;
+  border: none;
+  border-radius: 8px;
+  background: transparent;
+  color: var(--color-muted);
+  cursor: pointer;
+}
+
+.toast__close:hover {
+  background: var(--color-surface);
+  color: var(--color-brand);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .toast__action {
+    animation: none;
+  }
+}
+
 @keyframes toast-in {
   from { opacity: 0; transform: translateY(-8px); }
   to { opacity: 1; transform: none; }

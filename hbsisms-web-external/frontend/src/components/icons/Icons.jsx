@@ -433,3 +433,21 @@ export function ArrowLeftIcon({ size = 20, className }) {
     </svg>
   )
 }
+
+/** Sắp xếp tăng dần (giá thấp → cao) */
+export function SortAscIcon({ size = 18, className }) {
+  return (
+    <svg {...baseProps(size, className)}>
+      <path d="M7 4v16M3 16l4 4 4-4M14 6h3M14 11h5M14 16h7" />
+    </svg>
+  )
+}
+
+/** Sắp xếp giảm dần (giá cao → thấp) */
+export function SortDescIcon({ size = 18, className }) {
+  return (
+    <svg {...baseProps(size, className)}>
+      <path d="M7 4v16M3 16l4 4 4-4M14 6h7M14 11h5M14 16h3" />
+    </svg>
+  )
+}
