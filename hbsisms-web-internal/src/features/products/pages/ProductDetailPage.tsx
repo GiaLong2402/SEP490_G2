@@ -45,7 +45,7 @@ export default function ProductDetailPage() {
     { key: 'pack', header: 'Quy cách', cell: (v) => v.packLabel },
     { key: 'price', header: 'Giá niêm yết', align: 'right', cell: (v) => <span className="num">{money(v.listPrice)}</span> },
     { key: 'case', header: 'Khay / thùng', align: 'right', cell: (v) => <span className="num">{v.packPerCase}</span> },
-    { key: 'tiers', header: 'Bậc số lượng', hideOnMobile: true, cell: (v) => (v.tiers.length ? v.tiers.map((t) => `≥${t.minQtyKhay}: ${num(t.unitPrice)}`).join(' · ') : '—') },
+    { key: 'tiers', header: 'Bậc số lượng', hideOnMobile: true, cell: (v) => (v.tiers.length ? v.tiers.map((t) => `≥${t.minQtyKhay}: −${t.discountPercent}%`).join(' · ') : '—') },
     { key: 'avail', header: 'Khả dụng', align: 'right', cell: (v) => <span className="num">{num(v.available)}</span> },
     {
       key: 'active',

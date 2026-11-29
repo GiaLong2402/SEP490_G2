@@ -36,8 +36,8 @@ class VariantDtoJacksonTest {
                   "barcode":null,
                   "isActive":true,
                   "tiers":[
-                    {"minQtyKhay":10,"unitPrice":90000},
-                    {"minQtyKhay":20,"unitPrice":80000}
+                    {"minQtyKhay":10,"discountPercent":5},
+                    {"minQtyKhay":20,"discountPercent":10}
                   ]
                 }
                 """;
@@ -47,7 +47,7 @@ class VariantDtoJacksonTest {
         assertThat(request.packPerCase()).isEqualTo(10);
         assertThat(request.isActive()).isTrue();
         assertThat(request.tiers()).hasSize(2);
-        assertThat(request.tiers().get(0)).isEqualTo(new TierInput(10, new BigDecimal("90000")));
+        assertThat(request.tiers().get(0)).isEqualTo(new TierInput(10, new BigDecimal("5")));
     }
 
     @Test
@@ -85,7 +85,7 @@ class VariantDtoJacksonTest {
                 true,
                 Instant.parse("2026-01-01T00:00:00Z"),
                 Instant.parse("2026-01-02T00:00:00Z"),
-                List.of(new VolumeTierResponse(3L, 9L, 10, new BigDecimal("90000.00"))),
+                List.of(new VolumeTierResponse(3L, 9L, 10, new BigDecimal("5.00"))),
                 42L);
 
         JsonNode json = objectMapper.readTree(objectMapper.writeValueAsString(response));
@@ -94,8 +94,8 @@ class VariantDtoJacksonTest {
         assertThat(json.get("available").asLong()).isEqualTo(42L);
         assertThat(json.get("packPerCase").asInt()).isEqualTo(10);
         assertThat(json.get("tiers").get(0).get("minQtyKhay").asInt()).isEqualTo(10);
-        assertThat(json.get("tiers").get(0).get("unitPrice").decimalValue())
-                .isEqualByComparingTo("90000.00");
+        assertThat(json.get("tiers").get(0).get("discountPercent").decimalValue())
+                .isEqualByComparingTo("5.00");
         assertThat(json.get("tiers").get(0).get("variantId").asLong()).isEqualTo(9L);
     }
 

@@ -85,8 +85,8 @@ class VariantApiIntegrationTest {
                                 8,
                                 true,
                                 List.of(
-                                        Map.of("minQtyKhay", 20, "unitPrice", new BigDecimal("130000")),
-                                        Map.of("minQtyKhay", 10, "unitPrice", new BigDecimal("140000")))))))
+                                        Map.of("minQtyKhay", 20, "discountPercent", new BigDecimal("10")),
+                                        Map.of("minQtyKhay", 10, "discountPercent", new BigDecimal("5")))))))
                 .andExpect(status().isNoContent());
 
         mockMvc.perform(get("/products/" + productId).header(HttpHeaders.AUTHORIZATION, bearer(adminToken)))
@@ -98,9 +98,9 @@ class VariantApiIntegrationTest {
                 .andExpect(jsonPath("$.variants[0].packPerCase").value(8))
                 .andExpect(jsonPath("$.variants[0].tiers.length()").value(2))
                 .andExpect(jsonPath("$.variants[0].tiers[0].minQtyKhay").value(10))
-                .andExpect(jsonPath("$.variants[0].tiers[0].unitPrice").value(140000))
+                .andExpect(jsonPath("$.variants[0].tiers[0].discountPercent").value(5))
                 .andExpect(jsonPath("$.variants[0].tiers[1].minQtyKhay").value(20))
-                .andExpect(jsonPath("$.variants[0].tiers[1].unitPrice").value(130000));
+                .andExpect(jsonPath("$.variants[0].tiers[1].discountPercent").value(10));
     }
 
     @Test
@@ -108,7 +108,7 @@ class VariantApiIntegrationTest {
         long productId = createProduct();
         String sku = uniqueSku("SKU-UPD");
         long variantId = createVariantReturningId(productId, sku, "100000", List.of(
-                Map.of("minQtyKhay", 5, "unitPrice", new BigDecimal("90000"))));
+                Map.of("minQtyKhay", 5, "discountPercent", new BigDecimal("5"))));
 
         String newSku = uniqueSku("SKU-NEW");
         mockMvc.perform(put("/variants/" + variantId)
@@ -121,8 +121,8 @@ class VariantApiIntegrationTest {
                                 12,
                                 false,
                                 List.of(
-                                        Map.of("minQtyKhay", 15, "unitPrice", new BigDecimal("90000")),
-                                        Map.of("minQtyKhay", 30, "unitPrice", new BigDecimal("80000")))))))
+                                        Map.of("minQtyKhay", 15, "discountPercent", new BigDecimal("8")),
+                                        Map.of("minQtyKhay", 30, "discountPercent", new BigDecimal("12")))))))
                 .andExpect(status().isNoContent());
 
         mockMvc.perform(get("/products/" + productId).header(HttpHeaders.AUTHORIZATION, bearer(adminToken)))
@@ -189,7 +189,7 @@ class VariantApiIntegrationTest {
     }
 
     @Test
-    void create_tierPriceAboveList_returns400() throws Exception {
+    void create_invalidDiscountPercent_returns400() throws Exception {
         long productId = createProduct();
 
         mockMvc.perform(post("/products/" + productId + "/variants")
@@ -201,9 +201,9 @@ class VariantApiIntegrationTest {
                                 "100000",
                                 1,
                                 true,
-                                List.of(Map.of("minQtyKhay", 10, "unitPrice", new BigDecimal("100001")))))))
+                                List.of(Map.of("minQtyKhay", 10, "discountPercent", new BigDecimal("100")))))))
                 .andExpect(status().isBadRequest())
-                .andExpect(jsonPath("$.message").value("Giá bậc không được lớn hơn giá niêm yết"));
+                .andExpect(jsonPath("$.message").value("Mỗi bậc cần % giảm lớn hơn 0 và nhỏ hơn 100"));
     }
 
     @Test
@@ -220,14 +220,14 @@ class VariantApiIntegrationTest {
                                 1,
                                 true,
                                 List.of(
-                                        Map.of("minQtyKhay", 10, "unitPrice", new BigDecimal("90000")),
-                                        Map.of("minQtyKhay", 10, "unitPrice", new BigDecimal("80000")))))))
+                                        Map.of("minQtyKhay", 10, "discountPercent", new BigDecimal("5")),
+                                        Map.of("minQtyKhay", 10, "discountPercent", new BigDecimal("8")))))))
                 .andExpect(status().isBadRequest())
                 .andExpect(jsonPath("$.message").value("Các bậc số lượng không được trùng nhau"));
     }
 
     @Test
-    void create_increasingTierPrices_returns400() throws Exception {
+    void create_decreasingTierDiscounts_returns400() throws Exception {
         long productId = createProduct();
 
         mockMvc.perform(post("/products/" + productId + "/variants")
@@ -240,10 +240,10 @@ class VariantApiIntegrationTest {
                                 1,
                                 true,
                                 List.of(
-                                        Map.of("minQtyKhay", 10, "unitPrice", new BigDecimal("90000")),
-                                        Map.of("minQtyKhay", 20, "unitPrice", new BigDecimal("95000")))))))
+                                        Map.of("minQtyKhay", 10, "discountPercent", new BigDecimal("10")),
+                                        Map.of("minQtyKhay", 20, "discountPercent", new BigDecimal("5")))))))
                 .andExpect(status().isBadRequest())
-                .andExpect(jsonPath("$.message").value("Giá bậc sau phải nhỏ hơn hoặc bằng bậc trước"));
+                .andExpect(jsonPath("$.message").value("% giảm bậc sau phải lớn hơn hoặc bằng bậc trước"));
     }
 
     @Test

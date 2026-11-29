@@ -17,7 +17,7 @@ import lombok.Setter;
 import org.hibernate.annotations.OnDelete;
 import org.hibernate.annotations.OnDeleteAction;
 
-/** Quantity break: from {@code minQtyKhay} trays the unit price drops to {@code unitPrice}. */
+/** Quantity break: from {@code minQtyKhay} trays apply {@code discountPercent} off list price. */
 @Entity
 @Table(name = "volume_tier", uniqueConstraints =
         @UniqueConstraint(name = "uk_tier_variant_qty", columnNames = {"variant_id", "min_qty_khay"}))
@@ -39,6 +39,7 @@ public class VolumeTier {
     @Column(nullable = false)
     private int minQtyKhay;
 
-    @Column(nullable = false, precision = 14, scale = 2)
-    private BigDecimal unitPrice;
+    /** Percent off list price, e.g. 5.00 = 5%. */
+    @Column(nullable = false, precision = 5, scale = 2)
+    private BigDecimal discountPercent;
 }

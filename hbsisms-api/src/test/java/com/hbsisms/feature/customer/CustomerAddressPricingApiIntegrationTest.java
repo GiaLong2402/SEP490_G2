@@ -191,7 +191,7 @@ class CustomerAddressPricingApiIntegrationTest {
 
     @Test
     void pricing_withVolumeTier_usesTierWhenNoSpecial() throws Exception {
-        ensureTier(10, new BigDecimal("150000.00"));
+        ensureTier(10, new BigDecimal("10.00"));
 
         mockMvc.perform(post("/pricing/resolve")
                         .contentType(MediaType.APPLICATION_JSON)
@@ -199,7 +199,8 @@ class CustomerAddressPricingApiIntegrationTest {
                         .content(objectMapper.writeValueAsString(resolveBody(b2b.getId(), 10))))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.lines[0].priceBasis").value("tier"))
-                .andExpect(jsonPath("$.lines[0].unitPrice").value(150000.0));
+                // TOM-SU-05 listPrice 180000 × (1 − 10%) = 162000
+                .andExpect(jsonPath("$.lines[0].unitPrice").value(162000.0));
     }
 
     @Test
@@ -353,7 +354,7 @@ class CustomerAddressPricingApiIntegrationTest {
                 .andExpect(status().isConflict());
     }
 
-    private void ensureTier(int minQtyKhay, BigDecimal unitPrice) {
+    private void ensureTier(int minQtyKhay, BigDecimal discountPercent) {
         boolean exists = volumeTierRepository
                 .findByVariant_IdOrderByMinQtyKhayAsc(variant.getId())
                 .stream()
@@ -364,7 +365,7 @@ class CustomerAddressPricingApiIntegrationTest {
         VolumeTier tier = new VolumeTier();
         tier.setVariant(variant);
         tier.setMinQtyKhay(minQtyKhay);
-        tier.setUnitPrice(unitPrice);
+        tier.setDiscountPercent(discountPercent);
         volumeTierRepository.save(tier);
     }
 

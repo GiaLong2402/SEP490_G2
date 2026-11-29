@@ -79,8 +79,8 @@ class VariantServiceTest {
                         " 123 ",
                         true,
                         List.of(
-                                new TierInput(20, new BigDecimal("90000")),
-                                new TierInput(10, new BigDecimal("95000")))));
+                                new TierInput(20, new BigDecimal("10")),
+                                new TierInput(10, new BigDecimal("5")))));
 
         ArgumentCaptor<ProductVariant> variantCaptor = ArgumentCaptor.forClass(ProductVariant.class);
         verify(productVariantRepository).save(variantCaptor.capture());
@@ -103,8 +103,8 @@ class VariantServiceTest {
         assertThat(tierCaptor.getAllValues())
                 .extracting(VolumeTier::getMinQtyKhay)
                 .containsExactly(10, 20);
-        assertThat(tierCaptor.getAllValues().get(0).getUnitPrice()).isEqualByComparingTo("95000");
-        assertThat(tierCaptor.getAllValues().get(1).getUnitPrice()).isEqualByComparingTo("90000");
+        assertThat(tierCaptor.getAllValues().get(0).getDiscountPercent()).isEqualByComparingTo("5");
+        assertThat(tierCaptor.getAllValues().get(1).getDiscountPercent()).isEqualByComparingTo("10");
     }
 
     @Test
@@ -243,7 +243,7 @@ class VariantServiceTest {
                         6,
                         null,
                         false,
-                        List.of(new TierInput(5, bd("100")))));
+                        List.of(new TierInput(5, bd("5")))));
 
         ArgumentCaptor<ProductVariant> captor = ArgumentCaptor.forClass(ProductVariant.class);
         verify(productVariantRepository).save(captor.capture());
@@ -295,11 +295,11 @@ class VariantServiceTest {
         assertBadRequest(() -> variantService.create(
                 10L,
                 new VariantRequest(
-                        "SKU-1", "Khay", null, bd("100"), 1, null, true, List.of(new TierInput(0, bd("90"))))));
+                        "SKU-1", "Khay", null, bd("100"), 1, null, true, List.of(new TierInput(0, bd("5"))))));
         assertBadRequest(() -> variantService.create(
                 10L,
                 new VariantRequest(
-                        "SKU-1", "Khay", null, bd("100"), 1, null, true, List.of(new TierInput(null, bd("90"))))));
+                        "SKU-1", "Khay", null, bd("100"), 1, null, true, List.of(new TierInput(null, bd("5"))))));
     }
 
     @Test
@@ -316,11 +316,11 @@ class VariantServiceTest {
                         1,
                         null,
                         true,
-                        List.of(new TierInput(10, bd("90")), new TierInput(10, bd("80"))))));
+                        List.of(new TierInput(10, bd("5")), new TierInput(10, bd("8"))))));
     }
 
     @Test
-    void replaceTiers_rejectsInvalidUnitPrice() {
+    void replaceTiers_rejectsInvalidDiscountPercent() {
         stubCreateReady();
 
         assertBadRequest(() -> variantService.create(
@@ -338,10 +338,21 @@ class VariantServiceTest {
                         null,
                         true,
                         List.of(new TierInput(10, BigDecimal.ZERO)))));
+        assertBadRequest(() -> variantService.create(
+                10L,
+                new VariantRequest(
+                        "SKU-1",
+                        "Khay",
+                        null,
+                        bd("100"),
+                        1,
+                        null,
+                        true,
+                        List.of(new TierInput(10, bd("100"))))));
     }
 
     @Test
-    void replaceTiers_rejectsPriceAboveListPrice() {
+    void replaceTiers_rejectsDecreasingDiscountAcrossTiers() {
         stubCreateReady();
 
         assertThatThrownBy(() -> variantService.create(
@@ -354,40 +365,17 @@ class VariantServiceTest {
                                 1,
                                 null,
                                 true,
-                                List.of(new TierInput(10, bd("101"))))))
+                                List.of(new TierInput(10, bd("10")), new TierInput(20, bd("5"))))))
                 .isInstanceOf(ApiException.class)
                 .satisfies(ex -> {
                     ApiException api = (ApiException) ex;
                     assertThat(api.getStatus()).isEqualTo(HttpStatus.BAD_REQUEST);
-                    assertThat(api.getMessage()).contains("không được lớn hơn giá niêm yết");
+                    assertThat(api.getMessage()).contains("% giảm bậc sau phải lớn hơn hoặc bằng bậc trước");
                 });
     }
 
     @Test
-    void replaceTiers_rejectsIncreasingPricesAcrossTiers() {
-        stubCreateReady();
-
-        assertThatThrownBy(() -> variantService.create(
-                        10L,
-                        new VariantRequest(
-                                "SKU-1",
-                                "Khay",
-                                null,
-                                bd("100"),
-                                1,
-                                null,
-                                true,
-                                List.of(new TierInput(10, bd("90")), new TierInput(20, bd("95"))))))
-                .isInstanceOf(ApiException.class)
-                .satisfies(ex -> {
-                    ApiException api = (ApiException) ex;
-                    assertThat(api.getStatus()).isEqualTo(HttpStatus.BAD_REQUEST);
-                    assertThat(api.getMessage()).contains("nhỏ hơn hoặc bằng bậc trước");
-                });
-    }
-
-    @Test
-    void replaceTiers_allowsEqualConsecutivePrices() {
+    void replaceTiers_allowsEqualConsecutiveDiscounts() {
         stubCreateReady();
 
         variantService.create(
@@ -400,7 +388,7 @@ class VariantServiceTest {
                         1,
                         null,
                         true,
-                        List.of(new TierInput(10, bd("90")), new TierInput(20, bd("90")))));
+                        List.of(new TierInput(10, bd("5")), new TierInput(20, bd("5")))));
 
         verify(volumeTierRepository, times(2)).save(any(VolumeTier.class));
     }

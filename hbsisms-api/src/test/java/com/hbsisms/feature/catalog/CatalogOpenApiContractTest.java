@@ -47,7 +47,7 @@ class CatalogOpenApiContractTest {
                 .andExpect(jsonPath("$.components.schemas.VariantRequest.properties.tiers").exists())
                 .andExpect(jsonPath("$.components.schemas.VariantRequest.properties.listPrice").exists())
                 .andExpect(jsonPath("$.components.schemas.TierInput.properties.minQtyKhay").exists())
-                .andExpect(jsonPath("$.components.schemas.TierInput.properties.unitPrice").exists())
+                .andExpect(jsonPath("$.components.schemas.TierInput.properties.discountPercent").exists())
                 .andExpect(jsonPath("$.components.schemas.VariantWithTiersResponse.properties.available").exists())
                 .andExpect(jsonPath("$.components.schemas.VariantWithTiersResponse.properties.isActive").exists());
     }

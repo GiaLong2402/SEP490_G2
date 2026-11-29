@@ -13,7 +13,7 @@ export function mapApiProduct(product) {
       stock: Number(v.available || 0),
       tiers: (v.tiers || []).map((t) => ({
         minQtyKhay: Number(t.minQtyKhay || 0),
-        unitPrice: Number(t.unitPrice || 0),
+        discountPercent: Number(t.discountPercent || 0),
       })),
     }))
 

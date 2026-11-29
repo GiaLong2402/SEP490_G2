@@ -58,7 +58,7 @@ export interface VariantInput {
   packPerCase: number;
   barcode: string | null;
   isActive: boolean;
-  tiers: { minQtyKhay: number; unitPrice: number }[];
+  tiers: { minQtyKhay: number; discountPercent: number }[];
 }
 
 /** Dòng rút gọn cho các ô chọn sản phẩm ở đơn, báo giá, nhập kho. */

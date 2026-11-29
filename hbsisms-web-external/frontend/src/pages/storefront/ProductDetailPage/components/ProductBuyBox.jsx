@@ -71,12 +71,15 @@ export default function ProductBuyBox({ product, variant, onVariantChange, onAdd
 
       {tiers.length > 0 ? (
         <ul className="buy-box__tiers" aria-label="Giá theo số lượng">
-          {tiers.map((tier) => (
-            <li key={`${tier.minQtyKhay}-${tier.unitPrice}`}>
-              Từ {tier.minQtyKhay} khay: <strong>{formatPrice(tier.unitPrice)}</strong>
-              <span> / khay</span>
-            </li>
-          ))}
+          {tiers.map((tier) => {
+            const discounted = Math.round((variant.price || 0) * (1 - (tier.discountPercent || 0) / 100))
+            return (
+              <li key={`${tier.minQtyKhay}-${tier.discountPercent}`}>
+                Từ {tier.minQtyKhay} khay: <strong>−{tier.discountPercent}%</strong>
+                <span> · {formatPrice(discounted)} / khay</span>
+              </li>
+            )
+          })}
         </ul>
       ) : null}
 
