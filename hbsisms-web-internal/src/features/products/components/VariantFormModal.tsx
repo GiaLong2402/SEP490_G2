@@ -2,12 +2,12 @@ import { useEffect, useState } from 'react';
 import { Plus, Trash2 } from 'lucide-react';
 import { useAction } from '@/shared/api/useAction';
 import type { ID } from '@/shared/domain/entities';
-import { formatThousands, money, parseThousands } from '@/shared/lib/format';
+import { money } from '@/shared/lib/format';
 import { Button, Checkbox, Field, IconButton, Input, Modal, Select } from '@/shared/ui';
 import { productsApi } from '../api';
 import type { VariantInput, VariantWithTiers } from '../types';
 
-interface TierRow { minQtyKhay: string; unitPrice: string }
+interface TierRow { minQtyKhay: string; discountPercent: string }
 
 type PackSize = '500' | '1000';
 
@@ -22,6 +22,10 @@ function detectPackSize(packLabel: string, weightG: number | null | undefined): 
   const n = packLabel.toLowerCase();
   if (/(^|[^0-9])1\s*kg/.test(n) || n.includes('1kg')) return '1000';
   return '500';
+}
+
+function tierDiscountValid(pct: number) {
+  return pct > 0 && pct < 100;
 }
 
 export function VariantFormModal({
@@ -55,13 +59,13 @@ export function VariantFormModal({
     setTiers(
       variant?.tiers.map((t) => ({
         minQtyKhay: String(t.minQtyKhay),
-        unitPrice: parseThousands(String(t.unitPrice)),
+        discountPercent: String(t.discountPercent),
       })) ?? [],
     );
   }, [open, variant]);
 
   const preset = PACK_PRESETS[packSize];
-  const tiersValid = tiers.every((t) => Number(t.minQtyKhay) > 0 && Number(t.unitPrice) > 0);
+  const tiersValid = tiers.every((t) => Number(t.minQtyKhay) > 0 && tierDiscountValid(Number(t.discountPercent)));
   const valid = sku.trim() && tiersValid;
   const displayListPrice = variant ? Number(variant.listPrice) : 0;
 
@@ -75,7 +79,10 @@ export function VariantFormModal({
         packPerCase: 1,
         barcode: barcode.trim() || null,
         isActive,
-        tiers: tiers.map((t) => ({ minQtyKhay: Number(t.minQtyKhay), unitPrice: Number(t.unitPrice) })),
+        tiers: tiers.map((t) => ({
+          minQtyKhay: Number(t.minQtyKhay),
+          discountPercent: Number(t.discountPercent),
+        })),
       };
       return variant ? productsApi.updateVariant(variant.id, body) : productsApi.addVariant(productId, body);
     },
@@ -135,7 +142,7 @@ export function VariantFormModal({
       <div className="mt-4 border-t border-line pt-3">
         <div className="mb-2 flex items-center justify-between">
           <h3 className="text-h2">Bậc số lượng</h3>
-          <Button icon={<Plus size={14} />} onClick={() => setTiers([...tiers, { minQtyKhay: '', unitPrice: '' }])}>Thêm bậc</Button>
+          <Button icon={<Plus size={14} />} onClick={() => setTiers([...tiers, { minQtyKhay: '', discountPercent: '' }])}>Thêm bậc</Button>
         </div>
         {tiers.length === 0 && <p className="text-ink-faint">Chưa có bậc giá, luôn bán theo giá niêm yết.</p>}
         <div className="space-y-2">
@@ -143,21 +150,24 @@ export function VariantFormModal({
             <div key={i} className="flex items-center gap-2">
               <Input aria-label={`Từ số khay, bậc ${i + 1}`} type="number" min={1} placeholder="Từ số khay" value={tier.minQtyKhay} onChange={(e) => setTiers(tiers.map((t, j) => (j === i ? { ...t, minQtyKhay: e.target.value } : t)))} />
               <Input
-                aria-label={`Đơn giá, bậc ${i + 1}`}
-                type="text"
-                inputMode="numeric"
+                aria-label={`% giảm, bậc ${i + 1}`}
+                type="number"
+                min={0.01}
+                max={99.99}
+                step="0.01"
+                inputMode="decimal"
                 autoComplete="off"
-                placeholder="Đơn giá / khay"
-                value={formatThousands(tier.unitPrice)}
+                placeholder="% giảm"
+                value={tier.discountPercent}
                 onChange={(e) =>
-                  setTiers(tiers.map((t, j) => (j === i ? { ...t, unitPrice: parseThousands(e.target.value) } : t)))
+                  setTiers(tiers.map((t, j) => (j === i ? { ...t, discountPercent: e.target.value } : t)))
                 }
               />
               <IconButton label={`Xóa bậc ${i + 1}`} onClick={() => setTiers(tiers.filter((_, j) => j !== i))}><Trash2 size={14} /></IconButton>
             </div>
           ))}
         </div>
-        {touched && !tiersValid && <p className="mt-1 text-small text-red-fg">Mỗi bậc cần số khay và đơn giá lớn hơn 0.</p>}
+        {touched && !tiersValid && <p className="mt-1 text-small text-red-fg">Mỗi bậc cần số khay &gt; 0 và % giảm trong (0, 100).</p>}
       </div>
     </Modal>
   );

@@ -62,7 +62,7 @@ public class VariantService {
         variant.setProduct(product);
         apply(variant, sku, packLabel, listPrice, packPerCase, request);
         ProductVariant saved = productVariantRepository.save(variant);
-        replaceTiers(saved, request.tiers(), listPrice);
+        replaceTiers(saved, request.tiers());
     }
 
     @Transactional
@@ -80,7 +80,7 @@ public class VariantService {
 
         apply(variant, sku, packLabel, listPrice, packPerCase, request);
         productVariantRepository.save(variant);
-        replaceTiers(variant, request.tiers(), listPrice);
+        replaceTiers(variant, request.tiers());
     }
 
     private void apply(
@@ -99,7 +99,7 @@ public class VariantService {
         variant.setActive(Boolean.TRUE.equals(request.isActive()));
     }
 
-    void replaceTiers(ProductVariant variant, List<TierInput> rawTiers, BigDecimal listPrice) {
+    void replaceTiers(ProductVariant variant, List<TierInput> rawTiers) {
         volumeTierRepository.deleteByVariant_Id(variant.getId());
         // Flush so DELETE hits DB before INSERT — otherwise uk_tier_variant_qty fires.
         volumeTierRepository.flush();
@@ -112,7 +112,8 @@ public class VariantService {
         sorted.sort(Comparator.comparingInt(t -> t.minQtyKhay() == null ? 0 : t.minQtyKhay()));
 
         Set<Integer> seenQty = new HashSet<>();
-        BigDecimal previousPrice = listPrice;
+        BigDecimal previousDiscount = BigDecimal.ZERO;
+        BigDecimal hundred = new BigDecimal("100");
         for (TierInput tier : sorted) {
             int minQty = tier.minQtyKhay() == null ? 0 : tier.minQtyKhay();
             if (minQty <= 0) {
@@ -121,23 +122,22 @@ public class VariantService {
             if (!seenQty.add(minQty)) {
                 throw ApiException.badRequest("Các bậc số lượng không được trùng nhau");
             }
-            BigDecimal unitPrice = tier.unitPrice();
-            if (unitPrice == null || unitPrice.compareTo(BigDecimal.ZERO) <= 0) {
-                throw ApiException.badRequest("Mỗi bậc cần đơn giá lớn hơn 0");
+            BigDecimal discountPercent = tier.discountPercent();
+            if (discountPercent == null
+                    || discountPercent.compareTo(BigDecimal.ZERO) <= 0
+                    || discountPercent.compareTo(hundred) >= 0) {
+                throw ApiException.badRequest("Mỗi bậc cần % giảm lớn hơn 0 và nhỏ hơn 100");
             }
-            if (unitPrice.compareTo(listPrice) > 0) {
-                throw ApiException.badRequest("Giá bậc không được lớn hơn giá niêm yết");
-            }
-            if (unitPrice.compareTo(previousPrice) > 0) {
-                throw ApiException.badRequest("Giá bậc sau phải nhỏ hơn hoặc bằng bậc trước");
+            if (discountPercent.compareTo(previousDiscount) < 0) {
+                throw ApiException.badRequest("% giảm bậc sau phải lớn hơn hoặc bằng bậc trước");
             }
 
             VolumeTier row = new VolumeTier();
             row.setVariant(variant);
             row.setMinQtyKhay(minQty);
-            row.setUnitPrice(unitPrice);
+            row.setDiscountPercent(discountPercent);
             volumeTierRepository.save(row);
-            previousPrice = unitPrice;
+            previousDiscount = discountPercent;
         }
     }
 

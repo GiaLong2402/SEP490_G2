@@ -72,7 +72,7 @@ export default function ProductsPage() {
                     <td>{v.packLabel}</td>
                     <td className="num text-right">{money(v.listPrice)}</td>
                     <td className="num text-right">{v.packPerCase}</td>
-                    <td className="text-ink-muted">{v.tiers.length ? v.tiers.map((t) => `≥${t.minQtyKhay}: ${num(t.unitPrice)}`).join(' · ') : '—'}</td>
+                    <td className="text-ink-muted">{v.tiers.length ? v.tiers.map((t) => `≥${t.minQtyKhay}: −${t.discountPercent}%`).join(' · ') : '—'}</td>
                     <td className="num text-right">{num(v.available)}</td>
                   </tr>
                 ))}

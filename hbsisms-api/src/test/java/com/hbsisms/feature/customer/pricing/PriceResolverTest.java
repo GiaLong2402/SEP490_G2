@@ -66,11 +66,12 @@ class PriceResolverTest {
         when(customerPriceRepository.findEffectiveSpecial(eq(2L), eq(10L), any(LocalDate.class)))
                 .thenReturn(Optional.empty());
         when(volumeTierRepository.findByVariant_IdAndMinQtyKhayLessThanEqualOrderByMinQtyKhayDesc(10L, 20))
-                .thenReturn(List.of(tier(20, "80000"), tier(5, "82000")));
+                .thenReturn(List.of(tier(20, "10"), tier(5, "5")));
 
         ResolvedPrice result = priceResolver.resolve(2L, 10L, 20);
 
-        assertThat(result.unitPrice()).isEqualByComparingTo("80000");
+        // 90000 × (1 − 10%) = 81000
+        assertThat(result.unitPrice()).isEqualByComparingTo("81000.00");
         assertThat(result.priceBasis()).isEqualTo(PriceBasis.TIER);
     }
 
@@ -119,11 +120,11 @@ class PriceResolverTest {
         when(customerPriceRepository.findEffectiveSpecial(eq(2L), eq(10L), any(LocalDate.class)))
                 .thenReturn(Optional.empty());
         when(volumeTierRepository.findByVariant_IdAndMinQtyKhayLessThanEqualOrderByMinQtyKhayDesc(10L, 15))
-                .thenReturn(List.of(tier(10, "81000"), tier(5, "85000")));
+                .thenReturn(List.of(tier(10, "10"), tier(5, "5")));
 
         ResolvedPrice result = priceResolver.resolve(2L, 10L, 15);
 
-        assertThat(result.unitPrice()).isEqualByComparingTo("81000");
+        assertThat(result.unitPrice()).isEqualByComparingTo("81000.00");
         assertThat(result.priceBasis()).isEqualTo(PriceBasis.TIER);
     }
 
@@ -153,11 +154,12 @@ class PriceResolverTest {
     void guestWithMatchingTier_usesTierWithoutLookingUpSpecial() {
         when(productVariantRepository.findById(10L)).thenReturn(Optional.of(variant(10L, "90000")));
         when(volumeTierRepository.findByVariant_IdAndMinQtyKhayLessThanEqualOrderByMinQtyKhayDesc(10L, 25))
-                .thenReturn(List.of(tier(20, "79000")));
+                .thenReturn(List.of(tier(20, "12.22")));
 
         ResolvedPrice result = priceResolver.resolve(null, 10L, 25);
 
-        assertThat(result.unitPrice()).isEqualByComparingTo("79000");
+        // 90000 × (1 − 12.22%) = 79002.00
+        assertThat(result.unitPrice()).isEqualByComparingTo("79002.00");
         assertThat(result.priceBasis()).isEqualTo(PriceBasis.TIER);
         verify(customerPriceRepository, never()).findEffectiveSpecial(any(), any(), any());
     }
@@ -176,10 +178,10 @@ class PriceResolverTest {
         return p;
     }
 
-    private static VolumeTier tier(int minQty, String unitPrice) {
+    private static VolumeTier tier(int minQty, String discountPercent) {
         VolumeTier t = new VolumeTier();
         t.setMinQtyKhay(minQty);
-        t.setUnitPrice(new BigDecimal(unitPrice));
+        t.setDiscountPercent(new BigDecimal(discountPercent));
         return t;
     }
 }

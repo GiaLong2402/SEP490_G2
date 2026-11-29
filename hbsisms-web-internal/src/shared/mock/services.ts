@@ -45,7 +45,10 @@ export function resolvePrice(customerId: ID | null, variantId: ID, qtyKhay: numb
   );
   if (special) return { unitPrice: special.unitPrice, priceBasis: 'customer' };
   const tier = db.tiers.filter((t) => t.variantId === variantId && t.minQtyKhay <= qtyKhay).sort((a, b) => b.minQtyKhay - a.minQtyKhay)[0];
-  if (tier) return { unitPrice: tier.unitPrice, priceBasis: 'tier' };
+  if (tier) {
+    const unitPrice = Math.round(variant.listPrice * (1 - tier.discountPercent / 100) * 100) / 100;
+    return { unitPrice, priceBasis: 'tier' };
+  }
   return { unitPrice: variant.listPrice, priceBasis: 'list' };
 }
 

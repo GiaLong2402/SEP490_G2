@@ -8,6 +8,8 @@ import com.hbsisms.feature.catalog.ProductVariantRepository;
 import com.hbsisms.feature.catalog.VolumeTier;
 import com.hbsisms.feature.catalog.VolumeTierRepository;
 import com.hbsisms.feature.sales.PriceBasis;
+import java.math.BigDecimal;
+import java.math.RoundingMode;
 import java.time.LocalDate;
 import java.util.List;
 import org.springframework.stereotype.Service;
@@ -15,12 +17,14 @@ import org.springframework.transaction.annotation.Transactional;
 
 /**
  * Task 22 — tính giá áp dụng cho (khách, variant, SL khay).
- * Ưu tiên: giá riêng đã duyệt còn hiệu lực → bậc số lượng → niêm yết.
+ * Ưu tiên: giá riêng đã duyệt còn hiệu lực → bậc số lượng (% giảm listPrice) → niêm yết.
  * Service nội bộ cho module bán hàng; chữ ký ổn định.
  */
 @Service
 @Transactional(readOnly = true)
 public class PriceResolver {
+
+    private static final BigDecimal HUNDRED = new BigDecimal("100");
 
     private final ProductVariantRepository productVariantRepository;
     private final CustomerPriceRepository customerPriceRepository;
@@ -59,9 +63,16 @@ public class PriceResolver {
         List<VolumeTier> tiers = volumeTierRepository
                 .findByVariant_IdAndMinQtyKhayLessThanEqualOrderByMinQtyKhayDesc(variantId, qtyKhay);
         if (!tiers.isEmpty()) {
-            return new ResolvedPrice(tiers.get(0).getUnitPrice(), PriceBasis.TIER);
+            return new ResolvedPrice(applyDiscount(variant.getListPrice(), tiers.get(0).getDiscountPercent()), PriceBasis.TIER);
         }
 
         return new ResolvedPrice(variant.getListPrice(), PriceBasis.LIST);
+    }
+
+    static BigDecimal applyDiscount(BigDecimal listPrice, BigDecimal discountPercent) {
+        BigDecimal base = listPrice == null ? BigDecimal.ZERO : listPrice;
+        BigDecimal pct = discountPercent == null ? BigDecimal.ZERO : discountPercent;
+        BigDecimal factor = BigDecimal.ONE.subtract(pct.divide(HUNDRED, 8, RoundingMode.HALF_UP));
+        return base.multiply(factor).setScale(2, RoundingMode.HALF_UP);
     }
 }

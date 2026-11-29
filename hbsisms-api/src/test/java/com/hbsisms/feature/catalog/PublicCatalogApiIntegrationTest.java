@@ -179,8 +179,8 @@ class PublicCatalogApiIntegrationTest {
         body.put("barcode", null);
         body.put("isActive", true);
         body.put("tiers", List.of(
-                Map.of("minQtyKhay", 10, "unitPrice", new BigDecimal("175000")),
-                Map.of("minQtyKhay", 50, "unitPrice", new BigDecimal("160000"))));
+                Map.of("minQtyKhay", 10, "discountPercent", new BigDecimal("5")),
+                Map.of("minQtyKhay", 50, "discountPercent", new BigDecimal("10"))));
 
         mockMvc.perform(post("/products/" + productId + "/variants")
                         .contentType(MediaType.APPLICATION_JSON)

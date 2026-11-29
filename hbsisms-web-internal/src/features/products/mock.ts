@@ -61,9 +61,25 @@ function validateVariant(body: any, currentId: number | null) {
   if (new Set(mins).size !== mins.length) fail(400, 'Các bậc số lượng không được trùng nhau');
 }
 
-function saveTiers(variantId: number, tiers: { minQtyKhay: number; unitPrice: number }[]) {
+function saveTiers(variantId: number, tiers: { minQtyKhay: number; discountPercent: number }[]) {
   db.tiers = db.tiers.filter((t) => t.variantId !== variantId);
-  tiers.forEach((t) => db.tiers.push({ id: nextId(db.tiers), variantId, minQtyKhay: Number(t.minQtyKhay), unitPrice: Number(t.unitPrice) }));
+  const sorted = [...tiers].sort((a, b) => Number(a.minQtyKhay) - Number(b.minQtyKhay));
+  let prev = 0;
+  for (const t of sorted) {
+    const pct = Number(t.discountPercent);
+    if (!(Number(t.minQtyKhay) > 0)) fail(400, 'Mỗi bậc cần số khay lớn hơn 0');
+    if (!(pct > 0 && pct < 100)) fail(400, 'Mỗi bậc cần % giảm lớn hơn 0 và nhỏ hơn 100');
+    if (pct < prev) fail(400, '% giảm bậc sau phải lớn hơn hoặc bằng bậc trước');
+    prev = pct;
+  }
+  sorted.forEach((t) =>
+    db.tiers.push({
+      id: nextId(db.tiers),
+      variantId,
+      minQtyKhay: Number(t.minQtyKhay),
+      discountPercent: Number(t.discountPercent),
+    }),
+  );
 }
 
 const toCategoryItem = (c: (typeof db.categories)[number]) => ({

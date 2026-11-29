@@ -47,7 +47,7 @@ export interface ProductVariant {
   barcode: string | null; isActive: boolean; createdAt: ISODateTime; updatedAt: ISODateTime;
 }
 
-export interface VolumeTier { id: ID; variantId: ID; minQtyKhay: number; unitPrice: number }
+export interface VolumeTier { id: ID; variantId: ID; minQtyKhay: number; discountPercent: number }
 
 export interface CustomerPrice {
   id: ID; customerId: ID; variantId: ID; unitPrice: number; status: E.ApprovalStatus; effectiveFrom: ISODate | null; effectiveTo: ISODate | null;

@@ -152,7 +152,7 @@ class ProductServiceReadTest {
         Category category = category(5L, "Hải sản", null);
         Product product = product(10L, "P-TOM", "Tôm sú", category);
         ProductVariant variant = variant(20L, product, "TOM-05");
-        VolumeTier tier = tier(30L, variant, 10, "90000");
+        VolumeTier tier = tier(30L, variant, 10, "5");
 
         when(productRepository.findWithCategoryById(10L)).thenReturn(Optional.of(product));
         when(productVariantRepository.findByProduct_IdOrderByIdAsc(10L)).thenReturn(List.of(variant));
@@ -340,12 +340,12 @@ class ProductServiceReadTest {
         return variant;
     }
 
-    private static VolumeTier tier(Long id, ProductVariant variant, int minQty, String price) {
+    private static VolumeTier tier(Long id, ProductVariant variant, int minQty, String discountPercent) {
         VolumeTier tier = new VolumeTier();
         setId(tier, id);
         tier.setVariant(variant);
         tier.setMinQtyKhay(minQty);
-        tier.setUnitPrice(new BigDecimal(price));
+        tier.setDiscountPercent(new BigDecimal(discountPercent));
         return tier;
     }
 
