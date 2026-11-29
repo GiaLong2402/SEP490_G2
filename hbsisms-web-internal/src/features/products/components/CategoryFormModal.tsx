@@ -1,6 +1,8 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
+import { ImagePlus, Trash2 } from 'lucide-react';
 import { useAction } from '@/shared/api/useAction';
-import { Button, Field, Input, Modal, Select, Textarea } from '@/shared/ui';
+import { uploadImageToCloudinary } from '@/shared/media/cloudinaryUpload';
+import { Button, Field, IconButton, Input, Modal, Select, Textarea, useToast } from '@/shared/ui';
 import { productsApi } from '../api';
 import { CategoryTreePicker } from './CategoryFilterMenu';
 import { useCategories } from '../hooks';
@@ -32,13 +34,17 @@ export function CategoryFormModal({
   onSaved?: (saved: CategoryListItem) => void;
 }) {
   const categories = useCategories().data ?? [];
+  const toast = useToast();
+  const imageInputRef = useRef<HTMLInputElement>(null);
   const [form, setForm] = useState(empty);
   const [codeEdited, setCodeEdited] = useState(false);
   const [touched, setTouched] = useState(false);
+  const [uploadingImage, setUploadingImage] = useState(false);
 
   useEffect(() => {
     if (!open) return;
     setTouched(false);
+    setUploadingImage(false);
     setCodeEdited(!!category);
     setForm(
       category
@@ -96,6 +102,20 @@ export function CategoryFormModal({
     },
   );
 
+  async function handleImageFile(file: File | undefined) {
+    if (!file) return;
+    setUploadingImage(true);
+    try {
+      const uploaded = await uploadImageToCloudinary(file, { folder: 'categories' });
+      setForm((f) => ({ ...f, imageUrl: uploaded.secureUrl }));
+    } catch (err) {
+      toast.error(err);
+    } finally {
+      setUploadingImage(false);
+      if (imageInputRef.current) imageInputRef.current.value = '';
+    }
+  }
+
   return (
     <Modal
       open={open}
@@ -103,7 +123,7 @@ export function CategoryFormModal({
       onClose={onClose}
       onSubmit={() => {
         setTouched(true);
-        if (errors.name || errors.code) return;
+        if (errors.name || errors.code || uploadingImage) return;
         // Build body at submit time so isActive matches what the user just chose.
         save.mutate({
           code: form.code.trim(),
@@ -116,7 +136,14 @@ export function CategoryFormModal({
           isActive: form.isActive,
         });
       }}
-      footer={<><Button onClick={onClose}>Hủy bỏ</Button><Button type="submit" variant="primary" loading={save.isPending}>Lưu</Button></>}
+      footer={
+        <>
+          <Button onClick={onClose}>Hủy bỏ</Button>
+          <Button type="submit" variant="primary" loading={save.isPending} disabled={uploadingImage}>
+            Lưu
+          </Button>
+        </>
+      }
     >
       <div className="grid gap-3 sm:grid-cols-2">
         <Field label="Tên loại" required error={touched ? errors.name : undefined}>
@@ -165,26 +192,44 @@ export function CategoryFormModal({
           <Textarea value={form.description} onChange={(e) => setForm({ ...form, description: e.target.value })} />
         </Field>
         {isParentCategory ? (
-          <>
-            <Field
-              label="Ảnh danh mục (URL)"
-              className="sm:col-span-2"
-              hint="Hiện ở Home (Bạn đang tìm món gì?). Dán URL — chưa upload file."
-            >
-              <Input
-                placeholder="Dán URL ảnh danh mục vào đây"
-                value={form.imageUrl}
-                onChange={(e) => setForm({ ...form, imageUrl: e.target.value })}
+          <div className="sm:col-span-2">
+            <div className="mb-1 text-small font-medium text-ink-muted">Ảnh danh mục</div>
+            <p className="mb-2 text-small text-ink-faint">Hiện ở Home (Bạn đang tìm món gì?)</p>
+            <div className="flex flex-wrap items-end gap-3">
+              {form.imageUrl.trim() ? (
+                <div className="relative h-24 w-24 shrink-0 overflow-hidden rounded-md border border-line">
+                  <img src={form.imageUrl.trim()} alt="" className="h-full w-full object-cover" />
+                  <IconButton
+                    label="Xóa ảnh danh mục"
+                    className="absolute right-1 top-1 h-7 w-7 rounded-full bg-card/95 text-ink shadow-sm"
+                    onClick={() => setForm({ ...form, imageUrl: '' })}
+                    disabled={uploadingImage}
+                  >
+                    <Trash2 size={13} />
+                  </IconButton>
+                </div>
+              ) : (
+                <div className="flex h-24 w-24 shrink-0 items-center justify-center rounded-md border border-dashed border-line bg-rowalt text-ink-muted">
+                  <ImagePlus size={22} aria-hidden />
+                </div>
+              )}
+              <input
+                ref={imageInputRef}
+                type="file"
+                accept="image/*"
+                className="hidden"
+                onChange={(e) => void handleImageFile(e.target.files?.[0])}
               />
-            </Field>
-            {form.imageUrl.trim() ? (
-              <img
-                src={form.imageUrl.trim()}
-                alt=""
-                className="h-24 w-24 rounded border border-line object-cover sm:col-span-2"
-              />
-            ) : null}
-          </>
+              <Button
+                type="button"
+                icon={<ImagePlus size={15} />}
+                loading={uploadingImage}
+                onClick={() => imageInputRef.current?.click()}
+              >
+                Tải ảnh lên
+              </Button>
+            </div>
+          </div>
         ) : null}
       </div>
     </Modal>
