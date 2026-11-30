@@ -19,6 +19,7 @@ import com.hbsisms.feature.system.BusinessCodeService;
 import com.hbsisms.feature.system.NotificationService;
 import java.math.BigDecimal;
 import java.time.Clock;
+import java.util.ArrayList;
 import java.util.List;
 import java.util.Optional;
 import org.junit.jupiter.api.BeforeEach;
@@ -138,15 +139,18 @@ class PreorderFulfillmentServiceTest {
         stubOrder(order);
         ProductionOrder completed = existingDraft(halfKg, ProductionOrderStatus.COMPLETED);
         completed.setPlannedQty(new BigDecimal("50.0000"));
-        when(productionOrderRepository.findBySalesOrder_Id(1L)).thenReturn(List.of(completed));
+        when(productionOrderRepository.findBySalesOrder_Id(1L)).thenReturn(new ArrayList<>(List.of(completed)));
         when(businessCodeService.nextProductionOrderCode()).thenReturn("LSX-new");
-        when(bomExplosionService.explode(eq(10L), any(), any())).thenReturn(emptyExplosion());
+        // Code hiện tại gọi explode(productId, qty) — bản 3 tham số đã bỏ (20693c7).
+        when(bomExplosionService.explode(eq(10L), any())).thenReturn(emptyExplosion());
 
         service.onDepositReceived(1L, null);
 
         ArgumentCaptor<ProductionOrder> saved = ArgumentCaptor.forClass(ProductionOrder.class);
         verify(productionOrderRepository).save(saved.capture());
-        assertThat(saved.getValue().getPlannedQty()).isEqualByComparingTo("49");
+        // Lệnh cũ đã COMPLETED không tính → tạo lệnh mới cho cả 49 khay 0,5 kg;
+        // plannedQty của lệnh SX = khay quy đổi 1 kg → 49 × 0,5 = 24,5.
+        assertThat(saved.getValue().getPlannedQty()).isEqualByComparingTo("24.5");
         assertThat(saved.getValue().getFinishedVariant()).isSameAs(halfKg);
     }
 
