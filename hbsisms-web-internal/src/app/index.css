@@ -60,6 +60,11 @@
     appearance: none;
     margin: 0;
   }
+  /* Ô mật khẩu đã có nút con mắt riêng (PasswordInput): ẩn nút xem/xóa mặc định của Edge */
+  .field-control::-ms-reveal,
+  .field-control::-ms-clear {
+    display: none;
+  }
   .num { @apply whitespace-nowrap font-mono text-small tabular-nums; }
 
   /* Sidebar: thanh cuộn mỏng, hợp trên nền tối — dùng chung mọi role */
