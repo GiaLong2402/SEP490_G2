@@ -5,6 +5,7 @@ import { addressesApi } from '@/api/addresses'
 import { salesRequestsApi } from '@/api/salesRequests'
 import { useAuth } from '@/context/AuthContext'
 import { useToast } from '@/context/ToastContext'
+import { useRequireLogin } from '@/hooks/useRequireLogin'
 import { ROUTES, myRequestFilterPath } from '@/constants/routes'
 import { formatAddress } from '@/utils/address'
 import './BulkOrderForm.css'
@@ -84,6 +85,7 @@ function addressOptionLabel(a) {
 export default function BulkOrderForm({ productName, variantLabel, variantId, availableQty = 0, defaultOpen = false }) {
   const navigate = useNavigate()
   const { isLoggedIn, user } = useAuth()
+  const requireLogin = useRequireLogin()
   const { showToast } = useToast()
   const rootRef = useRef(null)
   // Chưa đăng nhập thì không mở sẵn (bấm nút sẽ sang trang đăng nhập như thường).
@@ -139,12 +141,7 @@ export default function BulkOrderForm({ productName, variantLabel, variantId, av
   }
 
   function openPanel() {
-    if (!isLoggedIn) {
-      navigate(ROUTES.LOGIN, {
-        state: { from: typeof window !== 'undefined' ? window.location.pathname : ROUTES.PRODUCTS },
-      })
-      return
-    }
+    if (!requireLogin('Vui lòng đăng nhập để đặt số lượng lớn.')) return
     setIsOpen((open) => !open)
   }
 
@@ -152,12 +149,7 @@ export default function BulkOrderForm({ productName, variantLabel, variantId, av
     e.preventDefault()
     setSubmitError('')
 
-    if (!isLoggedIn) {
-      navigate(ROUTES.LOGIN, {
-        state: { from: typeof window !== 'undefined' ? window.location.pathname : ROUTES.PRODUCTS },
-      })
-      return
-    }
+    if (!requireLogin('Vui lòng đăng nhập để đặt số lượng lớn.')) return
 
     const newErrors = validate(form, addresses)
     setErrors(newErrors)

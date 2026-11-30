@@ -5,6 +5,7 @@ import { productDetailPath } from '@/constants/routes'
 import { formatPrice } from '@/utils/formatPrice'
 import { useCart } from '@/context/CartContext'
 import { useToast } from '@/context/ToastContext'
+import { useRequireLogin } from '@/hooks/useRequireLogin'
 import './ProductCard.css'
 
 /**
@@ -30,6 +31,7 @@ export default function ProductCard({
 }) {
   const { addToCart } = useCart()
   const { showToast } = useToast()
+  const requireLogin = useRequireLogin()
 
   // Hỗ trợ cả product đầy đủ và listing item (1 SP nhiều quy cách).
   const packs = product.variants?.length
@@ -64,6 +66,8 @@ export default function ProductCard({
     e.preventDefault()
     e.stopPropagation()
     if (!inStock || !displayVariant) return
+    // Khách chưa đăng nhập: sang trang đăng nhập, xong quay lại trang đang xem.
+    if (!requireLogin()) return
 
     // Listing item: gửi đủ variants để trang giỏ/chi tiết chọn lại quy cách.
     const cartProduct = product.variants
