@@ -13,6 +13,7 @@ import { formatSchedule } from '@/utils/date'
 export default function PaymentSuccessCard({ order, amount }) {
   const isDepositOnly = Boolean(order?.isDeposited && !order?.isPaid)
   const displayAmount = amount ?? order?.paidAmount ?? (isDepositOnly ? order?.depositAmount : null) ?? order?.total
+  const scheduleLabel = formatSchedule(order.schedule)
 
   return (
     <div className="checkout-done checkout-done--paid">
@@ -49,10 +50,12 @@ export default function PaymentSuccessCard({ order, amount }) {
             <img src={payosLogo} alt="PayOS" className="paid-info__logo" />
           </dd>
         </div>
-        <div>
-          <dt>{order.isDelivery ? 'Giao hàng' : 'Nhận tại quầy'}</dt>
-          <dd>{formatSchedule(order.schedule) || '—'}</dd>
-        </div>
+        {scheduleLabel ? (
+          <div>
+            <dt>{order.isDelivery ? 'Giao hàng' : 'Nhận tại quầy'}</dt>
+            <dd>{scheduleLabel}</dd>
+          </div>
+        ) : null}
       </dl>
 
       <Link to={orderDetailPath(order.code)} className="btn btn--primary btn--pill btn--full">

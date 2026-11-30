@@ -318,14 +318,13 @@ public class CheckoutService {
         } else {
             throw ApiException.badRequest("Cách nhận hàng không hỗ trợ trên web khách");
         }
-        if (request.requestedDate() == null) {
-            throw ApiException.badRequest("Ngày nhận hàng là bắt buộc");
-        }
-        if (request.requestedDate().isBefore(LocalDate.now(clock))) {
+        // Lịch giao tùy chọn: khách web không chọn — nhân viên chốt sau trên Giao hàng.
+        if (request.requestedDate() != null
+                && request.requestedDate().isBefore(LocalDate.now(clock))) {
             throw ApiException.badRequest("Ngày nhận hàng không được trong quá khứ");
         }
         String window = Strings.trimToNull(request.timeWindow());
-        if (!DeliveryTimeWindows.isValid(window)) {
+        if (window != null && !DeliveryTimeWindows.isValid(window)) {
             throw ApiException.badRequest("Khung giờ không hợp lệ");
         }
     }

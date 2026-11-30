@@ -10,7 +10,7 @@ import { fromOrderDto } from './mappers/order'
  */
 export const checkoutApi = {
   /**
-   * cartItems: dòng trong CartContext; options: { fulfillmentMethod, shipAddressId, requestedDate, timeWindow, note }
+   * cartItems: dòng trong CartContext; options: { fulfillmentMethod, shipAddressId, requestedDate?, timeWindow?, note }
    * idempotencyKey: tạo 1 lần cho mỗi lần bấm "Đặt hàng" (bấm lại / mạng chập chờn → vẫn 1 đơn)
    */
   async create(cartItems, options, idempotencyKey) {

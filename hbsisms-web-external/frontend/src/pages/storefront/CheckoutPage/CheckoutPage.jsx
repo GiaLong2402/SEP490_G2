@@ -23,7 +23,6 @@ import { useAuth } from '@/context/AuthContext'
 import { useCart } from '@/context/CartContext'
 import { useAsync } from '@/hooks/useAsync'
 import { formatPrice, formatTrayLabel } from '@/utils/formatPrice'
-import { toIsoDate } from '@/utils/date'
 import PaymentStep from './PaymentStep'
 import StockShortageDialog from './StockShortageDialog'
 import './CheckoutPage.css'
@@ -32,24 +31,6 @@ import './CheckoutPage.css'
 const SHIPPING_FEE = 20000
 // TODO: thay bằng địa chỉ thật của cửa hàng
 const STORE_ADDRESS = 'Cửa hàng Hải sản Hòa Bình, Hải Phòng'
-
-/** Khung giờ hợp lệ phía API — FE tự chọn khung gần nhất (không hiện UI). */
-const SLOTS = [
-  { id: '08:00-10:00', start: 8 },
-  { id: '10:00-12:00', start: 10 },
-  { id: '14:00-16:00', start: 14 },
-  { id: '16:00-18:00', start: 16 },
-]
-
-/** Ngày + khung giờ mặc định: hôm nay nếu còn slot, không thì ngày mai slot đầu. */
-function defaultSchedule(now = new Date()) {
-  const today = new Date(now.getFullYear(), now.getMonth(), now.getDate())
-  const open = SLOTS.filter((s) => s.start > now.getHours() + 1)
-  if (open.length) return { date: today, timeWindow: open[0].id }
-  const tomorrow = new Date(today)
-  tomorrow.setDate(tomorrow.getDate() + 1)
-  return { date: tomorrow, timeWindow: SLOTS[0].id }
-}
 
 export default function CheckoutPage() {
   const navigate = useNavigate()
@@ -60,7 +41,6 @@ export default function CheckoutPage() {
   const [selectedAddressId, setSelectedAddressId] = useState(null)
   const [addrDialog, setAddrDialog] = useState(null) // null | { address? }
   const [note, setNote] = useState('')
-  const [schedule] = useState(() => defaultSchedule())
 
   const [placing, setPlacing] = useState(false)
   const [placeError, setPlaceError] = useState('')
@@ -91,15 +71,14 @@ export default function CheckoutPage() {
     setPlacing(true)
     setPlaceError('')
     if (!idemKey.current) idemKey.current = newIdempotencyKey()
-    const { date, timeWindow } = defaultSchedule()
     try {
       const result = await checkoutApi.create(
         items,
         {
           fulfillmentMethod: isDelivery ? 'SHOP_DELIVERY' : 'PICKUP',
           shipAddressId: isDelivery ? selectedAddress.id : null,
-          requestedDate: toIsoDate(date),
-          timeWindow,
+          requestedDate: null,
+          timeWindow: null,
           note: note.trim() || null,
         },
         idemKey.current,
@@ -423,7 +402,6 @@ export default function CheckoutPage() {
         <StockShortageDialog
           shortages={shortages}
           items={items}
-          neededDate={schedule.date}
           onReduce={reduceToAvailable}
           onClose={() => setShortages(null)}
         />
