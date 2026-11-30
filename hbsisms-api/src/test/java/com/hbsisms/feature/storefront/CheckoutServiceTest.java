@@ -380,15 +380,15 @@ class CheckoutServiceTest {
         verify(salesOrderRepository, never()).save(any());
     }
 
-    /** UTCID10: requestedDate null → 400. */
+    /** UTCID10b: requestedDate trong quá khứ → 400 (null thì được phép). */
     @Test
-    void checkout_requestedDateNull_rejects() {
+    void checkout_requestedDateInPast_rejects() {
         when(idempotencyRepository.findByUserIdAndIdemKey(1L, "k")).thenReturn(Optional.empty());
         CheckoutRequest request = new CheckoutRequest(
                 FulfillmentMethod.PICKUP,
                 null,
+                LocalDate.of(2020, 1, 1),
                 null,
-                "08:00-10:00",
                 null,
                 PaymentMethod.PAYOS,
                 List.of(new CheckoutLineRequest(20L, 1)));
@@ -396,7 +396,7 @@ class CheckoutServiceTest {
         assertApi(
                 () -> checkoutService.checkout(1L, customer(3L), "k", request, null),
                 HttpStatus.BAD_REQUEST,
-                "Ngày nhận hàng là bắt buộc");
+                "Ngày nhận hàng không được trong quá khứ");
         verify(salesOrderRepository, never()).save(any());
     }
 
