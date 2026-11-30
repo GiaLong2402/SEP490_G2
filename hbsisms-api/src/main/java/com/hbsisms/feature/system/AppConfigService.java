@@ -37,7 +37,7 @@ public class AppConfigService {
     public static final String DEPOSIT_PERCENT_MAX = "deposit_percent_max";
     public static final String DEPOSIT_PAYMENT_HOURS = "deposit_payment_hours";
 
-    public static final int DEFAULT_LOW_STOCK_THRESHOLD = 15;
+    public static final int DEFAULT_LOW_STOCK_THRESHOLD = 50;
     public static final int DEFAULT_EXPIRY_WARNING_DAYS = 5;
     public static final int DEFAULT_PAYMENT_HOLD_MINUTES = 15;
     public static final int DEFAULT_SHIPPING_FEE_DELIVERY = 20000;

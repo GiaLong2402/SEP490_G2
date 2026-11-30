@@ -17,6 +17,7 @@ public class DepositExpireScheduler {
 
     @Scheduled(cron = "${app.sales.deposit-expire-job.cron:0 * * * * *}")
     public void tick() {
+        preorderFulfillmentService.remindDepositsDueSoon();
         preorderFulfillmentService.expireOverdueDeposits();
     }
 }

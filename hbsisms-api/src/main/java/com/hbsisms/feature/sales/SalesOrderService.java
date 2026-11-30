@@ -47,7 +47,9 @@ import com.hbsisms.feature.realtime.RealtimeEventService;
 import com.hbsisms.feature.system.AppConfigService;
 import com.hbsisms.feature.system.AuditLogService;
 import com.hbsisms.feature.system.BusinessCodeService;
+import com.hbsisms.feature.system.CustomerOrderNotifier;
 import com.hbsisms.feature.system.NotificationService;
+import com.hbsisms.feature.system.OwnerNotifier;
 import com.hbsisms.feature.user.AppUser;
 import com.hbsisms.feature.user.UserRepository;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -118,10 +120,22 @@ public class SalesOrderService {
     private final NotificationService notificationService;
     private final Clock clock;
     private RealtimeEventService realtimeEvents;
+    private CustomerOrderNotifier customerOrderNotifier;
+    private OwnerNotifier ownerNotifier;
 
     @Autowired
     void setRealtimeEventService(RealtimeEventService realtimeEvents) {
         this.realtimeEvents = realtimeEvents;
+    }
+
+    @Autowired
+    void setCustomerOrderNotifier(CustomerOrderNotifier customerOrderNotifier) {
+        this.customerOrderNotifier = customerOrderNotifier;
+    }
+
+    @Autowired
+    void setOwnerNotifier(OwnerNotifier ownerNotifier) {
+        this.ownerNotifier = ownerNotifier;
     }
 
     private void emitOrderUpdated(SalesOrder order) {
@@ -664,6 +678,7 @@ public class SalesOrderService {
         addEvent(order, target.code(), label, actor);
         salesOrderRepository.save(order);
         emitOrderUpdated(order);
+        notifyCustomerLifecycle(order, target);
     }
 
     @Transactional
@@ -705,6 +720,7 @@ public class SalesOrderService {
                 actor);
         salesOrderRepository.save(fresh);
         emitOrderUpdated(fresh);
+        notifyCustomerLifecycle(fresh, OrderState.CONFIRMED);
     }
 
     private void cancelOrderInternal(SalesOrder order, String reason, AppUser actor, boolean rejectPendingApproval) {
@@ -778,6 +794,14 @@ public class SalesOrderService {
         addEvent(order, "cancelled", eventDesc, actor);
         salesOrderRepository.save(order);
         emitOrderUpdated(order);
+        if (customerOrderNotifier != null) {
+            String code = order.getCode() == null ? "" : order.getCode();
+            customerOrderNotifier.notify(
+                    order,
+                    "order-cancelled",
+                    "Đơn hàng đã hủy",
+                    "Đơn #" + code + " đã được hủy" + (reason == null || reason.isBlank() ? "." : ": " + reason));
+        }
     }
 
     private void assertReadyForPreparing(SalesOrder order) {
@@ -1240,6 +1264,7 @@ public class SalesOrderService {
         task.setStatus(ApprovalStatus.PENDING);
         task.setRequestedBy(requestedBy);
         approvalTaskRepository.save(task);
+        notifyOwnersApproval(task.getTitle());
     }
 
     private void addEvent(SalesOrder order, String eventType, String description, AppUser actor) {
@@ -1277,6 +1302,49 @@ public class SalesOrderService {
         approvalTaskRepository.save(task);
         addEvent(order, "awaiting_price_approval", "Chờ Chủ duyệt giảm giá / giá tay", requestedBy);
         salesOrderRepository.save(order);
+        notifyOwnersApproval(task.getTitle());
+    }
+
+    private void notifyOwnersApproval(String title) {
+        if (ownerNotifier == null) {
+            return;
+        }
+        ownerNotifier.notifyOwners(
+                "approval",
+                "Có việc chờ duyệt",
+                title == null || title.isBlank() ? "Mở danh sách phê duyệt để xử lý." : title,
+                "/approvals");
+    }
+
+    private void notifyCustomerLifecycle(SalesOrder order, OrderState state) {
+        if (customerOrderNotifier == null || order == null || state == null) {
+            return;
+        }
+        String code = order.getCode() == null ? "" : order.getCode();
+        switch (state) {
+            case CONFIRMED -> customerOrderNotifier.notify(
+                    order,
+                    "order-confirmed",
+                    "Đơn hàng đã xác nhận",
+                    "Đơn #" + code + " đã được xác nhận. Cửa hàng sẽ chuẩn bị hàng.");
+            case PREPARING -> customerOrderNotifier.notify(
+                    order,
+                    "order-preparing",
+                    "Đang chuẩn bị hàng",
+                    "Đơn #" + code + " đang được chuẩn bị.");
+            case TO_SHIP -> customerOrderNotifier.notify(
+                    order,
+                    "order-to-ship",
+                    "Hàng sẵn sàng giao",
+                    "Đơn #" + code + " đã sẵn sàng, chờ giao hoặc nhận tại cửa hàng.");
+            case COMPLETED -> customerOrderNotifier.notify(
+                    order,
+                    "order-completed",
+                    "Đơn hàng hoàn tất",
+                    "Đơn #" + code + " đã hoàn tất. Cảm ơn bạn!");
+            default -> {
+            }
+        }
     }
 
     /** Ghi chú phê duyệt dễ đọc (không dùng key=value kỹ thuật). */

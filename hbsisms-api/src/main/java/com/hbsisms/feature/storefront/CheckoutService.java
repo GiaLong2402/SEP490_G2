@@ -42,6 +42,7 @@ import com.hbsisms.feature.storefront.dto.ShortageItem;
 import com.hbsisms.feature.realtime.RealtimeEventService;
 import com.hbsisms.feature.system.AppConfigService;
 import com.hbsisms.feature.system.BusinessCodeService;
+import com.hbsisms.feature.system.StaffNotifier;
 import com.hbsisms.feature.user.AppUser;
 import com.hbsisms.feature.user.UserRepository;
 import java.math.BigDecimal;
@@ -80,10 +81,16 @@ public class CheckoutService {
     private final DepositPolicy depositPolicy;
     private final Clock clock;
     private RealtimeEventService realtimeEvents;
+    private StaffNotifier staffNotifier;
 
     @Autowired
     void setRealtimeEventService(RealtimeEventService realtimeEvents) {
         this.realtimeEvents = realtimeEvents;
+    }
+
+    @Autowired
+    void setStaffNotifier(StaffNotifier staffNotifier) {
+        this.staffNotifier = staffNotifier;
     }
 
     public CheckoutService(
@@ -269,6 +276,14 @@ public class CheckoutService {
         idempotencyRepository.save(idem);
         if (realtimeEvents != null) {
             realtimeEvents.orderUpdated(order);
+        }
+        if (staffNotifier != null) {
+            String code = order.getCode() == null ? "" : order.getCode();
+            staffNotifier.notifySalesOps(
+                    "order-new",
+                    "Đơn online mới",
+                    "Đơn #" + code + " từ website — chờ thanh toán PayOS.",
+                    "/orders?state=pending");
         }
 
         return buildResponse(order.getId());

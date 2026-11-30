@@ -12,9 +12,11 @@ import com.hbsisms.feature.catalog.ProductVariant;
 import com.hbsisms.feature.catalog.ProductVariantRepository;
 import com.hbsisms.feature.inventory.dto.DamageReportRequest;
 import com.hbsisms.feature.inventory.dto.DamageReportResponse;
+import com.hbsisms.feature.system.OwnerNotifier;
 import com.hbsisms.feature.user.AppUser;
 import com.hbsisms.feature.user.UserRepository;
 import jakarta.persistence.criteria.JoinType;
+import org.springframework.beans.factory.annotation.Autowired;
 import jakarta.persistence.criteria.Predicate;
 import java.time.Instant;
 import java.util.ArrayList;
@@ -43,6 +45,12 @@ public class DamageReportService {
     private final UserRepository userRepository;
     private final ApprovalTaskRepository approvalTaskRepository;
     private final StockService stockService;
+    private OwnerNotifier ownerNotifier;
+
+    @Autowired
+    void setOwnerNotifier(OwnerNotifier ownerNotifier) {
+        this.ownerNotifier = ownerNotifier;
+    }
 
     public DamageReportService(
             DamageReportRepository damageReportRepository,
@@ -212,6 +220,9 @@ public class DamageReportService {
         task.setStatus(ApprovalStatus.PENDING);
         task.setRequestedBy(requester);
         approvalTaskRepository.save(task);
+        if (ownerNotifier != null) {
+            ownerNotifier.notifyOwners("approval", "Có việc chờ duyệt", task.getTitle(), "/approvals");
+        }
     }
 
     private String nextBhCode() {

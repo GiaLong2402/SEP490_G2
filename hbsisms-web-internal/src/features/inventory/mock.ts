@@ -19,13 +19,13 @@ function lotRows() {
 const byFefo = <T extends { expDate: string | null }>(a: T, b: T) => (a.expDate ?? '9999').localeCompare(b.expDate ?? '9999');
 
 function variantRows() {
-  const threshold = configInt('low_stock_threshold', 15);
+  const threshold = configInt('low_stock_threshold', 50);
   const lots = lotRows();
   return db.variants.map((v) => {
     const own = lots.filter((l) => l.variantId === v.id).sort(byFefo);
     const available = own.reduce((sum, l) => sum + l.available, 0);
     return {
-      variantId: v.id, ...variantLabel(v.id), available, held: own.reduce((s, l) => s + l.held, 0), quarantine: own.reduce((s, l) => s + l.quarantine, 0), expired: own.reduce((s, l) => s + l.expired, 0),
+      variantId: v.id, productId: v.productId, ...variantLabel(v.id), available, held: own.reduce((s, l) => s + l.held, 0), quarantine: own.reduce((s, l) => s + l.quarantine, 0), expired: own.reduce((s, l) => s + l.expired, 0),
       isLow: available < threshold, lots: own.filter((l) => l.available + l.held + l.quarantine + l.expired > 0),
     };
   });
@@ -45,7 +45,7 @@ mock('GET', '/inventory/summary', () => {
   const rows = variantRows();
   return {
     available: rows.reduce((s, r) => s + r.available, 0), held: rows.reduce((s, r) => s + r.held, 0), quarantine: rows.reduce((s, r) => s + r.quarantine, 0),
-    nearExpiryLots: nearExpiryRows().length, expiredLots: expiredRows().length, lowStockVariants: rows.filter((r) => r.isLow).length, lowStockThreshold: configInt('low_stock_threshold', 15), expiryWarningDays: configInt('expiry_warning_days', 5),
+    nearExpiryLots: nearExpiryRows().length, expiredLots: expiredRows().length, lowStockVariants: rows.filter((r) => r.isLow).length, lowStockThreshold: configInt('low_stock_threshold', 50), expiryWarningDays: configInt('expiry_warning_days', 5),
   };
 });
 
@@ -53,7 +53,7 @@ mock('GET', '/inventory/alerts', () => {
   const rows = variantRows();
   return {
     available: rows.reduce((s, r) => s + r.available, 0),
-    lowStockThreshold: configInt('low_stock_threshold', 15),
+    lowStockThreshold: configInt('low_stock_threshold', 50),
     expiryWarningDays: configInt('expiry_warning_days', 5),
     lowStock: rows.filter((r) => r.isLow).map((r) => ({ sku: r.sku, productName: r.productName, available: r.available })),
     nearExpiry: nearExpiryRows().map((l) => ({

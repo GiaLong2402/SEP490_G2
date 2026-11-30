@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { ArrowRightLeft, PackagePlus, PackageX, SlidersHorizontal, TimerReset } from 'lucide-react';
+import { ArrowRightLeft, Factory, PackagePlus, PackageX, SlidersHorizontal, TimerReset } from 'lucide-react';
 import { useNavigate, useSearchParams } from 'react-router-dom';
 import { useAction } from '@/shared/api/useAction';
 import { ledgerEntryMeta } from '@/shared/domain/enums';
@@ -151,7 +151,26 @@ export default function InventoryPage() {
     { key: 'pack', header: 'Quy cách', cell: (v) => v.packLabel },
     { key: 'avail', header: 'Khả dụng', align: 'right', cell: (v) => <span className="num font-medium">{num(v.available)}</span> },
     { key: 'held', header: 'Đang giữ', align: 'right', cell: (v) => <span className="num">{num(v.held)}</span> },
-    { key: 'status', header: 'Tình trạng', cell: (v) => <Chip tone={v.isLow ? 'red' : 'green'}>{v.isLow ? 'Tồn thấp' : 'Đủ hàng'}</Chip> },
+    {
+      key: 'status',
+      header: 'Tình trạng',
+      cell: (v) =>
+        v.isLow ? (
+          <span className="inline-flex flex-wrap items-center gap-2">
+            <Chip tone="red">Tồn thấp</Chip>
+            <LinkButton
+              to={`/production-orders/new?productId=${v.productId}`}
+              variant="primary"
+              className="!h-8 !px-2.5 !text-small"
+              icon={<Factory size={14} />}
+            >
+              Tạo lệnh SX
+            </LinkButton>
+          </span>
+        ) : (
+          <Chip tone="green">Đủ hàng</Chip>
+        ),
+    },
   ];
   const ledgerColumns: Column<LedgerRow>[] = [
     { key: 'at', header: 'Thời gian', cell: (e) => <span className="whitespace-nowrap">{dateTime(e.createdAt)}</span> },

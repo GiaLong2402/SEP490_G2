@@ -1,13 +1,29 @@
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
-import { CheckCircle2, XCircle } from 'lucide-react';
+import { Bell, CheckCircle2, XCircle } from 'lucide-react';
 
 interface ToastItem {
   id: number;
-  kind: 'success' | 'error';
+  kind: 'success' | 'error' | 'info';
   message: string;
 }
 
-const ToastContext = createContext<{ success: (m: string) => void; error: (m: unknown) => void } | null>(null);
+const ToastContext = createContext<{
+  success: (m: string) => void;
+  error: (m: unknown) => void;
+  info: (m: string) => void;
+} | null>(null);
+
+function toastIcon(kind: ToastItem['kind']) {
+  if (kind === 'success') return <CheckCircle2 size={16} className="mt-px shrink-0 text-green-fg" aria-hidden />;
+  if (kind === 'error') return <XCircle size={16} className="mt-px shrink-0 text-red-fg" aria-hidden />;
+  return <Bell size={16} className="mt-px shrink-0 text-primary" aria-hidden />;
+}
+
+function toastDuration(kind: ToastItem['kind']) {
+  if (kind === 'error') return 6000;
+  if (kind === 'info') return 5000;
+  return 3500;
+}
 
 export function ToastProvider({ children }: { children: ReactNode }) {
   const [items, setItems] = useState<ToastItem[]>([]);
@@ -24,12 +40,13 @@ export function ToastProvider({ children }: { children: ReactNode }) {
   const push = useCallback((kind: ToastItem['kind'], message: string) => {
     const id = nextId.current++;
     setItems((list) => [...list, { id, kind, message }]);
-    setTimeout(() => setItems((list) => list.filter((t) => t.id !== id)), kind === 'error' ? 6000 : 3500);
+    setTimeout(() => setItems((list) => list.filter((t) => t.id !== id)), toastDuration(kind));
   }, []);
   const value = useMemo(
     () => ({
       success: (m: string) => push('success', m),
       error: (m: unknown) => push('error', m instanceof Error ? m.message : String(m)),
+      info: (m: string) => push('info', m),
     }),
     [push],
   );
@@ -39,7 +56,7 @@ export function ToastProvider({ children }: { children: ReactNode }) {
       <div ref={hostRef} aria-live="polite" className="pointer-events-none fixed inset-auto bottom-4 right-4 z-[100] m-0 flex w-[340px] max-w-[calc(100vw-32px)] flex-col gap-2 overflow-visible border-0 bg-transparent p-0">
         {items.map((t) => (
           <div key={t.id} role="status" className="flex items-start gap-2 rounded-md border border-line bg-card px-3 py-2.5 text-body shadow-pop">
-            {t.kind === 'success' ? <CheckCircle2 size={16} className="mt-px shrink-0 text-green-fg" aria-hidden /> : <XCircle size={16} className="mt-px shrink-0 text-red-fg" aria-hidden />}
+            {toastIcon(t.kind)}
             <span>{t.message}</span>
           </div>
         ))}

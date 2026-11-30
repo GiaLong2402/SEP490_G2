@@ -5,6 +5,7 @@ import java.util.List;
 /** Matches FE {@code VariantStockRow}. */
 public record VariantStockRowResponse(
         Long variantId,
+        Long productId,
         String sku,
         String packLabel,
         String productName,

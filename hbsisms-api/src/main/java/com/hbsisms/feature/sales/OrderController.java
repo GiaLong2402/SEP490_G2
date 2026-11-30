@@ -39,7 +39,6 @@ import org.springframework.web.bind.annotation.RestController;
 
 /**
  * Orders API: list / detail / create / update / transition / cancel / receipt.
- * Inter 3 dòng 5: filter + counts; dòng 12: export; dòng 11: owner-inbox.
  */
 @RestController
 @RequestMapping("/orders")
