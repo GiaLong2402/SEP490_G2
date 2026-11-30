@@ -24,6 +24,7 @@ type ConfirmTarget = {
 };
 
 type EvidenceTarget = {
+  id: number;
   code: string;
   reason: string | null;
   amount: number;
@@ -73,6 +74,8 @@ export default function ReturnsPage() {
   const [uploadingProof, setUploadingProof] = useState(false);
   const proofInputRef = useRef<HTMLInputElement>(null);
   const [evidence, setEvidence] = useState<EvidenceTarget | null>(null);
+  const [evidenceUploading, setEvidenceUploading] = useState(false);
+  const evidenceInputRef = useRef<HTMLInputElement>(null);
   const [loadError, setLoadError] = useState<string | null>(null);
   const [receiveLoading, setReceiveLoading] = useState(false);
 
@@ -201,12 +204,38 @@ export default function ReturnsPage() {
 
   const openEvidence = (r: ReturnListItem) => {
     setEvidence({
+      id: r.id,
       code: r.code,
       reason: r.reason,
       amount: r.amount,
       refundProofUrl: r.refundProofUrl ?? null,
     });
   };
+
+  const attachProof = useAction(
+    ({ id, url }: { id: number; url: string }) => returnsApi.attachRefundProof(id, url),
+    {
+      success: 'Đã lưu ảnh bill minh chứng',
+      onDone: () => {
+        if (evidenceInputRef.current) evidenceInputRef.current.value = '';
+      },
+    },
+  );
+
+  async function handleEvidenceProofFile(file: File | undefined) {
+    if (!file || !evidence) return;
+    setEvidenceUploading(true);
+    try {
+      const uploaded = await uploadImageToCloudinary(file, { folder: 'refund-proofs' });
+      await attachProof.mutateAsync({ id: evidence.id, url: uploaded.secureUrl });
+      setEvidence((prev) => (prev ? { ...prev, refundProofUrl: uploaded.secureUrl } : prev));
+    } catch (err) {
+      toast.error(err);
+    } finally {
+      setEvidenceUploading(false);
+      if (evidenceInputRef.current) evidenceInputRef.current.value = '';
+    }
+  }
 
   const askReceive = (r: ReturnListItem) => {
     setConfirm({
@@ -420,13 +449,28 @@ export default function ReturnsPage() {
               <p className="text-h2 tabular-nums">{money(evidence.amount)}</p>
             </div>
             <div>
-              <p className="mb-2 text-small text-ink-faint">Ảnh bill chuyển khoản</p>
+              <p className="mb-2 text-small text-ink-faint">Ảnh bill chuyển khoản (Cloudinary)</p>
               {evidence.refundProofUrl ? (
                 <a href={evidence.refundProofUrl} target="_blank" rel="noreferrer" className="block overflow-hidden rounded-md border border-line">
                   <img src={evidence.refundProofUrl} alt="Bill hoàn tiền" className="max-h-80 w-full object-contain bg-surface-2" />
                 </a>
               ) : (
                 <p className="text-small text-ink-muted">Phiếu này chưa có ảnh bill đính kèm.</p>
+              )}
+              {canRefund && (
+                <Field label={evidence.refundProofUrl ? 'Đổi ảnh bill' : 'Tải ảnh bill'} className="mt-3">
+                  <input
+                    ref={evidenceInputRef}
+                    type="file"
+                    accept="image/*"
+                    className="block w-full text-small file:mr-3 file:rounded-md file:border-0 file:bg-surface-2 file:px-3 file:py-1.5 file:text-small file:font-medium"
+                    disabled={evidenceUploading || attachProof.isPending}
+                    onChange={(e) => void handleEvidenceProofFile(e.target.files?.[0])}
+                  />
+                </Field>
+              )}
+              {(evidenceUploading || attachProof.isPending) && (
+                <p className="text-small text-ink-muted">Đang tải lên Cloudinary…</p>
               )}
             </div>
           </div>

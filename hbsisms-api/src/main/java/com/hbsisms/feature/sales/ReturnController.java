@@ -4,6 +4,7 @@ import com.hbsisms.common.exception.ApiException;
 import com.hbsisms.common.web.PageRequests;
 import com.hbsisms.common.web.PageResponse;
 import com.hbsisms.feature.role.Permission;
+import com.hbsisms.feature.sales.dto.RefundProofRequest;
 import com.hbsisms.feature.sales.dto.ReturnInputRequest;
 import com.hbsisms.feature.sales.dto.ReturnInspectDefaultsResponse;
 import com.hbsisms.feature.sales.dto.ReturnListItemResponse;
@@ -82,5 +83,19 @@ public class ReturnController {
                 request.inspections(),
                 request.refundProofUrl(),
                 actor == null ? null : actor.id());
+    }
+
+    /** Đính kèm / cập nhật ảnh bill CK (Cloudinary) cho phiếu đã hoàn tiền. */
+    @PatchMapping("/{id}/refund-proof")
+    @ResponseStatus(HttpStatus.NO_CONTENT)
+    public void attachRefundProof(
+            @PathVariable Long id,
+            @Valid @RequestBody RefundProofRequest request,
+            @AuthenticationPrincipal AuthUser actor) {
+        if (actor == null || !actor.permissions().contains(Permission.APPROVE.code())) {
+            throw ApiException.forbidden("Chỉ Chủ cửa hàng / Admin được đính kèm minh chứng hoàn tiền");
+        }
+        salesReturnService.attachRefundProof(
+                id, request.refundProofUrl(), actor.id());
     }
 }

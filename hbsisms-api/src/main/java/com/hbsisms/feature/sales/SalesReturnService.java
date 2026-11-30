@@ -467,7 +467,7 @@ public class SalesReturnService {
         if (proof == null) {
             throw ApiException.badRequest("Vui lòng đính kèm ảnh bill chuyển khoản hoàn tiền");
         }
-        if (proof.length() > 500) {
+        if (proof.length() > 1000) {
             throw ApiException.badRequest("URL minh chứng quá dài");
         }
         BigDecimal slip = row.getAmount() == null ? BigDecimal.ZERO : row.getAmount();
@@ -477,6 +477,30 @@ public class SalesReturnService {
         row.setRefundProofUrl(proof);
         paymentService.recordRefundForSalesReturn(
                 order.getId(), slip, row.getCode(), actorId);
+    }
+
+    /**
+     * Đính kèm / cập nhật ảnh bill Cloudinary cho phiếu đã hoàn tiền (minh chứng tranh chấp).
+     */
+    @Transactional
+    public void attachRefundProof(Long id, String refundProofUrl, Long actorId) {
+        SalesReturn row = salesReturnRepository
+                .findWithDetailsById(id)
+                .orElseThrow(() -> ApiException.notFound("Không tìm thấy phiếu trả"));
+        if (row.getStatus() != ReturnStatus.REFUNDED) {
+            throw ApiException.conflict("Chỉ đính kèm bill khi phiếu đã hoàn tiền");
+        }
+        String proof = Strings.trimToNull(refundProofUrl);
+        if (proof == null) {
+            throw ApiException.badRequest("Vui lòng đính kèm ảnh bill chuyển khoản hoàn tiền");
+        }
+        if (proof.length() > 1000) {
+            throw ApiException.badRequest("URL minh chứng quá dài");
+        }
+        row.setRefundProofUrl(proof);
+        salesReturnRepository.save(row);
+        auditLogService.record(
+                actorId, "update", "sales_return", row.getId(), Map.of("refundProofUrl", proof));
     }
 
     /**

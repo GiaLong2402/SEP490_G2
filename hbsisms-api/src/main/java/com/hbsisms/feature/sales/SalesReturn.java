@@ -77,8 +77,8 @@ public class SalesReturn {
 
     private Instant inspectedAt;
 
-    /** URL ảnh bill chuyển khoản hoàn tiền (minh chứng). */
-    @Column(length = 500)
+    /** URL ảnh bill chuyển khoản hoàn tiền (Cloudinary — minh chứng). */
+    @Column(name = "refund_proof_url", length = 1000)
     private String refundProofUrl;
 
     @CreationTimestamp
