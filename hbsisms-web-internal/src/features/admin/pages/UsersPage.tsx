@@ -5,11 +5,39 @@ import { useAuth } from '@/features/auth';
 import { useAction } from '@/shared/api/useAction';
 import { PASSWORD_RULES, USERNAME_RULES, passwordError, usernameError } from '@/shared/lib/credentials';
 import { dateTime } from '@/shared/lib/format';
+import { isValidVietnamPhone, toVnMobile0 } from '@/shared/utils/phone';
 import { Button, Card, Checkbox, Chip, DataTable, Field, FilterBar, FilterSelect, IconButton, Input, Modal, PasswordInput, RuleChecklist, PageHeader, Pagination, SearchBox, Select, useListParams, type Column } from '@/shared/ui';
 import { adminApi } from '../api';
 import type { UserListItem } from '../types';
 
 const empty = { username: '', fullName: '', email: '', phone: '', roleId: '', position: '', employeeCode: '', isActive: true, password: '' };
+
+const FULL_NAME_MAX = 160;
+const EMPLOYEE_CODE_MAX = 30;
+const EMPLOYEE_CODE_RE = /^[A-Za-z0-9._-]+$/;
+
+function fullNameError(raw: string): string | undefined {
+  const value = raw.trim();
+  if (!value) return 'Vui lòng nhập họ tên';
+  if (value.length < 2) return 'Họ tên tối thiểu 2 ký tự';
+  if (value.length > FULL_NAME_MAX) return `Họ tên tối đa ${FULL_NAME_MAX} ký tự`;
+  return undefined;
+}
+
+function phoneError(raw: string): string | undefined {
+  const value = raw.trim();
+  if (!value) return 'Vui lòng nhập số điện thoại';
+  if (!isValidVietnamPhone(value)) return 'Phải là di động VN (đầu 03–09, 10 số)';
+  return undefined;
+}
+
+function employeeCodeError(raw: string): string | undefined {
+  const value = raw.trim();
+  if (!value) return undefined;
+  if (value.length > EMPLOYEE_CODE_MAX) return `Mã nhân viên tối đa ${EMPLOYEE_CODE_MAX} ký tự`;
+  if (!EMPLOYEE_CODE_RE.test(value)) return 'Mã nhân viên chỉ gồm chữ, số và . _ -';
+  return undefined;
+}
 
 export default function UsersPage() {
   const { user: me } = useAuth();
@@ -44,9 +72,10 @@ export default function UsersPage() {
   const showPasswordRules = typingIn === 'password' && form.password.length > 0;
   const errors = {
     username: usernameChanged ? usernameError(form.username) : undefined,
-    fullName: !form.fullName.trim() ? 'Bắt buộc' : undefined,
-    phone: !form.phone.trim() ? 'Bắt buộc (đăng nhập OTP)' : undefined,
+    fullName: fullNameError(form.fullName),
+    phone: phoneError(form.phone),
     roleId: !form.roleId ? 'Vui lòng chọn vai trò' : undefined,
+    employeeCode: employeeCodeError(form.employeeCode),
     // Sửa tài khoản: để trống = giữ mật khẩu cũ.
     password: isNew || form.password ? passwordError(form.password) : undefined,
   };
@@ -54,9 +83,9 @@ export default function UsersPage() {
     () => {
       const body = {
         username: form.username.trim(),
-        fullName: form.fullName.trim(),
+        fullName: form.fullName.trim().replace(/\s+/g, ' '),
         email: form.email.trim() || null,
-        phone: form.phone.trim() || null,
+        phone: toVnMobile0(form.phone) || null,
         roleId: Number(form.roleId),
         position: form.position.trim() || null,
         employeeCode: form.employeeCode.trim() || null,
@@ -107,12 +136,19 @@ export default function UsersPage() {
         footer={<><Button onClick={() => setEditing(null)}>Hủy bỏ</Button><Button type="submit" variant="primary" loading={save.isPending}>Lưu</Button></>}
       >
         <div className="grid gap-3 sm:grid-cols-2">
-          <Field label="Họ tên" required error={touched ? errors.fullName : undefined}><Input value={form.fullName} onChange={(e) => setForm({ ...form, fullName: e.target.value })} /></Field>
+          <Field label="Họ tên" required error={show('fullName') ? errors.fullName : undefined}>
+            <Input
+              value={form.fullName}
+              maxLength={FULL_NAME_MAX}
+              onChange={(e) => setForm({ ...form, fullName: e.target.value })}
+              onBlur={() => see('fullName')}
+            />
+          </Field>
           <div>
             <Field label="Tên đăng nhập" required error={show('username') && !showUsernameRules ? errors.username : undefined}>
               <Input
                 autoComplete="off"
-                maxLength={40}
+                maxLength={60}
                 value={form.username}
                 onChange={(e) => setForm({ ...form, username: e.target.value })}
                 onFocus={() => setTypingIn('username')}
@@ -124,25 +160,51 @@ export default function UsersPage() {
             </Field>
             {showUsernameRules && <RuleChecklist rules={USERNAME_RULES} value={form.username} />}
           </div>
-          <Field label="Email"><Input type="email" value={form.email} onChange={(e) => setForm({ ...form, email: e.target.value })} /></Field>
-          <Field label="Điện thoại" required hint="SĐT đăng nhập OTP" error={touched ? errors.phone : undefined}><Input value={form.phone} onChange={(e) => setForm({ ...form, phone: e.target.value })} placeholder="090xxxxxxx" /></Field>
+          <Field label="Email">
+            <Input type="email" value={form.email} onChange={(e) => setForm({ ...form, email: e.target.value })} />
+          </Field>
+          <Field
+            label="Điện thoại"
+            required
+            hint="SĐT đăng nhập OTP (090xxxxxxx)"
+            error={show('phone') ? errors.phone : undefined}
+          >
+            <Input
+              inputMode="tel"
+              value={form.phone}
+              maxLength={20}
+              onChange={(e) => setForm({ ...form, phone: e.target.value })}
+              onBlur={() => see('phone')}
+              placeholder="090xxxxxxx"
+            />
+          </Field>
           <Field
             label="Vai trò"
             required
-            error={touched ? errors.roleId : undefined}
+            error={show('roleId') ? errors.roleId : undefined}
             hint={editingSelf ? 'Không thể tự đổi vai trò của chính mình' : undefined}
           >
             <Select
               value={form.roleId}
               disabled={editingSelf}
-              onChange={(e) => setForm({ ...form, roleId: e.target.value })}
+              onChange={(e) => {
+                setForm({ ...form, roleId: e.target.value });
+                see('roleId');
+              }}
+              onBlur={() => see('roleId')}
             >
               <option value="">Chọn...</option>
               {roles.map((r) => <option key={r.id} value={r.id}>{r.name}</option>)}
             </Select>
           </Field>
-          <Field label="Mã nhân viên">
-            <Input value={form.employeeCode} onChange={(e) => setForm({ ...form, employeeCode: e.target.value })} />
+          <Field label="Mã nhân viên" error={show('employeeCode') ? errors.employeeCode : undefined}>
+            <Input
+              value={form.employeeCode}
+              maxLength={EMPLOYEE_CODE_MAX}
+              onChange={(e) => setForm({ ...form, employeeCode: e.target.value })}
+              onBlur={() => see('employeeCode')}
+              placeholder="Để trống = hệ thống tự cấp"
+            />
           </Field>
           <div>
             <Field
@@ -153,7 +215,7 @@ export default function UsersPage() {
             >
               <PasswordInput
                 autoComplete="new-password"
-                maxLength={40}
+                maxLength={72}
                 value={form.password}
                 onChange={(e) => setForm({ ...form, password: e.target.value })}
                 onFocus={() => setTypingIn('password')}
