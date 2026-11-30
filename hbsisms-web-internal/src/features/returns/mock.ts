@@ -256,3 +256,16 @@ mock('PATCH', '/returns/:id/status', ({ params, body, userId }) => {
   }
   audit(userId, 'update', 'sales_return', row.id, { status: body.status });
 });
+
+mock('PATCH', '/returns/:id/refund-proof', ({ params, body, userId }) => {
+  const row = db.returns.find((r) => r.id === Number(params.id));
+  if (!row) fail(404, 'Không tìm thấy phiếu trả');
+  if (row.status !== 'refunded') fail(409, 'Chỉ đính kèm bill khi phiếu đã hoàn tiền');
+  const actor = db.users.find((u) => u.id === userId);
+  const role = db.roles.find((r) => r.id === actor?.roleId);
+  if (!role?.permissions.includes('approve')) fail(403, 'Chỉ Chủ cửa hàng / Admin được đính kèm minh chứng hoàn tiền');
+  const proof = typeof body.refundProofUrl === 'string' ? body.refundProofUrl.trim() : '';
+  if (!proof) fail(400, 'Vui lòng đính kèm ảnh bill chuyển khoản hoàn tiền');
+  row.refundProofUrl = proof;
+  audit(userId, 'update', 'sales_return', row.id, { refundProofUrl: proof });
+});

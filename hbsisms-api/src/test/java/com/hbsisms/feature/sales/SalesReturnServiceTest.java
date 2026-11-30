@@ -371,6 +371,19 @@ class SalesReturnServiceTest {
     }
 
     @Test
+    void attachRefundProof_onRefunded_savesUrl() {
+        SalesReturn row = pendingReturn(null);
+        row.setStatus(ReturnStatus.REFUNDED);
+        when(salesReturnRepository.findWithDetailsById(50L)).thenReturn(Optional.of(row));
+
+        service.attachRefundProof(50L, "https://res.cloudinary.com/demo/image/upload/bill.jpg", 7L);
+
+        assertThat(row.getRefundProofUrl())
+                .isEqualTo("https://res.cloudinary.com/demo/image/upload/bill.jpg");
+        verify(salesReturnRepository).save(row);
+    }
+
+    @Test
     void setStatus_discarded_alreadyOut_doesNotRestock() {
         SalesReturn row = pendingReturn(null);
         when(salesReturnRepository.findWithDetailsById(50L)).thenReturn(Optional.of(row));

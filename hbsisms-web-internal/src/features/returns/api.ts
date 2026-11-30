@@ -29,4 +29,7 @@ export const returnsApi = {
       status,
       ...(status === 'refunded' && refundProofUrl ? { refundProofUrl } : {}),
     }),
+  /** Đính kèm / cập nhật ảnh bill Cloudinary cho phiếu đã hoàn tiền. */
+  attachRefundProof: (id: ID, refundProofUrl: string) =>
+    api.patch<void>(`/returns/${id}/refund-proof`, { refundProofUrl }),
 };

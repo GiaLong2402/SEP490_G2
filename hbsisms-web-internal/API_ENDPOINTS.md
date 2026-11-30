@@ -252,7 +252,8 @@ Contract FE: `features/requests/api.ts` → `/sales-requests` (path const `API_P
 | GET | `/returns/returnable-orders` |
 | GET | `/returns` |
 | POST | `/returns` |
-| PATCH | `/returns/:id/status` | body `{ status, inspections?, refundProofUrl? }`. `refunded` = hoàn **đủ** giá trị phiếu (TM/CK hoặc giảm nợ), **không** gọi PayOS; **chỉ** quyền `approve` (Chủ/Admin) — sale → **403**; bắt buộc `refundProofUrl` (ảnh bill CK). Chip «Đã hoàn tiền» trên FE mở minh chứng (lý do + ảnh). |
+| PATCH | `/returns/:id/status` | body `{ status, inspections?, refundProofUrl? }`. `refunded` = hoàn **đủ** giá trị phiếu (TM/CK hoặc giảm nợ), **không** gọi PayOS; **chỉ** quyền `approve` (Chủ/Admin) — sale → **403**; bắt buộc `refundProofUrl` (ảnh bill Cloudinary). Nút «Minh chứng» xem lý do + ảnh. |
+| PATCH | `/returns/:id/refund-proof` | body `{ refundProofUrl }` — đính kèm/cập nhật bill Cloudinary cho phiếu **đã** hoàn tiền; **chỉ** `approve`. |
 
 ## stocktakes
 

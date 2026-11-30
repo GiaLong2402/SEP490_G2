@@ -32,14 +32,22 @@ public class SalesReturnRefundProofSchemaRunner implements ApplicationRunner {
                     where table_schema = ? and table_name = 'sales_return' and column_name = 'refund_proof_url'
                     """,
                     SCHEMA);
-            if (!rows.isEmpty()) {
-                return;
+            if (rows.isEmpty()) {
+                jdbc.execute(
+                        "alter table \""
+                                + SCHEMA
+                                + "\".sales_return add column if not exists refund_proof_url varchar(1000)");
+                log.info("Added {}.sales_return.refund_proof_url", SCHEMA);
+            } else {
+                try {
+                    jdbc.execute(
+                            "alter table \""
+                                    + SCHEMA
+                                    + "\".sales_return alter column refund_proof_url type varchar(1000)");
+                } catch (Exception ignored) {
+                    // cột đã đủ dài hoặc dialect khác — bỏ qua
+                }
             }
-            jdbc.execute(
-                    "alter table \""
-                            + SCHEMA
-                            + "\".sales_return add column if not exists refund_proof_url varchar(500)");
-            log.info("Added {}.sales_return.refund_proof_url", SCHEMA);
         } catch (Exception ex) {
             log.warn("Could not add sales_return.refund_proof_url: {}", ex.getMessage());
         }
