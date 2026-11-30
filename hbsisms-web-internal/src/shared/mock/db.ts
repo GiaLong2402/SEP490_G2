@@ -307,7 +307,7 @@ function seed(): MockDb {
       const special = customerPrices.find((p) => p.customerId === customerId && p.variantId === variantId && p.approvedAt);
       const tier = tiers.filter((t) => t.variantId === variantId && t.minQtyKhay <= qty).sort((a, b) => b.minQtyKhay - a.minQtyKhay)[0];
       const tierPrice = tier
-        ? Math.round(v.listPrice * (1 - tier.discountPercent / 100) * 100) / 100
+        ? Math.round((v.listPrice * (1 - tier.discountPercent / 100)) / 1000) * 1000
         : null;
       const unitPrice = special?.unitPrice ?? tierPrice ?? v.listPrice;
       const lineTotal = unitPrice * qty;

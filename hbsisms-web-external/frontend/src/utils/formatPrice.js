@@ -1,4 +1,13 @@
 /**
+ * Làm tròn giá về hàng nghìn (VND), khớp PriceResolver / gợi ý giá bán.
+ */
+export function roundPriceToThousand(amount) {
+  const n = Number(amount)
+  if (!Number.isFinite(n)) return 0
+  return Math.round(n / 1000) * 1000
+}
+
+/**
  * Định dạng giá tiền Việt Nam: 165000 -> "165.000đ"
  */
 export function formatPrice(amount) {
