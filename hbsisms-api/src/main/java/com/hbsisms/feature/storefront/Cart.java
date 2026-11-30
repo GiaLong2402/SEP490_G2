@@ -52,6 +52,14 @@ public class Cart extends AuditableEntity {
     @Column(nullable = false, length = 20)
     private CartStatus status = CartStatus.ACTIVE;
 
+    /** Giỏ gắn với tài khoản khách (đăng nhập ở máy nào cũng thấy cùng giỏ). */
+    public static Cart forCustomer(Customer customer) {
+        Cart cart = new Cart();
+        cart.customer = customer;
+        cart.status = CartStatus.ACTIVE;
+        return cart;
+    }
+
     /** Guest cart keyed by browser session token. */
     public static Cart forSession(UUID sessionToken) {
         Cart cart = new Cart();

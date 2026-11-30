@@ -29,9 +29,13 @@ import com.hbsisms.feature.sales.Quote;
 import com.hbsisms.feature.sales.SalesOrder;
 import com.hbsisms.feature.sales.SalesRequest;
 import com.hbsisms.feature.realtime.RealtimeEventService;
+import com.hbsisms.feature.role.DefaultRoles;
 import com.hbsisms.feature.system.AppConfigService;
 import com.hbsisms.feature.system.AuditLogService;
 import com.hbsisms.feature.system.BusinessCodeService;
+import com.hbsisms.feature.system.NotificationService;
+import com.hbsisms.feature.system.OwnerNotifier;
+import com.hbsisms.feature.system.StaffNotifier;
 import com.hbsisms.feature.user.AppUser;
 import com.hbsisms.feature.user.UserRepository;
 import java.math.BigDecimal;
@@ -77,10 +81,28 @@ public class ProductionOrderService {
     private final UserRepository userRepository;
     private final Clock clock;
     private RealtimeEventService realtimeEvents;
+    private OwnerNotifier ownerNotifier;
+    private StaffNotifier staffNotifier;
+    private NotificationService notificationService;
 
     @Autowired
     void setRealtimeEventService(RealtimeEventService realtimeEvents) {
         this.realtimeEvents = realtimeEvents;
+    }
+
+    @Autowired
+    void setOwnerNotifier(OwnerNotifier ownerNotifier) {
+        this.ownerNotifier = ownerNotifier;
+    }
+
+    @Autowired
+    void setStaffNotifier(StaffNotifier staffNotifier) {
+        this.staffNotifier = staffNotifier;
+    }
+
+    @Autowired
+    void setNotificationService(NotificationService notificationService) {
+        this.notificationService = notificationService;
     }
 
     private void emitProduction(Long productionOrderId) {
@@ -178,11 +200,12 @@ public class ProductionOrderService {
         detail.put("productId", product.getId());
         auditLogService.record(actorId, "create", REF_TYPE, saved.getId(), detail);
         emitProduction(saved.getId());
+        notifyDraftAwaitingApproval(saved, actor, false);
         return toResponse(saved);
     }
 
     @Transactional
-    public ProductionOrderResponse update(Long id, ProductionOrderUpdateRequest request) {
+    public ProductionOrderResponse update(Long id, ProductionOrderUpdateRequest request, Long actorId) {
         ProductionOrder order = requireOrder(id);
         if (order.getStatus() != ProductionOrderStatus.DRAFT) {
             throw ApiException.conflict("Chỉ sửa được lệnh đang ở trạng thái bản nháp");
@@ -219,7 +242,10 @@ public class ProductionOrderService {
         detail.put("code", order.getCode());
         detail.put("status", order.getStatus().code());
         detail.put("plannedQty", order.getPlannedQty());
-        auditLogService.record(null, "update", REF_TYPE, order.getId(), detail);
+        auditLogService.record(actorId, "update", REF_TYPE, order.getId(), detail);
+        emitProduction(order.getId());
+        AppUser actor = actorId == null ? null : userRepository.findById(actorId).orElse(null);
+        notifyDraftAwaitingApproval(order, actor, true);
         return toResponse(order);
     }
 
@@ -255,6 +281,7 @@ public class ProductionOrderService {
         detail.put("plannedQty", order.getPlannedQty());
         auditLogService.record(actorId, "approve", REF_TYPE, order.getId(), detail);
         emitProduction(order.getId());
+        notifyProductionApproved(order, actor);
         return toResponse(order);
     }
 
@@ -268,6 +295,7 @@ public class ProductionOrderService {
                 && order.getStatus() != ProductionOrderStatus.APPROVED) {
             throw ApiException.conflict("Không thể hủy lệnh ở trạng thái hiện tại");
         }
+        ProductionOrderStatus previous = order.getStatus();
         MaterialIssue issue = order.getMaterialIssue();
         if (issue != null && issue.getStatus() == MaterialIssueStatus.COMPLETED) {
             throw ApiException.conflict("Phiếu xuất NVL đã hoàn thành — không thể hủy lệnh");
@@ -279,6 +307,8 @@ public class ProductionOrderService {
         detail.put("status", ProductionOrderStatus.CANCELLED.code());
         auditLogService.record(actorId, "cancel", REF_TYPE, order.getId(), detail);
         emitProduction(order.getId());
+        AppUser actor = actorId == null ? null : userRepository.findById(actorId).orElse(null);
+        notifyProductionCancelled(order, actor, previous);
         return toResponse(order);
     }
 
@@ -777,6 +807,142 @@ public class ProductionOrderService {
         return productionOrderRepository
                 .findWithHeaderById(id)
                 .orElseThrow(() -> ApiException.notFound("Không tìm thấy lệnh sản xuất"));
+    }
+
+    /** Kho lưu nháp → Chủ nhận thông báo chờ duyệt. */
+    private void notifyDraftAwaitingApproval(ProductionOrder order, AppUser actor, boolean updated) {
+        if (ownerNotifier == null || order == null || order.getId() == null) {
+            return;
+        }
+        String who = displayName(actor, "Nhân viên kho");
+        String product = order.getProduct() == null ? "" : order.getProduct().getName();
+        String qty = formatQty(order.getPlannedQty());
+        String title = updated ? "Lệnh SX đã cập nhật nháp" : "Lệnh SX chờ duyệt";
+        String action = updated ? "đã cập nhật nháp" : "đã lưu nháp";
+        String body = who + " " + action + " " + order.getCode()
+                + (product.isBlank() ? "" : " · " + product)
+                + (qty.isBlank() ? "" : " · " + qty + " khay");
+        ownerNotifier.notifyOwners("production-draft", title, body, productionLink(order.getId()));
+    }
+
+    /** Chủ duyệt → Kho nhận thông báo để tiếp tục xuất NVL / sản xuất. */
+    private void notifyProductionApproved(ProductionOrder order, AppUser actor) {
+        if (order == null || order.getId() == null) {
+            return;
+        }
+        String who = displayName(actor, "Chủ");
+        String product = order.getProduct() == null ? "" : order.getProduct().getName();
+        String qty = formatQty(order.getPlannedQty());
+        String body = who + " đã duyệt " + order.getCode()
+                + (product.isBlank() ? "" : " · " + product)
+                + (qty.isBlank() ? "" : " · " + qty + " khay")
+                + " — có thể xuất NVL";
+        String link = productionLink(order.getId());
+        notifyWarehouseStaff("production-approved", "Lệnh SX đã được duyệt", body, link);
+        notifyCreatorExcludingActor(
+                order.getCreatedBy(),
+                actor,
+                "production-approved",
+                "Lệnh SX đã được duyệt",
+                body,
+                link,
+                true,
+                false);
+    }
+
+    /**
+     * Hủy/từ chối lệnh: Chủ hủy → báo kho; kho hủy nháp → báo Chủ.
+     * Luôn báo người tạo (nếu khác người hủy và chưa nhận qua role broadcast).
+     */
+    private void notifyProductionCancelled(
+            ProductionOrder order, AppUser actor, ProductionOrderStatus previous) {
+        if (order == null || order.getId() == null) {
+            return;
+        }
+        String who = displayName(actor, "Người dùng");
+        String product = order.getProduct() == null ? "" : order.getProduct().getName();
+        boolean wasDraft = previous == ProductionOrderStatus.DRAFT;
+        String title = wasDraft ? "Lệnh SX đã bị từ chối/hủy" : "Lệnh SX đã bị hủy";
+        String body = who + " đã hủy " + order.getCode()
+                + (product.isBlank() ? "" : " · " + product)
+                + (wasDraft ? " (bản nháp)" : "");
+        String link = productionLink(order.getId());
+        boolean warehouseNotified = false;
+        boolean ownersNotified = false;
+        if (isOwnerOrAdmin(actor)) {
+            notifyWarehouseStaff("production-cancelled", title, body, link);
+            warehouseNotified = true;
+        } else if (ownerNotifier != null) {
+            ownerNotifier.notifyOwners("production-cancelled", title, body, link);
+            ownersNotified = true;
+        }
+        notifyCreatorExcludingActor(
+                order.getCreatedBy(),
+                actor,
+                "production-cancelled",
+                title,
+                body,
+                link,
+                warehouseNotified,
+                ownersNotified);
+    }
+
+    private void notifyWarehouseStaff(String type, String title, String body, String link) {
+        if (staffNotifier == null) {
+            return;
+        }
+        staffNotifier.notifyRoles(List.of(DefaultRoles.WAREHOUSE), type, title, body, link);
+    }
+
+    private void notifyCreatorExcludingActor(
+            AppUser creator,
+            AppUser actor,
+            String type,
+            String title,
+            String body,
+            String link,
+            boolean warehouseAlreadyNotified,
+            boolean ownersAlreadyNotified) {
+        if (notificationService == null || creator == null || creator.getId() == null) {
+            return;
+        }
+        if (actor != null && actor.getId() != null && actor.getId().equals(creator.getId())) {
+            return;
+        }
+        String role = creator.getRole() == null ? null : creator.getRole().getCode();
+        if (warehouseAlreadyNotified && DefaultRoles.WAREHOUSE.equals(role)) {
+            return;
+        }
+        if (ownersAlreadyNotified && DefaultRoles.OWNER.equals(role)) {
+            return;
+        }
+        notificationService.notifyUser(creator, type, title, body, link);
+    }
+
+    private static boolean isOwnerOrAdmin(AppUser user) {
+        if (user == null || user.getRole() == null || user.getRole().getCode() == null) {
+            return false;
+        }
+        String code = user.getRole().getCode();
+        return DefaultRoles.OWNER.equals(code) || DefaultRoles.ADMIN.equals(code);
+    }
+
+    private static String displayName(AppUser user, String fallback) {
+        if (user == null || user.getFullName() == null || user.getFullName().isBlank()) {
+            return fallback;
+        }
+        return user.getFullName().trim();
+    }
+
+    private static String formatQty(BigDecimal qty) {
+        if (qty == null) {
+            return "";
+        }
+        return qty.stripTrailingZeros().toPlainString();
+    }
+
+    private static String productionLink(Long id) {
+        return "/production-orders/" + id;
     }
 
     private ProductionOrderResponse toResponse(ProductionOrder order) {

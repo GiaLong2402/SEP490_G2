@@ -90,4 +90,19 @@ export const cartApi = {
     })
     return mapCart(data)
   },
+
+  /** Vừa đăng nhập: gộp giỏ tạm của máy vào giỏ tài khoản, trả về giỏ tài khoản. */
+  async mergeIntoAccount() {
+    const data = await api.post('/carts/current/merge', undefined, { headers: sessionHeaders() })
+    return mapCart(data)
+  },
+}
+
+/** Đăng xuất: bỏ mã giỏ tạm của máy → lần sau là giỏ trống mới (không lộ giỏ tài khoản vừa dùng). */
+export function resetCartSession() {
+  try {
+    localStorage.setItem(SESSION_KEY, crypto.randomUUID())
+  } catch {
+    // trình duyệt chặn lưu trữ — bỏ qua
+  }
 }

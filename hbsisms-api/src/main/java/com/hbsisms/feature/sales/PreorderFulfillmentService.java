@@ -14,6 +14,7 @@ import com.hbsisms.feature.realtime.RealtimeEventService;
 import com.hbsisms.feature.system.BusinessCodeService;
 import com.hbsisms.feature.system.CustomerOrderNotifier;
 import com.hbsisms.feature.system.NotificationService;
+import com.hbsisms.feature.system.OwnerNotifier;
 import com.hbsisms.feature.user.AppUser;
 import java.math.BigDecimal;
 import java.math.RoundingMode;
@@ -56,6 +57,7 @@ public class PreorderFulfillmentService {
     private final TransactionTemplate requiresNewTx;
     private RealtimeEventService realtimeEvents;
     private CustomerOrderNotifier customerOrderNotifier;
+    private OwnerNotifier ownerNotifier;
 
     @Autowired
     void setRealtimeEventService(RealtimeEventService realtimeEvents) {
@@ -65,6 +67,11 @@ public class PreorderFulfillmentService {
     @Autowired
     void setCustomerOrderNotifier(CustomerOrderNotifier customerOrderNotifier) {
         this.customerOrderNotifier = customerOrderNotifier;
+    }
+
+    @Autowired
+    void setOwnerNotifier(OwnerNotifier ownerNotifier) {
+        this.ownerNotifier = ownerNotifier;
     }
 
     private void emitOrder(SalesOrder order) {
@@ -142,6 +149,23 @@ public class PreorderFulfillmentService {
         event.setCreatedBy(actor);
         orderEventRepository.save(event);
         emitOrder(order);
+        notifyOwnersProductionDraftsFromPreorder(order, drafts);
+    }
+
+    private void notifyOwnersProductionDraftsFromPreorder(SalesOrder order, int drafts) {
+        if (ownerNotifier == null || drafts <= 0 || order == null) {
+            return;
+        }
+        String code = order.getCode() == null ? "" : order.getCode();
+        ownerNotifier.notifyOwners(
+                "production-draft",
+                "Lệnh SX chờ duyệt",
+                "Đơn đặt trước "
+                        + code
+                        + " đã tạo "
+                        + drafts
+                        + " lệnh SX nháp — cần duyệt",
+                "/production-orders");
     }
 
     /** Ghi outstanding = đủ số khay đơn để sau nhập TP còn hold được. */

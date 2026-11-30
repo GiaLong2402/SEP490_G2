@@ -1,4 +1,4 @@
-﻿import { useEffect, useRef, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { ImagePlus, Trash2 } from 'lucide-react';
 import { useAction } from '@/shared/api/useAction';
 import { uploadImageToCloudinary } from '@/shared/media/cloudinaryUpload';

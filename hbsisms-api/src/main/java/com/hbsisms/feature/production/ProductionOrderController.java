@@ -86,8 +86,10 @@ public class ProductionOrderController {
 
     @PutMapping("/{id}")
     public ProductionOrderResponse update(
-            @PathVariable Long id, @Valid @RequestBody ProductionOrderUpdateRequest request) {
-        return productionOrderService.update(id, request);
+            @PathVariable Long id,
+            @Valid @RequestBody ProductionOrderUpdateRequest request,
+            @AuthenticationPrincipal AuthUser actor) {
+        return productionOrderService.update(id, request, actor == null ? null : actor.id());
     }
 
     /** Sơ đồ Inter: duyệt lệnh / xuất NVL — admin hoặc owner. */

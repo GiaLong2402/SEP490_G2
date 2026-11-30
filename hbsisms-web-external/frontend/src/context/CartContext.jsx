@@ -1,12 +1,19 @@
-import { createContext, useCallback, useContext, useEffect, useMemo, useState } from 'react'
-import { cartApi } from '@/api/cart'
+import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react'
+import { cartApi, resetCartSession } from '@/api/cart'
+import { useAuth } from '@/context/AuthContext'
 
 const CartContext = createContext(null)
 
 /**
- * Giỏ B2C gắn API /carts/current (X-Cart-Session). Giá từ PriceResolver phía server.
+ * Giỏ B2C gắn API /carts/current. Giá từ PriceResolver phía server.
+ * - Chưa đăng nhập: giỏ tạm theo mã trên máy (X-Cart-Session).
+ * - Đã đăng nhập: giỏ của tài khoản (API nhận ra qua JWT) — máy nào, ai đăng nhập tài khoản đó cũng thấy cùng giỏ.
+ * - Vừa đăng nhập: gộp giỏ tạm vào giỏ tài khoản. Đăng xuất: đổi mã trên máy → giỏ về 0.
  */
 export function CartProvider({ children }) {
+  const { user } = useAuth()
+  const userId = user?.id ?? null
+  const lastUserId = useRef(userId)
   const [items, setItems] = useState([])
   const [totalItems, setTotalItems] = useState(0)
   const [totalAmount, setTotalAmount] = useState(0)
@@ -38,6 +45,26 @@ export function CartProvider({ children }) {
   useEffect(() => {
     refreshCart()
   }, [refreshCart])
+
+  // Đổi người dùng: đăng nhập → gộp giỏ tạm vào giỏ tài khoản; đăng xuất → giỏ trống mới trên máy.
+  useEffect(() => {
+    const previous = lastUserId.current
+    lastUserId.current = userId
+    if (previous === userId) return undefined
+    let cancelled = false
+    ;(async () => {
+      try {
+        if (!userId) resetCartSession()
+        const cart = userId ? await cartApi.mergeIntoAccount() : await cartApi.get()
+        if (!cancelled) applyCart(cart)
+      } catch {
+        if (!cancelled) applyCart({ items: [], totalItems: 0, totalAmount: 0 })
+      }
+    })()
+    return () => {
+      cancelled = true
+    }
+  }, [userId, applyCart])
 
   const addToCart = useCallback(
     async ({ product, variant, quantity = 1 }) => {

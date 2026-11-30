@@ -22,9 +22,14 @@ import com.hbsisms.feature.production.dto.ProductionOrderCreateRequest;
 import com.hbsisms.feature.production.dto.ProductionOrderResponse;
 import com.hbsisms.feature.production.dto.ProductionOrderUpdateRequest;
 import com.hbsisms.feature.production.dto.TrayPriceResponse;
+import com.hbsisms.feature.role.AppRole;
+import com.hbsisms.feature.role.DefaultRoles;
 import com.hbsisms.feature.system.AppConfigService;
 import com.hbsisms.feature.system.AuditLogService;
 import com.hbsisms.feature.system.BusinessCodeService;
+import com.hbsisms.feature.system.OwnerNotifier;
+import com.hbsisms.feature.system.StaffNotifier;
+import com.hbsisms.feature.user.AppUser;
 import com.hbsisms.feature.user.UserRepository;
 import java.math.BigDecimal;
 import java.time.Clock;
@@ -75,6 +80,10 @@ class ProductionOrderServiceTest {
     private AuditLogService auditLogService;
     @Mock
     private UserRepository userRepository;
+    @Mock
+    private OwnerNotifier ownerNotifier;
+    @Mock
+    private StaffNotifier staffNotifier;
 
     private ProductionOrderService service;
 
@@ -97,6 +106,8 @@ class ProductionOrderServiceTest {
                 auditLogService,
                 userRepository,
                 Clock.fixed(Instant.parse("2026-11-23T03:00:00Z"), ZoneOffset.UTC));
+        service.setOwnerNotifier(ownerNotifier);
+        service.setStaffNotifier(staffNotifier);
         lenient().when(leftoverRepository.findByProductionOrder_IdOrderByIdAsc(anyLong())).thenReturn(List.of());
         lenient()
                 .when(costingService.resolveRawIssueUnitCost(any(), any()))
@@ -235,7 +246,8 @@ class ProductionOrderServiceTest {
 
         ProductionOrderResponse response = service.update(
                 100L,
-                new ProductionOrderUpdateRequest(new BigDecimal("200"), null, "sửa", null, null));
+                new ProductionOrderUpdateRequest(new BigDecimal("200"), null, "sửa", null, null),
+                null);
 
         assertThat(response.plannedQty()).isEqualByComparingTo("200");
         verify(bomExplosionService).explode(10L, new BigDecimal("200"));
@@ -263,11 +275,14 @@ class ProductionOrderServiceTest {
         when(bomExplosionService.explode(eq(10L), any())).thenReturn(explosion(true, "84"));
 
         assertThatThrownBy(() -> service.update(
-                        100L, new ProductionOrderUpdateRequest(new BigDecimal("2.5"), null, null, null, null)))
+                        100L, new ProductionOrderUpdateRequest(new BigDecimal("2.5"), null, null, null, null), null))
                 .isInstanceOf(ApiException.class)
                 .hasMessageContaining("số khay nguyên");
         // 2.0000 (cách DB lưu numeric) vẫn là số nguyên.
-        assertThat(service.update(100L, new ProductionOrderUpdateRequest(new BigDecimal("2.0000"), null, null, null, null))
+        assertThat(service.update(
+                                100L,
+                                new ProductionOrderUpdateRequest(new BigDecimal("2.0000"), null, null, null, null),
+                                null)
                         .plannedQty())
                 .isEqualByComparingTo("2");
     }
@@ -279,7 +294,7 @@ class ProductionOrderServiceTest {
         when(productionOrderRepository.findWithHeaderById(100L)).thenReturn(Optional.of(order));
 
         assertThatThrownBy(() -> service.update(
-                        100L, new ProductionOrderUpdateRequest(BigDecimal.ONE, null, null, null, null)))
+                        100L, new ProductionOrderUpdateRequest(BigDecimal.ONE, null, null, null, null), null))
                 .isInstanceOf(ApiException.class)
                 .satisfies(ex -> assertThat(((ApiException) ex).getStatus()).isEqualTo(HttpStatus.CONFLICT));
     }
@@ -341,6 +356,100 @@ class ProductionOrderServiceTest {
         service.approve(100L, null);
 
         verify(bomExplosionService).explode(10L, new BigDecimal("100"));
+    }
+
+    @Test
+    void create_notifiesOwnersDraftAwaitingApproval() {
+        Product product = product(10L, "TP-001", "Bánh quy");
+        when(productRepository.findById(10L)).thenReturn(Optional.of(product));
+        when(businessCodeService.nextProductionOrderCode()).thenReturn("LSX-2026-0099");
+        when(bomExplosionService.explode(eq(10L), any())).thenReturn(explosion(true, "42"));
+        when(userRepository.findById(7L)).thenReturn(Optional.of(user(7L, "An Kho", DefaultRoles.WAREHOUSE)));
+        when(productionOrderRepository.save(any())).thenAnswer(inv -> {
+            ProductionOrder o = inv.getArgument(0);
+            ReflectionTestUtils.setField(o, "id", 99L);
+            return o;
+        });
+
+        service.create(
+                new ProductionOrderCreateRequest(10L, new BigDecimal("10"), null, null, null, null), 7L);
+
+        verify(ownerNotifier).notifyOwners(
+                eq("production-draft"),
+                eq("Lệnh SX chờ duyệt"),
+                org.mockito.ArgumentMatchers.contains("LSX-2026-0099"),
+                eq("/production-orders/99"));
+    }
+
+    @Test
+    void approve_notifiesWarehouseStaff() {
+        ProductionOrder order = draftOrder(true);
+        when(productionOrderRepository.findWithHeaderById(100L)).thenReturn(Optional.of(order));
+        when(bomExplosionService.explode(eq(10L), any())).thenReturn(explosion(true, "42"));
+        when(userRepository.findById(1L)).thenReturn(Optional.of(user(1L, "Chủ Shop", DefaultRoles.OWNER)));
+        when(materialIssueService.createPendingFromOrder(any(), any())).thenAnswer(inv -> {
+            MaterialIssue issue = new MaterialIssue();
+            ReflectionTestUtils.setField(issue, "id", 50L);
+            issue.setCode("PX-1");
+            issue.setStatus(MaterialIssueStatus.PENDING);
+            ProductionOrder o = inv.getArgument(0);
+            o.setMaterialIssue(issue);
+            return issue;
+        });
+
+        service.approve(100L, 1L);
+
+        verify(staffNotifier).notifyRoles(
+                eq(List.of(DefaultRoles.WAREHOUSE)),
+                eq("production-approved"),
+                eq("Lệnh SX đã được duyệt"),
+                org.mockito.ArgumentMatchers.contains("đã duyệt"),
+                eq("/production-orders/100"));
+    }
+
+    @Test
+    void cancel_byOwner_notifiesWarehouse() {
+        ProductionOrder order = draftOrder(true);
+        when(productionOrderRepository.findWithHeaderById(100L)).thenReturn(Optional.of(order));
+        when(userRepository.findById(1L)).thenReturn(Optional.of(user(1L, "Chủ Shop", DefaultRoles.OWNER)));
+
+        service.cancel(100L, 1L);
+
+        verify(staffNotifier).notifyRoles(
+                eq(List.of(DefaultRoles.WAREHOUSE)),
+                eq("production-cancelled"),
+                eq("Lệnh SX đã bị từ chối/hủy"),
+                org.mockito.ArgumentMatchers.contains("đã hủy"),
+                eq("/production-orders/100"));
+        verify(ownerNotifier, never()).notifyOwners(any(), any(), any(), any());
+    }
+
+    @Test
+    void cancel_byWarehouse_notifiesOwners() {
+        ProductionOrder order = draftOrder(true);
+        when(productionOrderRepository.findWithHeaderById(100L)).thenReturn(Optional.of(order));
+        when(userRepository.findById(7L)).thenReturn(Optional.of(user(7L, "An Kho", DefaultRoles.WAREHOUSE)));
+
+        service.cancel(100L, 7L);
+
+        verify(ownerNotifier).notifyOwners(
+                eq("production-cancelled"),
+                eq("Lệnh SX đã bị từ chối/hủy"),
+                org.mockito.ArgumentMatchers.contains("LSX-2026-0001"),
+                eq("/production-orders/100"));
+        verify(staffNotifier, never()).notifyRoles(any(), any(), any(), any(), any());
+    }
+
+    private static AppUser user(Long id, String fullName, String roleCode) {
+        AppUser user = new AppUser();
+        ReflectionTestUtils.setField(user, "id", id);
+        user.setFullName(fullName);
+        AppRole role = new AppRole();
+        ReflectionTestUtils.setField(role, "id", (short) 1);
+        ReflectionTestUtils.setField(role, "code", roleCode);
+        role.setName(roleCode);
+        user.setRole(role);
+        return user;
     }
 
     @Test

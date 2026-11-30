@@ -111,7 +111,9 @@ export default function UsersPage() {
               {roles.map((r) => <option key={r.id} value={r.id}>{r.name}</option>)}
             </Select>
           </Field>
-          <Field label="Mã nhân viên"><Input value={form.employeeCode} onChange={(e) => setForm({ ...form, employeeCode: e.target.value })} /></Field>
+          <Field label="Mã nhân viên">
+            <Input value={form.employeeCode} onChange={(e) => setForm({ ...form, employeeCode: e.target.value })} />
+          </Field>
           <Field
             label={isNew ? 'Mật khẩu ban đầu' : 'Đặt lại mật khẩu'}
             required={isNew}

@@ -4,6 +4,7 @@ import com.hbsisms.common.exception.ApiException;
 import com.hbsisms.feature.catalog.Product;
 import com.hbsisms.feature.catalog.ProductVariant;
 import com.hbsisms.feature.catalog.ProductVariantRepository;
+import com.hbsisms.feature.customer.Customer;
 import com.hbsisms.feature.customer.pricing.PriceResolver;
 import com.hbsisms.feature.customer.pricing.ResolvedPrice;
 import com.hbsisms.feature.inventory.StockRepository;
@@ -50,16 +51,45 @@ public class CartService {
         this.clock = clock;
     }
 
+    // ----- Giỏ khách vãng lai (theo mã phiên trên máy) — giữ để tương thích -----
+
     @Transactional
     public CartResponse getOrCreate(UUID sessionToken) {
-        Cart cart = findActiveOrCreate(requireSession(sessionToken));
-        return toResponse(reload(cart.getId()));
+        return getOrCreate(sessionToken, null);
     }
 
     @Transactional
     public CartResponse addItem(UUID sessionToken, Long variantId, int qty) {
+        return addItem(sessionToken, null, variantId, qty);
+    }
+
+    @Transactional
+    public CartResponse updateItemQty(UUID sessionToken, Long itemId, int qty) {
+        return updateItemQty(sessionToken, null, itemId, qty);
+    }
+
+    @Transactional
+    public CartResponse removeItem(UUID sessionToken, Long itemId) {
+        return removeItem(sessionToken, null, itemId);
+    }
+
+    @Transactional
+    public CartResponse clear(UUID sessionToken) {
+        return clear(sessionToken, null);
+    }
+
+    // ----- customer != null → giỏ của tài khoản (bỏ qua mã phiên); null → giỏ theo mã phiên -----
+
+    @Transactional
+    public CartResponse getOrCreate(UUID sessionToken, Customer customer) {
+        Cart cart = findActiveOrCreate(sessionToken, customer);
+        return toResponse(reload(cart.getId()));
+    }
+
+    @Transactional
+    public CartResponse addItem(UUID sessionToken, Customer customer, Long variantId, int qty) {
         requireQty(qty);
-        Cart cart = findActiveOrCreate(requireSession(sessionToken));
+        Cart cart = findActiveOrCreate(sessionToken, customer);
         ProductVariant variant = requireSellableVariant(variantId);
 
         CartItem existing =
@@ -78,9 +108,9 @@ public class CartService {
     }
 
     @Transactional
-    public CartResponse updateItemQty(UUID sessionToken, Long itemId, int qty) {
+    public CartResponse updateItemQty(UUID sessionToken, Customer customer, Long itemId, int qty) {
         requireQty(qty);
-        Cart cart = requireActiveCart(requireSession(sessionToken));
+        Cart cart = requireActiveCart(sessionToken, customer);
         CartItem item = cartItemRepository
                 .findByIdAndCart_Id(itemId, cart.getId())
                 .orElseThrow(() -> ApiException.notFound("Không tìm thấy dòng giỏ hàng"));
@@ -91,8 +121,8 @@ public class CartService {
     }
 
     @Transactional
-    public CartResponse removeItem(UUID sessionToken, Long itemId) {
-        Cart cart = requireActiveCart(requireSession(sessionToken));
+    public CartResponse removeItem(UUID sessionToken, Customer customer, Long itemId) {
+        Cart cart = requireActiveCart(sessionToken, customer);
         CartItem item = cartItemRepository
                 .findByIdAndCart_Id(itemId, cart.getId())
                 .orElseThrow(() -> ApiException.notFound("Không tìm thấy dòng giỏ hàng"));
@@ -102,8 +132,8 @@ public class CartService {
     }
 
     @Transactional
-    public CartResponse clear(UUID sessionToken) {
-        Cart cart = requireActiveCart(requireSession(sessionToken));
+    public CartResponse clear(UUID sessionToken, Customer customer) {
+        Cart cart = requireActiveCart(sessionToken, customer);
         List<CartItem> copy = new ArrayList<>(cart.getItems());
         for (CartItem item : copy) {
             cart.removeItem(item);
@@ -112,15 +142,101 @@ public class CartService {
         return toResponse(reload(cart.getId()));
     }
 
-    private Cart findActiveOrCreate(UUID sessionToken) {
-        return cartRepository
-                .findWithItemsBySessionTokenAndStatus(sessionToken, CartStatus.ACTIVE)
-                .orElseGet(() -> cartRepository.save(Cart.forSession(sessionToken)));
+    /**
+     * Sau khi đặt hàng: làm trống giỏ của tài khoản và giỏ tạm theo mã phiên (nếu có).
+     * Không ném lỗi (chạy trong giao dịch đặt hàng — lỗi ở đây không được làm hỏng đơn vừa tạo).
+     */
+    @Transactional
+    public void emptyQuietly(UUID sessionToken, Customer customer) {
+        if (customer != null) {
+            cartRepository
+                    .findFirstWithItemsByCustomer_IdAndStatusOrderByIdDesc(customer.getId(), CartStatus.ACTIVE)
+                    .ifPresent(this::removeAllItems);
+        }
+        if (sessionToken != null) {
+            cartRepository
+                    .findWithItemsBySessionTokenAndStatus(sessionToken, CartStatus.ACTIVE)
+                    .ifPresent(this::removeAllItems);
+        }
     }
 
-    private Cart requireActiveCart(UUID sessionToken) {
-        return cartRepository
+    private void removeAllItems(Cart cart) {
+        for (CartItem item : new ArrayList<>(cart.getItems())) {
+            cart.removeItem(item);
+        }
+        cartRepository.save(cart);
+    }
+
+    /**
+     * Khách vừa đăng nhập: gộp giỏ tạm trên máy (theo mã phiên) vào giỏ của tài khoản rồi bỏ giỏ tạm.
+     * Trùng quy cách → cộng số lượng nhưng không vượt số còn bán được (không bao giờ giảm số tài khoản đã có).
+     * Không có giỏ tạm / giỏ tạm trống → chỉ trả về giỏ của tài khoản.
+     */
+    @Transactional
+    public CartResponse mergeGuestCart(UUID sessionToken, Customer customer) {
+        if (customer == null) {
+            throw ApiException.forbidden("Vui lòng đăng nhập để dùng giỏ hàng của tài khoản");
+        }
+        Cart target = findActiveOrCreate(null, customer);
+        if (sessionToken == null) {
+            return toResponse(reload(target.getId()));
+        }
+        Cart guest = cartRepository
                 .findWithItemsBySessionTokenAndStatus(sessionToken, CartStatus.ACTIVE)
+                .filter(c -> c.getCustomer() == null && !c.getId().equals(target.getId()))
+                .orElse(null);
+        if (guest == null) {
+            return toResponse(reload(target.getId()));
+        }
+
+        LocalDate today = LocalDate.now(clock);
+        for (CartItem guestItem : new ArrayList<>(guest.getItems())) {
+            ProductVariant variant = guestItem.getVariant();
+            long available = stockRepository.sumAvailableByVariantExcludingExpired(variant.getId(), today);
+            CartItem existing = cartItemRepository
+                    .findByCart_IdAndVariant_Id(target.getId(), variant.getId())
+                    .orElse(null);
+            int current = existing == null ? 0 : existing.getQty();
+            int merged = (int) Math.min((long) current + guestItem.getQty(), Math.max(available, current));
+            if (merged <= current) {
+                continue; // hết hàng hoặc tài khoản đã đủ số còn bán
+            }
+            if (existing != null) {
+                existing.setQty(merged);
+                cartItemRepository.save(existing);
+            } else {
+                CartItem item = new CartItem();
+                item.setVariant(variant);
+                item.setQty(merged);
+                target.addItem(item);
+            }
+        }
+        cartRepository.save(target);
+        guest.setStatus(CartStatus.ABANDONED);
+        cartRepository.save(guest);
+        return toResponse(reload(target.getId()));
+    }
+
+    private Cart findActiveOrCreate(UUID sessionToken, Customer customer) {
+        if (customer != null) {
+            return cartRepository
+                    .findFirstWithItemsByCustomer_IdAndStatusOrderByIdDesc(customer.getId(), CartStatus.ACTIVE)
+                    .orElseGet(() -> cartRepository.save(Cart.forCustomer(customer)));
+        }
+        UUID session = requireSession(sessionToken);
+        return cartRepository
+                .findWithItemsBySessionTokenAndStatus(session, CartStatus.ACTIVE)
+                .orElseGet(() -> cartRepository.save(Cart.forSession(session)));
+    }
+
+    private Cart requireActiveCart(UUID sessionToken, Customer customer) {
+        if (customer != null) {
+            return cartRepository
+                    .findFirstWithItemsByCustomer_IdAndStatusOrderByIdDesc(customer.getId(), CartStatus.ACTIVE)
+                    .orElseThrow(() -> ApiException.notFound("Không tìm thấy giỏ hàng"));
+        }
+        return cartRepository
+                .findWithItemsBySessionTokenAndStatus(requireSession(sessionToken), CartStatus.ACTIVE)
                 .orElseThrow(() -> ApiException.notFound("Không tìm thấy giỏ hàng"));
     }
 
