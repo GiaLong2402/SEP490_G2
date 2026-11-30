@@ -3,6 +3,7 @@ package com.hbsisms.feature.storefront;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.anyInt;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
@@ -12,6 +13,7 @@ import com.hbsisms.common.exception.ApiException;
 import com.hbsisms.feature.catalog.Product;
 import com.hbsisms.feature.catalog.ProductVariant;
 import com.hbsisms.feature.catalog.ProductVariantRepository;
+import com.hbsisms.feature.customer.Customer;
 import com.hbsisms.feature.customer.pricing.PriceResolver;
 import com.hbsisms.feature.customer.pricing.ResolvedPrice;
 import com.hbsisms.feature.inventory.StockRepository;
@@ -404,6 +406,96 @@ class CartServiceTest {
                     assertThat(api.getStatus()).isEqualTo(status);
                     assertThat(api.getMessage()).isEqualTo(message);
                 });
+    }
+
+    // ----- Giỏ gắn với tài khoản (đăng nhập) -----
+
+    @Test
+    void getOrCreate_customer_usesAccountCart_notSession() {
+        Customer customer = customer(5L);
+        Cart account = Cart.forCustomer(customer);
+        ReflectionTestUtils.setField(account, "id", 1L);
+        when(cartRepository.findFirstWithItemsByCustomer_IdAndStatusOrderByIdDesc(5L, CartStatus.ACTIVE))
+                .thenReturn(Optional.of(account));
+        when(cartRepository.findWithItemsByIdAndStatus(1L, CartStatus.ACTIVE)).thenReturn(Optional.of(account));
+
+        CartResponse response = cartService.getOrCreate(session, customer);
+
+        assertThat(response.id()).isEqualTo(1L);
+        verify(cartRepository, never()).findWithItemsBySessionTokenAndStatus(any(), any());
+    }
+
+    @Test
+    void mergeGuestCart_addsGuestLines_cappedByStock_andAbandonsGuest() {
+        Customer customer = customer(5L);
+        ProductVariant tom = sellableVariant(20L, 10L);
+        ProductVariant muc = sellableVariant(21L, 11L);
+
+        Cart account = Cart.forCustomer(customer);
+        ReflectionTestUtils.setField(account, "id", 1L);
+        CartItem accountTom = item(100L, tom, 2);
+        account.addItem(accountTom);
+
+        Cart guest = Cart.forSession(session);
+        ReflectionTestUtils.setField(guest, "id", 2L);
+        guest.addItem(item(200L, tom, 5));
+        guest.addItem(item(201L, muc, 1));
+
+        LocalDate today = LocalDate.of(2026, 11, 30);
+        when(cartRepository.findFirstWithItemsByCustomer_IdAndStatusOrderByIdDesc(5L, CartStatus.ACTIVE))
+                .thenReturn(Optional.of(account));
+        when(cartRepository.findWithItemsBySessionTokenAndStatus(session, CartStatus.ACTIVE))
+                .thenReturn(Optional.of(guest));
+        when(cartItemRepository.findByCart_IdAndVariant_Id(1L, 20L)).thenReturn(Optional.of(accountTom));
+        when(cartItemRepository.findByCart_IdAndVariant_Id(1L, 21L)).thenReturn(Optional.empty());
+        when(stockRepository.sumAvailableByVariantExcludingExpired(20L, today)).thenReturn(4L);
+        when(stockRepository.sumAvailableByVariantExcludingExpired(21L, today)).thenReturn(10L);
+        when(cartRepository.save(any(Cart.class))).thenAnswer(inv -> inv.getArgument(0));
+        when(cartRepository.findWithItemsByIdAndStatus(1L, CartStatus.ACTIVE)).thenReturn(Optional.of(account));
+        when(priceResolver.resolve(eq(5L), any(), anyInt()))
+                .thenReturn(new ResolvedPrice(new BigDecimal("189000.00"), PriceBasis.LIST));
+
+        cartService.mergeGuestCart(session, customer);
+
+        // 2 + 5 = 7 nhưng chỉ còn 4 khay bán được → 4; dòng mực mới được thêm 1
+        assertThat(accountTom.getQty()).isEqualTo(4);
+        assertThat(account.getItems()).extracting(CartItem::getQty).containsExactlyInAnyOrder(4, 1);
+        assertThat(guest.getStatus()).isEqualTo(CartStatus.ABANDONED);
+    }
+
+    @Test
+    void mergeGuestCart_withoutCustomer_forbidden() {
+        assertThatThrownBy(() -> cartService.mergeGuestCart(session, null))
+                .isInstanceOf(ApiException.class)
+                .extracting(ex -> ((ApiException) ex).getStatus())
+                .isEqualTo(HttpStatus.FORBIDDEN);
+    }
+
+    @Test
+    void emptyQuietly_noCarts_doesNotThrow() {
+        Customer customer = customer(5L);
+        when(cartRepository.findFirstWithItemsByCustomer_IdAndStatusOrderByIdDesc(5L, CartStatus.ACTIVE))
+                .thenReturn(Optional.empty());
+        when(cartRepository.findWithItemsBySessionTokenAndStatus(session, CartStatus.ACTIVE))
+                .thenReturn(Optional.empty());
+
+        cartService.emptyQuietly(session, customer);
+
+        verify(cartRepository, never()).save(any(Cart.class));
+    }
+
+    private static Customer customer(Long id) {
+        Customer customer = new Customer();
+        ReflectionTestUtils.setField(customer, "id", id);
+        return customer;
+    }
+
+    private static CartItem item(Long id, ProductVariant variant, int qty) {
+        CartItem item = new CartItem();
+        ReflectionTestUtils.setField(item, "id", id);
+        item.setVariant(variant);
+        item.setQty(qty);
+        return item;
     }
 
     private static ProductVariant sellableVariant(Long variantId, Long productId) {

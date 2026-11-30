@@ -19,7 +19,16 @@ mock('GET', '/admin/users', ({ query }) => {
 
 mock('POST', '/admin/users', ({ body, userId }) => {
   const now = new Date().toISOString();
-  const row = { ...body, username: checkUnique(body, null), id: nextId(db.users), avatarUrl: null, userType: 'staff' as const, hiredAt: null, lastLoginAt: null, createdAt: now, updatedAt: now, password: body.password };
+  const id = nextId(db.users);
+  let employeeCode = String(body.employeeCode ?? '').trim() || null;
+  if (!employeeCode) {
+    const max = db.users.reduce((m, u) => {
+      const match = /^NV-(\d{3})$/.exec(u.employeeCode ?? '');
+      return match ? Math.max(m, Number(match[1])) : m;
+    }, 0);
+    employeeCode = `NV-${String(max + 1).padStart(3, '0')}`;
+  }
+  const row = { ...body, username: checkUnique(body, null), employeeCode, id, avatarUrl: null, userType: 'staff' as const, hiredAt: null, lastLoginAt: null, createdAt: now, updatedAt: now, password: body.password };
   db.users.push(row);
   audit(userId, 'create', 'app_user', row.id);
   return publicUser(row);

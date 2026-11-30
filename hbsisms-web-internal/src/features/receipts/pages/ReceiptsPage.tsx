@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { ArrowDown, ArrowUp, ChevronDown, ChevronUp, Layers, PackageCheck, Pencil, Plus, Trash2, XCircle } from 'lucide-react';
+import { ArrowDown, ArrowUp, ChevronDown, ChevronUp, Layers, PackageCheck, Pencil, Plus, Trash2, X, XCircle } from 'lucide-react';
 import { useNavigate, useSearchParams } from 'react-router-dom';
 import { useRawZones } from '@/features/warehouses';
 import { useAction } from '@/shared/api/useAction';
@@ -7,6 +7,7 @@ import { receiptStatusMeta, receiptTypeLabels } from '@/shared/domain/enums';
 import { date, dateTimeFull, money, num, todayISO } from '@/shared/lib/format';
 import { isPieceUnit } from '@/shared/lib/units';
 import { Button, Card, Chip, ConfirmDialog, DataTable, DateInput, Field, FilterBar, FilterSelect, IconButton, InfoTip, Input, Modal, PageHeader, Pagination, SearchBox, Select, StatusChip, Tabs, enumOptions, useListParams, type Column } from '@/shared/ui';
+import { useToast } from '@/shared/ui/Toast';
 import { receiptsApi } from '../api';
 import { RawMaterialFormModal } from '../components/RawMaterialFormModal';
 import { RawMaterialLotsModal } from '../components/RawMaterialLotsModal';
@@ -15,9 +16,23 @@ import { RawReceiptCompleteModal } from '../components/RawReceiptCompleteModal';
 import { useRawMaterials, useReceipts, useUnitLabel } from '../hooks';
 import type { RawMaterial, ReceiptListItem } from '../types';
 
-interface RawRow { key: number; rawMaterialId: string; qty: string }
+/** Một dòng nguyên liệu trong khung nguồn hàng. */
+interface RawLine { key: number; rawMaterialId: string; qty: string }
+/** Một khung = một nguồn hàng = một phiếu nhập khi lưu. */
+interface SourceGroup { key: number; source: string; lines: RawLine[] }
 let rowKey = 1;
-const rawRow = (): RawRow => ({ key: rowKey++, rawMaterialId: '', qty: '' });
+const rawLine = (): RawLine => ({ key: rowKey++, rawMaterialId: '', qty: '' });
+const sourceGroup = (lines: RawLine[] = [rawLine()]): SourceGroup => ({ key: rowKey++, source: '', lines });
+/**
+ * Lọc ô số lượng khi gõ: đồ đếm cái (túi, khay…) chỉ giữ chữ số; còn lại cho số thập phân
+ * (phẩy đổi thành chấm, chỉ một dấu chấm). Không nhận chữ, dấu âm.
+ */
+const cleanQty = (raw: string, piece: boolean) =>
+  piece
+    ? raw.replace(/[.,].*$/, '').replace(/\D/g, '')
+    : raw.replace(/,/g, '.').replace(/[^\d.]/g, '').replace(/(\..*)\./g, '$1');
+/** So nguồn không phân biệt hoa thường / khoảng trắng thừa ("Tàu nhà" = "tàu  nhà "). */
+const sourceKey = (s: string) => s.trim().replace(/\s+/g, ' ').toLowerCase();
 /** Hàng thành phẩm có dạng "SKU · mã lô" → tách để hiện mã lô ở dòng dưới, thẳng với SKU. */
 const splitItem = (name: string) => {
   const [main, ...rest] = name.split(' · ');
@@ -52,10 +67,15 @@ export default function ReceiptsPage() {
   const unitLabel = useUnitLabel();
 
   const [open, setOpen] = useState(false);
-  const [source, setSource] = useState('');
   const [expectedDate, setExpectedDate] = useState('');
-  const [rawRows, setRawRows] = useState<RawRow[]>([rawRow()]);
+  const [groups, setGroups] = useState<SourceGroup[]>([sourceGroup()]);
+  /** Mở từ lệnh sản xuất thiếu hàng: ghi vào ghi chú phiếu (nguồn hàng vẫn để người dùng tự nhập). */
+  const [forOrder, setForOrder] = useState<{ code: string; pack: boolean } | null>(null);
   const [touched, setTouched] = useState(false);
+  /** Ô đã gõ / rời khỏi → hiện lỗi ngay ô đó, không chờ bấm lưu. */
+  const [seen, setSeen] = useState<Set<string>>(() => new Set());
+  const see = (id: string) => setSeen((prev) => (prev.has(id) ? prev : new Set(prev).add(id)));
+  const showErr = (id: string) => touched || seen.has(id);
   const [materialForm, setMaterialForm] = useState<{ material?: RawMaterial; fromReceipt?: boolean } | null>(null);
   const [completing, setCompleting] = useState<ReceiptListItem | null>(null);
   const [completingFinished, setCompletingFinished] = useState<ReceiptListItem | null>(null);
@@ -66,10 +86,11 @@ export default function ReceiptsPage() {
 
   const openForm = () => {
     setReturnTo(null);
-    setSource('');
+    setForOrder(null);
     setExpectedDate('');
-    setRawRows([rawRow()]);
+    setGroups([sourceGroup()]);
     setTouched(false);
+    setSeen(new Set());
     setOpen(true);
   };
   useEffect(() => {
@@ -81,15 +102,17 @@ export default function ReceiptsPage() {
     }
     if (params.get('new')) {
       openForm();
-      // Điền sẵn từ lệnh sản xuất thiếu nguyên liệu: ?new=raw&lines=<rawMaterialId>:<qty>,...&source=...&returnTo=...
+      // Điền sẵn từ lệnh sản xuất thiếu nguyên liệu: ?new=raw&lines=<rawMaterialId>:<qty>,...&forOrder=<mã lệnh>&purpose=pack&returnTo=...
+      // Nguồn hàng để trống cho người dùng tự nhập (tàu, chợ…) — lệnh SX chỉ là nguồn của phiếu nhập THÀNH PHẨM.
       if (params.get('new') === 'raw') {
-        setSource(params.get('source') ?? '');
         const lines = (params.get('lines') ?? '')
           .split(',')
           .map((x) => x.split(':'))
           .filter(([id, qty]) => Number(id) > 0 && Number(qty) > 0)
-          .map(([id, qty]) => ({ ...rawRow(), rawMaterialId: id, qty: String(Number(qty)) }));
-        if (lines.length) setRawRows(lines);
+          .map(([id, qty]) => ({ ...rawLine(), rawMaterialId: id, qty: String(Number(qty)) }));
+        setGroups([sourceGroup(lines.length ? lines : [rawLine()])]);
+        const orderCode = params.get('forOrder')?.trim();
+        setForOrder(orderCode ? { code: orderCode, pack: params.get('purpose') === 'pack' } : null);
         const back = params.get('returnTo');
         setReturnTo(back && back.startsWith('/') ? back : null);
       }
@@ -134,48 +157,82 @@ export default function ReceiptsPage() {
     };
   }, [params]); // eslint-disable-line react-hooks/exhaustive-deps
 
-  const rawValid =
-    rawRows.every((r) => {
-      const qty = Number(r.qty);
-      if (!(Number(r.rawMaterialId) > 0) || !(qty > 0)) return false;
-      const material = rawCatalog.data?.find((m) => String(m.id) === r.rawMaterialId);
-      if (material && isPieceUnit(material.unit) && !Number.isInteger(qty)) return false;
-      return true;
-    }) && new Set(rawRows.map((r) => r.rawMaterialId)).size === rawRows.length;
-  const linesValid = rawValid;
-  const rawRowErrors = (r: RawRow, duplicate: boolean) => {
-    const material = rawCatalog.data?.find((m) => String(m.id) === r.rawMaterialId);
-    const qty = Number(r.qty);
+  /** Hai khung cùng nguồn (không phân biệt hoa thường) → báo, vì cùng nguồn thì nên chung một phiếu. */
+  const duplicateSource = (g: SourceGroup, gi: number) =>
+    !!g.source.trim() && groups.some((x, j) => j < gi && sourceKey(x.source) === sourceKey(g.source));
+  const lineErrors = (line: RawLine, duplicate: boolean) => {
+    const material = rawCatalog.data?.find((m) => String(m.id) === line.rawMaterialId);
+    const qty = Number(line.qty);
     let qtyErr: string | undefined;
     if (!(qty > 0)) qtyErr = 'Số lượng lớn hơn 0';
     else if (material && isPieceUnit(material.unit) && !Number.isInteger(qty)) {
       qtyErr = 'Đơn vị đếm cái — nhập số nguyên (không thập phân)';
     }
     return {
-      material: !(Number(r.rawMaterialId) > 0) ? 'Chọn nguyên liệu' : duplicate ? 'Nguyên liệu này đã chọn ở trên - gộp số lượng vào một dòng.' : undefined,
+      material: !(Number(line.rawMaterialId) > 0) ? 'Chọn nguyên liệu' : duplicate ? 'Nguyên liệu này đã có ở trên - gộp số lượng vào một dòng.' : undefined,
       qty: qtyErr,
     };
   };
-  const sourceValid = source.trim().length > 0;
-
-  const create = useAction(
-    () =>
-      receiptsApi.create({
-        receiptType: 'raw',
-        source: source.trim(),
-        note: null,
-        finishedLines: undefined,
-        rawLines: rawRows.map((r) => ({ rawMaterialId: Number(r.rawMaterialId), qty: Number(r.qty) })),
-        expectedDate: expectedDate || null,
+  const groupsValid = groups.every(
+    (g, gi) =>
+      !!g.source.trim() &&
+      !duplicateSource(g, gi) &&
+      new Set(g.lines.map((l) => l.rawMaterialId)).size === g.lines.length &&
+      g.lines.every((l) => {
+        const e = lineErrors(l, false);
+        return !e.material && !e.qty;
       }),
-    {
-      success: (r) => (r.status === 'pending' ? `Đã tạo phiếu ${r.code} - chờ nhập kho (chưa cộng tồn)` : `Đã tạo phiếu nhập ${r.code}`),
-      onDone: () => {
-        setOpen(false);
-        if (returnTo) navigate(returnTo);
-      },
-    },
   );
+
+  /** Gợi ý nguồn: nguồn đã gõ ở các khung + nguồn các phiếu đang thấy trong danh sách. */
+  const sourceSuggestions = [
+    ...new Set(
+      [...groups.map((g) => g.source), ...(data?.items ?? []).map((x) => x.source ?? '')]
+        .map((x) => x.trim())
+        .filter(Boolean),
+    ),
+  ].slice(0, 20);
+
+  const toast = useToast();
+  const [saving, setSaving] = useState(false);
+  const create = useAction((g: SourceGroup) =>
+    receiptsApi.create({
+      receiptType: 'raw',
+      source: g.source.trim().replace(/\s+/g, ' '),
+      note: forOrder
+        ? `Mua bổ sung ${forOrder.pack ? 'vật tư đóng gói' : 'nguyên liệu'} cho lệnh ${forOrder.code}`
+        : null,
+      finishedLines: undefined,
+      rawLines: g.lines.map((l) => ({ rawMaterialId: Number(l.rawMaterialId), qty: Number(l.qty) })),
+      expectedDate: expectedDate || null,
+    }),
+  );
+
+  /** Mỗi khung nguồn hàng một phiếu. Lỗi giữa chừng: khung đã tạo phiếu được bỏ khỏi form, chỉ giữ khung chưa lưu (bấm lại không tạo trùng). */
+  async function saveReceipts() {
+    setSaving(true);
+    const done: string[] = [];
+    try {
+      for (const g of groups) {
+        const r = await create.mutateAsync(g);
+        done.push(`${r.code} (${g.source.trim()})`);
+        setGroups((prev) => prev.filter((x) => x.key !== g.key));
+      }
+    } catch {
+      // useAction đã báo lỗi; báo thêm phần đã tạo xong (nếu có)
+      if (done.length) toast.success(`Đã tạo ${done.join(', ')}. Các nguồn hàng còn lại chưa lưu được, bấm "Lưu phiếu chờ nhập" để thử lại.`);
+      setSaving(false);
+      return;
+    }
+    setSaving(false);
+    toast.success(
+      done.length === 1
+        ? `Đã tạo phiếu ${done[0]} - chờ nhập kho (chưa cộng tồn)`
+        : `Đã tạo ${done.length} phiếu chờ nhập: ${done.join(', ')}`,
+    );
+    setOpen(false);
+    if (returnTo) navigate(returnTo);
+  }
   const cancel = useAction((note: string) => receiptsApi.cancel(cancelling!.id, note.trim() || null), {
     success: (r) => `Đã hủy phiếu ${r.code}`,
     onDone: () => setCancelling(null),
@@ -383,88 +440,168 @@ export default function ReceiptsPage() {
         onClose={() => setOpen(false)}
         onSubmit={() => {
           setTouched(true);
-          if (sourceValid && linesValid) create.mutate();
+          if (expectedDate && groupsValid && !saving) void saveReceipts();
         }}
-        footer={<><Button onClick={() => setOpen(false)}>Hủy bỏ</Button><Button type="submit" variant="primary" loading={create.isPending}>Lưu phiếu chờ nhập</Button></>}
+        footer={<><Button onClick={() => setOpen(false)} disabled={saving}>Hủy bỏ</Button><Button type="submit" variant="primary" loading={saving}>{groups.length > 1 ? `Lưu ${groups.length} phiếu chờ nhập` : 'Lưu phiếu chờ nhập'}</Button></>}
       >
         <div className="grid gap-3 sm:grid-cols-2">
           <Field
-            label="Nguồn hàng"
+            label="Ngày dự kiến về"
             required
-            error={touched && !sourceValid ? 'Vui lòng nhập nguồn hàng' : undefined}
-            tip="Ghi nơi cung cấp nguyên liệu, ví dụ tên tàu, nhà cung cấp hoặc người bán."
+            error={showErr('date') && !expectedDate ? 'Chọn ngày dự kiến hàng về' : undefined}
+            tip="Phiếu này chỉ là phiếu hẹn, chưa cộng vào kho. Khi hàng về, bấm nút “Nhập kho” ở phiếu để ghi số hàng thật và giá mua."
           >
-            <Input value={source} onChange={(e) => setSource(e.target.value)} placeholder="Ví dụ: Chợ đầu mối / Nhà cung cấp đá" />
-          </Field>
-          <Field label="Ngày dự kiến về" tip="Phiếu này chỉ là phiếu hẹn, chưa cộng vào kho. Khi hàng về, bấm nút “Nhập kho” ở phiếu để ghi số hàng thật và giá mua.">
-            <DateInput min={todayISO()} className="sm:w-[200px]" value={expectedDate} onChange={setExpectedDate} />
+            <DateInput
+              min={todayISO()}
+              className="sm:w-[200px]"
+              value={expectedDate}
+              onChange={(v) => {
+                setExpectedDate(v);
+                see('date');
+              }}
+            />
           </Field>
         </div>
-        <div className="mt-4 overflow-x-auto overflow-y-hidden">
-          <ul className="space-y-2.5">
-            {rawRows.map((r, i) => {
-              const patch = (p: Partial<RawRow>) => setRawRows(rawRows.map((x) => (x.key === r.key ? { ...x, ...p } : x)));
-              const material = rawCatalog.data?.find((m) => String(m.id) === r.rawMaterialId);
-              const unit = material ? unitLabel(material.unit) : '';
-              const duplicate = !!r.rawMaterialId && rawRows.some((x, j) => j < i && x.rawMaterialId === r.rawMaterialId);
-              const err = touched ? rawRowErrors(r, duplicate) : null;
-              return (
-                <li key={r.key} className="rounded-md border border-line">
-                  <div className="flex items-center gap-2 rounded-t-md border-b border-line bg-rowalt/60 px-3 py-1.5">
-                    <span className="inline-flex h-6 w-6 items-center justify-center rounded-full bg-primary text-micro font-semibold text-card">{i + 1}</span>
-                    <span className="text-small font-medium text-ink-muted">Nguyên liệu {i + 1}</span>
-                    <span className="ml-auto">
-                      <IconButton label={`Xóa nguyên liệu ${i + 1}`} disabled={rawRows.length === 1} onClick={() => setRawRows(rawRows.filter((x) => x.key !== r.key))}><Trash2 size={14} /></IconButton>
-                    </span>
-                  </div>
-                  <div className="grid gap-3 p-3 sm:grid-cols-12">
-                    <Field
-                      label="Nguyên liệu"
-                      required
-                      className="sm:col-span-8"
-                      error={err?.material}
-                      hint={material ? <>Đang tồn <span className="font-medium tabular-nums text-ink-muted">{num(material.qtyOnHand)} {unit}</span></> : undefined}
-                    >
-                      <Select value={r.rawMaterialId} onChange={(e) => patch({ rawMaterialId: e.target.value })}>
-                        <option value="">Chọn...</option>
-                        {rawCatalog.data?.filter((m) => m.isActive || String(m.id) === r.rawMaterialId).map((m) => <option key={m.id} value={m.id}>{m.name} ({unitLabel(m.unit)})</option>)}
-                      </Select>
-                    </Field>
-                    <Field
-                      label={unit ? `Số lượng dự kiến (${unit})` : 'Số lượng dự kiến'}
-                      required
-                      className="sm:col-span-4"
-                      error={err?.qty}
-                      tip={
-                        material && isPieceUnit(material.unit)
-                          ? 'Đơn vị đếm cái (túi, cuộn…) — chỉ nhập số nguyên.'
-                          : 'Số hàng bạn hẹn nhận. Khi hàng về sẽ ghi số thật, khác số này cũng được.'
-                      }
-                    >
-                      <Input
-                        type="number"
-                        min={0}
-                        step={material && isPieceUnit(material.unit) ? 1 : '0.1'}
-                        className="text-right"
-                        placeholder="0"
-                        value={r.qty}
-                        onChange={(e) => patch({ qty: e.target.value })}
-                      />
-                    </Field>
-                  </div>
-                </li>
-              );
-            })}
-          </ul>
-        </div>
+        <datalist id="receipt-source-suggestions">
+          {sourceSuggestions.map((s) => <option key={s} value={s} />)}
+        </datalist>
+        <ul className="mt-4 space-y-3">
+          {groups.map((g, gi) => {
+            const patchGroup = (p: Partial<SourceGroup>) => setGroups(groups.map((x) => (x.key === g.key ? { ...x, ...p } : x)));
+            const sourceErr = showErr(`src-${g.key}`)
+              ? !g.source.trim()
+                ? 'Nhập nguồn hàng'
+                : duplicateSource(g, gi)
+                  ? 'Nguồn này đã có ở khung trên - thêm nguyên liệu vào khung đó.'
+                  : undefined
+              : undefined;
+            return (
+              <li key={g.key} className="rounded-md border border-line">
+                <div className="flex items-start gap-3 rounded-t-md border-b border-line bg-rowalt/60 px-3 py-2.5">
+                  <span className="mt-[30px] inline-flex h-6 w-6 shrink-0 items-center justify-center rounded-full bg-primary text-micro font-semibold text-card">{gi + 1}</span>
+                  <Field
+                    label="Nguồn hàng"
+                    required
+                    className="min-w-0 flex-1 sm:max-w-sm"
+                    error={sourceErr}
+                    tip="Nơi cung cấp các nguyên liệu trong khung này, ví dụ tên tàu, chợ, nhà cung cấp hoặc người bán. Gõ để chọn lại nguồn đã dùng."
+                  >
+                    <Input
+                      list="receipt-source-suggestions"
+                      // Ẩn mũi tên ▼ trình duyệt tự thêm cho ô có gợi ý (vẫn gợi ý khi gõ)
+                      className="[&::-webkit-calendar-picker-indicator]:!hidden"
+                      value={g.source}
+                      onChange={(e) => {
+                        patchGroup({ source: e.target.value });
+                        see(`src-${g.key}`);
+                      }}
+                      onBlur={() => see(`src-${g.key}`)}
+                      autoComplete="off"
+                    />
+                  </Field>
+                  <span className="ml-auto mt-[26px]">
+                    <IconButton label={`Xóa nguồn hàng ${gi + 1}`} disabled={groups.length === 1} onClick={() => setGroups(groups.filter((x) => x.key !== g.key))}>
+                      <Trash2 size={14} />
+                    </IconButton>
+                  </span>
+                </div>
+
+                <div className="space-y-2 px-3 pb-2 pt-3">
+                  {g.lines.map((line, li) => {
+                    const patchLine = (p: Partial<RawLine>) =>
+                      patchGroup({ lines: g.lines.map((x) => (x.key === line.key ? { ...x, ...p } : x)) });
+                    const material = rawCatalog.data?.find((m) => String(m.id) === line.rawMaterialId);
+                    const unit = material ? unitLabel(material.unit) : '';
+                    const duplicate = !!line.rawMaterialId && g.lines.some((x, j) => j < li && x.rawMaterialId === line.rawMaterialId);
+                    const lineErr = lineErrors(line, duplicate);
+                    const err = {
+                      material: showErr(`mat-${line.key}`) ? lineErr.material : undefined,
+                      qty: showErr(`qty-${line.key}`) ? lineErr.qty : undefined,
+                    };
+                    const piece = !!material && isPieceUnit(material.unit);
+                    // Từ dòng 2 trở đi ẩn nhãn (vẫn đọc được bằng trình đọc màn hình) cho gọn
+                    const hideLabel = li > 0 ? '[&>label]:sr-only' : '';
+                    return (
+                      <div key={line.key} className="grid gap-3 sm:grid-cols-12">
+                        <Field
+                          label="Nguyên liệu"
+                          required
+                          className={`sm:col-span-7 ${hideLabel}`}
+                          error={err?.material}
+                          hint={material ? <>Đang tồn <span className="font-medium tabular-nums text-ink-muted">{num(material.qtyOnHand)} {unit}</span></> : undefined}
+                        >
+                          <Select
+                            value={line.rawMaterialId}
+                            onChange={(e) => {
+                              const next = rawCatalog.data?.find((m) => String(m.id) === e.target.value);
+                              const toPiece = !!next && isPieceUnit(next.unit);
+                              patchLine({ rawMaterialId: e.target.value, qty: toPiece ? line.qty.replace(/[.,].*$/, '') : line.qty });
+                              see(`mat-${line.key}`);
+                            }}
+                            onBlur={() => see(`mat-${line.key}`)}
+                          >
+                            <option value="">Chọn...</option>
+                            {rawCatalog.data?.filter((m) => m.isActive || String(m.id) === line.rawMaterialId).map((m) => <option key={m.id} value={m.id}>{m.name} ({unitLabel(m.unit)})</option>)}
+                          </Select>
+                        </Field>
+                        <Field
+                          label={unit ? `Số lượng dự kiến (${unit})` : 'Số lượng dự kiến'}
+                          required
+                          className={`sm:col-span-4 ${hideLabel}`}
+                          error={err?.qty}
+                          tip={
+                            li > 0
+                              ? undefined
+                              : material && isPieceUnit(material.unit)
+                                ? 'Đơn vị đếm cái (túi, cuộn…) — chỉ nhập số nguyên.'
+                                : 'Số hàng bạn hẹn nhận. Khi hàng về sẽ ghi số thật, khác số này cũng được.'
+                          }
+                        >
+                          <Input
+                            inputMode={piece ? 'numeric' : 'decimal'}
+                            className="text-right"
+                            placeholder="0"
+                            value={line.qty}
+                            onChange={(e) => {
+                              patchLine({ qty: cleanQty(e.target.value, piece) });
+                              see(`qty-${line.key}`);
+                            }}
+                            onBlur={() => see(`qty-${line.key}`)}
+                          />
+                        </Field>
+                        <span className={`flex items-start sm:col-span-1 sm:justify-end ${li === 0 ? 'sm:pt-[26px]' : ''}`}>
+                          <IconButton
+                            label={`Xóa nguyên liệu ${li + 1} của nguồn ${gi + 1}`}
+                            disabled={g.lines.length === 1}
+                            onClick={() => patchGroup({ lines: g.lines.filter((x) => x.key !== line.key) })}
+                          >
+                            <X size={14} />
+                          </IconButton>
+                        </span>
+                      </div>
+                    );
+                  })}
+                  {/* Gọn: dòng chữ nhỏ màu chủ đạo thay cho nút to chiếm cả hàng */}
+                  <button
+                    type="button"
+                    className="inline-flex items-center gap-1 rounded px-1 py-0.5 text-small font-medium text-primary transition-colors hover:bg-primary-soft hover:text-primary-hover"
+                    onClick={() => patchGroup({ lines: [...g.lines, rawLine()] })}
+                  >
+                    <Plus size={13} aria-hidden /> Thêm nguyên liệu
+                  </button>
+                </div>
+              </li>
+            );
+          })}
+        </ul>
         <div className="mt-3 flex flex-wrap gap-2">
-          <Button icon={<Plus size={14} />} onClick={() => setRawRows([...rawRows, rawRow()])}>Thêm nguyên liệu</Button>
+          <Button icon={<Plus size={14} />} onClick={() => setGroups([...groups, sourceGroup()])}>Thêm nguồn hàng</Button>
           <span className="inline-flex items-center gap-1">
             <Button variant="ghost" onClick={() => setMaterialForm({ fromReceipt: true })}>+ Tạo nguyên liệu mới</Button>
             <InfoTip label="Ghi chú tạo nguyên liệu mới">Dùng khi nguyên liệu chưa có trong danh sách chọn. Tạo xong sẽ tự điền vào phiếu.</InfoTip>
           </span>
         </div>
-        {touched && !linesValid && <p className="mt-2 text-small text-red-fg">Mỗi nguyên liệu cần được chọn (không trùng nhau) và số lượng dự kiến lớn hơn 0.</p>}
+        {touched && !groupsValid && <p className="mt-2 text-small text-red-fg">Mỗi nguồn hàng cần có tên (không trùng nhau) và các nguyên liệu (không trùng trong cùng nguồn) với số lượng dự kiến lớn hơn 0.</p>}
       </Modal>
 
       <RawReceiptCompleteModal receipt={completing} onClose={() => setCompleting(null)} />
@@ -489,8 +626,14 @@ export default function ReceiptsPage() {
         onClose={() => setMaterialForm(null)}
         onSaved={(id) => {
           if (!materialForm?.fromReceipt) return;
-          const empty = rawRows.find((r) => !r.rawMaterialId);
-          setRawRows(empty ? rawRows.map((r) => (r.key === empty.key ? { ...r, rawMaterialId: String(id) } : r)) : [...rawRows, { ...rawRow(), rawMaterialId: String(id) }]);
+          const emptyGroup = groups.find((g) => g.lines.some((l) => !l.rawMaterialId));
+          if (emptyGroup) {
+            const empty = emptyGroup.lines.find((l) => !l.rawMaterialId)!;
+            setGroups(groups.map((g) => (g.key === emptyGroup.key ? { ...g, lines: g.lines.map((l) => (l.key === empty.key ? { ...l, rawMaterialId: String(id) } : l)) } : g)));
+          } else {
+            const last = groups[groups.length - 1];
+            setGroups(groups.map((g) => (g.key === last.key ? { ...g, lines: [...g.lines, { ...rawLine(), rawMaterialId: String(id) }] } : g)));
+          }
         }}
       />
     </>

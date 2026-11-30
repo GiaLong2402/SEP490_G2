@@ -204,7 +204,8 @@ export function PlanEditor({ order }: { order: ProductionOrder | null }) {
       const q = new URLSearchParams({
         new: 'raw',
         lines,
-        source: `Lệnh ${r.code}`,
+        // Nguồn hàng của phiếu nguyên liệu để người dùng tự nhập (tàu, chợ…); mã lệnh chỉ ghi vào ghi chú phiếu.
+        forOrder: r.code,
         returnTo: `/production-orders/${r.id}`,
       });
       navigate(`/receipts?${q.toString()}`);

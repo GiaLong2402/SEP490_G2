@@ -129,7 +129,7 @@ export function ReceiptPanel({ order }: { order: ProductionOrder }) {
             <Chip tone={pending ? 'amber' : 'green'}>{pending ? 'Chờ nhập' : 'Đã nhập'}</Chip>
           </span>
         }
-        subtitle={`Lệnh ${order.code}`}
+        subtitle={order.code}
       >
         <FinishedReceiptFields form={form} productLabel={productLabel} />
       </Section>

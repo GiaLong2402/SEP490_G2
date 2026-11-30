@@ -19,6 +19,11 @@ interface Row {
 type RowErrors = Partial<Record<'qtyReceived' | 'unitPrice' | 'expDate', string>>;
 
 const priceOf = (r: Row) => Number(parseThousands(r.unitPrice));
+/** Lọc ô số lượng: đồ đếm cái chỉ chữ số; còn lại số thập phân (phẩy → chấm, một dấu chấm). */
+const cleanQty = (raw: string, piece: boolean) =>
+  piece
+    ? raw.replace(/[.,].*$/, '').replace(/\D/g, '')
+    : raw.replace(/,/g, '.').replace(/[^\d.]/g, '').replace(/(\..*)\./g, '$1');
 
 function errorsOf(r: Row, today: string, unit: string): RowErrors {
   const qty = Number(r.qtyReceived);
@@ -42,6 +47,10 @@ export function RawReceiptCompleteModal({ receipt, onClose }: { receipt: Receipt
   const [rows, setRows] = useState<Row[]>([]);
   const [note, setNote] = useState('');
   const [touched, setTouched] = useState(false);
+  /** Ô đã gõ / rời khỏi → hiện lỗi ngay ô đó, không chờ bấm xác nhận. */
+  const [seen, setSeen] = useState<Set<string>>(() => new Set());
+  const see = (id: string) => setSeen((prev) => (prev.has(id) ? prev : new Set(prev).add(id)));
+  const showErr = (id: string) => touched || seen.has(id);
   const unitLabel = useUnitLabel();
 
   useEffect(() => {
@@ -49,6 +58,7 @@ export function RawReceiptCompleteModal({ receipt, onClose }: { receipt: Receipt
     setRows(receipt.lines.map((l) => ({ lineId: l.id, qtyReceived: String(l.qtyExpected), lotCode: '', mfgDate: '', expDate: '', unitPrice: '' })));
     setNote('');
     setTouched(false);
+    setSeen(new Set());
   }, [receipt]);
 
   const today = todayISO();
@@ -133,8 +143,13 @@ export function RawReceiptCompleteModal({ receipt, onClose }: { receipt: Receipt
               const r = rows[i];
               if (!r) return null;
               const patch = (p: Partial<Row>) => setRows(rows.map((x) => (x.lineId === r.lineId ? { ...x, ...p } : x)));
-              const errors = touched ? errorsOf(r, today, line.unit) : {};
-              const hasError = Object.keys(errors).length > 0;
+              const allErrors = errorsOf(r, today, line.unit);
+              const errors: RowErrors = {
+                qtyReceived: showErr(`qty-${r.lineId}`) ? allErrors.qtyReceived : undefined,
+                unitPrice: showErr(`price-${r.lineId}`) ? allErrors.unitPrice : undefined,
+                expDate: showErr(`exp-${r.lineId}`) || showErr(`mfg-${r.lineId}`) ? allErrors.expDate : undefined,
+              };
+              const hasError = Object.values(errors).some(Boolean);
               const qty = Number(r.qtyReceived);
               const skipped = r.qtyReceived.trim() !== '' && qty === 0;
               const piece = isPieceUnit(line.unit);
@@ -157,10 +172,30 @@ export function RawReceiptCompleteModal({ receipt, onClose }: { receipt: Receipt
                   </div>
                   <div className="grid gap-3 p-3 sm:grid-cols-2 lg:grid-cols-5">
                     <Field label={`Thực nhận (${unitLabel(line.unit)})`} required error={errors.qtyReceived} hint={`Dự kiến ${num(line.qtyExpected)} ${unitLabel(line.unit)}${piece ? ' · số nguyên' : ''}`}>
-                      <Input type="number" min={0} step={piece ? 1 : '0.001'} className="text-right" value={r.qtyReceived} onChange={(e) => patch({ qtyReceived: e.target.value })} />
+                      <Input
+                        inputMode={piece ? 'numeric' : 'decimal'}
+                        className="text-right"
+                        value={r.qtyReceived}
+                        onChange={(e) => {
+                          patch({ qtyReceived: cleanQty(e.target.value, piece) });
+                          see(`qty-${r.lineId}`);
+                        }}
+                        onBlur={() => see(`qty-${r.lineId}`)}
+                      />
                     </Field>
                     <Field label="Đơn giá (₫)" required={!skipped} error={errors.unitPrice}>
-                      <Input inputMode="numeric" className="text-right" placeholder="0" disabled={skipped} value={r.unitPrice} onChange={(e) => patch({ unitPrice: formatThousands(e.target.value.replace(/\D/g, '')) })} />
+                      <Input
+                        inputMode="numeric"
+                        className="text-right"
+                        placeholder="0"
+                        disabled={skipped}
+                        value={r.unitPrice}
+                        onChange={(e) => {
+                          patch({ unitPrice: formatThousands(e.target.value.replace(/\D/g, '')) });
+                          see(`price-${r.lineId}`);
+                        }}
+                        onBlur={() => see(`price-${r.lineId}`)}
+                      />
                     </Field>
                     <Field
                       label="Mã lô"
@@ -169,10 +204,26 @@ export function RawReceiptCompleteModal({ receipt, onClose }: { receipt: Receipt
                       <Input placeholder="Tự sinh" disabled={skipped} value={r.lotCode} onChange={(e) => patch({ lotCode: e.target.value })} />
                     </Field>
                     <Field label="Ngày sản xuất">
-                      <DateInput max={today} disabled={skipped} value={r.mfgDate} onChange={(v) => patch({ mfgDate: v })} />
+                      <DateInput
+                        max={today}
+                        disabled={skipped}
+                        value={r.mfgDate}
+                        onChange={(v) => {
+                          patch({ mfgDate: v });
+                          see(`mfg-${r.lineId}`);
+                        }}
+                      />
                     </Field>
                     <Field label="Hạn sử dụng" error={errors.expDate}>
-                      <DateInput min={today} disabled={skipped} value={r.expDate} onChange={(v) => patch({ expDate: v })} />
+                      <DateInput
+                        min={today}
+                        disabled={skipped}
+                        value={r.expDate}
+                        onChange={(v) => {
+                          patch({ expDate: v });
+                          see(`exp-${r.lineId}`);
+                        }}
+                      />
                     </Field>
                   </div>
                 </li>

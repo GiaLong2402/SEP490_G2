@@ -267,7 +267,7 @@ export function FinishedReceiptCompleteModal({ receipt, context, onClose }: { re
     >
       {receipt && (
         <div className="space-y-3">
-          <p className="text-small text-ink-muted">Nguồn: lệnh <span className="num text-ink">{receipt.source ?? '—'}</span></p>
+          <p className="text-small text-ink-muted"><span className="num text-ink">{receipt.source ?? '—'}</span></p>
           <FinishedReceiptFields form={form} productLabel={context?.productLabel ?? receipt.items[0]?.name ?? '—'} />
           {form.unitCost !== null && (
             <div className="rounded-md bg-rowalt px-3 py-2 text-small text-ink-muted">

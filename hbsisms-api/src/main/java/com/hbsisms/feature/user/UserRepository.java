@@ -31,6 +31,12 @@ public interface UserRepository extends JpaRepository<AppUser, Long>, JpaSpecifi
 
     Optional<AppUser> findByEmployeeCode(String employeeCode);
 
+    /** Mã NV đang dùng (prefix {@code NV-}) — phục vụ sinh mã kế tiếp. */
+    @Query("select u.employeeCode from AppUser u where u.employeeCode like concat(:prefix, '%')")
+    List<String> findEmployeeCodesByPrefix(@Param("prefix") String prefix);
+
+    List<AppUser> findByUserTypeAndEmployeeCodeIsNullOrderByIdAsc(UserType userType);
+
     /** Tài khoản đang hoạt động theo mã vai trò (vd. {@code owner}) — dùng để gửi thông báo. */
     List<AppUser> findByRole_CodeAndActiveTrue(String roleCode);
 

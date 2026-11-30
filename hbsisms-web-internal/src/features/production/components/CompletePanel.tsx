@@ -235,7 +235,9 @@ export function CompletePanel({ order }: { order: ProductionOrder }) {
       .join(',');
     const q = new URLSearchParams({
       new: 'raw',
-      source: `Lệnh ${order.code} · VT đóng gói`,
+      // Nguồn hàng để người dùng tự nhập (chợ…); mã lệnh chỉ ghi vào ghi chú phiếu.
+      forOrder: order.code,
+      purpose: 'pack',
       returnTo: `/production-orders/${order.id}`,
     });
     if (lines) q.set('lines', lines);

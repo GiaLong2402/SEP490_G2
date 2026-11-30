@@ -55,6 +55,7 @@ public class AdminUserSeeder implements ApplicationRunner {
         admin.setUsername(ADMIN_USERNAME);
         admin.setFullName("Quản trị hệ thống");
         admin.setUserType(UserType.STAFF);
+        admin.setEmployeeCode(EmployeeCodeGenerator.nextCode(java.util.List.of()));
         admin.setPasswordHash(passwordEncoder.encode(adminPassword));
         admin.setRole(roleRepository.findByCode(DefaultRoles.ADMIN)
                 .orElseThrow(() -> new IllegalStateException("Admin role must be seeded first")));

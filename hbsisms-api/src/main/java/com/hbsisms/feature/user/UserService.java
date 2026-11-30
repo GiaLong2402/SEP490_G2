@@ -7,7 +7,9 @@ import com.hbsisms.common.web.PageResponse;
 import com.hbsisms.feature.auth.AuthIdentity;
 import com.hbsisms.feature.auth.AuthIdentityRepository;
 import com.hbsisms.feature.role.AppRole;
+import com.hbsisms.feature.role.DefaultRoles;
 import com.hbsisms.feature.role.RoleService;
+import com.hbsisms.feature.system.NotificationRepository;
 import com.hbsisms.feature.user.dto.UserRequest;
 import com.hbsisms.feature.user.dto.UserResponse;
 import com.hbsisms.security.PasswordPolicy;
@@ -15,6 +17,7 @@ import java.util.Objects;
 import java.util.Optional;
 import java.util.function.Function;
 import java.util.regex.Pattern;
+import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.data.domain.Sort;
 import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.stereotype.Service;
@@ -34,16 +37,19 @@ public class UserService {
     private final RoleService roleService;
     private final PasswordEncoder passwordEncoder;
     private final AuthIdentityRepository authIdentityRepository;
+    private final NotificationRepository notificationRepository;
 
     public UserService(
             UserRepository userRepository,
             RoleService roleService,
             PasswordEncoder passwordEncoder,
-            AuthIdentityRepository authIdentityRepository) {
+            AuthIdentityRepository authIdentityRepository,
+            NotificationRepository notificationRepository) {
         this.userRepository = userRepository;
         this.roleService = roleService;
         this.passwordEncoder = passwordEncoder;
         this.authIdentityRepository = authIdentityRepository;
+        this.notificationRepository = notificationRepository;
     }
 
     public PageResponse<UserResponse> searchStaff(String keyword, Short roleId, int page, int pageSize) {
@@ -58,7 +64,7 @@ public class UserService {
         AppUser user = new AppUser();
         user.setUserType(UserType.STAFF);
         user.setPasswordHash(passwordEncoder.encode(password));
-        applyProfile(user, request, null);
+        applyProfile(user, request, null, true);
         return UserResponse.from(userRepository.save(user));
     }
 
@@ -71,7 +77,7 @@ public class UserService {
         if (id.equals(actorId) && (deactivating || !Objects.equals(roleIdOf(user), request.roleId()))) {
             throw ApiException.conflict("Không thể tự khóa hoặc đổi vai trò của chính mình");
         }
-        applyProfile(user, request, id);
+        applyProfile(user, request, id, false);
         String newPassword = requirePassword(request.password(), false);
         boolean passwordReset = newPassword != null;
         if (passwordReset) {
@@ -82,6 +88,32 @@ public class UserService {
             userRepository.incrementTokenVersion(id);
         }
         return UserResponse.from(saved);
+    }
+
+    /**
+     * Xóa cứng tài khoản nhân viên (không phải admin). Tài khoản đã gắn chứng từ sẽ bị từ chối —
+     * khi đó hãy khóa ({@code isActive=false}) thay vì xóa.
+     */
+    @Transactional
+    public void deleteStaff(Long id, Long actorId) {
+        if (id.equals(actorId)) {
+            throw ApiException.conflict("Không thể tự xóa tài khoản đang đăng nhập");
+        }
+        AppUser user = userRepository.findWithRoleById(id)
+                .filter(found -> found.getUserType() == UserType.STAFF)
+                .orElseThrow(() -> ApiException.notFound("Không tìm thấy người dùng"));
+        if (user.getRole() != null && DefaultRoles.ADMIN.equals(user.getRole().getCode())) {
+            throw ApiException.conflict("Không thể xóa tài khoản Quản trị viên");
+        }
+        authIdentityRepository.deleteByUser_Id(id);
+        notificationRepository.deleteByUser_Id(id);
+        try {
+            userRepository.delete(user);
+            userRepository.flush();
+        } catch (DataIntegrityViolationException ex) {
+            throw ApiException.conflict(
+                    "Không thể xóa vì tài khoản đã phát sinh dữ liệu — hãy khóa tài khoản thay vì xóa");
+        }
     }
 
     /**
@@ -104,11 +136,17 @@ public class UserService {
         return password;
     }
 
-    private void applyProfile(AppUser user, UserRequest request, Long currentId) {
+    private void applyProfile(AppUser user, UserRequest request, Long currentId, boolean creating) {
         String username = Strings.normalizeKey(request.username());
         String email = Strings.normalizeKey(request.email());
         String phone = requireStaffPhone(request.phone());
         String employeeCode = Strings.trimToNull(request.employeeCode());
+        if (creating && employeeCode == null) {
+            employeeCode = nextEmployeeCode();
+        } else if (!creating && employeeCode == null) {
+            // Giữ mã cũ khi form để trống — không xoá mã đã cấp.
+            employeeCode = user.getEmployeeCode();
+        }
         AppRole role = roleService.getAssignableStaffRole(request.roleId());
 
         ensureUnique(username, userRepository::findByUsername, currentId, "Tên đăng nhập " + username + " đã tồn tại");
@@ -117,7 +155,7 @@ public class UserService {
         ensureUnique(employeeCode, userRepository::findByEmployeeCode, currentId,
                 "Mã nhân viên " + employeeCode + " đã tồn tại");
 
-        boolean phoneChanged = !phone.equals(user.getPhone());
+        boolean phoneChanged = user.getPhone() == null || !phone.equals(user.getPhone());
         user.setUsername(username);
         user.setEmail(email);
         user.setFullName(request.fullName().trim());
@@ -133,6 +171,11 @@ public class UserService {
         user.setEmployeeCode(employeeCode);
         user.setRole(role);
         user.setActive(request.isActive());
+    }
+
+    private String nextEmployeeCode() {
+        return EmployeeCodeGenerator.nextCode(
+                userRepository.findEmployeeCodesByPrefix(EmployeeCodeGenerator.PREFIX));
     }
 
     /** Inter 2 task 3 — staff accounts always have a VN mobile used for OTP login. */

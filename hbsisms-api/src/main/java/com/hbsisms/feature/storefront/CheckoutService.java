@@ -267,7 +267,7 @@ public class CheckoutService {
 
         payosLinkService.createForCheckout(order, customer, holdExpires);
 
-        clearCartQuietly(cartSessionRaw);
+        clearCartQuietly(cartSessionRaw, customer);
 
         CheckoutIdempotency idem = new CheckoutIdempotency();
         idem.setUserId(userId);
@@ -344,17 +344,18 @@ public class CheckoutService {
         return variant;
     }
 
-    private void clearCartQuietly(String cartSessionRaw) {
+    /** Đặt xong → làm trống giỏ của tài khoản + giỏ tạm của máy (nếu có). Không bao giờ chặn checkout. */
+    private void clearCartQuietly(String cartSessionRaw, Customer customer) {
+        UUID token = null;
         String raw = Strings.trimToNull(cartSessionRaw);
-        if (raw == null) {
-            return;
+        if (raw != null) {
+            try {
+                token = UUID.fromString(raw);
+            } catch (IllegalArgumentException ignored) {
+                // session sai — bỏ qua
+            }
         }
-        try {
-            UUID token = UUID.fromString(raw.trim());
-            cartService.clear(token);
-        } catch (IllegalArgumentException | ApiException ignored) {
-            // Giỏ trống / session sai — không chặn checkout.
-        }
+        cartService.emptyQuietly(token, customer);
     }
 
     private void addEvent(SalesOrder order, String eventType, String description, AppUser actor) {

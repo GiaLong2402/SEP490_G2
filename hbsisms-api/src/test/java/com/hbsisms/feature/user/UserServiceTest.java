@@ -14,8 +14,10 @@ import com.hbsisms.feature.auth.AuthIdentityRepository;
 import com.hbsisms.feature.role.AppRole;
 import com.hbsisms.feature.role.Permission;
 import com.hbsisms.feature.role.RoleService;
+import com.hbsisms.feature.system.NotificationRepository;
 import com.hbsisms.feature.user.dto.UserRequest;
 import com.hbsisms.feature.user.dto.UserResponse;
+import java.util.List;
 import java.util.Optional;
 import java.util.Set;
 import org.junit.jupiter.api.BeforeEach;
@@ -25,6 +27,7 @@ import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
 import org.springframework.http.HttpStatus;
 import org.springframework.security.crypto.password.PasswordEncoder;
+import org.mockito.Mockito;
 
 @ExtendWith(MockitoExtension.class)
 class UserServiceTest {
@@ -37,6 +40,8 @@ class UserServiceTest {
     private PasswordEncoder passwordEncoder;
     @Mock
     private AuthIdentityRepository authIdentityRepository;
+    @Mock
+    private NotificationRepository notificationRepository;
 
     private UserService userService;
     private AppRole adminRole;
@@ -44,9 +49,13 @@ class UserServiceTest {
 
     @BeforeEach
     void setUp() {
-        userService = new UserService(userRepository, roleService, passwordEncoder, authIdentityRepository);
+        userService = new UserService(
+                userRepository, roleService, passwordEncoder, authIdentityRepository, notificationRepository);
         adminRole = TestFixtures.role((short) 1, "admin", Set.of(Permission.ADMIN));
         salesRole = TestFixtures.role((short) 3, "sales", Set.of(Permission.ORDERS));
+        Mockito.lenient()
+                .when(userRepository.findEmployeeCodesByPrefix(EmployeeCodeGenerator.PREFIX))
+                .thenReturn(List.of());
     }
 
     @Test
@@ -63,6 +72,32 @@ class UserServiceTest {
         assertThat(response.phone()).isEqualTo("0901234567");
         assertThat(response.userType()).isEqualTo(UserType.STAFF);
         assertThat(response.roleName()).isEqualTo("sales");
+        assertThat(response.employeeCode()).isEqualTo("NV-001");
+    }
+
+    @Test
+    void deleteStaff_rejectsAdminRole() {
+        AppUser admin = TestFixtures.staff(2L, "admin2", adminRole);
+        when(userRepository.findWithRoleById(2L)).thenReturn(Optional.of(admin));
+
+        assertThatThrownBy(() -> userService.deleteStaff(2L, 1L))
+                .isInstanceOf(ApiException.class)
+                .hasMessageContaining("Quản trị viên")
+                .extracting("status")
+                .isEqualTo(HttpStatus.CONFLICT);
+        verify(userRepository, never()).delete(any(AppUser.class));
+    }
+
+    @Test
+    void deleteStaff_removesNonAdmin() {
+        AppUser sales = TestFixtures.staff(5L, "mai", salesRole);
+        when(userRepository.findWithRoleById(5L)).thenReturn(Optional.of(sales));
+
+        userService.deleteStaff(5L, 1L);
+
+        verify(authIdentityRepository).deleteByUser_Id(5L);
+        verify(notificationRepository).deleteByUser_Id(5L);
+        verify(userRepository).delete(sales);
     }
 
     @Test

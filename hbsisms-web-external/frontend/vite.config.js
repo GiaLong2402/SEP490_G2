@@ -40,10 +40,11 @@ export default defineConfig({
     // Chỉ máy này — không mở LAN (192.168.x.x). OTP/Firebase: mở http://127.0.0.1:5173
     host: '127.0.0.1',
     port: 5173,
-    // Proxy /api → Spring Boot (mặc định :8081 như .env local; override API_PROXY_TARGET)
+    // Proxy /api → Spring Boot. Mặc định :8080 = server.port của API (SERVER_PORT:8080).
+    // Máy nào chạy API cổng khác: đặt biến môi trường API_PROXY_TARGET (vd. http://127.0.0.1:8081) trước khi npm run dev.
     proxy: {
       '/api': {
-        target: process.env.API_PROXY_TARGET || 'http://127.0.0.1:8081',
+        target: process.env.API_PROXY_TARGET || 'http://127.0.0.1:8080',
         changeOrigin: true,
       },
     },

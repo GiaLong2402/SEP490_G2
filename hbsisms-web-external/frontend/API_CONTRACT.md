@@ -215,6 +215,17 @@ File FE: `src/api/cart.js` (`mapCart`). Mọi API giỏ (`GET /carts/current`, t
 - Trang chi tiết dùng `variants[].available` của API sản phẩm, trừ số khay quy cách đó đang có trong giỏ.
 - Backend **không** chặn ở API giỏ; khi đặt hàng vẫn kiểm tra tồn như mục 4.
 
+## 4b. Giỏ hàng theo tài khoản (Long)
+
+| Trạng thái | Giỏ nào | Header |
+|---|---|---|
+| Chưa đăng nhập | Giỏ tạm của máy | `X-Cart-Session` bắt buộc |
+| Đã đăng nhập (JWT khách) | Giỏ của **tài khoản** — máy nào, ai đăng nhập tài khoản đó cũng thấy cùng giỏ; giá riêng của khách áp ngay trong giỏ | `X-Cart-Session` bỏ qua |
+
+- `POST /carts/current/merge` (cần JWT khách; gửi kèm `X-Cart-Session` nếu có) → gộp giỏ tạm của máy vào giỏ tài khoản rồi bỏ giỏ tạm; trùng quy cách thì cộng số lượng, không vượt số còn bán được (không giảm số tài khoản đã có). Trả `CartResponse` của giỏ tài khoản. Không phải khách → 403.
+- FE (`CartContext`): đăng nhập → gọi merge; đăng xuất → đổi mã `X-Cart-Session` trên máy (`resetCartSession`) → giỏ về 0, người sau dùng máy không thấy giỏ tài khoản vừa rồi.
+- `POST /checkout` thành công → làm trống giỏ tài khoản + giỏ tạm theo `X-Cart-Session` (không bao giờ làm hỏng đơn vừa tạo).
+
 ## 5. PayOS — task "Trạng thái khi khách quay về" + tạo lại link (Long)
 
 File FE: `src/api/payments.js`. Dùng ở màn quét QR (bước 4) và trang kết quả `/thanh-toan/ket-qua`.
