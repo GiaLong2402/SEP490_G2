@@ -305,6 +305,8 @@ public class SalesOrderService {
     public OrderDetailResponse create(
             OrderInputRequest request, Long actorId, boolean allowOutstandingShortage) {
         rejectCreditNet(request.paymentMethod());
+        rejectNewCod(request.paymentMethod());
+        rejectStaffDiscount(request.discountTotal());
         if (request.lines() == null || request.lines().isEmpty()) {
             throw ApiException.badRequest("Đơn phải có ít nhất một dòng hàng");
         }
@@ -326,7 +328,7 @@ public class SalesOrderService {
                 customer.getId(),
                 paymentMethod.code(),
                 moneyOrZero(request.shippingFee()),
-                moneyOrZero(request.discountTotal()),
+                ZERO,
                 request.lines()));
 
         // Sales nội bộ: thiếu tồn → không tạo đơn / không HOLD.
@@ -337,10 +339,7 @@ public class SalesOrderService {
 
         Instant now = Instant.now(clock);
         SalesOrder order = new SalesOrder();
-        BigDecimal discountTotal = moneyOrZero(request.discountTotal());
-        if (discountTotal.compareTo(priced.subtotal()) > 0) {
-            throw ApiException.badRequest("Giảm giá không được lớn hơn tạm tính");
-        }
+        BigDecimal discountTotal = ZERO;
 
         order.setCode(businessCodeService.nextSalesOrderCode());
         order.setCustomer(customer);
@@ -468,6 +467,8 @@ public class SalesOrderService {
         }
 
         rejectCreditNet(request.paymentMethod());
+        rejectNewCod(request.paymentMethod());
+        rejectStaffDiscount(request.discountTotal());
         if (request.lines() == null || request.lines().isEmpty()) {
             throw ApiException.badRequest("Đơn phải có ít nhất một dòng hàng");
         }
@@ -501,7 +502,7 @@ public class SalesOrderService {
                 customer.getId(),
                 paymentMethod.code(),
                 moneyOrZero(request.shippingFee()),
-                moneyOrZero(request.discountTotal()),
+                ZERO,
                 request.lines()));
 
         order.clearLines();
@@ -521,7 +522,7 @@ public class SalesOrderService {
         order.setFulfillmentMethod(request.fulfillmentMethod());
         order.setShipAddress(shipAddress);
         order.setSubtotal(priced.subtotal());
-        order.setDiscountTotal(moneyOrZero(request.discountTotal()));
+        order.setDiscountTotal(ZERO);
         order.setShippingFee(moneyOrZero(request.shippingFee()));
         order.setTotal(priced.total());
         order.setVoucherCode(Strings.trimToNull(request.voucherCode()));
@@ -847,6 +848,21 @@ public class SalesOrderService {
             }
         }
         return List.copyOf(next);
+    }
+
+    /** Đơn sale mới không COD — thu đủ trước khi soạn/giao. */
+    private static void rejectNewCod(PaymentMethod method) {
+        if (method == PaymentMethod.COD) {
+            throw ApiException.badRequest(
+                    "Không hỗ trợ COD — thu đủ trước khi soạn/giao (tiền mặt hoặc chuyển khoản)");
+        }
+    }
+
+    /** Sale nội bộ không tự nhập chiết khấu đơn. */
+    private static void rejectStaffDiscount(BigDecimal discountTotal) {
+        if (discountTotal != null && discountTotal.compareTo(ZERO) > 0) {
+            throw ApiException.badRequest("Không hỗ trợ chiết khấu trên đơn sale");
+        }
     }
 
     private void rejectCreditNet(PaymentMethod method) {

@@ -210,12 +210,16 @@ mock('PATCH', '/returns/:id/status', ({ params, body, userId }) => {
   // discarded: không cộng tồn (đã OUT) — mock không mô phỏng trừ HOLD.
   if (body.status === 'refunded') {
     const order = db.orders.find((o) => o.id === row.orderId);
+    const slip = Number(row.amount) || 0;
+    const refundAmt = body.refundAmount != null ? Number(body.refundAmount) : slip;
+    if (!(refundAmt > 0)) fail(400, 'Số tiền hoàn phải lớn hơn 0');
+    if (refundAmt > slip) fail(400, 'Số tiền hoàn không được vượt giá trị phiếu trả');
     const isCredit = order?.paymentMethod === 'credit_net';
     if (isCredit && row.customerId) {
-      postDebtEntry(row.customerId, { orderId: row.orderId, entryType: 'adjust', amount: -row.amount, note: `Giảm nợ do trả hàng ${row.code}` });
+      postDebtEntry(row.customerId, { orderId: row.orderId, entryType: 'adjust', amount: -refundAmt, note: `Giảm nợ do trả hàng ${row.code}` });
     } else {
       const id = nextId(db.payments);
-      db.payments.push({ id, code: nextCode('TT', db.payments), orderId: row.orderId, customerId: row.customerId, method: order?.paymentMethod ?? 'cash', direction: 'refund', amount: row.amount, status: 'success', reference: row.code, gateway: null, payosOrderCode: null, checkoutUrl: null, paidAt: new Date().toISOString(), receivedBy: userId, note: `Hoàn tiền ${row.code}` });
+      db.payments.push({ id, code: nextCode('TT', db.payments), orderId: row.orderId, customerId: row.customerId, method: order?.paymentMethod === 'bank_transfer' ? 'bank_transfer' : 'cash', direction: 'refund', amount: refundAmt, status: 'success', reference: row.code, gateway: null, payosOrderCode: null, checkoutUrl: null, paidAt: new Date().toISOString(), receivedBy: userId, note: `Hoàn tiền ${row.code} (ghi nhận thủ công)` });
     }
   }
   if (row.orderId) {
@@ -232,6 +236,8 @@ mock('PATCH', '/returns/:id/status', ({ params, body, userId }) => {
     if (order && order.state !== 'cancelled' && order.state !== 'completed' && order.state !== 'expired') {
       const hadPaid = order.paymentStatus === 'paid' || order.paymentStatus === 'partial';
       order.allocationStatus = 'none';
+      order.holdExpiresAt = null;
+      db.orderLines.filter((l) => l.orderId === order.id).forEach((l) => { l.outstandingQty = 0; });
       order.state = 'cancelled';
       order.paymentStatus = hadPaid ? 'refund_pending' : 'unpaid';
       addOrderEvent(

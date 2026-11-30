@@ -70,6 +70,10 @@ public class ReturnController {
             @Valid @RequestBody ReturnStatusRequest request,
             @AuthenticationPrincipal AuthUser actor) {
         salesReturnService.setStatus(
-                id, request.status(), request.inspections(), actor == null ? null : actor.id());
+                id,
+                request.status(),
+                request.inspections(),
+                request.refundAmount(),
+                actor == null ? null : actor.id());
     }
 }

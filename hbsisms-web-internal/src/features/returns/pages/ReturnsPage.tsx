@@ -3,7 +3,7 @@ import { Plus } from 'lucide-react';
 import { Link, useSearchParams } from 'react-router-dom';
 import { useAction } from '@/shared/api/useAction';
 import { returnStatusMeta } from '@/shared/domain/enums';
-import { date, money } from '@/shared/lib/format';
+import { date, formatThousands, money, parseThousands } from '@/shared/lib/format';
 import { Button, Card, ConfirmDialog, DataTable, Field, FilterBar, FilterSelect, Input, Modal, PageHeader, Pagination, SearchBox, StatusChip, enumOptions, useListParams, type Column } from '@/shared/ui';
 import { useToast } from '@/shared/ui/Toast';
 import { returnsApi } from '../api';
@@ -17,6 +17,8 @@ type ConfirmTarget = {
   code?: string;
   /** Phiếu nhận về từ giao thất bại — toast HOLD. */
   receiveBack?: boolean;
+  /** Giá trị phiếu — default / max khi hoàn tiền. */
+  amount?: number;
 };
 
 function statusToast(status: ReturnStatus, receiveBack?: boolean) {
@@ -32,7 +34,7 @@ function statusToast(status: ReturnStatus, receiveBack?: boolean) {
     case 'rejected':
       return 'Đã hủy phiếu — không thay đổi tồn kho.';
     case 'refunded':
-      return 'Đã hoàn tiền: ghi phiếu hoàn (TM/CK) hoặc giảm nợ B2B. Tồn không đổi — F5 Thanh toán / Công nợ.';
+      return 'Đã ghi nhận hoàn tiền (thủ công, không PayOS). Tồn không đổi — F5 Thanh toán / Công nợ.';
     default:
       return 'Đã cập nhật phiếu trả';
   }
@@ -55,6 +57,8 @@ export default function ReturnsPage() {
   const [quantities, setQuantities] = useState<Record<number, string>>({});
   const [touched, setTouched] = useState(false);
   const [confirm, setConfirm] = useState<ConfirmTarget | null>(null);
+  const [refundAmount, setRefundAmount] = useState('');
+  const [refundTouched, setRefundTouched] = useState(false);
   const [loadError, setLoadError] = useState<string | null>(null);
   const [receiveLoading, setReceiveLoading] = useState(false);
 
@@ -157,12 +161,23 @@ export default function ReturnsPage() {
   );
 
   const setStatus = useAction(
-    ({ id, status }: { id: number; status: ReturnStatus }) => returnsApi.setStatus(id, status),
+    ({ id, status, amount }: { id: number; status: ReturnStatus; amount?: number }) =>
+      returnsApi.setStatus(id, status, status === 'refunded' ? amount : undefined),
     {
       success: () => statusToast(confirm?.status ?? 'received', confirm?.receiveBack),
-      onDone: () => setConfirm(null),
+      onDone: () => {
+        setConfirm(null);
+        setRefundAmount('');
+        setRefundTouched(false);
+      },
     },
   );
+
+  const openRefund = (r: ReturnListItem) => {
+    setConfirm({ id: r.id, status: 'refunded', code: r.code, amount: r.amount });
+    setRefundAmount(String(r.amount ?? 0));
+    setRefundTouched(false);
+  };
 
   const askReceive = (r: ReturnListItem) => {
     setConfirm({
@@ -222,7 +237,7 @@ export default function ReturnsPage() {
             </>
           )}
           {(r.status === 'received' || r.status === 'discarded') && (
-            <Button variant="primary" onClick={() => setConfirm({ id: r.id, status: 'refunded', code: r.code })}>Hoàn tiền</Button>
+            <Button variant="primary" onClick={() => openRefund(r)}>Hoàn tiền</Button>
           )}
         </div>
       ),
@@ -255,11 +270,17 @@ export default function ReturnsPage() {
             danger: false,
           }
         : {
-            title: 'Xác nhận hoàn tiền?',
-            message: `Phiếu ${confirm?.code ?? ''}: ghi nhận hoàn theo giá trị phiếu (TM/CK hoặc giảm nợ nếu công nợ). Tồn kho không đổi.`,
+            title: 'Ghi nhận hoàn tiền?',
+            message: `Phiếu ${confirm?.code ?? ''}: đã hoàn ngoài hệ thống (CK/tiền mặt) — nhập số đã thỏa thuận với khách. Không gọi PayOS. Tồn kho không đổi.`,
             confirmLabel: 'Đã hoàn tiền',
             danger: false,
           };
+
+  const maxRefund = confirm?.amount ?? 0;
+  const refundNum = Number(parseThousands(refundAmount)) || 0;
+  const refundInvalid =
+    confirm?.status === 'refunded'
+    && (refundNum <= 0 || refundNum > maxRefund);
 
   return (
     <>
@@ -276,16 +297,55 @@ export default function ReturnsPage() {
         {data && <Pagination page={data.page} pageSize={data.pageSize} total={data.total} onChange={list.setPage} />}
       </Card>
 
-      <ConfirmDialog
-        open={!!confirm}
-        title={confirmCopy.title}
-        message={confirmCopy.message}
-        confirmLabel={confirmCopy.confirmLabel}
-        danger={confirmCopy.danger}
-        loading={setStatus.isPending}
-        onClose={() => setConfirm(null)}
-        onConfirm={() => confirm && setStatus.mutate({ id: confirm.id, status: confirm.status })}
-      />
+      {confirm?.status === 'refunded' ? (
+        <Modal
+          open
+          title={confirmCopy.title}
+          onClose={() => { setConfirm(null); setRefundAmount(''); setRefundTouched(false); }}
+          onSubmit={() => {
+            setRefundTouched(true);
+            if (!confirm || refundInvalid) return;
+            setStatus.mutate({ id: confirm.id, status: 'refunded', amount: refundNum });
+          }}
+          footer={
+            <>
+              <Button onClick={() => { setConfirm(null); setRefundAmount(''); setRefundTouched(false); }}>Hủy bỏ</Button>
+              <Button type="submit" variant="primary" loading={setStatus.isPending} disabled={refundInvalid && refundTouched}>
+                {confirmCopy.confirmLabel}
+              </Button>
+            </>
+          }
+        >
+          <p className="text-body text-ink-muted">{confirmCopy.message}</p>
+          <Field
+            label="Số tiền hoàn (₫)"
+            required
+            className="mt-3"
+            error={refundTouched && refundInvalid ? `Nhập số lớn hơn 0 và không vượt ${money(maxRefund)}` : undefined}
+          >
+            <Input
+              type="text"
+              inputMode="numeric"
+              autoComplete="off"
+              className="text-right"
+              value={formatThousands(refundAmount)}
+              onChange={(e) => setRefundAmount(parseThousands(e.target.value))}
+            />
+          </Field>
+          <p className="mt-1 text-small text-ink-faint">Tối đa giá trị phiếu: {money(maxRefund)}</p>
+        </Modal>
+      ) : (
+        <ConfirmDialog
+          open={!!confirm}
+          title={confirmCopy.title}
+          message={confirmCopy.message}
+          confirmLabel={confirmCopy.confirmLabel}
+          danger={confirmCopy.danger}
+          loading={setStatus.isPending}
+          onClose={() => setConfirm(null)}
+          onConfirm={() => confirm && setStatus.mutate({ id: confirm.id, status: confirm.status })}
+        />
+      )}
 
       <Modal
         open={open}

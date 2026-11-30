@@ -23,6 +23,9 @@ export const returnsApi = {
    * `received` → cộng tồn / nhả HOLD.
    * `discarded` → bỏ cả phiếu (không nhập tồn; còn HOLD thì trừ giữ).
    */
-  setStatus: (id: ID, status: ReturnStatus) =>
-    api.patch<void>(`/returns/${id}/status`, { status }),
+  setStatus: (id: ID, status: ReturnStatus, refundAmount?: number | null) =>
+    api.patch<void>(`/returns/${id}/status`, {
+      status,
+      ...(status === 'refunded' && refundAmount != null ? { refundAmount } : {}),
+    }),
 };

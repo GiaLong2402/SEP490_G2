@@ -379,7 +379,12 @@ export default function OrderDetailPage() {
         customerId={order.customerId}
         customerName={order.customerName}
         order={{ id: order.id, code: order.code, outstanding }}
-        defaultMethod={collectOnDelivery || order.paymentMethod === 'cash' ? 'cash' : order.paymentMethod === 'bank_transfer' ? 'bank_transfer' : 'cash'}
+        fulfillmentMethod={order.fulfillmentMethod}
+        defaultMethod={
+          order.fulfillmentMethod === 'pickup'
+            ? (order.paymentMethod === 'bank_transfer' ? 'bank_transfer' : 'cash')
+            : 'bank_transfer'
+        }
       />
       <ReceiptDialog receipt={receipt} onClose={() => setReceipt(null)} />
       <PickingSlipDialog

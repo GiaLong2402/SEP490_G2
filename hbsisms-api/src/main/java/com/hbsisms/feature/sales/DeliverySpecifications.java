@@ -71,7 +71,7 @@ public final class DeliverySpecifications {
      * (Đã xác nhận / Đang chuẩn bị / Chờ giao + (PAID hoặc COD)) HOẶC (Giao một phần / Đã giao / Hoàn tất).
      * <ul>
      *   <li>Chờ xử lý (kể cả đã trả PayOS) → ẩn, chờ nhân viên bấm Xác nhận bên Đơn hàng.</li>
-     *   <li>COD (tiền mặt + shop giao) → hiện khi chưa trả; thu đủ mới bấm Đã giao được ({@link CollectOnDelivery}).</li>
+     *   <li>COD legacy ({@code paymentMethod=COD}) → hiện khi chưa trả; thu đủ mới bấm Đã giao được ({@link CollectOnDelivery}).</li>
      *   <li>Chờ thanh toán PayOS, chuyển thiếu → chưa PAID → ẩn.</li>
      *   <li>Trả sát giờ / trong 2 phút ân hạn → PAID; xác nhận xong thì hiện.</li>
      *   <li>Job hết hạn hủy đơn → CANCELLED → ẩn; tiền về muộn giữ lại đủ hàng → đơn mở lại (Chờ xử lý, PAID) → hiện sau khi xác nhận.</li>
@@ -93,13 +93,11 @@ public final class DeliverySpecifications {
         };
     }
 
-    /** Cùng quy tắc {@link CollectOnDelivery#matches(PaymentMethod, FulfillmentMethod)}: COD, hoặc tiền mặt + shop giao (đơn cũ). */
+    /** Cùng quy tắc {@link CollectOnDelivery#matches}: chỉ {@code paymentMethod=COD} và không phải pickup. */
     private static Predicate collectOnDelivery(Join<?, ?> order, CriteriaBuilder cb) {
-        return cb.or(
+        return cb.and(
                 cb.equal(order.get("paymentMethod"), PaymentMethod.COD),
-                cb.and(
-                        cb.equal(order.get("paymentMethod"), PaymentMethod.CASH),
-                        cb.equal(order.get("fulfillmentMethod"), FulfillmentMethod.SHOP_DELIVERY)));
+                cb.notEqual(order.get("fulfillmentMethod"), FulfillmentMethod.PICKUP));
     }
 
     /** Tìm theo mã đợt giao, mã đơn, tên khách (snapshot trên đơn hoặc tên khách hiện tại). */

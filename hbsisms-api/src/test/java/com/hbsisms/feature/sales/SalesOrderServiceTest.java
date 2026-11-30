@@ -353,6 +353,31 @@ class SalesOrderServiceTest {
     }
 
     @Test
+    void create_rejectsStaffDiscount() {
+        OrderInputRequest base = input(1L, PaymentMethod.CASH);
+        OrderInputRequest withDiscount = new OrderInputRequest(
+                base.customerId(),
+                base.customerName(),
+                base.phone(),
+                base.orderType(),
+                base.channel(),
+                base.paymentMethod(),
+                base.fulfillmentMethod(),
+                base.shipAddressId(),
+                base.shipAddress(),
+                base.shippingFee(),
+                new BigDecimal("10000"),
+                base.voucherCode(),
+                base.note(),
+                base.lines());
+
+        assertThatThrownBy(() -> service.create(withDiscount, 9L))
+                .isInstanceOf(ApiException.class)
+                .hasMessageContaining("chiết khấu");
+        verify(salesOrderRepository, never()).save(any());
+    }
+
+    @Test
     void create_emptyLines_returns400() {
         OrderInputRequest request = withLines(input(1L, PaymentMethod.CASH), List.of());
 
@@ -683,21 +708,22 @@ class SalesOrderServiceTest {
     }
 
     @Test
-    void transition_preparingWhenCashShopDeliveryUnpaid_succeeds() {
-        // Đơn cũ cash + shop_delivery (chưa normalize) vẫn coi là COD.
+    void transition_preparingWhenCashShopDeliveryUnpaid_rejected() {
+        // cash + shop_delivery không còn COD — phải thu đủ trước khi soạn.
         SalesOrder order = baseOrder(19L, OrderState.CONFIRMED, PaymentStatus.UNPAID, AllocationStatus.FULL);
         order.setPaymentMethod(PaymentMethod.CASH);
         order.setFulfillmentMethod(FulfillmentMethod.SHOP_DELIVERY);
         when(salesOrderRepository.findWithDetailsById(19L)).thenReturn(Optional.of(order));
         when(userRepository.findById(9L)).thenReturn(Optional.of(actor));
 
-        service.transition(19L, OrderState.PREPARING, 9L);
-
-        assertThat(order.getState()).isEqualTo(OrderState.PREPARING);
+        assertThatThrownBy(() -> service.transition(19L, OrderState.PREPARING, 9L))
+                .isInstanceOf(ApiException.class)
+                .hasMessageContaining("đã thanh toán đủ");
+        assertThat(order.getState()).isEqualTo(OrderState.CONFIRMED);
     }
 
     @Test
-    void create_cashShopDelivery_normalizesToCod() {
+    void create_cashShopDelivery_staysCash_notCod() {
         com.hbsisms.feature.customer.CustomerAddress address = new com.hbsisms.feature.customer.CustomerAddress();
         setId(address, 55L);
         when(customerRepository.findById(1L)).thenReturn(Optional.of(retailCustomer));
@@ -719,7 +745,7 @@ class SalesOrderServiceTest {
         });
         when(salesOrderRepository.findWithDetailsById(anyLong())).thenAnswer(inv -> {
             SalesOrder o = baseOrder(inv.getArgument(0), OrderState.CONFIRMED, PaymentStatus.UNPAID, AllocationStatus.FULL);
-            o.setPaymentMethod(PaymentMethod.COD);
+            o.setPaymentMethod(PaymentMethod.CASH);
             o.setFulfillmentMethod(FulfillmentMethod.SHOP_DELIVERY);
             return Optional.of(o);
         });
@@ -743,10 +769,34 @@ class SalesOrderServiceTest {
                 9L);
 
         verify(salesOrderRepository, org.mockito.Mockito.atLeastOnce()).save(org.mockito.ArgumentMatchers.argThat(
-                (SalesOrder o) -> o.getPaymentMethod() == PaymentMethod.COD
+                (SalesOrder o) -> o.getPaymentMethod() == PaymentMethod.CASH
                         && o.getFulfillmentMethod() == FulfillmentMethod.SHOP_DELIVERY));
         verify(pricingService).resolve(org.mockito.ArgumentMatchers.argThat(
-                (PricingRequest req) -> "cod".equals(req.paymentMethod())));
+                (PricingRequest req) -> "cash".equals(req.paymentMethod())));
+    }
+
+    @Test
+    void create_cod_rejected() {
+        assertThatThrownBy(() -> service.create(
+                        new OrderInputRequest(
+                                1L,
+                                null,
+                                null,
+                                OrderType.RETAIL,
+                                SaleChannel.PHONE,
+                                PaymentMethod.COD,
+                                FulfillmentMethod.SHOP_DELIVERY,
+                                55L,
+                                null,
+                                BigDecimal.ZERO,
+                                BigDecimal.ZERO,
+                                null,
+                                null,
+                                List.of(new PricingLineInput(10L, SellUnit.PACK, 1, null))),
+                        9L))
+                .isInstanceOf(ApiException.class)
+                .hasMessageContaining("Không hỗ trợ COD");
+        verify(salesOrderRepository, never()).save(any());
     }
 
     @Test

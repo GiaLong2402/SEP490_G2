@@ -5,6 +5,7 @@ import { returnsApi } from '@/features/returns/api';
 import { useAction } from '@/shared/api/useAction';
 import type { Delivery, ID } from '@/shared/domain/entities';
 import type { DeliveryState, FulfillmentMethod, OrderState, PaymentMethod, PaymentStatus } from '@/shared/domain/enums';
+import { date, todayISO } from '@/shared/lib/format';
 import { Button, ConfirmDialog, LinkButton } from '@/shared/ui';
 import { isCollectOnDelivery } from '@/features/orders/cod';
 import { deliveriesApi } from '../api';
@@ -31,7 +32,7 @@ export function DeliveryStateActions({
   orderState,
   codCollect,
 }: {
-  delivery: Pick<Delivery, 'id' | 'orderId' | 'state' | 'legLabel' | 'fulfillmentMethod'>;
+  delivery: Pick<Delivery, 'id' | 'orderId' | 'state' | 'legLabel' | 'fulfillmentMethod' | 'scheduledDate'>;
   /** Khi truyền: chỉ hiện nút nếu đơn đã Chờ giao / Giao một phần. */
   orderState?: OrderState | null;
   /** Khi có: COD chưa thu → mở ghi nhận TT trước khi Đã giao. */
@@ -108,6 +109,8 @@ export function DeliveryStateActions({
   }
   // Khách lấy tại quầy: không có bước "Bắt đầu giao".
   const pickup = delivery.fulfillmentMethod === 'pickup';
+  const scheduled = delivery.scheduledDate?.slice(0, 10) ?? null;
+  const beforeSchedule = !!scheduled && scheduled > todayISO();
 
   const needsCodPayment =
     !!codCollect
@@ -125,7 +128,20 @@ export function DeliveryStateActions({
 
   return (
     <div className="flex justify-end gap-1.5">
-      {delivery.state === 'ready' && !pickup && <Button className={ROW_BTN} loading={update.isPending} onClick={() => update.mutate({ state: 'going' })}>Bắt đầu giao</Button>}
+      {delivery.state === 'ready' && !pickup && (
+        <Button
+          className={ROW_BTN}
+          loading={update.isPending}
+          disabled={beforeSchedule}
+          title={beforeSchedule ? `Chưa đến ngày giao (${date(scheduled)})` : undefined}
+          onClick={() => update.mutate({ state: 'going' })}
+        >
+          Bắt đầu giao
+        </Button>
+      )}
+      {delivery.state === 'ready' && !pickup && beforeSchedule && (
+        <span className="self-center whitespace-nowrap text-small text-ink-faint">Chờ lịch {date(scheduled)}</span>
+      )}
       {(delivery.state === 'going' || (pickup && delivery.state === 'ready')) && (
         <>
           <Button variant="ghost" className={ROW_BTN} onClick={() => setFailing(true)}>{pickup ? 'Không đến' : 'Thất bại'}</Button>
@@ -140,7 +156,12 @@ export function DeliveryStateActions({
           customerId={codCollect.customerId}
           customerName={codCollect.customerName}
           order={{ id: codCollect.orderId, code: codCollect.orderCode, outstanding: codCollect.outstanding }}
-          defaultMethod="cash"
+          fulfillmentMethod={codCollect.fulfillmentMethod}
+          defaultMethod={
+            codCollect.fulfillmentMethod === 'pickup'
+              ? 'cash'
+              : 'bank_transfer'
+          }
           onSuccess={() => update.mutate({ state: 'delivered' })}
         />
       )}

@@ -69,7 +69,7 @@ Tổng cộng 97 endpoint, sinh từ `src/features/*/mock.ts`. Kiểu dữ liệ
 
 ## deliveries
 
-Contract FE: `features/deliveries/api.ts`. **Không có người giao nội bộ** — cách giao chỉ là nhãn `fulfillmentMethod`: `shop_delivery` (Shop tự giao: người trong tiệm / gửi nhà xe khi xa), `pickup` (Khách đến lấy), `partner_delivery` (Đối tác giao: book đơn vị vận chuyển; tích hợp API để sau). **Cường (Inter 3):** OUT theo đợt khi `PATCH` → `delivered`. **Long:** list / create / bắt đầu giao.
+Contract FE: `features/deliveries/api.ts`. **Không có người giao nội bộ** — cách giao chỉ là nhãn `fulfillmentMethod`: `shop_delivery` (Shop tự giao: người trong tiệm / gửi nhà xe khi xa), `pickup` (Khách đến lấy), `partner_delivery` (Đối tác giao: book đơn vị vận chuyển; tích hợp API để sau). **Cường (Inter 3):** OUT theo đợt khi `PATCH` → `delivered`. **Long:** list / create / bắt đầu giao. **Nhắc ngày giao:** job `DeliveryDueNotifyService` (cron `app.sales.delivery-due-notify-job.cron`, mặc định mỗi giờ; tắt bằng `app.sales.delivery-due-notify-job.enabled=false`) — đợt `READY` + lịch = hôm nay + đơn TO_SHIP/PARTIAL → chuông `delivery-due-today` cho `placedBy` + role sales/owner; dedupe `OrderEvent.delivery_due_today`.
 
 | Phương thức | Đường dẫn | Ghi chú |
 |---|---|---|
@@ -112,6 +112,8 @@ JWT bất kỳ role (staff + customer). Chỉ thấy / đánh dấu thông báo 
 
 `quote-sent`: khi `PATCH /quotes/:id/status` → `sent`, gửi cho `customer.accountUser` (portal).
 
+`delivery-due-today`: job BE khi đến ngày lịch giao (đợt READY) — title «Đến ngày giao», link `/orders/:id`, nhận bởi sale tạo đơn + role sales/owner.
+
 ## orders
 
 Contract FE (Doanh): `features/orders/api.ts` + `types.ts`; path const `shared/api/httpPaths.ts` (`pickingSlip`, `pickingSlipDaily`). UI soạn hàng: `features/picking/*` (nav **Soạn hàng**, in phiếu theo đơn trên OrderDetail). Hybrid: thêm prefix vào `VITE_API_HTTP_PATHS`.
@@ -125,8 +127,8 @@ Contract FE (Doanh): `features/orders/api.ts` + `types.ts`; path const `shared/a
 | GET | `/orders/picking-slip-daily` | Cường — `?date=yyyy-MM-dd` bản gộp theo vị trí (`DailyPickingSlipResponse`) |
 | GET | `/orders/:id` | `OrderDetail` — Inter 3 dòng 6 + FE dòng 13 sóng C: giao / trả / thu-hoàn / events / `auditTrail[]` |
 | GET | `/orders/:id/picking-slip` | Cường — phiếu soạn từ HOLD (FEFO) (`PickingSlipResponse`) |
-| POST | `/orders` | **201** + `OrderDetail`; body `OrderInput` (walk-in: `customerId` null + `phone`) |
-| PUT | `/orders/:id` | **200** + `OrderDetail` |
+| POST | `/orders` | **201** + `OrderDetail`; body `OrderInput` (walk-in: `customerId` null + `phone`). Sale **không COD** — `paymentMethod=cod` → **400**; **không chiết khấu** — `discountTotal>0` → **400**; thu đủ (TM/CK) trước soạn/giao. `partner_delivery` chỉ là nhãn (chưa tích hợp đối tác). |
+| PUT | `/orders/:id` | **200** + `OrderDetail`; cùng rule không COD / không chiết khấu như POST |
 | GET | `/orders/:id/receipt` | `Receipt` — chỉ đơn đã thanh toán đủ |
 | POST | `/orders/:id/transition` | **204**; body `{ state }`. `to_ship` re-check HOLD + ghi `preparedBy`/`preparedAt` |
 | POST | `/orders/:id/cancel` | **204**; body `{ reason }` |
@@ -250,7 +252,7 @@ Contract FE: `features/requests/api.ts` → `/sales-requests` (path const `API_P
 | GET | `/returns/returnable-orders` |
 | GET | `/returns` |
 | POST | `/returns` |
-| PATCH | `/returns/:id/status` |
+| PATCH | `/returns/:id/status` | body `{ status, inspections?, refundAmount? }`. `refunded` = ghi nhận hoàn thủ công (TM/CK hoặc giảm nợ), **không** gọi PayOS refund; `refundAmount` tùy chọn (mặc định = amount phiếu, ≤ amount phiếu) |
 
 ## stocktakes
 

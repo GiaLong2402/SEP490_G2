@@ -9,7 +9,6 @@ import { useVariantOptions } from '@/features/products';
 import { useAction } from '@/shared/api/useAction';
 import { geoApi } from '@/shared/api/geo';
 import { fulfillmentLabels, paymentMethodLabels, saleChannelLabels, staffSaleChannelLabels, staffSaleChannels, type FulfillmentMethod, type PaymentMethod, type SaleChannel } from '@/shared/domain/enums';
-import { normalizePaymentForFulfillment } from '../cod';
 import { AdminUnitFields } from '@/shared/geo/AdminUnitFields';
 import { formatThousands, money, parseThousands } from '@/shared/lib/format';
 import { Alert, Button, Card, Chip, Field, Input, PageHeader, Select, Textarea, enumOptions } from '@/shared/ui';
@@ -20,14 +19,14 @@ import type { ShipAddressInput } from '../types';
 const GEOCODE_DEBOUNCE_MS = 700;
 const DEFAULT_RADIUS_KM = 8;
 
-/** Không bán nợ — chỉ tiền mặt / chuyển khoản / COD trên form Sales.
+/** Không bán nợ / không COD — chỉ tiền mặt / chuyển khoản trên form Sales.
  *  PayOS (cổng QR web) bản chất cũng là CK → gộp vào bank_transfer, không hiện riêng. */
 const SALES_PAYMENT_OPTIONS = Object.entries(paymentMethodLabels).filter(
-  ([key]) => key !== 'credit_net' && key !== 'payos',
+  ([key]) => key === 'cash' || key === 'bank_transfer',
 );
 
 function toSalesPaymentMethod(method: PaymentMethod): PaymentMethod {
-  if (method === 'credit_net') return 'cash';
+  if (method === 'credit_net' || method === 'cod') return 'cash';
   if (method === 'payos') return 'bank_transfer';
   return method;
 }
@@ -60,13 +59,12 @@ export default function OrderFormPage() {
   const addresses = useQuery({ queryKey: ['addresses', customerId], queryFn: () => customersApi.addresses(customerId!), enabled: !!customerId }).data;
 
   const [channel, setChannel] = useState<SaleChannel>('phone');
-  const [paymentMethod, setPaymentMethod] = useState<PaymentMethod>('cash');
+  const [paymentMethod, setPaymentMethod] = useState<PaymentMethod>('bank_transfer');
   const [fulfillment, setFulfillment] = useState<FulfillmentMethod>('shop_delivery');
   const [addressId, setAddressId] = useState<number | null>(null);
   const [addressModalOpen, setAddressModalOpen] = useState(false);
   const [addressInitial, setAddressInitial] = useState<AddressInput | null>(null);
   const [shippingFee, setShippingFee] = useState('0');
-  const [discount, setDiscount] = useState('0');
   const [note, setNote] = useState('');
   const [lines, setLines] = useState<EditableLine[]>([newLine()]);
   const [touched, setTouched] = useState(false);
@@ -107,11 +105,10 @@ export default function OrderFormPage() {
       });
     }
     setChannel(o.channel ?? 'phone');
-    setPaymentMethod(normalizePaymentForFulfillment(toSalesPaymentMethod(o.paymentMethod), o.fulfillmentMethod));
+    setPaymentMethod(toSalesPaymentMethod(o.paymentMethod));
     setFulfillment(o.fulfillmentMethod);
     setAddressId(o.shipAddressId);
     setShippingFee(String(o.shippingFee ?? 0));
-    setDiscount(String(o.discountTotal ?? 0));
     setNote(o.note ?? '');
     setLines(o.lines.length
       ? o.lines.map((l) => ({ ...newLine(l.variantId, String(l.qty)), unit: l.unit }))
@@ -146,10 +143,12 @@ export default function OrderFormPage() {
     }
   }, [walkIn]); // eslint-disable-line react-hooks/exhaustive-deps
 
-  // Shop tự giao + tiền mặt → COD; đến lấy + COD → tiền mặt.
+  // Shop tự giao / Đối tác giao: chỉ chuyển khoản (trả trước). Pickup: tiền mặt + CK.
   useEffect(() => {
-    setPaymentMethod((prev) => normalizePaymentForFulfillment(prev, fulfillment));
-  }, [fulfillment]);
+    if (fulfillment !== 'pickup' && paymentMethod === 'cash') {
+      setPaymentMethod('bank_transfer');
+    }
+  }, [fulfillment, paymentMethod]);
 
   useEffect(() => {
     let cancelled = false;
@@ -202,18 +201,16 @@ export default function OrderFormPage() {
   const selectedAddress = addresses?.find((a) => a.id === addressId);
   const walkInInRadius = walkInAddress.distanceKm != null && walkInAddress.distanceKm <= radiusKm;
   const pricingLines = useMemo(() => toPricingLines(lines), [lines]);
-  const effectivePaymentMethod = normalizePaymentForFulfillment(paymentMethod, fulfillment);
   const pricing = usePricing({
     customerId: walkIn ? null : customerId,
-    paymentMethod: effectivePaymentMethod,
+    paymentMethod,
     shippingFee: Number(shippingFee) || 0,
-    discountTotal: Number(discount) || 0,
+    discountTotal: 0,
     lines: toPricingLines(lines.filter(isCompleteLine)),
   });
   const linesValid = lines.every(isCompleteLine);
   const needsAddress = fulfillment !== 'pickup';
   const shortage = pricing.data?.lines.some((l) => l.shortfall > 0);
-  const discountAmount = Number(discount) || 0;
   const shippingAmount = Number(shippingFee) || 0;
   const phoneError = walkIn ? validateRequiredPhone(walkInPhone, 'Số điện thoại') : undefined;
   const customerOk = walkIn
@@ -228,7 +225,7 @@ export default function OrderFormPage() {
     phone: walkIn ? normalizeVnPhone(walkInPhone) : null,
     orderType: (isB2b ? 'b2b' : 'retail') as 'b2b' | 'retail',
     channel,
-    paymentMethod: effectivePaymentMethod,
+    paymentMethod,
     fulfillmentMethod: fulfillment,
     shipAddressId: walkIn || !needsAddress ? null : addressId,
     shipAddress: walkIn && needsAddress
@@ -245,7 +242,7 @@ export default function OrderFormPage() {
         }
       : null,
     shippingFee: Number(shippingFee) || 0,
-    discountTotal: Number(discount) || 0,
+    discountTotal: 0,
     voucherCode: null,
     note: note.trim() || null,
     lines: pricingLines,
@@ -421,58 +418,36 @@ export default function OrderFormPage() {
             <div className="space-y-3">
               <Field label="Thanh toán" required>
                 <Select
-                  value={effectivePaymentMethod}
-                  onChange={(e) => {
-                    const next = e.target.value as PaymentMethod;
-                    setPaymentMethod(normalizePaymentForFulfillment(next, fulfillment));
-                  }}
+                  value={
+                    fulfillment === 'pickup'
+                      ? (paymentMethod === 'cash' || paymentMethod === 'bank_transfer' ? paymentMethod : 'cash')
+                      : 'bank_transfer'
+                  }
+                  onChange={(e) => setPaymentMethod(e.target.value as PaymentMethod)}
                 >
-                  {SALES_PAYMENT_OPTIONS.map(([key, label]) => {
-                    const disabled =
-                      (fulfillment === 'shop_delivery' && key === 'cash')
-                      || (fulfillment === 'pickup' && key === 'cod');
-                    return (
-                      <option key={key} value={key} disabled={disabled}>
-                        {label}{key === 'cod' ? ' (thu khi giao)' : ''}
-                      </option>
-                    );
-                  })}
+                  {(fulfillment === 'pickup'
+                    ? SALES_PAYMENT_OPTIONS
+                    : SALES_PAYMENT_OPTIONS.filter(([key]) => key === 'bank_transfer')
+                  ).map(([key, label]) => (
+                    <option key={key} value={key}>{label}</option>
+                  ))}
                 </Select>
               </Field>
-              {fulfillment === 'pickup' && (
-                <p className="-mt-1 text-small text-ink-muted">Khách đến lấy — thu tại quầy (tiền mặt / chuyển khoản), không dùng COD.</p>
-              )}
-              <div className="grid grid-cols-2 gap-2">
-                <Field label="Chiết khấu (₫)">
-                  <Input
-                    type="text"
-                    inputMode="numeric"
-                    autoComplete="off"
-                    className="text-right"
-                    value={formatThousands(discount)}
-                    onChange={(e) => setDiscount(parseThousands(e.target.value))}
-                  />
-                </Field>
-                <Field label="Phí giao (₫)">
-                  <Input
-                    type="text"
-                    inputMode="numeric"
-                    autoComplete="off"
-                    className="text-right"
-                    value={formatThousands(shippingFee)}
-                    onChange={(e) => setShippingFee(parseThousands(e.target.value))}
-                  />
-                </Field>
-              </div>
+              <Field label="Phí giao (₫)">
+                <Input
+                  type="text"
+                  inputMode="numeric"
+                  autoComplete="off"
+                  className="text-right"
+                  value={formatThousands(shippingFee)}
+                  onChange={(e) => setShippingFee(parseThousands(e.target.value))}
+                />
+              </Field>
               <Field label="Ghi chú"><Textarea rows={2} value={note} onChange={(e) => setNote(e.target.value)} /></Field>
               <dl className="space-y-1.5 border-t border-line pt-3">
                 <div className="flex justify-between">
                   <dt className="text-ink-muted">Tạm tính</dt>
                   <dd className="num">{money(pricing.data?.subtotal ?? 0)}</dd>
-                </div>
-                <div className="flex justify-between">
-                  <dt className="text-ink-muted">Chiết khấu</dt>
-                  <dd className="num">{money(discountAmount > 0 ? -discountAmount : 0)}</dd>
                 </div>
                 <div className="flex justify-between">
                   <dt className="text-ink-muted">Phí giao</dt>
