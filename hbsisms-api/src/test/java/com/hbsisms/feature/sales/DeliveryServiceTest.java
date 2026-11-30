@@ -97,20 +97,31 @@ class DeliveryServiceTest {
     }
 
     @Test
-    void update_deliveredWhenCashShopDeliveryUnpaid_returns409() {
-        SalesOrder order = order(21L, PaymentMethod.CASH, PaymentStatus.UNPAID, OrderState.TO_SHIP);
-        order.setFulfillmentMethod(FulfillmentMethod.SHOP_DELIVERY);
-        Delivery delivery = delivery(31L, order, DeliveryState.GOING);
+    void update_goingBeforeScheduledDate_returns409() {
+        SalesOrder order = order(21L, PaymentMethod.BANK_TRANSFER, PaymentStatus.PAID, OrderState.TO_SHIP);
+        Delivery delivery = delivery(31L, order, DeliveryState.READY);
+        delivery.setScheduledDate(java.time.LocalDate.of(2026, 12, 1)); // clock = 2026-11-15
         when(deliveryRepository.findByIdForUpdate(31L)).thenReturn(Optional.of(delivery));
         when(userRepository.findById(9L)).thenReturn(Optional.of(actor));
 
-        assertThatThrownBy(() -> service.update(31L, new DeliveryUpdateRequest(DeliveryState.DELIVERED, null), 9L))
-                .isInstanceOf(ApiException.class)
-                .satisfies(ex -> {
-                    ApiException api = (ApiException) ex;
-                    assertThat(api.getStatus()).isEqualTo(HttpStatus.CONFLICT);
-                    assertThat(api.getMessage()).contains("thanh toán đủ");
-                });
+        assertConflict(
+                () -> service.update(31L, new DeliveryUpdateRequest(DeliveryState.GOING, null), 9L),
+                "Chưa đến ngày giao");
+        assertThat(delivery.getState()).isEqualTo(DeliveryState.READY);
+    }
+
+    @Test
+    void update_goingOnScheduledDate_succeeds() {
+        SalesOrder order = order(33L, PaymentMethod.BANK_TRANSFER, PaymentStatus.PAID, OrderState.TO_SHIP);
+        Delivery delivery = delivery(34L, order, DeliveryState.READY);
+        delivery.setScheduledDate(java.time.LocalDate.of(2026, 11, 15));
+        when(deliveryRepository.findByIdForUpdate(34L)).thenReturn(Optional.of(delivery));
+        when(userRepository.findById(9L)).thenReturn(Optional.of(actor));
+
+        service.update(34L, new DeliveryUpdateRequest(DeliveryState.GOING, null), 9L);
+
+        assertThat(delivery.getState()).isEqualTo(DeliveryState.GOING);
+        assertThat(delivery.getStartedAt()).isNotNull();
     }
 
     @Test

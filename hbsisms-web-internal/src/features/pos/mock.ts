@@ -71,6 +71,11 @@ mock('POST', '/pos/checkout', ({ body, userId }) => {
 
   const receipt = {
     orderId: id, code: order.code, placedAt: now, customerName: customer?.name ?? 'Khách lẻ', cashierName: cashier.fullName, paymentMethod: body.paymentMethod,
+    fulfillmentMethod: 'pickup',
+    fulfillmentLabel: 'Khách đến lấy',
+    shipRecipientName: null,
+    shipPhone: null,
+    shipAddressText: null,
     lines: priced.map((l) => {
       const label = variantLabel(l.variantId);
       return { variantId: l.variantId, productName: label.productName, packLabel: label.packLabel, qtyLabel: `${l.qty} ${sellUnitLabels[l.unit].toLowerCase()}`, unitPrice: l.unitPrice, lineTotal: l.lineTotal };

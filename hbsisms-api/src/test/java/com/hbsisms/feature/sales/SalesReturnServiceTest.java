@@ -18,6 +18,7 @@ import com.hbsisms.feature.inventory.LocationRepository;
 import com.hbsisms.feature.inventory.StockLedgerRepository;
 import com.hbsisms.feature.inventory.StockRepository;
 import com.hbsisms.feature.inventory.StockService;
+import com.hbsisms.feature.payment.PaymentMethod;
 import com.hbsisms.feature.payment.PaymentRepository;
 import com.hbsisms.feature.payment.PaymentService;
 import com.hbsisms.feature.payment.PaymentStatus;
@@ -320,7 +321,12 @@ class SalesReturnServiceTest {
         when(salesReturnRepository.findWithDetailsById(50L)).thenReturn(Optional.of(row));
         when(orderAllocationService.netHeldByLot(100L))
                 .thenReturn(Map.of(new OrderAllocationService.HoldKey(11L, 3L, 4L), 2));
-        when(orderAllocationService.releaseHeldForVariants(eq(order), any(), eq(7L), any())).thenReturn(2);
+        when(orderAllocationService.releaseHeldForVariants(eq(order), any(), eq(7L), any())).thenAnswer(inv -> {
+            // Giống BE thật: nhả hold → refreshAllocationStatus có thể để INCOMING.
+            order.setAllocationStatus(AllocationStatus.INCOMING);
+            return 2;
+        });
+        when(salesOrderRepository.findWithDetailsById(100L)).thenReturn(Optional.of(order));
 
         service.setStatus(50L, ReturnStatus.RECEIVED, null, 7L);
 
@@ -334,17 +340,34 @@ class SalesReturnServiceTest {
     }
 
     @Test
-    void setStatus_refunded_recordsPaymentRefund() {
+    void setStatus_refunded_recordsFullAmountWithProof() {
+        order.setPaymentStatus(PaymentStatus.PAID);
+        order.setPaymentMethod(PaymentMethod.CASH);
         SalesReturn row = pendingReturn(null);
         row.setStatus(ReturnStatus.RECEIVED);
         when(salesReturnRepository.findWithDetailsById(50L)).thenReturn(Optional.of(row));
 
-        service.setStatus(50L, ReturnStatus.REFUNDED, null, 7L);
+        service.setStatus(50L, ReturnStatus.REFUNDED, null, "https://cdn.example/bill.jpg", 7L);
 
         verify(paymentService)
                 .recordRefundForSalesReturn(100L, new BigDecimal("200000.00"), "TH-2026-0001", 7L);
         assertThat(row.getStatus()).isEqualTo(ReturnStatus.REFUNDED);
+        assertThat(row.getRefundProofUrl()).isEqualTo("https://cdn.example/bill.jpg");
         verify(stockService, never()).receiveReturn(any());
+    }
+
+    @Test
+    void setStatus_refunded_withoutProof_returns400() {
+        order.setPaymentStatus(PaymentStatus.PAID);
+        order.setPaymentMethod(PaymentMethod.BANK_TRANSFER);
+        SalesReturn row = pendingReturn(null);
+        row.setStatus(ReturnStatus.RECEIVED);
+        when(salesReturnRepository.findWithDetailsById(50L)).thenReturn(Optional.of(row));
+
+        assertThatThrownBy(() -> service.setStatus(50L, ReturnStatus.REFUNDED, null, null, 7L))
+                .isInstanceOf(ApiException.class)
+                .hasMessageContaining("bill");
+        verify(paymentService, never()).recordRefundForSalesReturn(any(), any(), any(), any());
     }
 
     @Test

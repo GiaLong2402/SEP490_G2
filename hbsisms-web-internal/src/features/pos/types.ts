@@ -61,6 +61,13 @@ export interface Receipt {
   customerName: string;
   cashierName: string;
   paymentMethod: PosPaymentMethod;
+  /** Cách giao (đơn sale); POS có thể null. */
+  fulfillmentMethod?: string | null;
+  fulfillmentLabel?: string | null;
+  shipRecipientName?: string | null;
+  shipPhone?: string | null;
+  /** Địa chỉ giao; null khi lấy tại quầy / không có. */
+  shipAddressText?: string | null;
   lines: { variantId: ID; productName: string; packLabel: string; qtyLabel: string; unitPrice: number; lineTotal: number }[];
   subtotal: number;
   discountTotal: number;

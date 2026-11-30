@@ -38,4 +38,21 @@ public interface DeliveryRepository extends JpaRepository<Delivery, Long>, JpaSp
     /** Dashboard — đợt giao theo ngày (kèm đơn/khách). */
     @EntityGraph(attributePaths = {"order", "order.customer"})
     List<Delivery> findByScheduledDateOrderByIdAsc(java.time.LocalDate scheduledDate);
+
+    /**
+     * Job nhắc ngày giao: READY + lịch đúng ngày + đơn còn chờ/giao dở (kèm placedBy).
+     */
+    @EntityGraph(attributePaths = {"order", "order.placedBy", "order.customer"})
+    @Query(
+            """
+            select d from Delivery d
+            where d.scheduledDate = :date
+              and d.state = :state
+              and d.order.state in :orderStates
+            order by d.id asc
+            """)
+    List<Delivery> findDueForNotify(
+            @Param("date") java.time.LocalDate date,
+            @Param("state") DeliveryState state,
+            @Param("orderStates") Collection<OrderState> orderStates);
 }

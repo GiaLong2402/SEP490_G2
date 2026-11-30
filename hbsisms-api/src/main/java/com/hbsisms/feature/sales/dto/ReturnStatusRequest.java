@@ -10,12 +10,20 @@ import java.util.List;
  *
  * <p>Khi {@code status=received}: có thể gửi {@code inspections} (cộng tồn tại {@code locationId}).
  * Bỏ trống thì mặc định cộng tồn về vị trí đã xuất của từng dòng.
+ *
+ * <p>Khi {@code status=refunded}: hoàn đủ giá trị phiếu; bắt buộc {@code refundProofUrl} (ảnh bill CK).
+ * Không gọi PayOS refund API.
  */
 public record ReturnStatusRequest(
         @NotNull(message = "status là bắt buộc") ReturnStatus status,
-        @Valid List<ReturnInspectLine> inspections) {
+        @Valid List<ReturnInspectLine> inspections,
+        String refundProofUrl) {
 
     public ReturnStatusRequest(ReturnStatus status) {
-        this(status, null);
+        this(status, null, null);
+    }
+
+    public ReturnStatusRequest(ReturnStatus status, List<ReturnInspectLine> inspections) {
+        this(status, inspections, null);
     }
 }

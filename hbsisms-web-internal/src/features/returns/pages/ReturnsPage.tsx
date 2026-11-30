@@ -1,9 +1,11 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { Plus } from 'lucide-react';
 import { Link, useSearchParams } from 'react-router-dom';
+import { useAuth } from '@/features/auth';
 import { useAction } from '@/shared/api/useAction';
 import { returnStatusMeta } from '@/shared/domain/enums';
 import { date, money } from '@/shared/lib/format';
+import { uploadImageToCloudinary } from '@/shared/media/cloudinaryUpload';
 import { Button, Card, ConfirmDialog, DataTable, Field, FilterBar, FilterSelect, Input, Modal, PageHeader, Pagination, SearchBox, StatusChip, enumOptions, useListParams, type Column } from '@/shared/ui';
 import { useToast } from '@/shared/ui/Toast';
 import { returnsApi } from '../api';
@@ -17,6 +19,15 @@ type ConfirmTarget = {
   code?: string;
   /** Phiếu nhận về từ giao thất bại — toast HOLD. */
   receiveBack?: boolean;
+  /** Giá trị phiếu — hoàn đủ số này. */
+  amount?: number;
+};
+
+type EvidenceTarget = {
+  code: string;
+  reason: string | null;
+  amount: number;
+  refundProofUrl: string | null;
 };
 
 function statusToast(status: ReturnStatus, receiveBack?: boolean) {
@@ -32,13 +43,15 @@ function statusToast(status: ReturnStatus, receiveBack?: boolean) {
     case 'rejected':
       return 'Đã hủy phiếu — không thay đổi tồn kho.';
     case 'refunded':
-      return 'Đã hoàn tiền: ghi phiếu hoàn (TM/CK) hoặc giảm nợ B2B. Tồn không đổi — F5 Thanh toán / Công nợ.';
+      return 'Đã ghi nhận hoàn tiền đủ giá trị phiếu (kèm bill CK). Tồn không đổi — F5 Thanh toán / Công nợ.';
     default:
       return 'Đã cập nhật phiếu trả';
   }
 }
 
 export default function ReturnsPage() {
+  const { can } = useAuth();
+  const canRefund = can('approve');
   const toast = useToast();
   const list = useListParams(['status'] as const);
   const [params, setSearchParams] = useSearchParams();
@@ -55,6 +68,11 @@ export default function ReturnsPage() {
   const [quantities, setQuantities] = useState<Record<number, string>>({});
   const [touched, setTouched] = useState(false);
   const [confirm, setConfirm] = useState<ConfirmTarget | null>(null);
+  const [refundProofUrl, setRefundProofUrl] = useState<string | null>(null);
+  const [refundTouched, setRefundTouched] = useState(false);
+  const [uploadingProof, setUploadingProof] = useState(false);
+  const proofInputRef = useRef<HTMLInputElement>(null);
+  const [evidence, setEvidence] = useState<EvidenceTarget | null>(null);
   const [loadError, setLoadError] = useState<string | null>(null);
   const [receiveLoading, setReceiveLoading] = useState(false);
 
@@ -94,7 +112,7 @@ export default function ReturnsPage() {
           setConfirm({ id: existing.id, status: 'received', code: existing.code, receiveBack: true });
           return;
         }
-        toast.success(`Đợt giao #${deliveryId} đã nhận về xong — xem phiếu trên danh sách (Đã nhận hàng / Hoàn tiền).`);
+        toast.success(`Đợt giao #${deliveryId} đã nhận về xong — xem phiếu trên danh sách (Đã nhận hàng). Hoàn tiền do Chủ / Admin.`);
       })
       .catch(() => {
         if (!cancelled) {
@@ -136,6 +154,14 @@ export default function ReturnsPage() {
     clearQuery();
   };
 
+  const resetRefundForm = () => {
+    setConfirm(null);
+    setRefundProofUrl(null);
+    setRefundTouched(false);
+    setUploadingProof(false);
+    if (proofInputRef.current) proofInputRef.current.value = '';
+  };
+
   const create = useAction(
     () =>
       returnsApi.create({
@@ -157,12 +183,30 @@ export default function ReturnsPage() {
   );
 
   const setStatus = useAction(
-    ({ id, status }: { id: number; status: ReturnStatus }) => returnsApi.setStatus(id, status),
+    ({ id, status, proofUrl }: { id: number; status: ReturnStatus; proofUrl?: string | null }) =>
+      returnsApi.setStatus(id, status, status === 'refunded' ? proofUrl : undefined),
     {
       success: () => statusToast(confirm?.status ?? 'received', confirm?.receiveBack),
-      onDone: () => setConfirm(null),
+      onDone: () => {
+        resetRefundForm();
+      },
     },
   );
+
+  const openRefund = (r: ReturnListItem) => {
+    setConfirm({ id: r.id, status: 'refunded', code: r.code, amount: r.amount });
+    setRefundProofUrl(null);
+    setRefundTouched(false);
+  };
+
+  const openEvidence = (r: ReturnListItem) => {
+    setEvidence({
+      code: r.code,
+      reason: r.reason,
+      amount: r.amount,
+      refundProofUrl: r.refundProofUrl ?? null,
+    });
+  };
 
   const askReceive = (r: ReturnListItem) => {
     setConfirm({
@@ -172,6 +216,20 @@ export default function ReturnsPage() {
       receiveBack: r.deliveryId != null,
     });
   };
+
+  async function handleProofFile(file: File | undefined) {
+    if (!file) return;
+    setUploadingProof(true);
+    try {
+      const uploaded = await uploadImageToCloudinary(file, { folder: 'refund-proofs' });
+      setRefundProofUrl(uploaded.secureUrl);
+    } catch (err) {
+      toast.error(err);
+    } finally {
+      setUploadingProof(false);
+      if (proofInputRef.current) proofInputRef.current.value = '';
+    }
+  }
 
   const columns: Column<ReturnListItem>[] = [
     { key: 'code', header: 'Mã', cell: (r) => <span className="num">{r.code}</span> },
@@ -221,8 +279,11 @@ export default function ReturnsPage() {
               <Button onClick={() => askReceive(r)}>Nhận hàng</Button>
             </>
           )}
-          {(r.status === 'received' || r.status === 'discarded') && (
-            <Button variant="primary" onClick={() => setConfirm({ id: r.id, status: 'refunded', code: r.code })}>Hoàn tiền</Button>
+          {(r.status === 'received' || r.status === 'discarded') && canRefund && (
+            <Button variant="primary" onClick={() => openRefund(r)}>Hoàn tiền</Button>
+          )}
+          {r.status === 'refunded' && (
+            <Button variant="ghost" onClick={() => openEvidence(r)}>Minh chứng</Button>
           )}
         </div>
       ),
@@ -255,11 +316,14 @@ export default function ReturnsPage() {
             danger: false,
           }
         : {
-            title: 'Xác nhận hoàn tiền?',
-            message: `Phiếu ${confirm?.code ?? ''}: ghi nhận hoàn theo giá trị phiếu (TM/CK hoặc giảm nợ nếu công nợ). Tồn kho không đổi.`,
+            title: 'Ghi nhận hoàn tiền?',
+            message: `Phiếu ${confirm?.code ?? ''}: hoàn đủ giá trị phiếu ngoài hệ thống (CK/tiền mặt). Đính kèm ảnh bill làm minh chứng. Không gọi PayOS. Tồn kho không đổi.`,
             confirmLabel: 'Đã hoàn tiền',
             danger: false,
           };
+
+  const slipAmount = confirm?.amount ?? 0;
+  const proofMissing = confirm?.status === 'refunded' && !refundProofUrl;
 
   return (
     <>
@@ -276,16 +340,98 @@ export default function ReturnsPage() {
         {data && <Pagination page={data.page} pageSize={data.pageSize} total={data.total} onChange={list.setPage} />}
       </Card>
 
-      <ConfirmDialog
-        open={!!confirm}
-        title={confirmCopy.title}
-        message={confirmCopy.message}
-        confirmLabel={confirmCopy.confirmLabel}
-        danger={confirmCopy.danger}
-        loading={setStatus.isPending}
-        onClose={() => setConfirm(null)}
-        onConfirm={() => confirm && setStatus.mutate({ id: confirm.id, status: confirm.status })}
-      />
+      {confirm?.status === 'refunded' ? (
+        <Modal
+          open
+          title={confirmCopy.title}
+          onClose={resetRefundForm}
+          onSubmit={() => {
+            setRefundTouched(true);
+            if (!confirm || !refundProofUrl || uploadingProof) return;
+            setStatus.mutate({ id: confirm.id, status: 'refunded', proofUrl: refundProofUrl });
+          }}
+          footer={
+            <>
+              <Button onClick={resetRefundForm}>Hủy bỏ</Button>
+              <Button
+                type="submit"
+                variant="primary"
+                loading={setStatus.isPending || uploadingProof}
+                disabled={proofMissing && refundTouched}
+              >
+                {confirmCopy.confirmLabel}
+              </Button>
+            </>
+          }
+        >
+          <p className="text-body text-ink-muted">{confirmCopy.message}</p>
+          <Field label="Số tiền hoàn (₫)" className="mt-3">
+            <Input type="text" readOnly disabled className="text-right" value={money(slipAmount)} />
+          </Field>
+          <p className="mt-1 text-small text-ink-faint">Hoàn đủ giá trị phiếu — không chỉnh sửa số tiền.</p>
+          <Field
+            label="Ảnh bill chuyển khoản"
+            required
+            className="mt-3"
+            error={refundTouched && proofMissing ? 'Vui lòng tải ảnh bill hoàn tiền' : undefined}
+          >
+            <input
+              ref={proofInputRef}
+              type="file"
+              accept="image/*"
+              className="block w-full text-small file:mr-3 file:rounded-md file:border-0 file:bg-surface-2 file:px-3 file:py-1.5 file:text-small file:font-medium"
+              disabled={uploadingProof || setStatus.isPending}
+              onChange={(e) => void handleProofFile(e.target.files?.[0])}
+            />
+          </Field>
+          {refundProofUrl && (
+            <div className="mt-3 overflow-hidden rounded-md border border-line">
+              <img src={refundProofUrl} alt="Bill hoàn tiền" className="max-h-56 w-full object-contain bg-surface-2" />
+            </div>
+          )}
+        </Modal>
+      ) : (
+        <ConfirmDialog
+          open={!!confirm}
+          title={confirmCopy.title}
+          message={confirmCopy.message}
+          confirmLabel={confirmCopy.confirmLabel}
+          danger={confirmCopy.danger}
+          loading={setStatus.isPending}
+          onClose={() => setConfirm(null)}
+          onConfirm={() => confirm && setStatus.mutate({ id: confirm.id, status: confirm.status })}
+        />
+      )}
+
+      <Modal
+        open={!!evidence}
+        title={`Minh chứng hoàn tiền — ${evidence?.code ?? ''}`}
+        onClose={() => setEvidence(null)}
+        footer={<Button onClick={() => setEvidence(null)}>Đóng</Button>}
+      >
+        {evidence && (
+          <div className="space-y-3">
+            <div>
+              <p className="text-small text-ink-faint">Lý do trả hàng</p>
+              <p className="text-body text-ink">{evidence.reason?.trim() || '—'}</p>
+            </div>
+            <div>
+              <p className="text-small text-ink-faint">Số tiền đã hoàn</p>
+              <p className="text-h2 tabular-nums">{money(evidence.amount)}</p>
+            </div>
+            <div>
+              <p className="mb-2 text-small text-ink-faint">Ảnh bill chuyển khoản</p>
+              {evidence.refundProofUrl ? (
+                <a href={evidence.refundProofUrl} target="_blank" rel="noreferrer" className="block overflow-hidden rounded-md border border-line">
+                  <img src={evidence.refundProofUrl} alt="Bill hoàn tiền" className="max-h-80 w-full object-contain bg-surface-2" />
+                </a>
+              ) : (
+                <p className="text-small text-ink-muted">Phiếu này chưa có ảnh bill đính kèm.</p>
+              )}
+            </div>
+          </div>
+        )}
+      </Modal>
 
       <Modal
         open={open}

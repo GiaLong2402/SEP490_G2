@@ -3,9 +3,8 @@ import { useAction } from '@/shared/api/useAction';
 import type { Delivery, ID } from '@/shared/domain/entities';
 import { fulfillmentMeta, type FulfillmentMethod } from '@/shared/domain/enums';
 import { num, todayISO } from '@/shared/lib/format';
-import { Button, Field, Input, Modal, Select, StatusChip } from '@/shared/ui';
+import { Button, Field, Modal, StatusChip } from '@/shared/ui';
 import { deliveriesApi } from '../api';
-import { DELIVERY_TIME_WINDOWS } from '../timeWindows';
 
 export interface DeliveryOrderContext {
   id: ID;
@@ -19,7 +18,7 @@ export interface DeliveryOrderContext {
   deliveries: Pick<Delivery, 'items' | 'state'>[];
 }
 
-/** Một đơn = một lần giao trọn; hình thức lấy từ đơn (không cho đổi). */
+/** Một đơn = một lần giao trọn; hình thức lấy từ đơn (không cho đổi). Lịch = hôm nay (không chọn ngày/giờ). */
 export function DeliveryFormModal({ open, order, onClose }: { open: boolean; order: DeliveryOrderContext; onClose: () => void }) {
   const method = order.fulfillmentMethod;
   const remaining = (lineId: ID, qtyKhay: number) =>
@@ -30,8 +29,6 @@ export function DeliveryFormModal({ open, order, onClose }: { open: boolean; ord
       .filter((i) => i.orderLineId === lineId)
       .reduce((sum, i) => sum + i.qtyKhay, 0);
 
-  const [scheduledDate, setScheduledDate] = useState(todayISO());
-  const [timeWindow, setTimeWindow] = useState('');
   const [touched, setTouched] = useState(false);
 
   const activeLegs = order.deliveries.filter((d) => d.state !== 'failed').length;
@@ -44,8 +41,6 @@ export function DeliveryFormModal({ open, order, onClose }: { open: boolean; ord
   useEffect(() => {
     if (!open) return;
     setTouched(false);
-    setScheduledDate(todayISO());
-    setTimeWindow('');
   }, [open]);
 
   const create = useAction(
@@ -53,8 +48,8 @@ export function DeliveryFormModal({ open, order, onClose }: { open: boolean; ord
       deliveriesApi.create({
         orderId: order.id,
         legLabel,
-        scheduledDate,
-        timeWindow: timeWindow || null,
+        scheduledDate: todayISO(),
+        timeWindow: null,
         fulfillmentMethod: method,
         addressId: method === 'pickup' ? null : order.shipAddressId,
         inRadius: order.inRadius,
@@ -73,7 +68,7 @@ export function DeliveryFormModal({ open, order, onClose }: { open: boolean; ord
       onClose={onClose}
       onSubmit={() => {
         setTouched(true);
-        if (qtyValid && scheduledDate) create.mutate();
+        if (qtyValid) create.mutate();
       }}
       footer={
         <>
@@ -88,22 +83,11 @@ export function DeliveryFormModal({ open, order, onClose }: { open: boolean; ord
         <p className="text-body text-ink-muted">Đơn đã có chuyến giao. Mỗi đơn chỉ giao một lần (trọn đơn).</p>
       ) : (
         <>
-          <div className="grid gap-3 sm:grid-cols-3">
-            <Field label="Cách giao">
-              <p className="flex h-[34px] items-center"><StatusChip meta={fulfillmentMeta} value={method} /></p>
-            </Field>
-            <Field label="Ngày giao" required error={touched && !scheduledDate ? 'Vui lòng chọn ngày' : undefined}>
-              <Input type="date" min={todayISO()} value={scheduledDate} onChange={(e) => setScheduledDate(e.target.value)} />
-            </Field>
-            <Field label="Khung giờ">
-              <Select value={timeWindow} onChange={(e) => setTimeWindow(e.target.value)}>
-                <option value="">Chưa chọn</option>
-                {DELIVERY_TIME_WINDOWS.map((w) => <option key={w} value={w}>{w}</option>)}
-              </Select>
-            </Field>
-          </div>
+          <Field label="Cách giao">
+            <p className="flex h-[34px] items-center"><StatusChip meta={fulfillmentMeta} value={method} /></p>
+          </Field>
           <h3 className="mb-2 mt-4 text-h2">Số khay giao (trọn đơn)</h3>
-          <p className="mb-2 text-small text-ink-muted">Giao đủ toàn bộ khay còn lại trong một lần — không tách đợt.</p>
+          <p className="mb-2 text-small text-ink-muted">Giao đủ toàn bộ khay còn lại trong một lần — không tách đợt. Lịch giao = hôm nay.</p>
           <ul className="space-y-2">
             {order.lines.map((line) => {
               const left = remaining(line.id, line.qtyKhay);

@@ -209,13 +209,21 @@ mock('PATCH', '/returns/:id/status', ({ params, body, userId }) => {
   }
   // discarded: không cộng tồn (đã OUT) — mock không mô phỏng trừ HOLD.
   if (body.status === 'refunded') {
+    const actor = db.users.find((u) => u.id === userId);
+    const role = db.roles.find((r) => r.id === actor?.roleId);
+    if (!role?.permissions.includes('approve')) fail(403, 'Chỉ Chủ cửa hàng / Admin được ghi nhận hoàn tiền');
+    const proof = typeof body.refundProofUrl === 'string' ? body.refundProofUrl.trim() : '';
+    if (!proof) fail(400, 'Vui lòng đính kèm ảnh bill chuyển khoản hoàn tiền');
     const order = db.orders.find((o) => o.id === row.orderId);
+    const refundAmt = Number(row.amount) || 0;
+    if (!(refundAmt > 0)) fail(400, 'Giá trị phiếu trả phải lớn hơn 0');
+    row.refundProofUrl = proof;
     const isCredit = order?.paymentMethod === 'credit_net';
     if (isCredit && row.customerId) {
-      postDebtEntry(row.customerId, { orderId: row.orderId, entryType: 'adjust', amount: -row.amount, note: `Giảm nợ do trả hàng ${row.code}` });
+      postDebtEntry(row.customerId, { orderId: row.orderId, entryType: 'adjust', amount: -refundAmt, note: `Giảm nợ do trả hàng ${row.code}` });
     } else {
       const id = nextId(db.payments);
-      db.payments.push({ id, code: nextCode('TT', db.payments), orderId: row.orderId, customerId: row.customerId, method: order?.paymentMethod ?? 'cash', direction: 'refund', amount: row.amount, status: 'success', reference: row.code, gateway: null, payosOrderCode: null, checkoutUrl: null, paidAt: new Date().toISOString(), receivedBy: userId, note: `Hoàn tiền ${row.code}` });
+      db.payments.push({ id, code: nextCode('TT', db.payments), orderId: row.orderId, customerId: row.customerId, method: order?.paymentMethod === 'bank_transfer' ? 'bank_transfer' : 'cash', direction: 'refund', amount: refundAmt, status: 'success', reference: row.code, gateway: null, payosOrderCode: null, checkoutUrl: null, paidAt: new Date().toISOString(), receivedBy: userId, note: `Hoàn tiền ${row.code} (ghi nhận thủ công)` });
     }
   }
   if (row.orderId) {
@@ -232,6 +240,8 @@ mock('PATCH', '/returns/:id/status', ({ params, body, userId }) => {
     if (order && order.state !== 'cancelled' && order.state !== 'completed' && order.state !== 'expired') {
       const hadPaid = order.paymentStatus === 'paid' || order.paymentStatus === 'partial';
       order.allocationStatus = 'none';
+      order.holdExpiresAt = null;
+      db.orderLines.filter((l) => l.orderId === order.id).forEach((l) => { l.outstandingQty = 0; });
       order.state = 'cancelled';
       order.paymentStatus = hadPaid ? 'refund_pending' : 'unpaid';
       addOrderEvent(

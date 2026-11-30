@@ -401,6 +401,15 @@ public class DeliveryService {
                     "Chỉ được bắt đầu/cập nhật giao khi đơn ở trạng thái Chờ giao hoặc Giao một phần");
         }
 
+        if (target == DeliveryState.GOING) {
+            LocalDate scheduled = delivery.getScheduledDate();
+            LocalDate today = LocalDate.now(clock);
+            if (scheduled != null && scheduled.isAfter(today)) {
+                throw ApiException.conflict(
+                        "Chưa đến ngày giao (" + scheduled.format(EVENT_DATE) + ") — chưa thể bắt đầu giao");
+            }
+        }
+
         if (target == DeliveryState.DELIVERED
                 && CollectOnDelivery.matches(order)
                 && order.getPaymentStatus() != PaymentStatus.PAID) {

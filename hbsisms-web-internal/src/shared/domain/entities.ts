@@ -203,7 +203,7 @@ export interface ReturnItem { variantId: ID; lotId: ID | null; qty: number; amou
 
 export interface SalesReturn {
   id: ID; code: string; orderId: ID | null; deliveryId?: ID | null; customerId: ID | null; reason: string | null; amount: number; items: ReturnItem[] | null;
-  status: E.ReturnStatus; createdBy: ID | null; createdAt: ISODateTime;
+  status: E.ReturnStatus; refundProofUrl?: string | null; createdBy: ID | null; createdAt: ISODateTime;
 }
 
 export interface OrderEvent { id: ID; orderId: ID; eventType: string; description: string | null; createdBy: ID | null; createdAt: ISODateTime }

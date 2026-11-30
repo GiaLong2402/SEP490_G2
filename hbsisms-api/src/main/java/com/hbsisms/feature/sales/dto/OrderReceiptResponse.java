@@ -15,6 +15,14 @@ public record OrderReceiptResponse(
         String customerName,
         String cashierName,
         String paymentMethod,
+        /** shop_delivery | pickup | partner_delivery */
+        String fulfillmentMethod,
+        /** Nhãn tiếng Việt cách giao. */
+        String fulfillmentLabel,
+        String shipRecipientName,
+        String shipPhone,
+        /** Địa chỉ giao (null khi lấy tại quầy). */
+        String shipAddressText,
         List<OrderReceiptLineResponse> lines,
         BigDecimal subtotal,
         BigDecimal discountTotal,

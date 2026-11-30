@@ -38,6 +38,21 @@ export function ReceiptDialog({ receipt, onClose }: { receipt: Receipt | null; o
               <div className="num">{receipt.code}</div>
               <div className="text-small text-ink-muted">{dateTime(receipt.placedAt)} · {receipt.cashierName}</div>
               <div className="mt-1">Khách: {receipt.customerName}</div>
+              {(receipt.fulfillmentLabel || receipt.shipAddressText || receipt.shipPhone) && (
+                <div className="mt-2 space-y-0.5 text-left text-small text-ink-muted">
+                  {receipt.fulfillmentLabel && (
+                    <div><span className="text-ink-faint">Giao hàng:</span> {receipt.fulfillmentLabel}</div>
+                  )}
+                  {(receipt.shipRecipientName || receipt.shipPhone) && (
+                    <div>
+                      {receipt.shipRecipientName && <span>{receipt.shipRecipientName}</span>}
+                      {receipt.shipRecipientName && receipt.shipPhone && ' · '}
+                      {receipt.shipPhone && <span className="num">{receipt.shipPhone}</span>}
+                    </div>
+                  )}
+                  {receipt.shipAddressText && <div>{receipt.shipAddressText}</div>}
+                </div>
+              )}
             </div>
             <ul className="mt-3 border-y border-line py-2">
               {receipt.lines.map((line) => (

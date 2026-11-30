@@ -317,6 +317,16 @@ public class SalesReturnService {
      */
     @Transactional
     public void setStatus(Long id, ReturnStatus target, List<ReturnInspectLine> inspections, Long actorId) {
+        setStatus(id, target, inspections, null, actorId);
+    }
+
+    @Transactional
+    public void setStatus(
+            Long id,
+            ReturnStatus target,
+            List<ReturnInspectLine> inspections,
+            String refundProofUrl,
+            Long actorId) {
         SalesReturn row = salesReturnRepository
                 .findWithDetailsById(id)
                 .orElseThrow(() -> ApiException.notFound("Không tìm thấy phiếu trả"));
@@ -338,7 +348,7 @@ public class SalesReturnService {
             row.setInspectedAt(Instant.now(clock));
         }
         if (target == ReturnStatus.REFUNDED) {
-            applyRefund(row, actorId);
+            applyRefund(row, refundProofUrl, actorId);
         }
 
         row.setStatus(target);
@@ -371,6 +381,7 @@ public class SalesReturnService {
     /**
      * Sau nhận về / bỏ hàng từ đợt giao thất bại: Giữ hàng → none, Trạng thái → cancelled.
      * Đã thu → refund_pending; chưa thu → unpaid. Không gọi {@code cancelOrderInternal} (chặn TO_SHIP).
+     * <p>Phải ép {@code NONE} sau {@code releaseHeldForVariants} (refresh có thể để lại {@code INCOMING}).
      */
     private void closeOrderAfterFailedDeliveryReceiveBack(SalesOrder source, AppUser actor, String reason) {
         Long orderId = source.getId();
@@ -380,14 +391,18 @@ public class SalesReturnService {
         SalesOrder order = salesOrderRepository.findWithDetailsById(orderId).orElse(source);
         OrderState state = order.getState();
         if (state == OrderState.CANCELLED || state == OrderState.COMPLETED || state == OrderState.EXPIRED) {
+            // Vẫn ép giữ hàng về none nếu phiếu nhận về chạy lại / trạng thái lệch.
+            if (order.getAllocationStatus() != AllocationStatus.NONE) {
+                clearAllocationAfterReceiveBack(order);
+                salesOrderRepository.save(order);
+            }
             return;
         }
 
         boolean hadPaid = order.getPaymentStatus() == PaymentStatus.PAID
                 || order.getPaymentStatus() == PaymentStatus.PARTIAL;
 
-        order.setAllocationStatus(AllocationStatus.NONE);
-        order.setHoldExpiresAt(null);
+        clearAllocationAfterReceiveBack(order);
         order.setState(OrderState.CANCELLED);
         if (hadPaid) {
             order.setPaymentStatus(PaymentStatus.REFUND_PENDING);
@@ -405,6 +420,21 @@ public class SalesReturnService {
                         : "Hủy sau " + reason),
                 actor);
         salesOrderRepository.save(order);
+        // Đồng bộ entity gắn phiếu (có thể đã detach sau release hold).
+        source.setAllocationStatus(AllocationStatus.NONE);
+        source.setHoldExpiresAt(null);
+        source.setState(OrderState.CANCELLED);
+        source.setPaymentStatus(order.getPaymentStatus());
+    }
+
+    private static void clearAllocationAfterReceiveBack(SalesOrder order) {
+        order.setAllocationStatus(AllocationStatus.NONE);
+        order.setHoldExpiresAt(null);
+        if (order.getLines() != null) {
+            for (SalesOrderLine line : order.getLines()) {
+                line.setOutstandingQty(0);
+            }
+        }
     }
 
     private void markPaymentsNeedRefund(SalesOrder order) {
@@ -421,14 +451,32 @@ public class SalesReturnService {
         }
     }
 
-    /** Task #31 — ghi phiếu hoàn / giảm nợ theo {@code amount} phiếu trả. */
-    private void applyRefund(SalesReturn row, Long actorId) {
+    /**
+     * Task #31 — ghi nhận hoàn đủ giá trị phiếu (không PayOS). Bắt buộc ảnh bill CK
+     * ({@code refundProofUrl}). PaymentService còn cắt theo net paid nếu cần.
+     */
+    private void applyRefund(SalesReturn row, String refundProofUrl, Long actorId) {
         SalesOrder order = row.getOrder();
         if (order == null) {
             throw ApiException.badRequest("Phiếu trả thiếu đơn hàng");
         }
+        if (!canRefundSalesReturn(order)) {
+            throw ApiException.conflict("Đơn COD / chưa thu tiền — không cần hoàn");
+        }
+        String proof = Strings.trimToNull(refundProofUrl);
+        if (proof == null) {
+            throw ApiException.badRequest("Vui lòng đính kèm ảnh bill chuyển khoản hoàn tiền");
+        }
+        if (proof.length() > 500) {
+            throw ApiException.badRequest("URL minh chứng quá dài");
+        }
+        BigDecimal slip = row.getAmount() == null ? BigDecimal.ZERO : row.getAmount();
+        if (slip.compareTo(BigDecimal.ZERO) <= 0) {
+            throw ApiException.badRequest("Giá trị phiếu trả phải lớn hơn 0");
+        }
+        row.setRefundProofUrl(proof);
         paymentService.recordRefundForSalesReturn(
-                order.getId(), row.getAmount(), row.getCode(), actorId);
+                order.getId(), slip, row.getCode(), actorId);
     }
 
     /**
@@ -715,6 +763,23 @@ public class SalesReturnService {
                     maxQty));
         }
         return lines;
+    }
+
+    /** COD legacy → false; credit_net → true; đã thu (paid/partial/refund_pending) → true. */
+    boolean canRefundSalesReturn(SalesOrder order) {
+        if (order == null) {
+            return false;
+        }
+        if (CollectOnDelivery.matches(order)) {
+            return false;
+        }
+        if (order.getPaymentMethod() == com.hbsisms.feature.payment.PaymentMethod.CREDIT_NET) {
+            return true;
+        }
+        PaymentStatus pay = order.getPaymentStatus();
+        return pay == PaymentStatus.PAID
+                || pay == PaymentStatus.PARTIAL
+                || pay == PaymentStatus.REFUND_PENDING;
     }
 
     private ReturnListItemResponse toListItem(SalesReturn row) {

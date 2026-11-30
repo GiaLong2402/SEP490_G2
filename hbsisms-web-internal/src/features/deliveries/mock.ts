@@ -78,7 +78,7 @@ mock('PATCH', '/deliveries/:id', ({ params, body, userId }) => {
       fail(409, 'Chỉ được bắt đầu/cập nhật giao khi đơn ở trạng thái Chờ giao hoặc Giao một phần');
     }
     if (body.state === 'delivered' && order) {
-      const cod = order.paymentMethod === 'cod' || (order.paymentMethod === 'cash' && order.fulfillmentMethod === 'shop_delivery');
+      const cod = order.paymentMethod === 'cod' && order.fulfillmentMethod !== 'pickup';
       if (cod && order.paymentStatus !== 'paid') {
         fail(409, 'Đơn COD — cần ghi nhận thanh toán đủ trước khi xác nhận đã giao');
       }
@@ -95,6 +95,12 @@ mock('PATCH', '/deliveries/:id', ({ params, body, userId }) => {
     } else if (body.state === 'failed') {
       addOrderEvent(row.orderId, 'delivery', `Giao thất bại ${row.legLabel}${body.note ? `: ${body.note}` : ''}`, userId);
     } else if (body.state === 'going') {
+      const scheduled = row.scheduledDate?.slice(0, 10) ?? null;
+      const today = new Date();
+      const ymd = `${today.getFullYear()}-${String(today.getMonth() + 1).padStart(2, '0')}-${String(today.getDate()).padStart(2, '0')}`;
+      if (scheduled && scheduled > ymd) {
+        fail(409, `Chưa đến ngày giao (${scheduled}) — chưa thể bắt đầu giao`);
+      }
       row.startedAt = new Date().toISOString();
       addOrderEvent(row.orderId, 'delivery', `Bắt đầu giao ${row.legLabel} · ${fulfillmentLabels[row.fulfillmentMethod]}`, userId);
     }

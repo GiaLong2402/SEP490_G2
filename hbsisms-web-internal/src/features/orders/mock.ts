@@ -386,6 +386,8 @@ mock('PUT', '/orders/:id', ({ params, body, userId }) => {
   if (!['pending', 'confirmed'].includes(order.state)) fail(409, 'Chỉ sửa được đơn ở trạng thái Chờ xử lý hoặc Đã xác nhận');
   if (['paid', 'partial'].includes(order.paymentStatus)) fail(409, 'Đơn đã thu tiền, không thể sửa');
   if (body.paymentMethod === 'credit_net') fail(409, 'Không bán nợ — mọi đơn phải thanh toán đủ trước khi chuẩn bị');
+  if (body.paymentMethod === 'cod') fail(400, 'Không hỗ trợ COD — thu đủ trước khi soạn/giao (tiền mặt hoặc chuyển khoản)');
+  if (Number(body.discountTotal ?? 0) > 0) fail(400, 'Không hỗ trợ chiết khấu trên đơn sale');
   if (!body.lines?.length) fail(400, 'Đơn phải có ít nhất một dòng hàng');
 
   const paymentMethod = normalizePaymentForFulfillment(body.paymentMethod, body.fulfillmentMethod);
@@ -400,7 +402,7 @@ mock('PUT', '/orders/:id', ({ params, body, userId }) => {
 
   const priced = priceLines(customer.id, body.lines);
   const subtotal = priced.reduce((sum, l) => sum + l.lineTotal, 0);
-  const total = Math.max(0, subtotal - Number(body.discountTotal ?? 0) + Number(body.shippingFee ?? 0));
+  const total = Math.max(0, subtotal + Number(body.shippingFee ?? 0));
   const now = new Date().toISOString();
   Object.assign(order, {
     customerId: customer.id,
@@ -412,7 +414,7 @@ mock('PUT', '/orders/:id', ({ params, body, userId }) => {
     fulfillmentMethod: body.fulfillmentMethod,
     shipAddressId,
     subtotal,
-    discountTotal: Number(body.discountTotal ?? 0),
+    discountTotal: 0,
     shippingFee: Number(body.shippingFee ?? 0),
     total,
     voucherCode: body.voucherCode,
@@ -448,6 +450,13 @@ mock('GET', '/orders/:id/receipt', ({ params, userId }) => {
   const customer = db.customers.find((c) => c.id === order.customerId);
   const paymentMethod = order.paymentMethod === 'cash' || order.paymentMethod === 'credit_net' ? order.paymentMethod : 'bank_transfer';
   audit(userId, 'print_receipt', 'sales_order', order.id, { code: order.code });
+  const addr = order.shipAddressId != null ? db.addresses.find((a) => a.id === order.shipAddressId) : null;
+  const fulfillmentLabels: Record<string, string> = {
+    shop_delivery: 'Shop tự giao',
+    pickup: 'Khách đến lấy',
+    partner_delivery: 'Đối tác giao',
+  };
+  const isPickup = order.fulfillmentMethod === 'pickup';
   return {
     orderId: order.id,
     code: order.code,
@@ -455,6 +464,13 @@ mock('GET', '/orders/:id/receipt', ({ params, userId }) => {
     customerName: order.customerName ?? customer?.name ?? 'Khách vãng lai',
     cashierName: userName(order.placedBy) ?? '—',
     paymentMethod,
+    fulfillmentMethod: order.fulfillmentMethod,
+    fulfillmentLabel: fulfillmentLabels[order.fulfillmentMethod] ?? order.fulfillmentMethod,
+    shipRecipientName: isPickup ? null : (addr?.recipientName ?? null),
+    shipPhone: isPickup ? null : (addr?.phone ?? null),
+    shipAddressText: isPickup || !addr
+      ? null
+      : [addr.line1, addr.ward, addr.province].filter(Boolean).join(', '),
     lines: db.orderLines.filter((l) => l.orderId === order.id).map((l) => {
       const label = variantLabel(l.variantId);
       return { variantId: l.variantId, productName: label.productName, packLabel: label.packLabel, qtyLabel: `${l.qty} ${l.unit === 'case' ? 'thùng' : 'khay'}`, unitPrice: l.unitPrice, lineTotal: l.lineTotal };
@@ -470,6 +486,8 @@ mock('GET', '/orders/:id/receipt', ({ params, userId }) => {
 
 mock('POST', '/orders', ({ body, userId }) => {
   if (body.paymentMethod === 'credit_net') fail(409, 'Không bán nợ — mọi đơn phải thanh toán đủ trước khi chuẩn bị');
+  if (body.paymentMethod === 'cod') fail(400, 'Không hỗ trợ COD — thu đủ trước khi soạn/giao (tiền mặt hoặc chuyển khoản)');
+  if (Number(body.discountTotal ?? 0) > 0) fail(400, 'Không hỗ trợ chiết khấu trên đơn sale');
   if (!body.lines?.length) fail(400, 'Đơn phải có ít nhất một dòng hàng');
   const paymentMethod = normalizePaymentForFulfillment(body.paymentMethod, body.fulfillmentMethod);
   const customer = resolveCustomerForOrder(body);
@@ -479,13 +497,13 @@ mock('POST', '/orders', ({ body, userId }) => {
   const short = priced.some((l) => l.shortfall > 0);
   if (short) fail(409, 'Không đủ hàng khả dụng để giữ đủ số lượng — không thể xác nhận đơn');
   const subtotal = priced.reduce((sum, l) => sum + l.lineTotal, 0);
-  const total = Math.max(0, subtotal - Number(body.discountTotal ?? 0) + Number(body.shippingFee ?? 0));
+  const total = Math.max(0, subtotal + Number(body.shippingFee ?? 0));
   const now = new Date().toISOString();
   const id = nextId(db.orders);
   const order = {
     id, code: nextCode('SO-2026', db.orders), customerId: customer.id, customerName, orderType: body.orderType, channel: body.channel, sourceQuoteId: body.sourceQuoteId ?? null, paymentMethod,
     paymentTermDays: 0, paymentStatus: 'unpaid' as const, allocationStatus: 'none' as const, fulfillmentMethod: body.fulfillmentMethod,
-    shipAddressId, state: 'pending' as const, subtotal, discountTotal: Number(body.discountTotal ?? 0), shippingFee: Number(body.shippingFee ?? 0), total, voucherCode: body.voucherCode,
+    shipAddressId, state: 'pending' as const, subtotal, discountTotal: 0, shippingFee: Number(body.shippingFee ?? 0), total, voucherCode: body.voucherCode,
     isOverLimit: false, overLimitAmount: 0, approvedBy: null, placedBy: userId, placedAt: now, holdExpiresAt: null, note: body.note, createdAt: now, updatedAt: now,
   };
   db.orders.push(order);

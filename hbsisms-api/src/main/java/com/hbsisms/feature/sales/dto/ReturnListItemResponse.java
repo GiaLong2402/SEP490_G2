@@ -19,6 +19,7 @@ public record ReturnListItemResponse(
         BigDecimal amount,
         List<ReturnItemViewResponse> items,
         ReturnStatus status,
+        String refundProofUrl,
         Long createdBy,
         String creatorName,
         Instant createdAt) {
@@ -36,6 +37,7 @@ public record ReturnListItemResponse(
                 row.getAmount(),
                 items,
                 row.getStatus(),
+                row.getRefundProofUrl(),
                 row.getCreatedBy() == null ? null : row.getCreatedBy().getId(),
                 row.getCreatedBy() == null ? null : row.getCreatedBy().getFullName(),
                 row.getCreatedAt());

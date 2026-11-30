@@ -305,6 +305,8 @@ public class SalesOrderService {
     public OrderDetailResponse create(
             OrderInputRequest request, Long actorId, boolean allowOutstandingShortage) {
         rejectCreditNet(request.paymentMethod());
+        rejectNewCod(request.paymentMethod());
+        rejectStaffDiscount(request.discountTotal());
         if (request.lines() == null || request.lines().isEmpty()) {
             throw ApiException.badRequest("Đơn phải có ít nhất một dòng hàng");
         }
@@ -326,7 +328,7 @@ public class SalesOrderService {
                 customer.getId(),
                 paymentMethod.code(),
                 moneyOrZero(request.shippingFee()),
-                moneyOrZero(request.discountTotal()),
+                ZERO,
                 request.lines()));
 
         // Sales nội bộ: thiếu tồn → không tạo đơn / không HOLD.
@@ -337,10 +339,7 @@ public class SalesOrderService {
 
         Instant now = Instant.now(clock);
         SalesOrder order = new SalesOrder();
-        BigDecimal discountTotal = moneyOrZero(request.discountTotal());
-        if (discountTotal.compareTo(priced.subtotal()) > 0) {
-            throw ApiException.badRequest("Giảm giá không được lớn hơn tạm tính");
-        }
+        BigDecimal discountTotal = ZERO;
 
         order.setCode(businessCodeService.nextSalesOrderCode());
         order.setCustomer(customer);
@@ -468,6 +467,8 @@ public class SalesOrderService {
         }
 
         rejectCreditNet(request.paymentMethod());
+        rejectNewCod(request.paymentMethod());
+        rejectStaffDiscount(request.discountTotal());
         if (request.lines() == null || request.lines().isEmpty()) {
             throw ApiException.badRequest("Đơn phải có ít nhất một dòng hàng");
         }
@@ -501,7 +502,7 @@ public class SalesOrderService {
                 customer.getId(),
                 paymentMethod.code(),
                 moneyOrZero(request.shippingFee()),
-                moneyOrZero(request.discountTotal()),
+                ZERO,
                 request.lines()));
 
         order.clearLines();
@@ -521,7 +522,7 @@ public class SalesOrderService {
         order.setFulfillmentMethod(request.fulfillmentMethod());
         order.setShipAddress(shipAddress);
         order.setSubtotal(priced.subtotal());
-        order.setDiscountTotal(moneyOrZero(request.discountTotal()));
+        order.setDiscountTotal(ZERO);
         order.setShippingFee(moneyOrZero(request.shippingFee()));
         order.setTotal(priced.total());
         order.setVoucherCode(Strings.trimToNull(request.voucherCode()));
@@ -623,6 +624,19 @@ public class SalesOrderService {
                 ? order.getCustomerName().trim()
                 : (order.getCustomer() == null ? "Khách vãng lai" : order.getCustomer().getName());
 
+        FulfillmentMethod fulfillment = order.getFulfillmentMethod();
+        String fulfillmentMethod = fulfillment == null ? null : fulfillment.code();
+        String fulfillmentLabel = DeliveryService.methodLabel(fulfillment);
+        String shipRecipientName = null;
+        String shipPhone = null;
+        String shipAddressText = null;
+        if (fulfillment != FulfillmentMethod.PICKUP && order.getShipAddress() != null) {
+            var addr = order.getShipAddress();
+            shipRecipientName = Strings.trimToNull(addr.getRecipientName());
+            shipPhone = Strings.trimToNull(addr.getPhone());
+            shipAddressText = formatShipAddressText(addr);
+        }
+
         Map<String, Object> auditDetail = new HashMap<>();
         auditDetail.put("code", order.getCode());
         auditLogService.record(actorId, "print_receipt", REF_TYPE, order.getId(), auditDetail);
@@ -634,6 +648,11 @@ public class SalesOrderService {
                 customerName,
                 cashierName,
                 paymentMethod,
+                fulfillmentMethod,
+                fulfillmentLabel,
+                shipRecipientName,
+                shipPhone,
+                shipAddressText,
                 lines,
                 order.getSubtotal(),
                 order.getDiscountTotal(),
@@ -849,6 +868,21 @@ public class SalesOrderService {
         return List.copyOf(next);
     }
 
+    /** Đơn sale mới không COD — thu đủ trước khi soạn/giao. */
+    private static void rejectNewCod(PaymentMethod method) {
+        if (method == PaymentMethod.COD) {
+            throw ApiException.badRequest(
+                    "Không hỗ trợ COD — thu đủ trước khi soạn/giao (tiền mặt hoặc chuyển khoản)");
+        }
+    }
+
+    /** Sale nội bộ không tự nhập chiết khấu đơn. */
+    private static void rejectStaffDiscount(BigDecimal discountTotal) {
+        if (discountTotal != null && discountTotal.compareTo(ZERO) > 0) {
+            throw ApiException.badRequest("Không hỗ trợ chiết khấu trên đơn sale");
+        }
+    }
+
     private void rejectCreditNet(PaymentMethod method) {
         if (method == PaymentMethod.CREDIT_NET) {
             throw ApiException.conflict("Không bán nợ — mọi đơn phải thanh toán đủ trước khi chuẩn bị");
@@ -963,6 +997,33 @@ public class SalesOrderService {
     private String nextB2cCustomerCode() {
         String prefix = CustomerCodeGenerator.prefixFor(CustomerType.B2C);
         return CustomerCodeGenerator.nextCode(CustomerType.B2C, customerRepository.findCodesByPrefix(prefix));
+    }
+
+    /** Ghép địa chỉ giao cho biên lai (line1 · ward · province). */
+    private static String formatShipAddressText(CustomerAddress addr) {
+        if (addr == null) {
+            return null;
+        }
+        StringBuilder sb = new StringBuilder();
+        String line1 = Strings.trimToNull(addr.getLine1());
+        if (line1 != null) {
+            sb.append(line1);
+        }
+        String ward = Strings.trimToNull(addr.getWard());
+        if (ward != null) {
+            if (!sb.isEmpty()) {
+                sb.append(", ");
+            }
+            sb.append(ward);
+        }
+        String province = Strings.trimToNull(addr.getProvince());
+        if (province != null) {
+            if (!sb.isEmpty()) {
+                sb.append(", ");
+            }
+            sb.append(province);
+        }
+        return sb.isEmpty() ? null : sb.toString();
     }
 
     private static String normalizeRequiredPhone(String raw) {

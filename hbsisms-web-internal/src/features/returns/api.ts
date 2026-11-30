@@ -22,7 +22,11 @@ export const returnsApi = {
   /**
    * `received` → cộng tồn / nhả HOLD.
    * `discarded` → bỏ cả phiếu (không nhập tồn; còn HOLD thì trừ giữ).
+   * `refunded` → hoàn đủ amount phiếu; bắt buộc `refundProofUrl` (ảnh bill).
    */
-  setStatus: (id: ID, status: ReturnStatus) =>
-    api.patch<void>(`/returns/${id}/status`, { status }),
+  setStatus: (id: ID, status: ReturnStatus, refundProofUrl?: string | null) =>
+    api.patch<void>(`/returns/${id}/status`, {
+      status,
+      ...(status === 'refunded' && refundProofUrl ? { refundProofUrl } : {}),
+    }),
 };
