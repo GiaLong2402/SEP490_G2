@@ -1,13 +1,24 @@
 import { useEffect } from 'react';
 import { useQueryClient } from '@tanstack/react-query';
 import { useAuth } from '@/features/auth';
+import { notificationsApi } from '@/features/notifications/api';
 import { isMockMode } from '@/shared/api/config';
 import { connectRealtimeStream, type RealtimeEvent } from '@/shared/api/sse';
+import { useToast } from '@/shared/ui';
 
-/** SSE staff → invalidate React Query theo type. */
+function toastMessage(title: string, body: string | null | undefined) {
+  const t = title.trim();
+  const b = (body ?? '').trim();
+  if (!b) return t;
+  const joined = `${t} — ${b}`;
+  return joined.length > 140 ? `${joined.slice(0, 137)}…` : joined;
+}
+
+/** SSE staff → invalidate React Query theo type; NOTIFICATION thêm toast góc màn hình. */
 export function useRealtimeEvents() {
   const { user } = useAuth();
   const queryClient = useQueryClient();
+  const toast = useToast();
 
   useEffect(() => {
     if (!user || isMockMode) return undefined;
@@ -32,7 +43,18 @@ export function useRealtimeEvents() {
           void queryClient.invalidateQueries({ queryKey: ['receipt'], refetchType: 'all' });
           break;
         case 'NOTIFICATION':
-          void queryClient.invalidateQueries({ queryKey: ['notifications'] });
+          void (async () => {
+            try {
+              const list = await notificationsApi.list();
+              queryClient.setQueryData(['notifications'], list);
+              const n = event.id != null ? list.find((row) => Number(row.id) === Number(event.id)) : list[0];
+              if (n && !n.isRead) {
+                toast.info(toastMessage(n.title, n.body));
+              }
+            } catch {
+              void queryClient.invalidateQueries({ queryKey: ['notifications'] });
+            }
+          })();
           break;
         default:
           break;
@@ -40,5 +62,5 @@ export function useRealtimeEvents() {
     };
 
     return connectRealtimeStream('/events/stream', onEvent);
-  }, [user, queryClient]);
+  }, [user, queryClient, toast]);
 }

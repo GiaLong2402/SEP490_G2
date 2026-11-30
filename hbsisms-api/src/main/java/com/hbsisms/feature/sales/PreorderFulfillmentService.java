@@ -12,6 +12,7 @@ import com.hbsisms.feature.production.ProductionOrderRepository;
 import com.hbsisms.feature.production.ProductionOrderStatus;
 import com.hbsisms.feature.realtime.RealtimeEventService;
 import com.hbsisms.feature.system.BusinessCodeService;
+import com.hbsisms.feature.system.CustomerOrderNotifier;
 import com.hbsisms.feature.system.NotificationService;
 import com.hbsisms.feature.user.AppUser;
 import java.math.BigDecimal;
@@ -19,6 +20,7 @@ import java.math.RoundingMode;
 import java.text.NumberFormat;
 import java.time.Clock;
 import java.time.Instant;
+import java.time.temporal.ChronoUnit;
 import java.util.HashMap;
 import java.util.LinkedHashMap;
 import java.util.List;
@@ -53,10 +55,16 @@ public class PreorderFulfillmentService {
     private final Clock clock;
     private final TransactionTemplate requiresNewTx;
     private RealtimeEventService realtimeEvents;
+    private CustomerOrderNotifier customerOrderNotifier;
 
     @Autowired
     void setRealtimeEventService(RealtimeEventService realtimeEvents) {
         this.realtimeEvents = realtimeEvents;
+    }
+
+    @Autowired
+    void setCustomerOrderNotifier(CustomerOrderNotifier customerOrderNotifier) {
+        this.customerOrderNotifier = customerOrderNotifier;
     }
 
     private void emitOrder(SalesOrder order) {
@@ -198,6 +206,14 @@ public class PreorderFulfillmentService {
         event.setCreatedBy(actor);
         orderEventRepository.save(event);
         emitOrder(order);
+        if (customerOrderNotifier != null) {
+            String code = order.getCode() == null ? "" : order.getCode();
+            customerOrderNotifier.notify(
+                    order,
+                    "order-preparing",
+                    "Đang chuẩn bị hàng",
+                    "Đơn #" + code + " đã tất toán — cửa hàng đang chuẩn bị hàng.");
+        }
     }
 
     /**
@@ -487,6 +503,44 @@ public class PreorderFulfillmentService {
                 && status != ProductionOrderStatus.COMPLETED;
     }
 
+    /**
+     * Job: nhắc khách sắp hết hạn trả cọc (còn ≤ 6 giờ). Mỗi đơn chỉ nhắc 1 lần
+     * ({@code deposit_reminded}).
+     */
+    @Transactional
+    public int remindDepositsDueSoon() {
+        Instant now = Instant.now(clock);
+        Instant warnBefore = now.plus(6, ChronoUnit.HOURS);
+        List<SalesOrder> dueSoon = salesOrderRepository.findPreorderDepositsNeedingRemind(now, warnBefore);
+        int count = 0;
+        for (SalesOrder order : dueSoon) {
+            try {
+                if (orderEventRepository.existsByOrder_IdAndEventType(order.getId(), "deposit_reminded")) {
+                    continue;
+                }
+                String code = order.getCode() == null ? "" : order.getCode();
+                if (customerOrderNotifier != null) {
+                    customerOrderNotifier.notify(
+                            order,
+                            "deposit-reminder",
+                            "Nhắc nộp cọc đặt trước",
+                            "Đơn #"
+                                    + code
+                                    + " sắp hết hạn trả cọc. Vui lòng thanh toán để giữ đơn.");
+                }
+                OrderEvent event = new OrderEvent();
+                event.setOrder(order);
+                event.setEventType("deposit_reminded");
+                event.setDescription("Đã nhắc khách nộp cọc (còn ≤ 6 giờ)");
+                orderEventRepository.save(event);
+                count++;
+            } catch (RuntimeException ex) {
+                log.warn("remind deposit order {}: {}", order.getCode(), ex.getMessage());
+            }
+        }
+        return count;
+    }
+
     /** Job: hủy đơn đặt trước quá hạn cọc. */
     @Transactional
     public int expireOverdueDeposits() {
@@ -508,6 +562,14 @@ public class PreorderFulfillmentService {
                 event.setDescription("Hủy đơn đặt trước — quá hạn trả cọc");
                 orderEventRepository.save(event);
                 emitOrder(order);
+                if (customerOrderNotifier != null) {
+                    String code = order.getCode() == null ? "" : order.getCode();
+                    customerOrderNotifier.notify(
+                            order,
+                            "order-cancelled",
+                            "Đơn hết hạn cọc",
+                            "Đơn #" + code + " đã hủy vì quá hạn trả cọc đặt trước.");
+                }
                 count++;
             } catch (RuntimeException ex) {
                 log.warn("expire deposit order {}: {}", order.getCode(), ex.getMessage());

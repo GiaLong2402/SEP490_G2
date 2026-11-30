@@ -6,11 +6,13 @@ import com.hbsisms.feature.approval.ApprovalTask;
 import com.hbsisms.feature.approval.ApprovalTaskRepository;
 import com.hbsisms.feature.approval.ApprovalType;
 import com.hbsisms.feature.customer.dto.CustomerCreditRequest;
+import com.hbsisms.feature.system.OwnerNotifier;
 import com.hbsisms.feature.user.AppUser;
 import com.hbsisms.feature.user.UserRepository;
 import java.math.BigDecimal;
 import java.text.NumberFormat;
 import java.util.Locale;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -27,6 +29,12 @@ public class CustomerCreditService {
     private final CustomerRepository customerRepository;
     private final ApprovalTaskRepository approvalTaskRepository;
     private final UserRepository userRepository;
+    private OwnerNotifier ownerNotifier;
+
+    @Autowired
+    void setOwnerNotifier(OwnerNotifier ownerNotifier) {
+        this.ownerNotifier = ownerNotifier;
+    }
 
     public CustomerCreditService(
             CustomerRepository customerRepository,
@@ -185,6 +193,9 @@ public class CustomerCreditService {
         task.setStatus(ApprovalStatus.PENDING);
         task.setRequestedBy(requester);
         approvalTaskRepository.save(task);
+        if (ownerNotifier != null) {
+            ownerNotifier.notifyOwners("approval", "Có việc chờ duyệt", task.getTitle(), "/approvals");
+        }
     }
 
     record NormalizedCredit(boolean creditEnabled, BigDecimal creditLimit, short netDays) {}

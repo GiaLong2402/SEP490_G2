@@ -10,11 +10,13 @@ import com.hbsisms.feature.catalog.CustomerPriceRepository;
 import com.hbsisms.feature.catalog.ProductVariant;
 import com.hbsisms.feature.catalog.ProductVariantRepository;
 import com.hbsisms.feature.customer.dto.PriceProposeRequest;
+import com.hbsisms.feature.system.OwnerNotifier;
 import com.hbsisms.feature.user.AppUser;
 import com.hbsisms.feature.user.UserRepository;
 import java.math.BigDecimal;
 import java.text.NumberFormat;
 import java.util.Locale;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -30,6 +32,12 @@ public class CustomerPriceService {
     private final ProductVariantRepository productVariantRepository;
     private final ApprovalTaskRepository approvalTaskRepository;
     private final UserRepository userRepository;
+    private OwnerNotifier ownerNotifier;
+
+    @Autowired
+    void setOwnerNotifier(OwnerNotifier ownerNotifier) {
+        this.ownerNotifier = ownerNotifier;
+    }
 
     public CustomerPriceService(
             CustomerRepository customerRepository,
@@ -118,5 +126,8 @@ public class CustomerPriceService {
         task.setStatus(ApprovalStatus.PENDING);
         task.setRequestedBy(requester);
         approvalTaskRepository.save(task);
+        if (ownerNotifier != null) {
+            ownerNotifier.notifyOwners("approval", "Có việc chờ duyệt", task.getTitle(), "/approvals");
+        }
     }
 }

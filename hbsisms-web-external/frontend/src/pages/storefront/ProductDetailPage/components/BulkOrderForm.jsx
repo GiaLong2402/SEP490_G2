@@ -222,7 +222,7 @@ export default function BulkOrderForm({ productName, variantLabel, variantId, av
         onClick={openPanel}
       >
         <TruckIcon size={26} />
-        <span>Đặt số lượng lớn</span>
+        <span>Đặt số lượng lớn vượt tồn</span>
         {isOpen ? <ChevronUpIcon /> : <ChevronDownIcon />}
       </button>
 

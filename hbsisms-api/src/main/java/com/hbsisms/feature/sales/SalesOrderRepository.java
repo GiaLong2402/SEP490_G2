@@ -295,6 +295,20 @@ public interface SalesOrderRepository
             """)
     List<SalesOrder> findOverduePreorderDeposits(@Param("now") Instant now);
 
+    /** Đơn đặt trước còn hạn cọc nhưng sắp đến hạn (nhắc khách). */
+    @Query("""
+            select o from SalesOrder o
+            where o.preorder = true
+              and o.state = com.hbsisms.feature.sales.OrderState.PENDING
+              and o.paymentStatus = com.hbsisms.feature.payment.PaymentStatus.UNPAID
+              and o.depositDueAt is not null
+              and o.depositDueAt > :now
+              and o.depositDueAt <= :warnBefore
+            order by o.depositDueAt asc
+            """)
+    List<SalesOrder> findPreorderDepositsNeedingRemind(
+            @Param("now") Instant now, @Param("warnBefore") Instant warnBefore);
+
     /** Đơn đặt trước đang SX — dùng reconcile khi nhập TP xong nhưng chưa sang chờ tất toán. */
     @Query("""
             select o from SalesOrder o
@@ -394,4 +408,62 @@ public interface SalesOrderRepository
             @Param("excluded") Collection<OrderState> excluded,
             org.springframework.data.domain.Pageable pageable);
 
+    /** Inter 4 #5 — count orders by current state in placed_at range. */
+    @Query("""
+            select o.state, count(o)
+            from SalesOrder o
+            where o.placedAt >= :fromInstant
+              and o.placedAt < :toExclusive
+            group by o.state
+            """)
+    List<Object[]> countByStateInPlacedRange(
+            @Param("fromInstant") Instant fromInstant, @Param("toExclusive") Instant toExclusive);
+
+    /**
+     * Inter 4 #6 — average hours from placed_at to first complete event
+     * ({@code completed} / {@code completed_counter}) for COMPLETED orders in range.
+     */
+    @Query(
+            value = """
+                    select avg(extract(epoch from (c.completed_at - o.placed_at)) / 3600.0)
+                    from hbsisms.sales_order o
+                    join lateral (
+                        select e.created_at as completed_at
+                        from hbsisms.order_event e
+                        where e.order_id = o.id
+                          and e.event_type in ('completed', 'completed_counter')
+                        order by e.created_at asc, e.id asc
+                        limit 1
+                    ) c on true
+                    where o.state = 'COMPLETED'
+                      and o.placed_at >= :fromInstant
+                      and o.placed_at < :toExclusive
+                    """,
+            nativeQuery = true)
+    Double averageCompleteHours(
+            @Param("fromInstant") Instant fromInstant, @Param("toExclusive") Instant toExclusive);
+
+    /**
+     * Inter 4 #6 — average hours from placed_at to latest cancel/expire event
+     * for CANCELLED/EXPIRED orders in range.
+     */
+    @Query(
+            value = """
+                    select avg(extract(epoch from (c.ended_at - o.placed_at)) / 3600.0)
+                    from hbsisms.sales_order o
+                    join lateral (
+                        select e.created_at as ended_at
+                        from hbsisms.order_event e
+                        where e.order_id = o.id
+                          and e.event_type in ('cancelled', 'expired')
+                        order by e.created_at desc, e.id desc
+                        limit 1
+                    ) c on true
+                    where o.state in ('CANCELLED', 'EXPIRED')
+                      and o.placed_at >= :fromInstant
+                      and o.placed_at < :toExclusive
+                    """,
+            nativeQuery = true)
+    Double averageCancelHours(
+            @Param("fromInstant") Instant fromInstant, @Param("toExclusive") Instant toExclusive);
 }
