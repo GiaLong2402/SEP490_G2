@@ -34,7 +34,8 @@ public class CustomerService {
     private static final Sort LIST_SORT = Sort.by(Sort.Direction.ASC, "name");
     private static final Sort RECENT_ORDERS_SORT = Sort.by(Sort.Direction.DESC, "placedAt", "id");
     private static final int RECENT_ORDERS_LIMIT = 10;
-    private static final Pattern VN_PHONE = Pattern.compile("^0\\d{9}$");
+    /** Di động VN: 0 + đầu 3–9 + 8 số (OTP / liên hệ khách). */
+    private static final Pattern VN_PHONE = Pattern.compile("^0[3-9]\\d{8}$");
     private static final Pattern TAX_CODE = Pattern.compile("^\\d{10,13}$");
 
     private final CustomerRepository customerRepository;

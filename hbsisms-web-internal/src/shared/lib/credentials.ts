@@ -1,16 +1,20 @@
 /**
- * Luật tên đăng nhập / mật khẩu tài khoản nội bộ (Long chốt 30/11/2026).
- * Dùng chung cho màn Đăng nhập và form Người dùng (tạo / đặt lại mật khẩu).
+ * Luật tên đăng nhập / mật khẩu khi admin tạo / đặt lại tài khoản (form Người dùng).
+ * Không áp dụng trên màn Đăng nhập — login chỉ kiểm tra không trống.
  *
- * Tên đăng nhập: 3–20 ký tự, chỉ chữ không dấu, số, . _ - ; có ít nhất 1 số và 1 dấu . _ -
- * Mật khẩu:      8–20 ký tự, chỉ chữ không dấu, số, . _ - ; có ít nhất 1 số và 1 dấu . _ -
- * (Mức tối thiểu 3 / 8 khớp với API khi tạo tài khoản.)
+ * Khớp backend UserRequest / PasswordPolicy:
+ * - Username: 3–60, chữ không dấu / số / . _ - (không bắt buộc số hay dấu)
+ * - Mật khẩu: 8–72 ký tự in được (ASCII), khuyến nghị có số
  */
-const ALLOWED_CHARS = /^[A-Za-z0-9._-]+$/;
+
+const USERNAME_ALLOWED = /^[A-Za-z0-9._-]+$/;
+/** Ký tự in được ASCII, không khoảng trắng (0x21–0x7E). */
+const PASSWORD_ALLOWED = /^[\x21-\x7E]+$/;
 const HAS_DIGIT = /\d/;
-const HAS_SPECIAL = /[._-]/;
-const USERNAME_LENGTH = /^.{3,20}$/;
-const PASSWORD_LENGTH = /^.{8,20}$/;
+const USERNAME_MIN = 3;
+const USERNAME_MAX = 60;
+const PASSWORD_MIN = 8;
+const PASSWORD_MAX = 72;
 
 export interface CredentialRule {
   label: string;
@@ -18,36 +22,47 @@ export interface CredentialRule {
 }
 
 /** Danh sách yêu cầu hiện ra khi đang gõ (đạt → tick xanh). */
-// Luật "chỉ gồm chữ không dấu, số, . _ -" không nằm trong danh sách; gõ sai thì báo lỗi khi rời ô.
 export const USERNAME_RULES: CredentialRule[] = [
-  { label: 'Từ 3 đến 20 ký tự', test: (v) => USERNAME_LENGTH.test(v.trim()) },
-  { label: 'Có ít nhất 1 chữ số', test: (v) => HAS_DIGIT.test(v) },
-  { label: 'Có ít nhất 1 ký tự đặc biệt', test: (v) => HAS_SPECIAL.test(v) },
+  {
+    label: `Từ ${USERNAME_MIN} đến ${USERNAME_MAX} ký tự`,
+    test: (v) => {
+      const n = v.trim().length;
+      return n >= USERNAME_MIN && n <= USERNAME_MAX;
+    },
+  },
+  {
+    label: 'Chỉ chữ không dấu, số và . _ -',
+    test: (v) => !v.trim() || USERNAME_ALLOWED.test(v.trim()),
+  },
 ];
 
 export const PASSWORD_RULES: CredentialRule[] = [
-  { label: 'Từ 8 đến 20 ký tự', test: (v) => PASSWORD_LENGTH.test(v) },
+  {
+    label: `Từ ${PASSWORD_MIN} đến ${PASSWORD_MAX} ký tự`,
+    test: (v) => v.length >= PASSWORD_MIN && v.length <= PASSWORD_MAX,
+  },
   { label: 'Có ít nhất 1 chữ số', test: (v) => HAS_DIGIT.test(v) },
-  { label: 'Có ít nhất 1 ký tự đặc biệt', test: (v) => HAS_SPECIAL.test(v) },
 ];
 
 /** Lỗi đầu tiên của tên đăng nhập (đã bỏ khoảng trắng đầu/cuối), hoặc undefined nếu hợp lệ. */
 export function usernameError(raw: string): string | undefined {
   const value = raw.trim();
   if (!value) return 'Vui lòng nhập tên đăng nhập';
-  if (!ALLOWED_CHARS.test(value)) return 'Chỉ dùng chữ không dấu, số và các dấu . _ -';
-  if (!USERNAME_LENGTH.test(value)) return 'Tên đăng nhập từ 3 đến 20 ký tự';
-  if (!HAS_DIGIT.test(value)) return 'Tên đăng nhập phải có ít nhất 1 chữ số';
-  if (!HAS_SPECIAL.test(value)) return 'Tên đăng nhập phải có ít nhất 1 ký tự đặc biệt';
+  if (!USERNAME_ALLOWED.test(value)) return 'Chỉ dùng chữ không dấu, số và các dấu . _ -';
+  if (value.length < USERNAME_MIN || value.length > USERNAME_MAX) {
+    return `Tên đăng nhập từ ${USERNAME_MIN} đến ${USERNAME_MAX} ký tự`;
+  }
   return undefined;
 }
 
 /** Lỗi đầu tiên của mật khẩu (giữ nguyên như người dùng gõ), hoặc undefined nếu hợp lệ. */
 export function passwordError(value: string): string | undefined {
   if (!value) return 'Vui lòng nhập mật khẩu';
-  if (!ALLOWED_CHARS.test(value)) return 'Chỉ dùng chữ không dấu, số và các dấu . _ -';
-  if (!PASSWORD_LENGTH.test(value)) return 'Mật khẩu từ 8 đến 20 ký tự';
+  if (/\s/.test(value)) return 'Mật khẩu không được chứa khoảng trắng';
+  if (!PASSWORD_ALLOWED.test(value)) return 'Mật khẩu chỉ dùng chữ, số và ký tự đặc biệt thông dụng';
+  if (value.length < PASSWORD_MIN || value.length > PASSWORD_MAX) {
+    return `Mật khẩu từ ${PASSWORD_MIN} đến ${PASSWORD_MAX} ký tự`;
+  }
   if (!HAS_DIGIT.test(value)) return 'Mật khẩu phải có ít nhất 1 chữ số';
-  if (!HAS_SPECIAL.test(value)) return 'Mật khẩu phải có ít nhất 1 ký tự đặc biệt';
   return undefined;
 }
