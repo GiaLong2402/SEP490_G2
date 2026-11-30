@@ -340,34 +340,34 @@ class SalesReturnServiceTest {
     }
 
     @Test
-    void setStatus_refunded_recordsPaymentRefund() {
+    void setStatus_refunded_recordsFullAmountWithProof() {
         order.setPaymentStatus(PaymentStatus.PAID);
         order.setPaymentMethod(PaymentMethod.CASH);
         SalesReturn row = pendingReturn(null);
         row.setStatus(ReturnStatus.RECEIVED);
         when(salesReturnRepository.findWithDetailsById(50L)).thenReturn(Optional.of(row));
 
-        service.setStatus(50L, ReturnStatus.REFUNDED, null, 7L);
+        service.setStatus(50L, ReturnStatus.REFUNDED, null, "https://cdn.example/bill.jpg", 7L);
 
         verify(paymentService)
                 .recordRefundForSalesReturn(100L, new BigDecimal("200000.00"), "TH-2026-0001", 7L);
         assertThat(row.getStatus()).isEqualTo(ReturnStatus.REFUNDED);
+        assertThat(row.getRefundProofUrl()).isEqualTo("https://cdn.example/bill.jpg");
         verify(stockService, never()).receiveReturn(any());
     }
 
     @Test
-    void setStatus_refunded_withPartialAmount_recordsThatAmount() {
+    void setStatus_refunded_withoutProof_returns400() {
         order.setPaymentStatus(PaymentStatus.PAID);
         order.setPaymentMethod(PaymentMethod.BANK_TRANSFER);
         SalesReturn row = pendingReturn(null);
         row.setStatus(ReturnStatus.RECEIVED);
         when(salesReturnRepository.findWithDetailsById(50L)).thenReturn(Optional.of(row));
 
-        service.setStatus(50L, ReturnStatus.REFUNDED, null, new BigDecimal("50000.00"), 7L);
-
-        verify(paymentService)
-                .recordRefundForSalesReturn(100L, new BigDecimal("50000.00"), "TH-2026-0001", 7L);
-        assertThat(row.getStatus()).isEqualTo(ReturnStatus.REFUNDED);
+        assertThatThrownBy(() -> service.setStatus(50L, ReturnStatus.REFUNDED, null, null, 7L))
+                .isInstanceOf(ApiException.class)
+                .hasMessageContaining("bill");
+        verify(paymentService, never()).recordRefundForSalesReturn(any(), any(), any(), any());
     }
 
     @Test

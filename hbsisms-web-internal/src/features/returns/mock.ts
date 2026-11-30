@@ -209,11 +209,15 @@ mock('PATCH', '/returns/:id/status', ({ params, body, userId }) => {
   }
   // discarded: không cộng tồn (đã OUT) — mock không mô phỏng trừ HOLD.
   if (body.status === 'refunded') {
+    const actor = db.users.find((u) => u.id === userId);
+    const role = db.roles.find((r) => r.id === actor?.roleId);
+    if (!role?.permissions.includes('approve')) fail(403, 'Chỉ Chủ cửa hàng / Admin được ghi nhận hoàn tiền');
+    const proof = typeof body.refundProofUrl === 'string' ? body.refundProofUrl.trim() : '';
+    if (!proof) fail(400, 'Vui lòng đính kèm ảnh bill chuyển khoản hoàn tiền');
     const order = db.orders.find((o) => o.id === row.orderId);
-    const slip = Number(row.amount) || 0;
-    const refundAmt = body.refundAmount != null ? Number(body.refundAmount) : slip;
-    if (!(refundAmt > 0)) fail(400, 'Số tiền hoàn phải lớn hơn 0');
-    if (refundAmt > slip) fail(400, 'Số tiền hoàn không được vượt giá trị phiếu trả');
+    const refundAmt = Number(row.amount) || 0;
+    if (!(refundAmt > 0)) fail(400, 'Giá trị phiếu trả phải lớn hơn 0');
+    row.refundProofUrl = proof;
     const isCredit = order?.paymentMethod === 'credit_net';
     if (isCredit && row.customerId) {
       postDebtEntry(row.customerId, { orderId: row.orderId, entryType: 'adjust', amount: -refundAmt, note: `Giảm nợ do trả hàng ${row.code}` });

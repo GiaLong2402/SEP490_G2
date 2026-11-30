@@ -111,7 +111,7 @@ export default function OrderFormPage() {
     setShippingFee(String(o.shippingFee ?? 0));
     setNote(o.note ?? '');
     setLines(o.lines.length
-      ? o.lines.map((l) => ({ ...newLine(l.variantId, String(l.qty)), unit: l.unit }))
+      ? o.lines.map((l) => ({ ...newLine(l.variantId, String(l.qtyKhay ?? l.qty)), unit: 'pack' as const }))
       : [newLine()]);
     setHydrated(true);
   }, [isEdit, existing.data, hydrated, navigate]);
@@ -408,7 +408,13 @@ export default function OrderFormPage() {
             )}
           </Card>
           <Card title="Dòng hàng" flush>
-            <LineItemsEditor lines={lines} onChange={setLines} variants={variants.data ?? []} priced={pricing.data?.lines} />
+            <LineItemsEditor
+              lines={lines}
+              onChange={setLines}
+              variants={variants.data ?? []}
+              priced={pricing.data?.lines}
+              unitLockedToPack
+            />
             {touched && !linesValid && <p className="px-3 pb-3 text-small text-red-fg">Mỗi dòng cần chọn sản phẩm và số lượng là số nguyên dương.</p>}
           </Card>
         </div>

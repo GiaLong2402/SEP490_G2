@@ -989,6 +989,8 @@ class SalesOrderServiceTest {
         assertThat(receipt.code()).isEqualTo("SO-17");
         assertThat(receipt.customerName()).isEqualTo("Anh Minh");
         assertThat(receipt.cashierName()).isEqualTo("NV Ban");
+        assertThat(receipt.fulfillmentLabel()).isEqualTo("Khách đến lấy");
+        assertThat(receipt.shipAddressText()).isNull();
         assertThat(receipt.total()).isEqualByComparingTo("100000.00");
         verify(auditLogService).record(eq(9L), eq("print_receipt"), eq("sales_order"), eq(17L), any());
     }

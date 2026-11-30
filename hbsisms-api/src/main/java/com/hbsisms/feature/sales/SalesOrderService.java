@@ -624,6 +624,19 @@ public class SalesOrderService {
                 ? order.getCustomerName().trim()
                 : (order.getCustomer() == null ? "Khách vãng lai" : order.getCustomer().getName());
 
+        FulfillmentMethod fulfillment = order.getFulfillmentMethod();
+        String fulfillmentMethod = fulfillment == null ? null : fulfillment.code();
+        String fulfillmentLabel = DeliveryService.methodLabel(fulfillment);
+        String shipRecipientName = null;
+        String shipPhone = null;
+        String shipAddressText = null;
+        if (fulfillment != FulfillmentMethod.PICKUP && order.getShipAddress() != null) {
+            var addr = order.getShipAddress();
+            shipRecipientName = Strings.trimToNull(addr.getRecipientName());
+            shipPhone = Strings.trimToNull(addr.getPhone());
+            shipAddressText = formatShipAddressText(addr);
+        }
+
         Map<String, Object> auditDetail = new HashMap<>();
         auditDetail.put("code", order.getCode());
         auditLogService.record(actorId, "print_receipt", REF_TYPE, order.getId(), auditDetail);
@@ -635,6 +648,11 @@ public class SalesOrderService {
                 customerName,
                 cashierName,
                 paymentMethod,
+                fulfillmentMethod,
+                fulfillmentLabel,
+                shipRecipientName,
+                shipPhone,
+                shipAddressText,
                 lines,
                 order.getSubtotal(),
                 order.getDiscountTotal(),
@@ -979,6 +997,33 @@ public class SalesOrderService {
     private String nextB2cCustomerCode() {
         String prefix = CustomerCodeGenerator.prefixFor(CustomerType.B2C);
         return CustomerCodeGenerator.nextCode(CustomerType.B2C, customerRepository.findCodesByPrefix(prefix));
+    }
+
+    /** Ghép địa chỉ giao cho biên lai (line1 · ward · province). */
+    private static String formatShipAddressText(CustomerAddress addr) {
+        if (addr == null) {
+            return null;
+        }
+        StringBuilder sb = new StringBuilder();
+        String line1 = Strings.trimToNull(addr.getLine1());
+        if (line1 != null) {
+            sb.append(line1);
+        }
+        String ward = Strings.trimToNull(addr.getWard());
+        if (ward != null) {
+            if (!sb.isEmpty()) {
+                sb.append(", ");
+            }
+            sb.append(ward);
+        }
+        String province = Strings.trimToNull(addr.getProvince());
+        if (province != null) {
+            if (!sb.isEmpty()) {
+                sb.append(", ");
+            }
+            sb.append(province);
+        }
+        return sb.isEmpty() ? null : sb.toString();
     }
 
     private static String normalizeRequiredPhone(String raw) {

@@ -274,6 +274,7 @@ export default function QuoteFormPage() {
             priceEditable={false}
             qtyEditable={!webRequestQuote}
             unitLockedToPack={webRequestQuote}
+            variantEditable={!webRequestQuote}
             roundPriceToThousand={webRequestQuote}
           />
           {touched && !linesValid && <p className="px-3 pb-3 text-small text-red-fg">Mỗi dòng cần chọn sản phẩm và số lượng là số nguyên dương.</p>}

@@ -15,6 +15,8 @@ export interface ReturnListItem extends Omit<SalesReturn, 'items'> {
   customerName: string | null;
   creatorName: string | null;
   items: ReturnItemView[];
+  /** URL ảnh bill CK khi đã hoàn tiền. */
+  refundProofUrl?: string | null;
 }
 
 export interface ReturnInput {

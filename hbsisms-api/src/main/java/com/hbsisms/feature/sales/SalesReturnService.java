@@ -325,7 +325,7 @@ public class SalesReturnService {
             Long id,
             ReturnStatus target,
             List<ReturnInspectLine> inspections,
-            BigDecimal refundAmount,
+            String refundProofUrl,
             Long actorId) {
         SalesReturn row = salesReturnRepository
                 .findWithDetailsById(id)
@@ -348,7 +348,7 @@ public class SalesReturnService {
             row.setInspectedAt(Instant.now(clock));
         }
         if (target == ReturnStatus.REFUNDED) {
-            applyRefund(row, refundAmount, actorId);
+            applyRefund(row, refundProofUrl, actorId);
         }
 
         row.setStatus(target);
@@ -452,10 +452,10 @@ public class SalesReturnService {
     }
 
     /**
-     * Task #31 — ghi nhận hoàn thủ công (không PayOS). {@code refundAmount} null → amount phiếu;
-     * phải &gt; 0 và ≤ amount phiếu (PaymentService còn cắt theo net paid).
+     * Task #31 — ghi nhận hoàn đủ giá trị phiếu (không PayOS). Bắt buộc ảnh bill CK
+     * ({@code refundProofUrl}). PaymentService còn cắt theo net paid nếu cần.
      */
-    private void applyRefund(SalesReturn row, BigDecimal refundAmount, Long actorId) {
+    private void applyRefund(SalesReturn row, String refundProofUrl, Long actorId) {
         SalesOrder order = row.getOrder();
         if (order == null) {
             throw ApiException.badRequest("Phiếu trả thiếu đơn hàng");
@@ -463,16 +463,20 @@ public class SalesReturnService {
         if (!canRefundSalesReturn(order)) {
             throw ApiException.conflict("Đơn COD / chưa thu tiền — không cần hoàn");
         }
+        String proof = Strings.trimToNull(refundProofUrl);
+        if (proof == null) {
+            throw ApiException.badRequest("Vui lòng đính kèm ảnh bill chuyển khoản hoàn tiền");
+        }
+        if (proof.length() > 500) {
+            throw ApiException.badRequest("URL minh chứng quá dài");
+        }
         BigDecimal slip = row.getAmount() == null ? BigDecimal.ZERO : row.getAmount();
-        BigDecimal amount = refundAmount == null ? slip : refundAmount;
-        if (amount.compareTo(BigDecimal.ZERO) <= 0) {
-            throw ApiException.badRequest("Số tiền hoàn phải lớn hơn 0");
+        if (slip.compareTo(BigDecimal.ZERO) <= 0) {
+            throw ApiException.badRequest("Giá trị phiếu trả phải lớn hơn 0");
         }
-        if (amount.compareTo(slip) > 0) {
-            throw ApiException.badRequest("Số tiền hoàn không được vượt giá trị phiếu trả");
-        }
+        row.setRefundProofUrl(proof);
         paymentService.recordRefundForSalesReturn(
-                order.getId(), amount, row.getCode(), actorId);
+                order.getId(), slip, row.getCode(), actorId);
     }
 
     /**

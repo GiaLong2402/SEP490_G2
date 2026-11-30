@@ -409,7 +409,11 @@ function seed(): MockDb {
     const line = orderLines.find((l) => l.orderId === o.id)!;
     return {
       id: i + 1, code: `TH-${pad(i + 1, 4)}`, orderId: o.id, customerId: o.customerId, reason: ['Khay bị rách khi nhận', 'Sai quy cách', 'Hàng không đạt độ lạnh'][i], amount: line.unitPrice,
-      items: [{ variantId: line.variantId, lotId: null, qty: 1, amount: line.unitPrice }], status: (['pending', 'received', 'refunded'] as const)[i], createdBy: 3, createdAt: isoTime(-i - 1, 11),
+      items: [{ variantId: line.variantId, lotId: null, qty: 1, amount: line.unitPrice }],
+      status: (['pending', 'received', 'refunded'] as const)[i],
+      refundProofUrl: i === 2 ? 'https://res.cloudinary.com/demo/image/upload/sample.jpg' : null,
+      createdBy: 3,
+      createdAt: isoTime(-i - 1, 11),
     };
   });
 

@@ -36,8 +36,10 @@ interface Props {
   allowAddLine?: boolean;
   /** Cho sửa đơn giá tay; false = chỉ hiện giá hệ thống. */
   priceEditable?: boolean;
-  /** Khóa đơn vị = Khay (pack): ẩn cột Đơn vị, gộp số lượng. */
+  /** Khóa đơn vị = Khay (pack): ẩn cột Đơn vị, số lượng kèm nhãn «khay». */
   unitLockedToPack?: boolean;
+  /** Cho đổi sản phẩm trên dòng; false = khóa (vd. báo giá từ yêu cầu web). */
+  variantEditable?: boolean;
   /** Không cho sửa số lượng (vd. báo giá từ yêu cầu web số lượng lớn). */
   qtyEditable?: boolean;
   /** Ẩn nút xóa dòng. */
@@ -61,13 +63,15 @@ export function LineItemsEditor({
   allowAddLine = true,
   priceEditable = true,
   unitLockedToPack = false,
+  variantEditable = true,
   qtyEditable = true,
   allowRemoveLine = true,
   roundPriceToThousand = false,
 }: Props) {
-  const update = (key: number, patch: Partial<EditableLine>) => onChange(lines.map((l) => (l.key === key ? { ...l, ...patch } : l)));
+  const update = (key: number, patch: Partial<EditableLine>) =>
+    onChange(lines.map((l) => (l.key === key ? { ...l, ...patch, ...(unitLockedToPack ? { unit: 'pack' as const } : {}) } : l)));
   const complete = lines.filter(isCompleteLine);
-  /** Khóa khay: bỏ cột Đơn vị, gộp Số lượng + Khay thành một cột. */
+  /** Khóa khay: bỏ cột Đơn vị, gộp Số lượng + nhãn khay. */
   const compactPack = unitLockedToPack;
   const showKhayCol = showKhay && !compactPack;
   return (
@@ -120,7 +124,7 @@ export function LineItemsEditor({
                     <Select
                       aria-label={`Sản phẩm dòng ${index + 1}`}
                       value={line.variantId || ''}
-                      disabled={compactPack}
+                      disabled={!variantEditable}
                       onChange={(e) => update(line.key, { variantId: Number(e.target.value), manualPrice: '' })}
                     >
                       <option value="">Chọn sản phẩm...</option>

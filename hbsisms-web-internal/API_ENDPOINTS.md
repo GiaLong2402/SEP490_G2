@@ -74,7 +74,7 @@ Contract FE: `features/deliveries/api.ts`. **Không có người giao nội bộ
 | Phương thức | Đường dẫn | Ghi chú |
 |---|---|---|
 | GET | `/deliveries` | Long — lọc `q`, `state`, `date`, `timeWindow`, `fulfillmentMethod`; sort `asc`; trả `startedAt`, `deliveredAt`, tổng khay |
-| POST | `/deliveries` | Long — **201** + `DeliveryListItem`. Đơn Chờ giao / Giao một phần; ngày ≥ hôm nay; `timeWindow` ∈ 4 khung (`08:00-10:00`…`16:00-18:00`); giao tận nơi cần địa chỉ thuộc khách; không gán người giao; một đơn giao một lần, trọn đơn: đã có chuyến chưa thất bại → 409; thất bại thì tạo lại được (giao lại), trừ khi đã có phiếu nhận hàng về (TH gắn delivery) chưa hủy → 409; `items` phải đủ khay mọi dòng (bỏ trống = BE tự lấy đủ). BE tự đặt `legLabel` = "Trọn đơn", mã `DL-<năm>-<số>` (dãy chung), khoảng cách |
+| POST | `/deliveries` | Long — **201** + `DeliveryListItem`. Đơn Chờ giao / Giao một phần; ngày ≥ hôm nay (`timeWindow` tùy chọn / null). **UI nội bộ** không chọn ngày/giờ — luôn gửi `scheduledDate` = hôm nay, `timeWindow` null. Giao tận nơi cần địa chỉ thuộc khách; không gán người giao; một đơn giao một lần, trọn đơn: đã có chuyến chưa thất bại → 409; thất bại thì tạo lại được (giao lại), trừ khi đã có phiếu nhận hàng về (TH gắn delivery) chưa hủy → 409; `items` phải đủ khay mọi dòng (bỏ trống = BE tự lấy đủ). BE tự đặt `legLabel` = "Trọn đơn", mã `DL-<năm>-<số>` (dãy chung), khoảng cách |
 | PATCH | `/deliveries/:id` | Body `{ state?, note? }`. Khóa đợt giao khi cập nhật. `ready → going` (Bắt đầu giao, không cần người giao): lưu `startedAt`, sự kiện "Bắt đầu giao … · <cách giao>" cho khách thấy; lấy tại quầy không có bước này (409). Đơn phải Chờ giao / Giao một phần. **DELIVERED → OUT theo đợt** (`refType=delivery`) |
 
 ## inventory
@@ -129,7 +129,7 @@ Contract FE (Doanh): `features/orders/api.ts` + `types.ts`; path const `shared/a
 | GET | `/orders/:id/picking-slip` | Cường — phiếu soạn từ HOLD (FEFO) (`PickingSlipResponse`) |
 | POST | `/orders` | **201** + `OrderDetail`; body `OrderInput` (walk-in: `customerId` null + `phone`). Sale **không COD** — `paymentMethod=cod` → **400**; **không chiết khấu** — `discountTotal>0` → **400**; thu đủ (TM/CK) trước soạn/giao. `partner_delivery` chỉ là nhãn (chưa tích hợp đối tác). |
 | PUT | `/orders/:id` | **200** + `OrderDetail`; cùng rule không COD / không chiết khấu như POST |
-| GET | `/orders/:id/receipt` | `Receipt` — chỉ đơn đã thanh toán đủ |
+| GET | `/orders/:id/receipt` | `Receipt` — chỉ đơn đã thanh toán đủ; thêm giao hàng: `fulfillmentMethod`/`fulfillmentLabel`, `shipRecipientName`, `shipPhone`, `shipAddressText` (null khi pickup) |
 | POST | `/orders/:id/transition` | **204**; body `{ state }`. `to_ship` re-check HOLD + ghi `preparedBy`/`preparedAt` |
 | POST | `/orders/:id/cancel` | **204**; body `{ reason }` |
 | POST | `/orders/:id/complete-at-counter` | Chỉ `pickup` + `to_ship` + Paid + FULL + HOLD OK; OUT idempotent |
@@ -252,7 +252,7 @@ Contract FE: `features/requests/api.ts` → `/sales-requests` (path const `API_P
 | GET | `/returns/returnable-orders` |
 | GET | `/returns` |
 | POST | `/returns` |
-| PATCH | `/returns/:id/status` | body `{ status, inspections?, refundAmount? }`. `refunded` = ghi nhận hoàn thủ công (TM/CK hoặc giảm nợ), **không** gọi PayOS refund; `refundAmount` tùy chọn (mặc định = amount phiếu, ≤ amount phiếu) |
+| PATCH | `/returns/:id/status` | body `{ status, inspections?, refundProofUrl? }`. `refunded` = hoàn **đủ** giá trị phiếu (TM/CK hoặc giảm nợ), **không** gọi PayOS; **chỉ** quyền `approve` (Chủ/Admin) — sale → **403**; bắt buộc `refundProofUrl` (ảnh bill CK). Chip «Đã hoàn tiền» trên FE mở minh chứng (lý do + ảnh). |
 
 ## stocktakes
 

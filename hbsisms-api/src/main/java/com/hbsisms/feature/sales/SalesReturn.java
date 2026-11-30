@@ -77,6 +77,10 @@ public class SalesReturn {
 
     private Instant inspectedAt;
 
+    /** URL ảnh bill chuyển khoản hoàn tiền (minh chứng). */
+    @Column(length = 500)
+    private String refundProofUrl;
+
     @CreationTimestamp
     @Column(nullable = false, updatable = false)
     private Instant createdAt;

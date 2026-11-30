@@ -1,7 +1,9 @@
 package com.hbsisms.feature.sales;
 
+import com.hbsisms.common.exception.ApiException;
 import com.hbsisms.common.web.PageRequests;
 import com.hbsisms.common.web.PageResponse;
+import com.hbsisms.feature.role.Permission;
 import com.hbsisms.feature.sales.dto.ReturnInputRequest;
 import com.hbsisms.feature.sales.dto.ReturnInspectDefaultsResponse;
 import com.hbsisms.feature.sales.dto.ReturnListItemResponse;
@@ -69,11 +71,16 @@ public class ReturnController {
             @PathVariable Long id,
             @Valid @RequestBody ReturnStatusRequest request,
             @AuthenticationPrincipal AuthUser actor) {
+        // Hoàn tiền: giống POST /payments/refund — chỉ Chủ/Admin (quyền approve).
+        if (request.status() == ReturnStatus.REFUNDED
+                && (actor == null || !actor.permissions().contains(Permission.APPROVE.code()))) {
+            throw ApiException.forbidden("Chỉ Chủ cửa hàng / Admin được ghi nhận hoàn tiền");
+        }
         salesReturnService.setStatus(
                 id,
                 request.status(),
                 request.inspections(),
-                request.refundAmount(),
+                request.refundProofUrl(),
                 actor == null ? null : actor.id());
     }
 }

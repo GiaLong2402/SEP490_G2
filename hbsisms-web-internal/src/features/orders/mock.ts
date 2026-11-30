@@ -450,6 +450,13 @@ mock('GET', '/orders/:id/receipt', ({ params, userId }) => {
   const customer = db.customers.find((c) => c.id === order.customerId);
   const paymentMethod = order.paymentMethod === 'cash' || order.paymentMethod === 'credit_net' ? order.paymentMethod : 'bank_transfer';
   audit(userId, 'print_receipt', 'sales_order', order.id, { code: order.code });
+  const addr = order.shipAddressId != null ? db.addresses.find((a) => a.id === order.shipAddressId) : null;
+  const fulfillmentLabels: Record<string, string> = {
+    shop_delivery: 'Shop tự giao',
+    pickup: 'Khách đến lấy',
+    partner_delivery: 'Đối tác giao',
+  };
+  const isPickup = order.fulfillmentMethod === 'pickup';
   return {
     orderId: order.id,
     code: order.code,
@@ -457,6 +464,13 @@ mock('GET', '/orders/:id/receipt', ({ params, userId }) => {
     customerName: order.customerName ?? customer?.name ?? 'Khách vãng lai',
     cashierName: userName(order.placedBy) ?? '—',
     paymentMethod,
+    fulfillmentMethod: order.fulfillmentMethod,
+    fulfillmentLabel: fulfillmentLabels[order.fulfillmentMethod] ?? order.fulfillmentMethod,
+    shipRecipientName: isPickup ? null : (addr?.recipientName ?? null),
+    shipPhone: isPickup ? null : (addr?.phone ?? null),
+    shipAddressText: isPickup || !addr
+      ? null
+      : [addr.line1, addr.ward, addr.province].filter(Boolean).join(', '),
     lines: db.orderLines.filter((l) => l.orderId === order.id).map((l) => {
       const label = variantLabel(l.variantId);
       return { variantId: l.variantId, productName: label.productName, packLabel: label.packLabel, qtyLabel: `${l.qty} ${l.unit === 'case' ? 'thùng' : 'khay'}`, unitPrice: l.unitPrice, lineTotal: l.lineTotal };
