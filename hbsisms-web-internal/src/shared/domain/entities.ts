@@ -99,6 +99,22 @@ export interface GoodsReceipt {
 export interface Stocktake {
   id: ID; code: string; scope: string | null; status: E.StocktakeStatus; createdBy: ID | null; countedBy: ID | null;
   startedAt: ISODateTime | null; closedAt: ISODateTime | null; note: string | null;
+  recountCount?: number;
+  decidedBy?: ID | null;
+  decidedAt?: ISODateTime | null;
+  decisionNote?: string | null;
+  deciderName?: string | null;
+}
+
+export interface StocktakeCountHistory {
+  id: ID;
+  roundNo: number;
+  lineId: ID;
+  systemQty: number;
+  countedQty: number;
+  diff: number;
+  recordedAt: ISODateTime;
+  recordedByName: string | null;
 }
 
 export interface StocktakeLine {

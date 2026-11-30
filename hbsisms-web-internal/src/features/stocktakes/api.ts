@@ -12,5 +12,6 @@ export const stocktakesApi = {
   create: (body: StocktakeInput) => api.post<StocktakeDetail>('/stocktakes', body),
   saveCounts: (id: ID, counts: { lineId: ID; countedQty: number | null }[]) => api.put<void>(`/stocktakes/${id}/lines`, { counts }),
   complete: (id: ID) => api.post<{ needsApproval: boolean }>(`/stocktakes/${id}/complete`),
-  cancel: (id: ID) => api.post<void>(`/stocktakes/${id}/cancel`),
+  resumeRecount: (id: ID) => api.post<StocktakeDetail>(`/stocktakes/${id}/resume-recount`),
+  cancel: (id: ID, note: string) => api.post<void>(`/stocktakes/${id}/cancel`, { note }),
 };

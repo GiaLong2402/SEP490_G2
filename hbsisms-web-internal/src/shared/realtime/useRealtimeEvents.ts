@@ -36,11 +36,11 @@ export function useRealtimeEvents() {
           void queryClient.invalidateQueries({ queryKey: ['order'] });
           break;
         case 'PRODUCTION_UPDATED':
-          // refetchType all: list/count đang unmount (đang ở trang chi tiết) cũng bị đánh dấu + refetch khi active lại
-          void queryClient.invalidateQueries({ queryKey: ['production-orders'], refetchType: 'all' });
-          void queryClient.invalidateQueries({ queryKey: ['production-order'], refetchType: 'all' });
-          void queryClient.invalidateQueries({ queryKey: ['material-issue'], refetchType: 'all' });
-          void queryClient.invalidateQueries({ queryKey: ['receipt'], refetchType: 'all' });
+          // Ép refetch ngay (không chờ staleTime / interval 3s)
+          void queryClient.refetchQueries({ queryKey: ['production-orders'], type: 'all' });
+          void queryClient.refetchQueries({ queryKey: ['production-order'], type: 'all' });
+          void queryClient.refetchQueries({ queryKey: ['material-issue'], type: 'all' });
+          void queryClient.refetchQueries({ queryKey: ['receipt'], type: 'all' });
           break;
         case 'NOTIFICATION':
           void (async () => {

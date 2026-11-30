@@ -22,7 +22,12 @@ public record StocktakeListItemResponse(
         int lineCount,
         int countedCount,
         int diffTotal,
-        boolean pendingApproval) {
+        boolean pendingApproval,
+        int recountCount,
+        Long decidedBy,
+        Instant decidedAt,
+        String decisionNote,
+        String deciderName) {
 
     public static StocktakeListItemResponse from(
             Stocktake stocktake, List<StocktakeLine> lines, boolean pendingApproval) {
@@ -49,6 +54,11 @@ public record StocktakeListItemResponse(
                 lines.size(),
                 countedCount,
                 diffTotal,
-                pendingApproval);
+                pendingApproval,
+                stocktake.getRecountCount(),
+                stocktake.getDecidedBy() == null ? null : stocktake.getDecidedBy().getId(),
+                stocktake.getDecidedAt(),
+                stocktake.getDecisionNote(),
+                stocktake.getDecidedBy() == null ? null : stocktake.getDecidedBy().getFullName());
     }
 }

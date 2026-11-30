@@ -14,7 +14,23 @@ const refLink = (a: (typeof db.approvals)[number]) => {
   return null;
 };
 
-const toItem = (a: (typeof db.approvals)[number]) => ({ ...a, requesterName: userName(a.requestedBy), deciderName: userName(a.decidedBy), refLink: refLink(a) });
+const MAX_STOCKTAKE_RECOUNT = 2;
+
+function stocktakeRecountUsed(refId: number) {
+  const row = db.stocktakes.find((s) => s.id === refId);
+  return row?.recountCount ?? 0;
+}
+
+const toItem = (a: (typeof db.approvals)[number]) => ({
+  ...a,
+  requesterName: userName(a.requestedBy),
+  deciderName: userName(a.decidedBy),
+  refLink: refLink(a),
+  canRequestStocktakeRecount:
+    a.approvalType === 'stocktake'
+      ? stocktakeRecountUsed(a.refId) < MAX_STOCKTAKE_RECOUNT
+      : null,
+});
 
 function applyOrder(refId: number, approved: boolean, userId: number | null, note: string) {
   const order = db.orders.find((o) => o.id === refId);
@@ -61,10 +77,48 @@ function applyPrice(refId: number, approved: boolean, userId: number | null) {
   price.updatedAt = now;
 }
 
-function applyStocktake(refId: number, approved: boolean, userId: number | null) {
+function applyStocktake(
+  refId: number,
+  approved: boolean,
+  userId: number | null,
+  note?: string,
+  closeWithoutAdjust?: boolean,
+) {
   const row = db.stocktakes.find((s) => s.id === refId);
   if (!row) fail(404, 'Không tìm thấy phiếu kiểm kê');
-  if (!approved) return; // Từ chối: phiếu quay lại trạng thái đang đếm để đếm lại.
+  if (row.status !== 'pending_approval' && row.status !== 'counting') {
+    fail(409, 'Phiếu kiểm kê không còn chờ duyệt');
+  }
+  const now = new Date().toISOString();
+  if (!approved) {
+    const reason = String(note || '').trim();
+    if (closeWithoutAdjust) {
+      if (!reason) fail(400, 'Lý do hủy phiếu là bắt buộc');
+      const stamp = `Chủ hủy phiếu: ${reason}`;
+      row.note = row.note?.trim() ? `${row.note} · ${stamp}` : stamp;
+      row.status = 'cancelled';
+      row.closedAt = now;
+      row.decidedBy = userId;
+      row.decidedAt = now;
+      row.decisionNote = reason;
+      return;
+    }
+    const used = row.recountCount ?? 0;
+    if (used >= MAX_STOCKTAKE_RECOUNT) {
+      fail(409, `Đã yêu cầu kiểm kê lại ${MAX_STOCKTAKE_RECOUNT} lần — hãy Duyệt hoặc Hủy phiếu`);
+    }
+    if (!reason) fail(400, 'Lý do yêu cầu kiểm kê lại là bắt buộc');
+    const next = used + 1;
+    row.recountCount = next;
+    row.status = 'awaiting_recount';
+    row.closedAt = null;
+    row.decidedBy = userId;
+    row.decidedAt = now;
+    row.decisionNote = reason;
+    const stamp = `Chủ yêu cầu kiểm kê lại (${next}/${MAX_STOCKTAKE_RECOUNT}): ${reason}`;
+    row.note = row.note?.trim() ? `${row.note} · ${stamp}` : stamp;
+    return;
+  }
   db.stocktakeLines.filter((l) => l.stocktakeId === row.id && l.diff !== 0).forEach((line) => {
     const stock = db.stock.find((s) => s.lotId === line.lotId && s.locationId === line.locationId);
     if (!stock) return;
@@ -72,7 +126,10 @@ function applyStocktake(refId: number, approved: boolean, userId: number | null)
     appendLedger({ variantId: line.variantId, lotId: line.lotId, locationId: line.locationId, toLocationId: null, entryType: 'adjust', qtyDelta: line.diff, balanceAfter: stock.qtyAvailable, refType: 'stocktake', refId: row.id, note: `Điều chỉnh theo kiểm kê ${row.code}`, createdBy: userId });
   });
   row.status = 'done';
-  row.closedAt = new Date().toISOString();
+  row.closedAt = now;
+  row.decidedBy = userId;
+  row.decidedAt = now;
+  row.decisionNote = String(note || '').trim() || 'Duyệt — điều chỉnh tồn theo số đếm';
 }
 
 function applyCreditTerms(refId: number, approved: boolean) {
@@ -113,7 +170,7 @@ mock('POST', '/approvals/:id/decision', ({ params, body, userId }) => {
   if (task.refType === 'sales_order') applyOrder(task.refId, approved, userId, body.note);
   if (task.refType === 'damage_report') applyDamage(task.refId, approved, userId, body.note);
   if (task.refType === 'customer_price') applyPrice(task.refId, approved, userId);
-  if (task.refType === 'stocktake') applyStocktake(task.refId, approved, userId);
+  if (task.refType === 'stocktake') applyStocktake(task.refId, approved, userId, body.note, !!body.closeWithoutAdjust);
   if (task.refType === 'customer' && task.approvalType === 'credit_terms') applyCreditTerms(task.refId, approved);
   task.status = body.decision;
   task.decidedBy = userId;

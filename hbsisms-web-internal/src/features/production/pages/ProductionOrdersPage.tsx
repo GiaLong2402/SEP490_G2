@@ -34,7 +34,7 @@ export default function ProductionOrdersPage() {
       queryKey: ['production-orders', 'count', st.status],
       queryFn: ({ signal }: { signal: AbortSignal }) =>
         productionApi.list({ status: st.status, page: 1, pageSize: 1 }, signal),
-      refetchInterval: 15_000,
+      refetchInterval: 3_000,
       refetchOnMount: 'always' as const,
     })),
   });

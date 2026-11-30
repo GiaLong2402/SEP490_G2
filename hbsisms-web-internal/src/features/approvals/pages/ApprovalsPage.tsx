@@ -8,20 +8,41 @@ import { dateTime } from '@/shared/lib/format';
 import { Button, Card, Chip, ConfirmDialog, DataTable, FilterBar, FilterSelect, PageHeader, Pagination, SearchBox, StatusChip, Tabs, enumOptions, useListParams, type Column } from '@/shared/ui';
 import { approvalsApi } from '../api';
 import { formatApprovalNote } from '../formatNote';
-import type { ApprovalDecision, ApprovalListItem } from '../types';
+import type { ApprovalListItem } from '../types';
 
 type Tab = 'pending' | 'history';
+type DecideKind = 'approved' | 'recount' | 'cancel' | 'rejected';
 
 export default function ApprovalsPage() {
   const [tab, setTab] = useState<Tab>('pending');
   const list = useListParams(['approvalType'] as const);
   const query = { q: list.q, page: list.page, approvalType: list.filters.approvalType, status: tab === 'pending' ? 'pending' : undefined };
   const { data, isLoading, error, refetch } = useQuery({ queryKey: ['approvals', query], queryFn: ({ signal }) => approvalsApi.list(query, signal), placeholderData: keepPreviousData });
-  const [deciding, setDeciding] = useState<{ task: ApprovalListItem; decision: ApprovalDecision['decision'] } | null>(null);
-  const decide = useAction((note: string) => approvalsApi.decide(deciding!.task.id, { decision: deciding!.decision, note }), {
-    success: deciding?.decision === 'approved' ? 'Đã duyệt' : 'Đã từ chối',
-    onDone: () => setDeciding(null),
-  });
+  const [deciding, setDeciding] = useState<{ task: ApprovalListItem; kind: DecideKind } | null>(null);
+
+  const decide = useAction(
+    (note: string) => {
+      const kind = deciding!.kind;
+      if (kind === 'approved') {
+        return approvalsApi.decide(deciding!.task.id, { decision: 'approved', note });
+      }
+      if (kind === 'cancel') {
+        return approvalsApi.decide(deciding!.task.id, { decision: 'rejected', note, closeWithoutAdjust: true });
+      }
+      return approvalsApi.decide(deciding!.task.id, { decision: 'rejected', note, closeWithoutAdjust: false });
+    },
+    {
+      success:
+        deciding?.kind === 'approved'
+          ? 'Đã duyệt — tồn đã điều chỉnh theo số đếm'
+          : deciding?.kind === 'recount'
+            ? 'Đã yêu cầu kiểm kê lại — đã thông báo kho'
+            : deciding?.kind === 'cancel'
+              ? 'Đã hủy phiếu — tồn không đổi'
+              : 'Đã từ chối',
+      onDone: () => setDeciding(null),
+    },
+  );
 
   const rows = tab === 'history' ? data?.items.filter((a) => a.status !== 'pending') : data?.items;
   const columns: Column<ApprovalListItem>[] = [
@@ -72,15 +93,71 @@ export default function ApprovalsPage() {
       : ([
           {
             key: 'actions', header: '', align: 'right',
-            cell: (a) => (
-              <div className="flex justify-end gap-1.5">
-                <Button variant="danger" icon={<X size={14} />} onClick={() => setDeciding({ task: a, decision: 'rejected' })}>Từ chối</Button>
-                <Button variant="primary" icon={<Check size={14} />} onClick={() => setDeciding({ task: a, decision: 'approved' })}>Duyệt</Button>
-              </div>
-            ),
+            cell: (a) => {
+              if (a.approvalType === 'stocktake') {
+                const canRecount = a.canRequestStocktakeRecount === true;
+                return (
+                  <div className="flex flex-wrap justify-end gap-1.5">
+                    {canRecount && (
+                      <Button variant="danger" icon={<X size={14} />} onClick={() => setDeciding({ task: a, kind: 'recount' })}>
+                        Yêu cầu kiểm kê lại
+                      </Button>
+                    )}
+                    <Button variant="danger" onClick={() => setDeciding({ task: a, kind: 'cancel' })}>
+                      Hủy phiếu
+                    </Button>
+                    <Button variant="primary" icon={<Check size={14} />} onClick={() => setDeciding({ task: a, kind: 'approved' })}>
+                      Duyệt
+                    </Button>
+                  </div>
+                );
+              }
+              return (
+                <div className="flex justify-end gap-1.5">
+                  <Button variant="danger" icon={<X size={14} />} onClick={() => setDeciding({ task: a, kind: 'rejected' })}>Từ chối</Button>
+                  <Button variant="primary" icon={<Check size={14} />} onClick={() => setDeciding({ task: a, kind: 'approved' })}>Duyệt</Button>
+                </div>
+              );
+            },
           },
         ] as Column<ApprovalListItem>[])),
   ];
+
+  const dialogTitle =
+    deciding?.kind === 'approved'
+      ? 'Duyệt kiểm kê'
+      : deciding?.kind === 'recount'
+        ? 'Yêu cầu kiểm kê lại'
+        : deciding?.kind === 'cancel'
+          ? 'Hủy phiếu kiểm kê'
+          : 'Từ chối yêu cầu';
+
+  const dialogMessage =
+    deciding?.task.approvalType === 'stocktake'
+      ? deciding.kind === 'approved'
+        ? `${deciding.task.title} — Duyệt sẽ chỉnh tồn theo từng dòng/lô đã đếm.`
+        : deciding.kind === 'recount'
+          ? `${deciding.task.title} — Giữ lịch sử lần đếm, kho đếm lại trên cùng phiếu (tối đa 2 lần). Tồn chưa đổi.`
+          : `${deciding.task.title} — Hủy vì phiếu sai phạm vi/không hợp lệ. Không chỉnh tồn; cần kiểm kê thì tạo phiếu mới.`
+      : deciding?.task.title;
+
+  const noteLabel =
+    deciding?.kind === 'recount'
+      ? 'Lý do yêu cầu kiểm kê lại'
+      : deciding?.kind === 'cancel'
+        ? 'Lý do hủy phiếu'
+        : deciding?.kind === 'rejected'
+          ? 'Lý do từ chối'
+          : 'Ghi chú / lý do điều chỉnh';
+
+  const confirmLabel =
+    deciding?.kind === 'approved'
+      ? 'Duyệt'
+      : deciding?.kind === 'recount'
+        ? 'Yêu cầu kiểm kê lại'
+        : deciding?.kind === 'cancel'
+          ? 'Hủy phiếu'
+          : 'Từ chối';
 
   return (
     <>
@@ -96,13 +173,13 @@ export default function ApprovalsPage() {
       </Card>
       <ConfirmDialog
         open={!!deciding}
-        danger={deciding?.decision === 'rejected'}
-        title={deciding?.decision === 'approved' ? 'Duyệt yêu cầu' : 'Từ chối yêu cầu'}
-        message={deciding?.task.title}
+        danger={deciding?.kind !== 'approved'}
+        title={dialogTitle}
+        message={dialogMessage}
         withNote
-        noteRequired={deciding?.decision === 'rejected'}
-        noteLabel={deciding?.decision === 'rejected' ? 'Lý do từ chối' : 'Ghi chú'}
-        confirmLabel={deciding?.decision === 'approved' ? 'Duyệt' : 'Từ chối'}
+        noteRequired={deciding?.kind !== 'approved'}
+        noteLabel={noteLabel}
+        confirmLabel={confirmLabel}
         loading={decide.isPending}
         onConfirm={(note) => decide.mutate(note)}
         onClose={() => setDeciding(null)}

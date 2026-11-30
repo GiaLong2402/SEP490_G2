@@ -21,10 +21,18 @@ public record StocktakeDetailResponse(
         int countedCount,
         int diffTotal,
         boolean pendingApproval,
-        List<StocktakeLineResponse> lines) {
+        int recountCount,
+        Long decidedBy,
+        Instant decidedAt,
+        String decisionNote,
+        String deciderName,
+        List<StocktakeLineResponse> lines,
+        List<StocktakeCountHistoryResponse> countHistory) {
 
     public static StocktakeDetailResponse from(
-            StocktakeListItemResponse header, List<StocktakeLineResponse> lines) {
+            StocktakeListItemResponse header,
+            List<StocktakeLineResponse> lines,
+            List<StocktakeCountHistoryResponse> countHistory) {
         return new StocktakeDetailResponse(
                 header.id(),
                 header.code(),
@@ -41,6 +49,12 @@ public record StocktakeDetailResponse(
                 header.countedCount(),
                 header.diffTotal(),
                 header.pendingApproval(),
-                lines);
+                header.recountCount(),
+                header.decidedBy(),
+                header.decidedAt(),
+                header.decisionNote(),
+                header.deciderName(),
+                lines,
+                countHistory);
     }
 }

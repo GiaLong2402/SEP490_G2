@@ -40,7 +40,7 @@ public class Stocktake {
     private String scope;
 
     @Enumerated(EnumType.STRING)
-    @Column(nullable = false, length = 20)
+    @Column(nullable = false, length = 32)
     private StocktakeStatus status = StocktakeStatus.DRAFT;
 
     @ManyToOne(fetch = FetchType.LAZY)
@@ -57,6 +57,21 @@ public class Stocktake {
 
     @Column(columnDefinition = "text")
     private String note;
+
+    /** Số lần Owner đã yêu cầu kiểm kê lại. */
+    @Column(name = "recount_count", nullable = false)
+    private int recountCount = 0;
+
+    @ManyToOne(fetch = FetchType.LAZY)
+    @JoinColumn(name = "decided_by")
+    private AppUser decidedBy;
+
+    @Column(name = "decided_at")
+    private Instant decidedAt;
+
+    /** Lý do duyệt / hủy / yêu cầu đếm lại gần nhất. */
+    @Column(name = "decision_note", columnDefinition = "text")
+    private String decisionNote;
 
     @OneToMany(mappedBy = "stocktake", cascade = CascadeType.ALL, orphanRemoval = true)
     @Setter(lombok.AccessLevel.NONE)

@@ -3,12 +3,15 @@ import type { ID } from '@/shared/domain/entities';
 import { productionApi, type ProductionOrderQuery } from './api';
 import type { ProductionBomProduct, ProductionTrayOption } from './types';
 
+/** Poll 3s làm fallback khi SSE chậm / mất; SSE vẫn invalidate ngay khi có event. */
+const PRODUCTION_REFETCH_MS = 3_000;
+
 export const useProductionOrders = (query: ProductionOrderQuery) =>
   useQuery({
     queryKey: ['production-orders', query],
     queryFn: ({ signal }) => productionApi.list(query, signal),
     placeholderData: keepPreviousData,
-    refetchInterval: 15_000,
+    refetchInterval: PRODUCTION_REFETCH_MS,
     refetchOnMount: 'always',
   });
 
@@ -17,7 +20,7 @@ export const useProductionOrder = (id: ID) =>
     queryKey: ['production-order', id],
     queryFn: ({ signal }) => productionApi.get(id, signal),
     enabled: Number.isFinite(id) && id > 0,
-    refetchInterval: 15_000,
+    refetchInterval: PRODUCTION_REFETCH_MS,
     refetchOnMount: 'always',
   });
 

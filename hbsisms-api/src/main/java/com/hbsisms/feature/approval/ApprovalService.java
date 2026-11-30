@@ -56,7 +56,17 @@ public class ApprovalService {
             String q, ApprovalStatus status, ApprovalType approvalType, int page, int pageSize) {
         return PageResponse.from(approvalTaskRepository
                 .findAll(ApprovalSpecifications.search(q, status, approvalType), PageRequests.of(page, pageSize, DEFAULT_SORT))
-                .map(task -> ApprovalListItemResponse.from(task, resolveRefLink(task))));
+                .map(task -> ApprovalListItemResponse.from(
+                        task, resolveRefLink(task), canRequestStocktakeRecount(task))));
+    }
+
+    private Boolean canRequestStocktakeRecount(ApprovalTask task) {
+        if (task.getApprovalType() != ApprovalType.STOCKTAKE
+                || !StocktakeService.REF_TYPE.equals(task.getRefType())
+                || task.getRefId() == null) {
+            return null;
+        }
+        return stocktakeService.canRequestRecount(task.getRefId());
     }
 
     @Transactional
@@ -85,7 +95,12 @@ public class ApprovalService {
                 && task.getApprovalType() == ApprovalType.CREDIT_TERMS) {
             customerCreditService.applyApprovalDecision(task.getRefId(), approved);
         } else if (StocktakeService.REF_TYPE.equals(task.getRefType())) {
-            stocktakeService.applyApprovalDecision(task.getRefId(), approved, actor.getId());
+            stocktakeService.applyApprovalDecision(
+                    task.getRefId(),
+                    approved,
+                    actor.getId(),
+                    request.note(),
+                    Boolean.TRUE.equals(request.closeWithoutAdjust()));
         } else if (DamageReportService.REF_TYPE.equals(task.getRefType())) {
             damageReportService.applyDecision(task.getRefId(), approved, actor, request.note());
         } else if (SalesOrderService.REF_TYPE.equals(task.getRefType())) {

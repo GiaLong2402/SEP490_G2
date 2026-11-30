@@ -221,8 +221,8 @@ function seed(): MockDb {
   receipts.push({ id: 7, code: 'PN-0007', receiptType: 'raw', source: 'Cảng cá Cái Rồng', receivedBy: 4, receivedAt: isoTime(-2, 6, 30), note: 'Mực tươi nguyên liệu: 120 kg; Tôm biển nguyên liệu: 45 kg', items: [{ name: 'Mực tươi nguyên liệu', qty: 120, unit: 'kg' }, { name: 'Tôm biển nguyên liệu', qty: 45, unit: 'kg' }] });
 
   const stocktakes: T.Stocktake[] = [
-    { id: 1, code: 'KK-0001', scope: 'Khu A', status: 'done', createdBy: 2, countedBy: 4, startedAt: isoTime(-20, 7), closedAt: isoTime(-20, 11), note: null },
-    { id: 2, code: 'KK-0002', scope: 'Kho lạnh C', status: 'counting', createdBy: 4, countedBy: 4, startedAt: isoTime(0, 7), closedAt: null, note: 'Kiểm kê định kỳ tháng' },
+    { id: 1, code: 'KK-0001', scope: 'Khu A', status: 'done', createdBy: 2, countedBy: 4, startedAt: isoTime(-20, 7), closedAt: isoTime(-20, 11), note: null, recountCount: 0, decidedBy: 2, decidedAt: isoTime(-20, 11), decisionNote: 'Khớp — không chênh lệch' },
+    { id: 2, code: 'KK-0002', scope: 'Kho lạnh C', status: 'counting', createdBy: 4, countedBy: 4, startedAt: isoTime(0, 7), closedAt: null, note: 'Kiểm kê định kỳ tháng', recountCount: 0, decidedBy: null, decidedAt: null, decisionNote: null },
   ];
   const stocktakeLines: T.StocktakeLine[] = [];
   const addCount = (stocktakeId: number, stockIndex: number, counted: number | null) => {

@@ -17,6 +17,7 @@ public interface StocktakeRepository
             select s from Stocktake s
             left join fetch s.createdBy
             left join fetch s.countedBy
+            left join fetch s.decidedBy
             where s.id = :id
             """)
     Optional<Stocktake> findWithActorsById(@Param("id") Long id);

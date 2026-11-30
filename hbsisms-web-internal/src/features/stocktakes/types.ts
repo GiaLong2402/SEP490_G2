@@ -1,4 +1,4 @@
-import type { Stocktake, StocktakeLine } from '@/shared/domain/entities';
+import type { Stocktake, StocktakeCountHistory, StocktakeLine } from '@/shared/domain/entities';
 
 export interface StocktakeListItem extends Stocktake {
   creatorName: string | null;
@@ -7,6 +7,11 @@ export interface StocktakeListItem extends Stocktake {
   countedCount: number;
   diffTotal: number;
   pendingApproval: boolean;
+  recountCount: number;
+  decidedBy: number | null;
+  decidedAt: string | null;
+  decisionNote: string | null;
+  deciderName: string | null;
 }
 
 export interface StocktakeLineView extends StocktakeLine {
@@ -18,6 +23,7 @@ export interface StocktakeLineView extends StocktakeLine {
 
 export interface StocktakeDetail extends StocktakeListItem {
   lines: StocktakeLineView[];
+  countHistory: StocktakeCountHistory[];
 }
 
 export interface StocktakeInput {
