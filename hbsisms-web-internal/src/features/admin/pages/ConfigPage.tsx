@@ -49,7 +49,7 @@ const GROUPS: { id: GroupId; title: string; blurb: string; keys: string[] }[] = 
 const COPY: Record<string, { title: string; hint: string }> = {
   low_stock_threshold: {
     title: 'Cảnh báo tồn thấp',
-    hint: 'SKU còn dưới mức này (tổng mọi lô) → báo trên Dashboard / Kho.',
+    hint: 'SKU còn dưới mức này (khay, tổng mọi lô) → báo trên Dashboard / Kho. Mặc định 50.',
   },
   expiry_warning_days: {
     title: 'Cảnh báo sắp hết hạn',

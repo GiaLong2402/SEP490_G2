@@ -6,16 +6,20 @@ import App from './App.jsx'
 import { AuthProvider } from '@/context/AuthContext'
 import { CartProvider } from '@/context/CartContext'
 import { ToastProvider } from '@/context/ToastContext'
+import { ensureFirebasePhoneAuthHost } from '@/lib/ensureFirebasePhoneAuthHost'
 import '@/styles/global.css'
 
-createRoot(document.getElementById('root')).render(
-  <StrictMode>
-    <AuthProvider>
-      <CartProvider>
-        <ToastProvider>
-          <App />
-        </ToastProvider>
-      </CartProvider>
-    </AuthProvider>
-  </StrictMode>,
-)
+// Phone Auth: origin localhost bị Firebase từ chối → ép 127.0.0.1 trước khi mount.
+if (!ensureFirebasePhoneAuthHost()) {
+  createRoot(document.getElementById('root')).render(
+    <StrictMode>
+      <AuthProvider>
+        <CartProvider>
+          <ToastProvider>
+            <App />
+          </ToastProvider>
+        </CartProvider>
+      </AuthProvider>
+    </StrictMode>,
+  )
+}

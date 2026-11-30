@@ -33,6 +33,7 @@ import com.hbsisms.feature.payment.PaymentRepository;
 import com.hbsisms.feature.payment.PaymentStatus;
 import com.hbsisms.feature.payment.PayTxnStatus;
 import com.hbsisms.feature.payment.payos.PayosLinkCanceller;
+import com.hbsisms.feature.payment.payos.PayosLinkService;
 import com.hbsisms.feature.catalog.ProductVariant;
 import com.hbsisms.feature.catalog.ProductVariantRepository;
 import com.hbsisms.feature.sales.dto.OrderCountsResponse;
@@ -46,7 +47,9 @@ import com.hbsisms.feature.realtime.RealtimeEventService;
 import com.hbsisms.feature.system.AppConfigService;
 import com.hbsisms.feature.system.AuditLogService;
 import com.hbsisms.feature.system.BusinessCodeService;
+import com.hbsisms.feature.system.CustomerOrderNotifier;
 import com.hbsisms.feature.system.NotificationService;
+import com.hbsisms.feature.system.OwnerNotifier;
 import com.hbsisms.feature.user.AppUser;
 import com.hbsisms.feature.user.UserRepository;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -64,6 +67,7 @@ import java.text.NumberFormat;
 import java.util.Locale;
 import java.util.Map;
 import java.util.regex.Pattern;
+import org.springframework.context.annotation.Lazy;
 import org.springframework.data.domain.Sort;
 import org.springframework.data.jpa.domain.Specification;
 import org.springframework.stereotype.Service;
@@ -108,6 +112,7 @@ public class SalesOrderService {
     private final AuditLogService auditLogService;
     private final OrderAllocationService orderAllocationService;
     private final PayosLinkCanceller payosLinkCanceller;
+    private final PayosLinkService payosLinkService;
     private final BusinessCodeService businessCodeService;
     private final AppConfigService appConfigService;
     private final DepositPolicy depositPolicy;
@@ -115,10 +120,22 @@ public class SalesOrderService {
     private final NotificationService notificationService;
     private final Clock clock;
     private RealtimeEventService realtimeEvents;
+    private CustomerOrderNotifier customerOrderNotifier;
+    private OwnerNotifier ownerNotifier;
 
     @Autowired
     void setRealtimeEventService(RealtimeEventService realtimeEvents) {
         this.realtimeEvents = realtimeEvents;
+    }
+
+    @Autowired
+    void setCustomerOrderNotifier(CustomerOrderNotifier customerOrderNotifier) {
+        this.customerOrderNotifier = customerOrderNotifier;
+    }
+
+    @Autowired
+    void setOwnerNotifier(OwnerNotifier ownerNotifier) {
+        this.ownerNotifier = ownerNotifier;
     }
 
     private void emitOrderUpdated(SalesOrder order) {
@@ -144,6 +161,7 @@ public class SalesOrderService {
             AuditLogService auditLogService,
             OrderAllocationService orderAllocationService,
             PayosLinkCanceller payosLinkCanceller,
+            @Lazy PayosLinkService payosLinkService,
             BusinessCodeService businessCodeService,
             AppConfigService appConfigService,
             DepositPolicy depositPolicy,
@@ -166,6 +184,7 @@ public class SalesOrderService {
         this.auditLogService = auditLogService;
         this.orderAllocationService = orderAllocationService;
         this.payosLinkCanceller = payosLinkCanceller;
+        this.payosLinkService = payosLinkService;
         this.businessCodeService = businessCodeService;
         this.appConfigService = appConfigService;
         this.depositPolicy = depositPolicy;
@@ -184,6 +203,7 @@ public class SalesOrderService {
             String allocationStatus,
             Long customerId,
             Long placedBy,
+            Long variantId,
             String fulfillmentMethod,
             String placedFrom,
             String placedTo,
@@ -204,6 +224,7 @@ public class SalesOrderService {
                                 parseAllocationStatus(allocationStatus),
                                 customerId,
                                 placedBy,
+                                variantId,
                                 parseFulfillmentMethod(fulfillmentMethod),
                                 parseDate(placedFrom),
                                 parseDate(placedTo),
@@ -225,6 +246,7 @@ public class SalesOrderService {
             String allocationStatus,
             Long customerId,
             Long placedBy,
+            Long variantId,
             String fulfillmentMethod,
             String placedFrom,
             String placedTo,
@@ -239,6 +261,7 @@ public class SalesOrderService {
                 parseAllocationStatus(allocationStatus),
                 customerId,
                 placedBy,
+                variantId,
                 parseFulfillmentMethod(fulfillmentMethod),
                 parseDate(placedFrom),
                 parseDate(placedTo),
@@ -655,6 +678,7 @@ public class SalesOrderService {
         addEvent(order, target.code(), label, actor);
         salesOrderRepository.save(order);
         emitOrderUpdated(order);
+        notifyCustomerLifecycle(order, target);
     }
 
     @Transactional
@@ -696,6 +720,7 @@ public class SalesOrderService {
                 actor);
         salesOrderRepository.save(fresh);
         emitOrderUpdated(fresh);
+        notifyCustomerLifecycle(fresh, OrderState.CONFIRMED);
     }
 
     private void cancelOrderInternal(SalesOrder order, String reason, AppUser actor, boolean rejectPendingApproval) {
@@ -769,6 +794,14 @@ public class SalesOrderService {
         addEvent(order, "cancelled", eventDesc, actor);
         salesOrderRepository.save(order);
         emitOrderUpdated(order);
+        if (customerOrderNotifier != null) {
+            String code = order.getCode() == null ? "" : order.getCode();
+            customerOrderNotifier.notify(
+                    order,
+                    "order-cancelled",
+                    "Đơn hàng đã hủy",
+                    "Đơn #" + code + " đã được hủy" + (reason == null || reason.isBlank() ? "." : ": " + reason));
+        }
     }
 
     private void assertReadyForPreparing(SalesOrder order) {
@@ -999,8 +1032,9 @@ public class SalesOrderService {
             throw ApiException.badRequest("Báo giá không có dòng hàng");
         }
 
-        // Không bán nợ: convert báo giá dùng chuyển khoản, không CREDIT_NET.
-        PaymentMethod paymentMethod = PaymentMethod.BANK_TRANSFER;
+        // Đủ hàng → PayOS full. Thiếu hàng hoặc đơn lớn → đặt trước (cọc → hold phần có + LSX phần thiếu).
+        int maxLineQtyKhay = quote.getLines().stream().mapToInt(QuoteLine::getQtyKhay).max().orElse(0);
+        boolean largeOrder = depositPolicy.isLargeOrder(maxLineQtyKhay, quote.getTotal());
         OrderType orderType = OrderType.RETAIL;
 
         CustomerAddress shipAddress = customerAddressRepository
@@ -1018,11 +1052,13 @@ public class SalesOrderService {
                 .map(line -> new PricingLineInput(
                         line.getVariant().getId(), line.getUnit(), line.getQty(), line.getUnitPrice()))
                 .toList();
+        // Resolve với PAYOS để lấy tồn khả dụng; cả full pay và cọc đều thu qua PayOS.
         PricingResultResponse priced = pricingService.resolve(new PricingRequest(
-                customer.getId(), paymentMethod.code(), ZERO, ZERO, pricingLines));
+                customer.getId(), PaymentMethod.PAYOS.code(), ZERO, ZERO, pricingLines));
+        boolean shortage = hasStockShortage(priced);
+        boolean preorder = largeOrder || shortage;
+        PaymentMethod paymentMethod = PaymentMethod.PAYOS;
 
-        int maxLineQtyKhay = quote.getLines().stream().mapToInt(QuoteLine::getQtyKhay).max().orElse(0);
-        boolean preorder = depositPolicy.isLargeOrder(maxLineQtyKhay, quote.getTotal());
         if (!preorder) {
             assertSufficientStock(priced);
         }
@@ -1034,6 +1070,7 @@ public class SalesOrderService {
                         .orElseThrow(() -> ApiException.notFound("Không tìm thấy người dùng"));
 
         Instant now = Instant.now(clock);
+        Instant holdExpires = now.plusSeconds(appConfigService.paymentHoldMinutes() * 60L);
         SalesOrder order = new SalesOrder();
         order.setCode(businessCodeService.nextSalesOrderCode());
         order.setCustomer(customer);
@@ -1066,7 +1103,10 @@ public class SalesOrderService {
             order.setDepositPercent(depositPct);
             order.setDepositAmount(depositAmt);
             order.setDepositDueAt(depositPolicy.depositDueAt(now));
-            order.setNote("Đặt trước (cọc) từ báo giá " + quote.getCode());
+            order.setNote(
+                    shortage
+                            ? "Đặt trước (thiếu hàng, cọc) từ báo giá " + quote.getCode()
+                            : "Đặt trước (đơn lớn, cọc) từ báo giá " + quote.getCode());
         }
 
         for (QuoteLine line : quote.getLines()) {
@@ -1089,8 +1129,9 @@ public class SalesOrderService {
                 "created",
                 preorder
                         ? "Tạo đơn đặt trước từ báo giá " + quote.getCode()
+                                + (shortage ? " (thiếu hàng)" : " (đơn lớn)")
                                 + " — chờ cọc " + order.getDepositAmount().toPlainString() + " ₫"
-                        : "Tạo đơn từ báo giá " + quote.getCode(),
+                        : "Tạo đơn từ báo giá " + quote.getCode() + " — chờ thanh toán PayOS",
                 placedBy);
 
         SalesRequest linked = quote.getRequest();
@@ -1102,12 +1143,28 @@ public class SalesOrderService {
         }
 
         if (preorder) {
-            // Chờ cọc — chưa giữ hàng / chưa xác nhận.
+            // Chờ cọc — chưa giữ hàng; sau cọc → hold phần có + LSX phần thiếu.
+            payosLinkService.createDepositLink(order);
         } else if (order.isOverLimit()) {
             createOverLimitApproval(order, customer, placedBy);
             addEvent(order, "approval", "Đơn vượt hạn mức, chờ Chủ cửa hàng duyệt", placedBy);
         } else {
-            confirmOrder(order, placedBy, false);
+            // Giống checkout: giữ PENDING + hold FEFO + link PayOS (không CONFIRMED trước khi trả).
+            Long holdActorId = placedBy == null ? null : placedBy.getId();
+            int held = orderAllocationService.holdForOrder(order, holdActorId, false);
+            SalesOrder fresh = salesOrderRepository
+                    .findWithDetailsById(order.getId())
+                    .orElseThrow(() -> ApiException.notFound("Không tìm thấy đơn"));
+            if (fresh.getHoldExpiresAt() == null) {
+                fresh.setHoldExpiresAt(holdExpires);
+            }
+            salesOrderRepository.save(fresh);
+            addEvent(
+                    fresh,
+                    "held",
+                    "Giữ " + held + " khay (FEFO) — chờ PayOS từ báo giá " + quote.getCode(),
+                    placedBy);
+            payosLinkService.createForCheckout(fresh, customer, fresh.getHoldExpiresAt());
         }
         notifyCustomerOrderCreatedByStaff(order, placedBy);
 
@@ -1115,6 +1172,8 @@ public class SalesOrderService {
         auditDetail.put("total", order.getTotal());
         auditDetail.put("sourceQuoteId", quote.getId());
         auditDetail.put("preorder", preorder);
+        auditDetail.put("stockShortage", shortage);
+        auditDetail.put("largeOrder", largeOrder);
         if (preorder) {
             auditDetail.put("depositAmount", order.getDepositAmount());
         }
@@ -1205,6 +1264,7 @@ public class SalesOrderService {
         task.setStatus(ApprovalStatus.PENDING);
         task.setRequestedBy(requestedBy);
         approvalTaskRepository.save(task);
+        notifyOwnersApproval(task.getTitle());
     }
 
     private void addEvent(SalesOrder order, String eventType, String description, AppUser actor) {
@@ -1242,6 +1302,49 @@ public class SalesOrderService {
         approvalTaskRepository.save(task);
         addEvent(order, "awaiting_price_approval", "Chờ Chủ duyệt giảm giá / giá tay", requestedBy);
         salesOrderRepository.save(order);
+        notifyOwnersApproval(task.getTitle());
+    }
+
+    private void notifyOwnersApproval(String title) {
+        if (ownerNotifier == null) {
+            return;
+        }
+        ownerNotifier.notifyOwners(
+                "approval",
+                "Có việc chờ duyệt",
+                title == null || title.isBlank() ? "Mở danh sách phê duyệt để xử lý." : title,
+                "/approvals");
+    }
+
+    private void notifyCustomerLifecycle(SalesOrder order, OrderState state) {
+        if (customerOrderNotifier == null || order == null || state == null) {
+            return;
+        }
+        String code = order.getCode() == null ? "" : order.getCode();
+        switch (state) {
+            case CONFIRMED -> customerOrderNotifier.notify(
+                    order,
+                    "order-confirmed",
+                    "Đơn hàng đã xác nhận",
+                    "Đơn #" + code + " đã được xác nhận. Cửa hàng sẽ chuẩn bị hàng.");
+            case PREPARING -> customerOrderNotifier.notify(
+                    order,
+                    "order-preparing",
+                    "Đang chuẩn bị hàng",
+                    "Đơn #" + code + " đang được chuẩn bị.");
+            case TO_SHIP -> customerOrderNotifier.notify(
+                    order,
+                    "order-to-ship",
+                    "Hàng sẵn sàng giao",
+                    "Đơn #" + code + " đã sẵn sàng, chờ giao hoặc nhận tại cửa hàng.");
+            case COMPLETED -> customerOrderNotifier.notify(
+                    order,
+                    "order-completed",
+                    "Đơn hàng hoàn tất",
+                    "Đơn #" + code + " đã hoàn tất. Cảm ơn bạn!");
+            default -> {
+            }
+        }
     }
 
     /** Ghi chú phê duyệt dễ đọc (không dùng key=value kỹ thuật). */
@@ -1383,6 +1486,28 @@ public class SalesOrderService {
 
     private static BigDecimal moneyOrZero(BigDecimal value) {
         return value == null ? ZERO : value.setScale(2, RoundingMode.HALF_UP);
+    }
+
+    /**
+     * Thiếu tồn khả dụng so với số khay cần (gộp theo variant) — dùng để chọn nhánh đặt trước/cọc.
+     */
+    static boolean hasStockShortage(PricingResultResponse priced) {
+        if (priced == null || priced.lines() == null || priced.lines().isEmpty()) {
+            return false;
+        }
+        Map<Long, Integer> neededByVariant = new LinkedHashMap<>();
+        Map<Long, Long> availableByVariant = new LinkedHashMap<>();
+        for (PricedLineResponse line : priced.lines()) {
+            neededByVariant.merge(line.variantId(), line.qtyKhay(), Integer::sum);
+            availableByVariant.putIfAbsent(line.variantId(), line.available());
+        }
+        for (Map.Entry<Long, Integer> entry : neededByVariant.entrySet()) {
+            long available = availableByVariant.getOrDefault(entry.getKey(), 0L);
+            if (entry.getValue() > available) {
+                return true;
+            }
+        }
+        return false;
     }
 
     /**

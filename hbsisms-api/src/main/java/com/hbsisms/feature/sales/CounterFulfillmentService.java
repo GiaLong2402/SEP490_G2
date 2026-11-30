@@ -5,6 +5,7 @@ import com.hbsisms.feature.payment.PaymentStatus;
 import com.hbsisms.feature.sales.dto.OrderDetailResponse;
 import com.hbsisms.feature.realtime.RealtimeEventService;
 import com.hbsisms.feature.system.AuditLogService;
+import com.hbsisms.feature.system.CustomerOrderNotifier;
 import com.hbsisms.feature.user.AppUser;
 import com.hbsisms.feature.user.UserRepository;
 import java.util.HashMap;
@@ -26,10 +27,16 @@ public class CounterFulfillmentService {
     private final UserRepository userRepository;
     private final AuditLogService auditLogService;
     private RealtimeEventService realtimeEvents;
+    private CustomerOrderNotifier customerOrderNotifier;
 
     @Autowired
     void setRealtimeEventService(RealtimeEventService realtimeEvents) {
         this.realtimeEvents = realtimeEvents;
+    }
+
+    @Autowired
+    void setCustomerOrderNotifier(CustomerOrderNotifier customerOrderNotifier) {
+        this.customerOrderNotifier = customerOrderNotifier;
     }
 
     public CounterFulfillmentService(
@@ -95,6 +102,14 @@ public class CounterFulfillmentService {
         auditLogService.record(actorId, "complete_counter", "sales_order", order.getId(), detail);
         if (realtimeEvents != null) {
             realtimeEvents.orderUpdated(order);
+        }
+        if (customerOrderNotifier != null) {
+            String code = order.getCode() == null ? "" : order.getCode();
+            customerOrderNotifier.notify(
+                    order,
+                    "order-completed",
+                    "Đơn hàng hoàn tất",
+                    "Đơn #" + code + " đã hoàn tất tại quầy. Cảm ơn bạn!");
         }
 
         return salesOrderService.getDetail(orderId);

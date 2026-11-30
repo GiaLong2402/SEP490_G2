@@ -233,6 +233,7 @@ public class InventoryQueryService {
             ProductVariant variant = ownStocks.get(0).getVariant();
             VariantStockRowResponse row = new VariantStockRowResponse(
                     entry.getKey(),
+                    variant.getProduct().getId(),
                     variant.getSku(),
                     variant.getPackLabel(),
                     variant.getProduct().getName(),

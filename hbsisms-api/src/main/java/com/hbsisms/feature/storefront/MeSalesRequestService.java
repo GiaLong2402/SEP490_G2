@@ -19,10 +19,12 @@ import com.hbsisms.feature.sales.dto.SalesRequestInputRequest;
 import com.hbsisms.feature.sales.dto.SalesRequestResponse;
 import com.hbsisms.feature.storefront.dto.MeSalesRequestRejectRequest;
 import com.hbsisms.feature.storefront.dto.MeSalesRequestResponse;
+import com.hbsisms.feature.system.StaffNotifier;
 import java.time.Clock;
 import java.time.LocalDate;
 import java.time.ZoneId;
 import java.util.List;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.data.domain.Sort;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -39,6 +41,12 @@ public class MeSalesRequestService {
     private final QuoteRepository quoteRepository;
     private final SalesOrderService salesOrderService;
     private final Clock clock;
+    private StaffNotifier staffNotifier;
+
+    @Autowired
+    void setStaffNotifier(StaffNotifier staffNotifier) {
+        this.staffNotifier = staffNotifier;
+    }
 
     public MeSalesRequestService(
             SalesRequestRepository salesRequestRepository,
@@ -104,6 +112,21 @@ public class MeSalesRequestService {
         OrderDetailResponse order = salesOrderService.createFromQuote(quote.getId(), actorUserId);
         row.setStatus(RequestStatus.ORDERED);
         row.setOrderCode(order.code());
+        notifyStaffCustomerDecision(
+                row,
+                quote,
+                "quote-accepted",
+                "Khách đồng ý báo giá",
+                "Khách "
+                        + customerName(customer)
+                        + " đã đồng ý báo giá "
+                        + codeOf(quote)
+                        + " (yêu cầu "
+                        + codeOf(row)
+                        + ") → đơn #"
+                        + order.code()
+                        + ".",
+                order.id() != null ? "/orders/" + order.id() : "/requests");
         return toResponse(row);
     }
 
@@ -130,7 +153,46 @@ public class MeSalesRequestService {
 
         row.setStatus(RequestStatus.REJECTED);
         row.setRejectReason(reason);
+        String quoteCode = quote == null ? "" : codeOf(quote);
+        notifyStaffCustomerDecision(
+                row,
+                quote,
+                "quote-rejected",
+                "Khách từ chối báo giá",
+                "Khách "
+                        + customerName(customer)
+                        + " từ chối"
+                        + (quoteCode.isBlank() ? "" : " báo giá " + quoteCode)
+                        + " (yêu cầu "
+                        + codeOf(row)
+                        + "): "
+                        + reason,
+                quote != null && quote.getId() != null ? "/quotes/" + quote.getId() : "/requests");
         return toResponse(row);
+    }
+
+    private static String codeOf(SalesRequest row) {
+        return row.getCode() == null ? "" : row.getCode();
+    }
+
+    private static String codeOf(Quote quote) {
+        return quote == null || quote.getCode() == null ? "" : quote.getCode();
+    }
+
+    private static String customerName(Customer customer) {
+        if (customer == null) {
+            return "Khách";
+        }
+        String name = Strings.trimToNull(customer.getName());
+        return name == null ? "Khách" : name;
+    }
+
+    private void notifyStaffCustomerDecision(
+            SalesRequest row, Quote quote, String type, String title, String body, String link) {
+        if (staffNotifier == null) {
+            return;
+        }
+        staffNotifier.notifySalesOps(type, title, body, link);
     }
 
     private MeSalesRequestResponse toListResponse(SalesRequest row) {

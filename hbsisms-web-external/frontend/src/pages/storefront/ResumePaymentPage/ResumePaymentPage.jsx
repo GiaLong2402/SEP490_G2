@@ -12,7 +12,7 @@ import '@/pages/storefront/CheckoutPage/CheckoutPage.css'
 /**
  * Tiếp tục thanh toán từ Đơn & yêu cầu — hiện lại màn QR custom (không mở trang PayOS).
  * Route: /thanh-toan/don/:code
- * Hỗ trợ: cọc (UNPAID) hoặc tất toán phần còn lại (DEPOSITED + AWAITING_SETTLEMENT).
+ * Hỗ trợ: full pay đơn thường, cọc, tất toán phần còn lại (preorder).
  */
 export default function ResumePaymentPage() {
   const { code } = useParams()
@@ -36,22 +36,36 @@ export default function ResumePaymentPage() {
         let loaded = await ordersApi.getMine(code, ac.signal)
         if (!alive) return
 
+        const unpaid =
+          !loaded.paymentStatus ||
+          loaded.paymentStatus === 'UNPAID' ||
+          loaded.paymentStatus === 'WAITING'
         const needsDeposit =
-          loaded.isPreorder && loaded.paymentStatus === 'UNPAID' && loaded.depositAmount > 0
+          loaded.isPreorder && unpaid && loaded.depositAmount > 0
         const needsSettlement =
           loaded.isPreorder &&
           loaded.paymentStatus === 'DEPOSITED' &&
           (loaded.state === 'AWAITING_SETTLEMENT' || loaded.uiStatus === 'awaiting_settlement') &&
           Math.max(0, loaded.total - (loaded.paidAmount || 0)) > 0
+        const needsFullPay =
+          !loaded.isPreorder &&
+          unpaid &&
+          (loaded.state === 'PENDING' ||
+            loaded.state === 'CONFIRMED' ||
+            loaded.uiStatus === 'awaiting_payment')
 
-        if (loaded.isPaid || (!needsDeposit && !needsSettlement && loaded.isDeposited)) {
+        if (loaded.isPaid || (!needsDeposit && !needsSettlement && !needsFullPay && loaded.isDeposited)) {
           setOrder(loaded)
           setPayment(null)
           setLoading(false)
           return
         }
 
-        let payosOrderCode = needsSettlement ? null : loaded.payment?.payosOrderCode
+        let payosOrderCode =
+          needsSettlement || needsFullPay ? null : loaded.payment?.payosOrderCode
+        if (needsFullPay && loaded.payment?.payosOrderCode) {
+          payosOrderCode = loaded.payment.payosOrderCode
+        }
         let seedLink = null
         if (!payosOrderCode && needsDeposit) {
           seedLink = await ordersApi.createDepositPayosLink(code)
@@ -61,6 +75,12 @@ export default function ResumePaymentPage() {
           if (!alive) return
         } else if (needsSettlement) {
           seedLink = await ordersApi.createBalancePayosLink(code)
+          if (!alive) return
+          payosOrderCode = seedLink.payosOrderCode
+          loaded = await ordersApi.getMine(code, ac.signal)
+          if (!alive) return
+        } else if (needsFullPay && !payosOrderCode) {
+          seedLink = await ordersApi.createOrderPayosLink(code)
           if (!alive) return
           payosOrderCode = seedLink.payosOrderCode
           loaded = await ordersApi.getMine(code, ac.signal)
@@ -75,7 +95,9 @@ export default function ResumePaymentPage() {
                 ? 'Không tạo được link thanh toán cọc.'
                 : needsSettlement
                   ? 'Không tạo được link tất toán.'
-                  : 'Đơn này chưa có mã thanh toán PayOS.',
+                  : needsFullPay
+                    ? 'Không tạo được link thanh toán PayOS.'
+                    : 'Đơn này chưa có mã thanh toán PayOS.',
             ),
           )
           setLoading(false)

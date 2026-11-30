@@ -147,6 +147,7 @@ export interface OrderQuery {
   allocationStatus?: string;
   customerId?: string | number;
   placedBy?: string | number;
+  variantId?: string | number;
   fulfillmentMethod?: string;
   placedFrom?: string;
   placedTo?: string;

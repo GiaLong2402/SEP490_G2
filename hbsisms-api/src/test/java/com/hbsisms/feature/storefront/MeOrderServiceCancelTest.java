@@ -14,7 +14,10 @@ import com.hbsisms.feature.payment.Payment;
 import com.hbsisms.feature.payment.PaymentMethod;
 import com.hbsisms.feature.payment.PaymentRepository;
 import com.hbsisms.feature.payment.PaymentStatus;
+import com.hbsisms.feature.payment.PaymentPurpose;
 import com.hbsisms.feature.payment.payos.PayosClient;
+import com.hbsisms.feature.payment.payos.PayosLinkService;
+import com.hbsisms.feature.payment.payos.dto.PayosLinkResponse;
 import com.hbsisms.feature.sales.DeliveryRepository;
 import com.hbsisms.feature.sales.OrderAllocationService;
 import com.hbsisms.feature.sales.OrderEvent;
@@ -22,6 +25,8 @@ import com.hbsisms.feature.sales.OrderEventRepository;
 import com.hbsisms.feature.sales.OrderState;
 import com.hbsisms.feature.sales.SalesOrder;
 import com.hbsisms.feature.sales.SalesOrderRepository;
+import java.math.BigDecimal;
+import java.time.Instant;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
@@ -47,6 +52,8 @@ class MeOrderServiceCancelTest {
     private OrderAllocationService orderAllocationService;
     @Mock
     private PayosClient payosClient;
+    @Mock
+    private PayosLinkService payosLinkService;
 
     private MeOrderService service;
 
@@ -59,7 +66,7 @@ class MeOrderServiceCancelTest {
                 orderEventRepository,
                 orderAllocationService,
                 payosClient,
-                org.mockito.Mockito.mock(com.hbsisms.feature.payment.payos.PayosLinkService.class));
+                payosLinkService);
     }
 
     @Test
@@ -173,6 +180,49 @@ class MeOrderServiceCancelTest {
         SalesOrder order = settlementOrder(1L, "SO-x", customer(1L));
         order.setState(OrderState.IN_PRODUCTION);
         assertThat(MeOrderService.portalCanCancel(order)).isFalse();
+    }
+
+    @Test
+    void portalCanCancel_confirmedUnpaid_true() {
+        SalesOrder order = unpaidOrder(1L, "SO-x", customer(1L));
+        order.setState(OrderState.CONFIRMED);
+        order.setPaymentStatus(PaymentStatus.UNPAID);
+        assertThat(MeOrderService.portalCanCancel(order)).isTrue();
+    }
+
+    @Test
+    void portalCanCancel_confirmedPaid_false() {
+        SalesOrder order = unpaidOrder(1L, "SO-x", customer(1L));
+        order.setState(OrderState.CONFIRMED);
+        order.setPaymentStatus(PaymentStatus.PAID);
+        assertThat(MeOrderService.portalCanCancel(order)).isFalse();
+    }
+
+    @Test
+    void createOrderPayosLink_pendingUnpaid_createsCheckoutLink() {
+        Customer customer = customer(3L);
+        SalesOrder order = unpaidOrder(9L, "SO-1", customer);
+        order.setPaymentStatus(PaymentStatus.UNPAID);
+        order.setPaymentMethod(PaymentMethod.BANK_TRANSFER);
+        order.setTotal(new BigDecimal("3300000"));
+        Instant hold = Instant.parse("2026-12-01T12:00:00Z");
+        order.setHoldExpiresAt(hold);
+
+        Payment created = pendingPayos(order, 77L, "plink-full");
+        created.setPurpose(PaymentPurpose.ORDER);
+        created.setAmount(order.getTotal());
+
+        when(salesOrderRepository.findByCodeAndCustomer_Id("SO-1", 3L)).thenReturn(Optional.of(order));
+        when(salesOrderRepository.findWithDetailsById(9L)).thenReturn(Optional.of(order));
+        when(paymentRepository.findByOrder_IdOrderByPaidAtAscIdAsc(9L)).thenReturn(List.of());
+        when(salesOrderRepository.save(any(SalesOrder.class))).thenAnswer(inv -> inv.getArgument(0));
+        when(payosLinkService.createForCheckout(eq(order), eq(customer), eq(hold))).thenReturn(created);
+
+        PayosLinkResponse link = service.createOrderPayosLink(customer, "SO-1");
+
+        assertThat(order.getPaymentMethod()).isEqualTo(PaymentMethod.PAYOS);
+        assertThat(link.payosOrderCode()).isEqualTo(77L);
+        verify(payosLinkService).createForCheckout(order, customer, hold);
     }
 
     private static Customer customer(long id) {

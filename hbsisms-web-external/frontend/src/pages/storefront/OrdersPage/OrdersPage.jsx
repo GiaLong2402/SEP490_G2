@@ -28,6 +28,7 @@ import { useAsync } from '@/hooks/useAsync'
 import { useRealtimeSubscription } from '@/hooks/useCustomerRealtime'
 import { formatDate, formatDateTime, formatSchedule } from '@/utils/date'
 import { formatPrice } from '@/utils/formatPrice'
+import { formatRequestSummary } from '@/utils/text'
 import OrdersSearch from './OrdersSearch'
 import { orderMatches, requestMatches } from './ordersMatch'
 import TimeFilter from './TimeFilter'
@@ -374,7 +375,7 @@ function RequestCard({ req, open, onToggle }) {
       </div>
 
       <div className="request-body">
-        <p className="request-body__summary">{req.summary}</p>
+        <p className="request-body__summary">{formatRequestSummary(req.summary)}</p>
         <div className="request-body__facts">
           {req.requestedQty != null && <span>Cần {req.requestedQty} khay</span>}
           {req.fulfillableQty != null && <span className="is-ok">Đáp ứng {req.fulfillableQty} khay</span>}

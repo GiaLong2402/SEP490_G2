@@ -18,9 +18,9 @@ import com.hbsisms.feature.inventory.dto.StocktakeListItemResponse;
 import com.hbsisms.feature.inventory.dto.StocktakeSaveCountsRequest;
 import com.hbsisms.feature.role.DefaultRoles;
 import com.hbsisms.feature.system.NotificationService;
+import com.hbsisms.feature.system.OwnerNotifier;
 import com.hbsisms.feature.user.AppUser;
 import com.hbsisms.feature.user.UserRepository;
-import org.springframework.beans.factory.annotation.Autowired;
 import jakarta.persistence.criteria.Predicate;
 import java.time.Instant;
 import java.util.ArrayList;
@@ -31,6 +31,7 @@ import java.util.Map;
 import java.util.Objects;
 import java.util.Set;
 import java.util.stream.Collectors;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.data.domain.Sort;
 import org.springframework.data.jpa.domain.Specification;
 import org.springframework.stereotype.Service;
@@ -56,6 +57,7 @@ public class StocktakeService {
     private final StockService stockService;
     private final UserRepository userRepository;
     private NotificationService notificationService;
+    private OwnerNotifier ownerNotifier;
 
     public StocktakeService(
             StocktakeRepository stocktakeRepository,
@@ -81,6 +83,11 @@ public class StocktakeService {
     @Autowired(required = false)
     void setNotificationService(NotificationService notificationService) {
         this.notificationService = notificationService;
+    }
+
+    @Autowired
+    void setOwnerNotifier(OwnerNotifier ownerNotifier) {
+        this.ownerNotifier = ownerNotifier;
     }
 
     public PageResponse<StocktakeListItemResponse> list(String q, String status, int page, int pageSize) {
@@ -443,6 +450,9 @@ public class StocktakeService {
         task.setStatus(ApprovalStatus.PENDING);
         task.setRequestedBy(requester);
         approvalTaskRepository.save(task);
+        if (ownerNotifier != null) {
+            ownerNotifier.notifyOwners("approval", "Có việc chờ duyệt", task.getTitle(), "/approvals");
+        }
     }
 
     private void assertCountingEditable(Stocktake stocktake) {

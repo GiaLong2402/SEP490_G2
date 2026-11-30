@@ -77,6 +77,10 @@ app:
   seed:
     # Creates the default roles and, if no user exists yet, an 'admin' account with this password.
     admin-password: ${SEED_ADMIN_PASSWORD:}
+  repair:
+    # One-shot: kéo unit_cost dòng đơn COMPLETED (và lot) về ≤ giá bán khi data sai làm lãi gộp âm.
+    # Bật REPAIR_ORDER_UNIT_COST=true → restart 1 lần → tắt lại.
+    order-unit-cost: ${REPAIR_ORDER_UNIT_COST:false}
   payos:
     # Stub checkoutUrl base until Long wires real PayOS (#33). Appends ?orderCode=
     stub-return-base-url: ${PAYOS_STUB_RETURN_BASE_URL:http://localhost:5173/thanh-toan/ket-qua}

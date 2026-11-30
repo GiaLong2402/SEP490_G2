@@ -10,6 +10,7 @@ import com.hbsisms.feature.customer.Customer;
 import com.hbsisms.feature.customer.CustomerRepository;
 import com.hbsisms.feature.customer.pricing.PricingService;
 import com.hbsisms.feature.customer.pricing.dto.PricedLineResponse;
+import com.hbsisms.feature.customer.pricing.dto.PricingLineInput;
 import com.hbsisms.feature.customer.pricing.dto.PricingRequest;
 import com.hbsisms.feature.customer.pricing.dto.PricingResultResponse;
 import com.hbsisms.feature.sales.dto.OrderDetailResponse;
@@ -19,6 +20,7 @@ import com.hbsisms.feature.sales.dto.QuoteInputRequest;
 import com.hbsisms.feature.sales.dto.QuoteListItemResponse;
 import com.hbsisms.feature.sales.dto.QuoteStatusRequest;
 import com.hbsisms.feature.system.AuditLogService;
+import com.hbsisms.feature.system.CustomerRequestNotifier;
 import com.hbsisms.feature.system.NotificationService;
 import com.hbsisms.feature.user.AppUser;
 import com.hbsisms.feature.user.UserRepository;
@@ -33,6 +35,7 @@ import java.util.HashMap;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.data.domain.Sort;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -64,6 +67,12 @@ public class QuoteService {
     private final AuditLogService auditLogService;
     private final NotificationService notificationService;
     private final Clock clock;
+    private CustomerRequestNotifier customerRequestNotifier;
+
+    @Autowired
+    void setCustomerRequestNotifier(CustomerRequestNotifier customerRequestNotifier) {
+        this.customerRequestNotifier = customerRequestNotifier;
+    }
 
     public QuoteService(
             QuoteRepository quoteRepository,
@@ -145,7 +154,7 @@ public class QuoteService {
                 null,
                 ZERO,
                 ZERO,
-                request.lines()));
+                systemPricedLines(request.lines())));
 
         Quote quote = new Quote();
         quote.setCode(nextQuoteCode());
@@ -219,7 +228,7 @@ public class QuoteService {
                 null,
                 ZERO,
                 ZERO,
-                request.lines()));
+                systemPricedLines(request.lines())));
 
         quote.setCustomer(customer);
         quote.setValidUntil(request.validUntil());
@@ -330,7 +339,32 @@ public class QuoteService {
         LocalDate today = LocalDate.now(clock);
         if (quote.getValidUntil() != null && quote.getValidUntil().isBefore(today)) {
             quote.setStatus(QuoteStatus.EXPIRED);
+            notifyCustomerQuoteExpired(quote);
         }
+    }
+
+    private void notifyCustomerQuoteExpired(Quote quote) {
+        String quoteCode = quote.getCode() == null ? "" : quote.getCode();
+        SalesRequest request = quote.getRequest();
+        String body = "Báo giá "
+                + quoteCode
+                + " đã hết hạn"
+                + (request != null && request.getCode() != null ? " (yêu cầu " + request.getCode() + ")" : "")
+                + ". Liên hệ cửa hàng nếu vẫn cần đặt hàng.";
+        if (request != null && customerRequestNotifier != null) {
+            customerRequestNotifier.notify(request, "quote-expired", "Báo giá đã hết hạn", body);
+            return;
+        }
+        Customer customer = quote.getCustomer();
+        if (customer == null) {
+            return;
+        }
+        Customer withAccount = customerRepository.findWithAccountById(customer.getId()).orElse(customer);
+        AppUser account = withAccount.getAccountUser();
+        if (account == null || !account.isActive()) {
+            return;
+        }
+        notificationService.notifyUser(account, "quote-expired", "Báo giá đã hết hạn", body, "/don-hang");
     }
 
     private String nextQuoteCode() {
@@ -357,5 +391,12 @@ public class QuoteService {
         } catch (IllegalArgumentException ex) {
             throw ApiException.badRequest(ex.getMessage());
         }
+    }
+
+    /** Báo giá không cho nhập tay — luôn resolve Niêm yết / Bậc / Giá riêng. */
+    private static List<PricingLineInput> systemPricedLines(List<PricingLineInput> lines) {
+        return lines.stream()
+                .map((line) -> new PricingLineInput(line.variantId(), line.unit(), line.qty(), null))
+                .toList();
     }
 }

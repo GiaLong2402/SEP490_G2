@@ -366,7 +366,28 @@ public class OrderAllocationService {
      */
     @Transactional
     public int allocateOutstandingAfterReceipt(Long actorId) {
+        return allocateOutstandingAfterReceipt(actorId, null);
+    }
+
+    /**
+     * Như {@link #allocateOutstandingAfterReceipt(Long)}, nhưng ưu tiên {@code preferOrderId}
+     * (đơn gắn lệnh SX vừa nhập TP) trước FIFO theo ngày đặt.
+     */
+    @Transactional
+    public int allocateOutstandingAfterReceipt(Long actorId, Long preferOrderId) {
         List<SalesOrderLine> lines = salesOrderLineRepository.findOutstandingPaidLines();
+        if (preferOrderId != null && !lines.isEmpty()) {
+            lines = lines.stream()
+                    .sorted((a, b) -> {
+                        boolean ap = preferOrderId.equals(a.getOrder().getId());
+                        boolean bp = preferOrderId.equals(b.getOrder().getId());
+                        if (ap == bp) {
+                            return 0;
+                        }
+                        return ap ? -1 : 1;
+                    })
+                    .toList();
+        }
         int total = 0;
         Long lastOrderId = null;
         SalesOrder current = null;
@@ -397,6 +418,112 @@ public class OrderAllocationService {
             salesOrderRepository.save(current);
         }
         return total;
+    }
+
+    /**
+     * Lấy lại HOLD trên lô TP nhập từ lệnh SX của đơn này (nếu đơn khác đã giữ nhầm).
+     * Đơn bị lấy lại sẽ sync outstanding; nếu đang Chờ tất toán mà thiếu lại → Đang sản xuất.
+     *
+     * @return số khay đã chuyển về đơn thụ hưởng
+     */
+    @Transactional
+    public int reclaimLotsFromLinkedProduction(SalesOrder beneficiary, Long actorId) {
+        Objects.requireNonNull(beneficiary.getId(), "order id");
+        syncOutstandingFromHolds(beneficiary);
+        int need = beneficiary.getLines().stream().mapToInt(SalesOrderLine::getOutstandingQty).sum();
+        if (need <= 0) {
+            return 0;
+        }
+        List<Long> lotIds = stockLedgerRepository.findLotIdsReceivedForSalesOrder(beneficiary.getId());
+        if (lotIds == null || lotIds.isEmpty()) {
+            return 0;
+        }
+
+        Map<String, Integer> donorNet = new LinkedHashMap<>();
+        Map<String, HoldKey> keyByToken = new HashMap<>();
+        Map<String, Long> orderIdByToken = new HashMap<>();
+        for (StockLedger entry : stockLedgerRepository.findSalesOrderEntriesForLots(lotIds)) {
+            if (entry.getLot() == null
+                    || entry.getLocation() == null
+                    || entry.getVariant() == null
+                    || entry.getRefId() == null
+                    || Objects.equals(entry.getRefId(), beneficiary.getId())) {
+                continue;
+            }
+            HoldKey key = new HoldKey(
+                    entry.getVariant().getId(),
+                    entry.getLot().getId(),
+                    entry.getLocation().getId());
+            String token = entry.getRefId() + "|" + key.variantId() + "|" + key.lotId() + "|" + key.locationId();
+            keyByToken.put(token, key);
+            orderIdByToken.put(token, entry.getRefId());
+            int abs = Math.abs(entry.getQtyDelta());
+            int delta =
+                    switch (entry.getEntryType()) {
+                        case HOLD -> abs;
+                        case RELEASE, OUT, DAMAGE -> -abs;
+                        default -> 0;
+                    };
+            if (delta != 0) {
+                donorNet.merge(token, delta, Integer::sum);
+            }
+        }
+
+        int reclaimed = 0;
+        Map<Long, Integer> releasedByDonor = new HashMap<>();
+        for (Map.Entry<String, Integer> e : donorNet.entrySet()) {
+            if (need <= 0) {
+                break;
+            }
+            int available = e.getValue() == null ? 0 : e.getValue();
+            if (available <= 0) {
+                continue;
+            }
+            int take = Math.min(need, available);
+            HoldKey key = keyByToken.get(e.getKey());
+            Long donorOrderId = orderIdByToken.get(e.getKey());
+            stockService.release(StockMutation.of(
+                    key.variantId(),
+                    key.lotId(),
+                    key.locationId(),
+                    take,
+                    REF_TYPE,
+                    donorOrderId,
+                    "Nhả hold — hoàn TP về đơn gắn lệnh SX " + beneficiary.getCode(),
+                    actorId));
+            stockService.hold(StockMutation.of(
+                    key.variantId(),
+                    key.lotId(),
+                    key.locationId(),
+                    take,
+                    REF_TYPE,
+                    beneficiary.getId(),
+                    "Reclaim TP từ lệnh SX gắn đơn " + beneficiary.getCode(),
+                    actorId));
+            releasedByDonor.merge(donorOrderId, take, Integer::sum);
+            need -= take;
+            reclaimed += take;
+        }
+
+        for (Long donorOrderId : releasedByDonor.keySet()) {
+            SalesOrder donor = salesOrderRepository.findWithDetailsById(donorOrderId).orElse(null);
+            if (donor == null) {
+                continue;
+            }
+            syncOutstandingFromHolds(donor);
+            if (donor.getState() == OrderState.AWAITING_SETTLEMENT
+                    && donor.getLines().stream().anyMatch(l -> l.getOutstandingQty() > 0)) {
+                donor.setState(OrderState.IN_PRODUCTION);
+            }
+            salesOrderRepository.save(donor);
+        }
+
+        SalesOrder fresh = salesOrderRepository
+                .findWithDetailsById(beneficiary.getId())
+                .orElse(beneficiary);
+        syncOutstandingFromHolds(fresh);
+        salesOrderRepository.save(fresh);
+        return reclaimed;
     }
 
     /**

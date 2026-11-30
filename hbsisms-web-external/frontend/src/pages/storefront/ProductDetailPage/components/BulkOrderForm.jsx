@@ -64,7 +64,7 @@ function buildSummary({ productName, variantLabel, trays, phone, addressText, no
   if (addressText) parts.push(`Địa chỉ nhận: ${addressText}`)
   const noteText = String(note || '').trim()
   if (noteText) parts.push(`Ghi chú: ${noteText}`)
-  return parts.join(' — ')
+  return parts.join('\n')
 }
 
 function addressOptionLabel(a) {
@@ -222,7 +222,7 @@ export default function BulkOrderForm({ productName, variantLabel, variantId, av
         onClick={openPanel}
       >
         <TruckIcon size={26} />
-        <span>Đặt số lượng lớn</span>
+        <span>Đặt số lượng lớn vượt tồn</span>
         {isOpen ? <ChevronUpIcon /> : <ChevronDownIcon />}
       </button>
 

@@ -128,6 +128,7 @@ class SalesOrderServiceTest {
                 auditLogService,
                 orderAllocationService,
                 payosLinkCanceller,
+                org.mockito.Mockito.mock(com.hbsisms.feature.payment.payos.PayosLinkService.class),
                 businessCodeService,
                 appConfigService,
                 new DepositPolicy(appConfigService),
@@ -940,6 +941,31 @@ class SalesOrderServiceTest {
         assertThat(receipt.cashierName()).isEqualTo("NV Ban");
         assertThat(receipt.total()).isEqualByComparingTo("100000.00");
         verify(auditLogService).record(eq(9L), eq("print_receipt"), eq("sales_order"), eq(17L), any());
+    }
+
+    @Test
+    void hasStockShortage_whenAvailableLessThanNeeded_true() {
+        PricingResultResponse priced = new PricingResultResponse(
+                List.of(new PricedLineResponse(
+                        10L,
+                        SellUnit.PACK,
+                        30,
+                        30,
+                        new BigDecimal("163000.00"),
+                        PriceBasis.QUOTE,
+                        new BigDecimal("4890000.00"),
+                        2L,
+                        28L)),
+                new BigDecimal("4890000.00"),
+                new BigDecimal("4890000.00"),
+                false,
+                BigDecimal.ZERO.setScale(2));
+        assertThat(SalesOrderService.hasStockShortage(priced)).isTrue();
+    }
+
+    @Test
+    void hasStockShortage_whenEnoughStock_false() {
+        assertThat(SalesOrderService.hasStockShortage(pricedForVariant(10L))).isFalse();
     }
 
     private SalesOrder baseOrder(long id, OrderState state, PaymentStatus pay, AllocationStatus alloc) {

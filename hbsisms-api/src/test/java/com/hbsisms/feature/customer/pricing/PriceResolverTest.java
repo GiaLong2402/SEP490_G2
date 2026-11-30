@@ -158,10 +158,19 @@ class PriceResolverTest {
 
         ResolvedPrice result = priceResolver.resolve(null, 10L, 25);
 
-        // 90000 × (1 − 12.22%) = 79002.00
-        assertThat(result.unitPrice()).isEqualByComparingTo("79002.00");
+        // 90000 × (1 − 12.22%) = 79002 → làm tròn 1.000 ₫ = 79000
+        assertThat(result.unitPrice()).isEqualByComparingTo("79000");
         assertThat(result.priceBasis()).isEqualTo(PriceBasis.TIER);
         verify(customerPriceRepository, never()).findEffectiveSpecial(any(), any(), any());
+    }
+
+    @Test
+    void applyDiscount_roundsToNearestThousand() {
+        // 62000 × (1 − 2%) = 60760 → 61000; 62000 × (1 − 3%) = 60140 → 60000
+        assertThat(PriceResolver.applyDiscount(new BigDecimal("62000"), new BigDecimal("2")))
+                .isEqualByComparingTo("61000");
+        assertThat(PriceResolver.applyDiscount(new BigDecimal("62000"), new BigDecimal("3")))
+                .isEqualByComparingTo("60000");
     }
 
     private static ProductVariant variant(Long id, String listPrice) {

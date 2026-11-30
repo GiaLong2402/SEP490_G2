@@ -18,11 +18,14 @@ function syncOrderState(orderId: number, userId: number | null) {
   if (!order) return;
   const ordered = db.orderLines.filter((l) => l.orderId === orderId).reduce((sum, l) => sum + l.qtyKhay, 0);
   const delivered = db.deliveries.filter((d) => d.orderId === orderId && d.state === 'delivered').flatMap((d) => d.items ?? []).reduce((sum, i) => sum + i.qtyKhay, 0);
-  const next = delivered >= ordered ? 'delivered' : delivered > 0 ? 'partial' : order.state;
+  const next = delivered >= ordered ? 'completed' : delivered > 0 ? 'partial' : order.state;
   if (next !== order.state) {
     order.state = next;
     order.updatedAt = new Date().toISOString();
-    if (next === 'delivered') addOrderEvent(orderId, 'delivered', 'Đã giao đủ hàng', userId);
+    if (next === 'completed') {
+      addOrderEvent(orderId, 'delivered', 'Đã giao đủ hàng', userId);
+      addOrderEvent(orderId, 'completed', 'Hoàn tất đơn', userId);
+    }
   }
 }
 

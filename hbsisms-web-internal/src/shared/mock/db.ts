@@ -307,7 +307,7 @@ function seed(): MockDb {
       const special = customerPrices.find((p) => p.customerId === customerId && p.variantId === variantId && p.approvedAt);
       const tier = tiers.filter((t) => t.variantId === variantId && t.minQtyKhay <= qty).sort((a, b) => b.minQtyKhay - a.minQtyKhay)[0];
       const tierPrice = tier
-        ? Math.round(v.listPrice * (1 - tier.discountPercent / 100) * 100) / 100
+        ? Math.round((v.listPrice * (1 - tier.discountPercent / 100)) / 1000) * 1000
         : null;
       const unitPrice = special?.unitPrice ?? tierPrice ?? v.listPrice;
       const lineTotal = unitPrice * qty;
@@ -444,7 +444,7 @@ function seed(): MockDb {
 
   const cfg = (key: string, value: string, valueType: T.AppConfig['valueType'], description: string): T.AppConfig => ({ key, value, valueType, description, updatedBy: null, updatedAt: isoTime(-30) });
   const config = [
-    cfg('net_default', '15', 'int', 'Công nợ NET mặc định'), cfg('low_stock_threshold', '15', 'int', 'Cảnh báo tồn thấp'),
+    cfg('net_default', '15', 'int', 'Công nợ NET mặc định'), cfg('low_stock_threshold', '50', 'int', 'Cảnh báo tồn thấp'),
     cfg('expiry_warning_days', '5', 'int', 'Cảnh báo sắp hết hạn'), cfg('delivery_radius_km', '8', 'int', 'Bán kính shop tự giao'),
     cfg('currency', 'VND', 'string', 'Đơn vị tiền tệ'), cfg('integration.payos', '{"status":"connected","name":"PayOS — QR/chuyển khoản"}', 'json', 'Cổng thanh toán PayOS'),
     cfg('integration.einvoice', '{"status":"coming","name":"Kế toán / Hóa đơn điện tử"}', 'json', 'Hóa đơn điện tử'),

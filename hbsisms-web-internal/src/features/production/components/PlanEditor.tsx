@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react';
 import { useQueryClient } from '@tanstack/react-query';
 import { Check, CircleAlert, PackagePlus } from 'lucide-react';
-import { Link, useNavigate } from 'react-router-dom';
+import { Link, useNavigate, useSearchParams } from 'react-router-dom';
 import { isOwnerOrAdmin, useAuth } from '@/features/auth';
 import { useAction } from '@/shared/api/useAction';
 import { date, dateTimeFull, money, num, todayISO } from '@/shared/lib/format';
@@ -39,6 +39,7 @@ export const trayName = (v: Pick<ProductionTrayOption, 'sku' | 'packLabel' | 'un
  */
 export function PlanEditor({ order }: { order: ProductionOrder | null }) {
   const navigate = useNavigate();
+  const [searchParams] = useSearchParams();
   const queryClient = useQueryClient();
   const bumpProductionLists = () => {
     void queryClient.invalidateQueries({ queryKey: ['production-orders'], refetchType: 'all' });
@@ -60,7 +61,9 @@ export function PlanEditor({ order }: { order: ProductionOrder | null }) {
           unitWeightG: Math.round(trayKg * 1000),
         })
       : null;
-  const [productId, setProductId] = useState(order ? String(order.productId) : '');
+  /** Prefill từ Tồn kho (?productId=) khi tạo lệnh mới; vẫn sửa được. */
+  const prefillProductId = !order ? (searchParams.get('productId') ?? '').trim() : '';
+  const [productId, setProductId] = useState(order ? String(order.productId) : prefillProductId);
   const [qty, setQty] = useState(order ? String(order.plannedQty) : '');
   const [qtyBadInput, setQtyBadInput] = useState(false);
   /** Chỉ dùng cho lệnh đặt trước (packLocked); lệnh tay không nhập ngày. */
@@ -76,6 +79,11 @@ export function PlanEditor({ order }: { order: ProductionOrder | null }) {
     setDue(order.plannedDueDate ?? '');
     setNote(order.note ?? '');
   }, [order]);
+
+  useEffect(() => {
+    if (order || !prefillProductId) return;
+    setProductId(prefillProductId);
+  }, [order, prefillProductId]);
 
   /**
    * Chỉ số tự nhiên 1, 2, 3… — "1,5" / "1.5" / "0" báo sai ngay khi gõ.
@@ -151,7 +159,7 @@ export function PlanEditor({ order }: { order: ProductionOrder | null }) {
         ? 'Nhập ngày cần hoàn thành'
         : undefined
       : dueAfterPromised
-        ? `Không sau Ngày dự kiến khách (${date(promised)})`
+        ? `Không sau Ngày dự kiến giao (${date(promised)})`
         : undefined,
   };
   const valid = !errors.product && !errors.qty && !errors.due;
@@ -267,7 +275,7 @@ export function PlanEditor({ order }: { order: ProductionOrder | null }) {
         title="Thông tin lệnh"
         subtitle={
           packLocked
-            ? 'Số lượng và quy cách theo đơn đặt trước — chọn ngày cần xong (≤ Ngày dự kiến khách)'
+            ? 'Số lượng và quy cách theo đơn đặt trước — chọn ngày cần xong (≤ Ngày dự kiến giao)'
             : 'Chọn thành phẩm và số lượng quy đổi khay 1 kg — chia 1 kg / 0,5 kg lúc báo hoàn thành'
         }
       >
@@ -333,11 +341,7 @@ export function PlanEditor({ order }: { order: ProductionOrder | null }) {
               label="Ngày cần hoàn thành"
               required
               error={touched || due ? errors.due : undefined}
-              tip={
-                promised
-                  ? `Phải trước hoặc bằng Ngày dự kiến khách (${date(promised)})`
-                  : 'Yêu cầu khách cần có Ngày dự kiến ở Khả năng đáp ứng'
-              }
+              tip="Cần hoàn thành trước ngày dự kiến giao"
             >
               <DateInput
                 min={todayISO()}

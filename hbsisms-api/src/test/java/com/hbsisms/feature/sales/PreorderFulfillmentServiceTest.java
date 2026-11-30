@@ -19,6 +19,7 @@ import com.hbsisms.feature.system.BusinessCodeService;
 import com.hbsisms.feature.system.NotificationService;
 import java.math.BigDecimal;
 import java.time.Clock;
+import java.util.ArrayList;
 import java.util.List;
 import java.util.Optional;
 import org.junit.jupiter.api.BeforeEach;
@@ -133,6 +134,27 @@ class PreorderFulfillmentServiceTest {
     }
 
     @Test
+    void onDepositReceived_completedTray_createsDraftForRemainingShortage() {
+        SalesOrder order = preorder(line(halfKg, 49));
+        stubOrder(order);
+        ProductionOrder completed = existingDraft(halfKg, ProductionOrderStatus.COMPLETED);
+        completed.setPlannedQty(new BigDecimal("50.0000"));
+        when(productionOrderRepository.findBySalesOrder_Id(1L)).thenReturn(new ArrayList<>(List.of(completed)));
+        when(businessCodeService.nextProductionOrderCode()).thenReturn("LSX-new");
+        // Code hiện tại gọi explode(productId, qty) — bản 3 tham số đã bỏ (20693c7).
+        when(bomExplosionService.explode(eq(10L), any())).thenReturn(emptyExplosion());
+
+        service.onDepositReceived(1L, null);
+
+        ArgumentCaptor<ProductionOrder> saved = ArgumentCaptor.forClass(ProductionOrder.class);
+        verify(productionOrderRepository).save(saved.capture());
+        // Lệnh cũ đã COMPLETED không tính → tạo lệnh mới cho cả 49 khay 0,5 kg;
+        // plannedQty của lệnh SX = khay quy đổi 1 kg → 49 × 0,5 = 24,5.
+        assertThat(saved.getValue().getPlannedQty()).isEqualByComparingTo("24.5");
+        assertThat(saved.getValue().getFinishedVariant()).isSameAs(halfKg);
+    }
+
+    @Test
     void onDepositReceived_legacyDraftWithoutTray_doesNotDuplicate() {
         SalesOrder order = preorder(line(halfKg, 3), line(oneKg, 2));
         stubOrder(order);
@@ -143,6 +165,46 @@ class PreorderFulfillmentServiceTest {
 
         verify(productionOrderRepository, never()).save(any(ProductionOrder.class));
         verify(bomExplosionService, never()).explode(any(), any());
+    }
+
+    @Test
+    void onFullyPaid_retailPendingFull_goesPreparing() {
+        SalesOrder order = retailPendingPaid();
+        order.setAllocationStatus(AllocationStatus.FULL);
+        when(salesOrderRepository.findWithDetailsById(1L)).thenReturn(Optional.of(order));
+
+        service.onFullyPaid(1L, null);
+
+        assertThat(order.getState()).isEqualTo(OrderState.PREPARING);
+        assertThat(order.getHoldExpiresAt()).isNull();
+        verify(orderEventRepository).save(any(OrderEvent.class));
+        verify(salesOrderRepository).save(order);
+    }
+
+    @Test
+    void onFullyPaid_preorderAwaitingSettlement_goesPreparing() {
+        SalesOrder order = preorder(line(halfKg, 0));
+        order.setState(OrderState.AWAITING_SETTLEMENT);
+        order.setPaymentStatus(PaymentStatus.PAID);
+        order.setAllocationStatus(AllocationStatus.FULL);
+        when(salesOrderRepository.findWithDetailsById(1L)).thenReturn(Optional.of(order));
+
+        service.onFullyPaid(1L, null);
+
+        assertThat(order.getState()).isEqualTo(OrderState.PREPARING);
+        verify(orderEventRepository).save(any(OrderEvent.class));
+    }
+
+    private SalesOrder retailPendingPaid() {
+        SalesOrder order = new SalesOrder();
+        ReflectionTestUtils.setField(order, "id", 1L);
+        order.setCode("SO-2026-0099");
+        order.setPreorder(false);
+        order.setState(OrderState.PENDING);
+        order.setPaymentStatus(PaymentStatus.PAID);
+        order.setHoldExpiresAt(java.time.Instant.now().plusSeconds(600));
+        order.addLine(line(oneKg, 0));
+        return order;
     }
 
     private void stubOrder(SalesOrder order) {

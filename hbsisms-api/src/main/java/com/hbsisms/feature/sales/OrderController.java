@@ -39,7 +39,6 @@ import org.springframework.web.bind.annotation.RestController;
 
 /**
  * Orders API: list / detail / create / update / transition / cancel / receipt.
- * Inter 3 dòng 5: filter + counts; dòng 12: export; dòng 11: owner-inbox.
  */
 @RestController
 @RequestMapping("/orders")
@@ -86,6 +85,7 @@ public class OrderController {
             @RequestParam(required = false) String allocationStatus,
             @RequestParam(required = false) Long customerId,
             @RequestParam(required = false) Long placedBy,
+            @RequestParam(required = false) Long variantId,
             @RequestParam(required = false) String fulfillmentMethod,
             @RequestParam(required = false) String placedFrom,
             @RequestParam(required = false) String placedTo,
@@ -104,6 +104,7 @@ public class OrderController {
                 allocationStatus,
                 customerId,
                 placedBy,
+                variantId,
                 fulfillmentMethod,
                 placedFrom,
                 placedTo,
@@ -125,6 +126,7 @@ public class OrderController {
             @RequestParam(required = false) String allocationStatus,
             @RequestParam(required = false) Long customerId,
             @RequestParam(required = false) Long placedBy,
+            @RequestParam(required = false) Long variantId,
             @RequestParam(required = false) String fulfillmentMethod,
             @RequestParam(required = false) String placedFrom,
             @RequestParam(required = false) String placedTo,
@@ -139,6 +141,7 @@ public class OrderController {
                 allocationStatus,
                 customerId,
                 placedBy,
+                variantId,
                 fulfillmentMethod,
                 placedFrom,
                 placedTo,
@@ -175,6 +178,7 @@ public class OrderController {
             @RequestParam(required = false) String allocationStatus,
             @RequestParam(required = false) Long customerId,
             @RequestParam(required = false) Long placedBy,
+            @RequestParam(required = false) Long variantId,
             @RequestParam(required = false) String fulfillmentMethod,
             @RequestParam(required = false) String placedFrom,
             @RequestParam(required = false) String placedTo,
@@ -191,6 +195,7 @@ public class OrderController {
                 allocationStatus,
                 customerId,
                 placedBy,
+                variantId,
                 fulfillmentMethod,
                 placedFrom,
                 placedTo,

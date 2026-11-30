@@ -13,6 +13,7 @@ import com.hbsisms.feature.sales.dto.DeliveryUpdateRequest;
 import com.hbsisms.feature.realtime.RealtimeEventService;
 import com.hbsisms.feature.system.AuditLogService;
 import com.hbsisms.feature.system.BusinessCodeService;
+import com.hbsisms.feature.system.CustomerOrderNotifier;
 import com.hbsisms.feature.user.AppUser;
 import com.hbsisms.feature.user.UserRepository;
 import java.time.Clock;
@@ -80,20 +81,28 @@ public class DeliveryService {
     private final AuditLogService auditLogService;
     private final Clock clock;
     private RealtimeEventService realtimeEvents;
+    private CustomerOrderNotifier customerOrderNotifier;
 
     @Autowired
     void setRealtimeEventService(RealtimeEventService realtimeEvents) {
         this.realtimeEvents = realtimeEvents;
     }
 
+    @Autowired
+    void setCustomerOrderNotifier(CustomerOrderNotifier customerOrderNotifier) {
+        this.customerOrderNotifier = customerOrderNotifier;
+    }
+
     private void emitDelivery(Delivery delivery) {
         if (realtimeEvents == null || delivery == null || delivery.getId() == null) {
             return;
         }
+        // Chỉ dùng id — không gọi orderUpdated(SalesOrder) vì sau issueOutHeld (clearAutomatically)
+        // lazy customer có thể chưa init → LazyInitializationException → toast 500.
         Long orderId = delivery.getOrder() == null ? null : delivery.getOrder().getId();
         realtimeEvents.deliveryUpdated(delivery.getId(), orderId);
-        if (delivery.getOrder() != null) {
-            realtimeEvents.orderUpdated(delivery.getOrder());
+        if (orderId != null) {
+            realtimeEvents.orderUpdated(orderId, RealtimeEventService.customerUserId(delivery.getOrder()));
         }
     }
 
@@ -405,9 +414,16 @@ public class DeliveryService {
         if (target == DeliveryState.GOING) {
             delivery.setStartedAt(Instant.now(clock));
             addEvent(order, "delivery", "Bắt đầu giao " + leg + " · " + methodLabel(delivery.getFulfillmentMethod()), actor);
+            notifyCustomerDelivery(order, "order-shipping", "Đơn đang được giao", "Đơn #" + codeOf(order) + " đang trên đường giao.");
         } else if (target == DeliveryState.FAILED) {
             String reason = note == null ? "" : ": " + note;
             addEvent(order, "delivery", (pickup ? "Khách không đến lấy " : "Giao thất bại ") + leg + reason, actor);
+            notifyCustomerDelivery(
+                    order,
+                    "order-delivery-failed",
+                    pickup ? "Chưa nhận được hàng" : "Giao hàng thất bại",
+                    "Đơn #" + codeOf(order) + (pickup ? " — bạn chưa đến lấy hàng." : " giao không thành công.")
+                            + (note == null || note.isBlank() ? "" : " " + note));
         } else if (target == DeliveryState.DELIVERED) {
             delivery.setDeliveredAt(Instant.now(clock));
             addEvent(order, "delivery", (pickup ? "Khách đã nhận " : "Đã giao ") + leg, actor);
@@ -474,13 +490,33 @@ public class DeliveryService {
         }
 
         if (next == OrderState.DELIVERED) {
+            Long orderIdForSave = order.getId();
             orderAllocationService.issueOutHeldForOrder(order, actorId);
-            order.setState(OrderState.DELIVERED);
-            salesOrderRepository.save(order);
-            addEvent(order, "delivered", "Đã giao đủ hàng", actor);
+            // clearAutomatically trong issueOutHeld detach order — reload trước khi set state.
+            SalesOrder current = salesOrderRepository.findById(orderIdForSave).orElse(order);
+            // Giao đủ → hoàn tất luôn (không dừng ở Đã giao chờ bấm tay).
+            current.setState(OrderState.COMPLETED);
+            salesOrderRepository.save(current);
+            addEvent(current, "delivered", "Đã giao đủ hàng", actor);
+            addEvent(current, "completed", "Hoàn tất đơn", actor);
+            notifyCustomerDelivery(
+                    current,
+                    "order-delivered",
+                    "Đã giao hàng",
+                    "Đơn #" + codeOf(current) + " đã giao đủ. Cảm ơn bạn!");
         } else {
             order.setState(OrderState.PARTIAL);
             salesOrderRepository.save(order);
+        }
+    }
+
+    private static String codeOf(SalesOrder order) {
+        return order.getCode() == null ? "" : order.getCode();
+    }
+
+    private void notifyCustomerDelivery(SalesOrder order, String type, String title, String body) {
+        if (customerOrderNotifier != null) {
+            customerOrderNotifier.notify(order, type, title, body);
         }
     }
 

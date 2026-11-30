@@ -55,6 +55,14 @@ public class MeOrderController {
         return meOrderService.createDepositPayosLink(customer(user), code);
     }
 
+    /** Link PayOS thanh toán đủ đơn thường (từ báo giá / chưa có link). */
+    @PostMapping("/{code}/payos-link")
+    @ResponseStatus(HttpStatus.CREATED)
+    public PayosLinkResponse createOrderPayosLink(
+            @AuthenticationPrincipal AuthUser user, @PathVariable String code) {
+        return meOrderService.createOrderPayosLink(customer(user), code);
+    }
+
     /** Link PayOS tất toán phần còn lại (đơn đặt trước đã đủ hàng). */
     @PostMapping("/{code}/balance-payos-link")
     @ResponseStatus(HttpStatus.CREATED)
