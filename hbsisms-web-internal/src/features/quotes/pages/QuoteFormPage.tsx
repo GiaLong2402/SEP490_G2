@@ -55,7 +55,8 @@ export default function QuoteFormPage() {
         ? existing.lines.map((l) => {
             const row = newLine(l.variantId, String(l.qty));
             row.unit = l.unit;
-            row.manualPrice = String(l.unitPrice);
+            // Không snapshot manualPrice — báo giá luôn resolve niêm yết / bậc / giá riêng.
+            row.manualPrice = '';
             return row;
           })
         : [newLine()],
@@ -86,7 +87,7 @@ export default function QuoteFormPage() {
     );
   }, [isEdit, request]);
 
-  /** Yêu cầu từ portal web: không thêm dòng, đơn vị khay, giá hệ thống không sửa tay. */
+  /** Yêu cầu từ portal web: không thêm dòng, đơn vị khay. Mọi báo giá: giá hệ thống, không sửa tay. */
   const webRequestQuote = request?.channel === 'web';
   const webNormalizedRef = useRef(false);
 
@@ -97,32 +98,31 @@ export default function QuoteFormPage() {
   }, [webRequestQuote]);
 
   const editorLines = useMemo(
-    () => (webRequestQuote ? lines.map((l) => ({ ...l, unit: 'pack' as const, manualPrice: '' })) : lines),
+    () =>
+      lines.map((l) => ({
+        ...l,
+        unit: webRequestQuote ? ('pack' as const) : l.unit,
+        manualPrice: '',
+      })),
     [lines, webRequestQuote],
   );
   const pricing = usePricing({ customerId, lines: toPricingLines(editorLines.filter(isCompleteLine)) });
   const linesValid = editorLines.every(isCompleteLine);
 
-  /** Báo giá web: chốt đơn giá đã làm tròn 1000 ₫ để lưu đúng số hiện trên form. */
+  /** Luôn gửi manualPrice=null → backend gắn Niêm yết / Bậc / Giá riêng, không “Nhập tay”. */
   const saveLines = useMemo(() => {
     const complete = editorLines.filter(isCompleteLine);
-    if (!webRequestQuote) return toPricingLines(complete);
-    return complete.map((l) => {
-      const hit = pricing.data?.lines.find(
-        (p) => p.variantId === l.variantId && p.unit === l.unit && p.qty === Number(l.qty),
-      );
-      const rounded = hit != null ? roundToThousand(hit.unitPrice) : null;
-      return {
-        variantId: l.variantId,
-        unit: 'pack' as const,
-        qty: Number(l.qty),
-        manualPrice: rounded,
-      };
-    });
-  }, [editorLines, webRequestQuote, pricing.data?.lines]);
+    return complete.map((l) => ({
+      variantId: l.variantId,
+      unit: webRequestQuote ? ('pack' as const) : l.unit,
+      qty: Number(l.qty),
+      manualPrice: null as number | null,
+    }));
+  }, [editorLines, webRequestQuote]);
 
   const displayTotal = useMemo(() => {
-    if (!webRequestQuote || !pricing.data?.lines.length) return pricing.data?.total ?? 0;
+    if (!pricing.data?.lines.length) return pricing.data?.total ?? 0;
+    if (!webRequestQuote) return pricing.data.total;
     return pricing.data.lines.reduce((s, p) => s + roundToThousand(p.unitPrice) * p.qtyKhay, 0);
   }, [webRequestQuote, pricing.data]);
 
@@ -176,7 +176,9 @@ export default function QuoteFormPage() {
                   <StatusChip meta={requestStatusMeta} value={request.status} />
                   <Chip tone="neutral">{saleChannelLabels[request.channel]}</Chip>
                 </div>
-                <p className="whitespace-pre-wrap text-body text-ink">{request.summary?.trim() || '—'}</p>
+                <p className="whitespace-pre-wrap text-body text-ink">
+                  {request.summary?.trim().replace(/\s*[—–]\s*(?=SĐT liên hệ:|Địa chỉ nhận:|Ghi chú:)/gi, '\n') || '—'}
+                </p>
                 {(request.lines?.length ?? 0) > 0 && (
                   <ul className="space-y-1 text-small text-ink-muted">
                     {request.lines!.map((l) => (
@@ -208,7 +210,7 @@ export default function QuoteFormPage() {
                     </dd>
                   </div>
                   <div>
-                    <dt className="text-ink-faint">Ngày dự kiến</dt>
+                    <dt className="text-ink-faint">Ngày dự kiến giao</dt>
                     <dd>{request.expectedDate ? date(request.expectedDate) : '—'}</dd>
                   </div>
                 </dl>
@@ -269,7 +271,7 @@ export default function QuoteFormPage() {
             showStock={false}
             allowAddLine={!webRequestQuote}
             allowRemoveLine={!webRequestQuote}
-            priceEditable={!webRequestQuote}
+            priceEditable={false}
             qtyEditable={!webRequestQuote}
             unitLockedToPack={webRequestQuote}
             roundPriceToThousand={webRequestQuote}
@@ -284,7 +286,7 @@ export default function QuoteFormPage() {
             onClick={() => {
               setTouched(true);
               if (!customerId || !linesValid) return;
-              if (webRequestQuote && saveLines.some((l) => l.manualPrice == null)) return;
+              if (!pricing.data?.lines.length) return;
               save.mutate();
             }}
           >

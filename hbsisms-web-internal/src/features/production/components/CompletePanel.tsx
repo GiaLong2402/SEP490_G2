@@ -5,7 +5,7 @@ import { useNavigate } from 'react-router-dom';
 import { canWarehouseOps, useAuth } from '@/features/auth';
 import { useUnitLabel } from '@/features/receipts';
 import { useAction } from '@/shared/api/useAction';
-import { date, dateTimeFull, formatThousands, money, num, parseThousands, todayISO } from '@/shared/lib/format';
+import { date, dateTimeFull, money, num, todayISO } from '@/shared/lib/format';
 import { Alert, Button, Chip, DateInput, ErrorState, Field, InfoTip, Input, PageLoading } from '@/shared/ui';
 import { productionApi } from '../api';
 import { useMaterialIssue, usePackagingPreview, useProductVariants } from '../hooks';
@@ -54,11 +54,6 @@ export function CompletePanel({ order }: { order: ProductionOrder }) {
   const [packMode, setPackMode] = useState<PackMode>('ONE_KG');
   const [qtyOneKg, setQtyOneKg] = useState('');
   const [qtyHalfKg, setQtyHalfKg] = useState('');
-  const [prodCost, setProdCost] = useState(
-    order.estimatedProductionCost != null && order.estimatedProductionCost > 0
-      ? String(Math.round(order.estimatedProductionCost))
-      : '',
-  );
   useEffect(() => {
     if (packLocked) return;
     if (oneKgVariant) setPackMode('ONE_KG');
@@ -223,9 +218,6 @@ export function CompletePanel({ order }: { order: ProductionOrder }) {
     physicalTrays > 0 && packPreview.data && !packPreview.data.allMaterialsSufficient
       ? 'Tồn vật tư đóng gói không đủ — kiểm tra bảng bên dưới'
       : undefined;
-  const actualProdCost = Number(parseThousands(prodCost)) || 0;
-  const prodCostError =
-    prodCost.trim() !== '' && !(actualProdCost >= 0) ? 'Số tiền ≥ 0' : undefined;
   const openPackReceipt = () => {
     const lines = shortPack
       .map((m) => {
@@ -249,7 +241,6 @@ export function CompletePanel({ order }: { order: ProductionOrder }) {
     && !reasonError
     && !packError
     && !packStockError
-    && !prodCostError
     && !!doneDate;
 
   const setOkCapped = (raw: string) => {
@@ -314,7 +305,7 @@ export function CompletePanel({ order }: { order: ProductionOrder }) {
       productionApi.complete(order.id, {
         // Đặt trước: UI khay vật lý → API actualQty = quy đổi 1 kg.
         actualQty: packLocked ? Number((ok * lockedTrayKg).toFixed(4)) : ok,
-        actualProductionCost: actualProdCost,
+        actualProductionCost: null,
         variantId: packLocked ? order.finishedVariantId : null,
         finishedDate: packLocked ? todayISO() : doneDate,
         defectQty: packLocked && bad > 0 ? Number((bad * lockedTrayKg).toFixed(4)) : bad || null,
@@ -419,24 +410,6 @@ export function CompletePanel({ order }: { order: ProductionOrder }) {
             ) : (
               <DateInput max={todayISO()} value={doneDate} onChange={setDoneDate} />
             )}
-          </Field>
-          <Field
-            label="Chi phí sản xuất thực tế"
-            tip={
-              order.estimatedProductionCost
-                ? `Phụ phí riêng lệnh (không gồm điện/nước/ga tháng — nhập ở Chi phí sản xuất). Dự tính: ${money(order.estimatedProductionCost)}.`
-                : 'Phụ phí riêng lệnh (không gồm điện/nước/ga tháng — nhập ở Chi phí sản xuất). Để trống = 0.'
-            }
-            error={touched && prodCostError ? prodCostError : undefined}
-          >
-            <SuffixInput
-              suffix="₫"
-              inputMode="numeric"
-              className="text-right"
-              placeholder="0"
-              value={formatThousands(prodCost)}
-              onChange={(e) => setProdCost(parseThousands(e.target.value))}
-            />
           </Field>
           {hasDefect && (
           <div className="sm:col-span-3">

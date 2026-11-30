@@ -38,19 +38,23 @@ function filterAndSortItems(items, filters) {
 
   if (filters.priceRangeId !== 'all') {
     const range = PRICE_RANGES.find((r) => r.id === filters.priceRangeId)
-    result = result.filter(
-      (item) => item.variant.price >= range.min && item.variant.price <= range.max,
-    )
+    result = result.filter((item) => {
+      const packs = item.variants?.length ? item.variants : [item.variant]
+      return packs.some((v) => v.price >= range.min && v.price <= range.max)
+    })
   }
 
   if (filters.inStockOnly) {
     result = result.filter((item) => item.inStock)
   }
 
+  const priceOf = (item) =>
+    item.minPrice != null ? item.minPrice : Number(item.variant?.price || 0)
+
   if (filters.sortId === 'price-asc') {
-    result.sort((a, b) => a.variant.price - b.variant.price)
+    result.sort((a, b) => priceOf(a) - priceOf(b))
   } else if (filters.sortId === 'price-desc') {
-    result.sort((a, b) => b.variant.price - a.variant.price)
+    result.sort((a, b) => priceOf(b) - priceOf(a))
   } else if (filters.sortId === 'newest') {
     result.sort((a, b) => String(b.productId).localeCompare(String(a.productId)))
   }

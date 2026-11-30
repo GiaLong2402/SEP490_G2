@@ -19,6 +19,7 @@ import { useAsync } from '@/hooks/useAsync'
 import { useRealtimeSubscription } from '@/hooks/useCustomerRealtime'
 import { formatDate, formatDateTime } from '@/utils/date'
 import { formatPrice } from '@/utils/formatPrice'
+import { formatRequestSummary } from '@/utils/text'
 import './RequestDetailPage.css'
 
 /** Lời nhắn nổi bật theo RequestStatus */
@@ -186,7 +187,7 @@ function RequestDetail({ req, onChanged }) {
           <h3 className="od-title">
             <PackageIcon size={22} /> Nội dung yêu cầu
           </h3>
-          <p className="rq-summary">{req.summary || '—'}</p>
+          <p className="rq-summary">{formatRequestSummary(req.summary) || '—'}</p>
           {Array.isArray(req.lines) && req.lines.length > 0 ? (
             <ul className="rq-lines">
               {req.lines.map((l) => (

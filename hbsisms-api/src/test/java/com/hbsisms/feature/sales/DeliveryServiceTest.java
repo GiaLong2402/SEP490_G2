@@ -124,11 +124,12 @@ class DeliveryServiceTest {
         when(userRepository.findById(9L)).thenReturn(Optional.of(actor));
         when(salesOrderLineRepository.findByOrder_IdOrderByIdAsc(22L)).thenReturn(List.of(line));
         when(deliveryRepository.findByOrder_IdOrderByIdAsc(22L)).thenReturn(List.of(delivery));
+        when(salesOrderRepository.findById(22L)).thenReturn(Optional.of(order));
 
         service.update(32L, new DeliveryUpdateRequest(DeliveryState.DELIVERED, null), 9L);
 
         assertThat(delivery.getState()).isEqualTo(DeliveryState.DELIVERED);
-        assertThat(order.getState()).isEqualTo(OrderState.DELIVERED);
+        assertThat(order.getState()).isEqualTo(OrderState.COMPLETED);
         verify(orderAllocationService).issueOutHeldForOrder(eq(order), eq(9L));
         verify(deliveryRepository).save(delivery);
     }
@@ -277,14 +278,15 @@ class DeliveryServiceTest {
         when(userRepository.findById(9L)).thenReturn(Optional.of(actor));
         when(salesOrderLineRepository.findByOrder_IdOrderByIdAsc(70L)).thenReturn(List.of(line(71L, 3), line(72L, 2)));
         when(deliveryRepository.findByOrder_IdOrderByIdAsc(70L)).thenReturn(List.of(delivery));
+        when(salesOrderRepository.findById(70L)).thenReturn(Optional.of(order));
 
         service.update(80L, new DeliveryUpdateRequest(DeliveryState.DELIVERED, null), 9L);
 
         assertThat(delivery.getState()).isEqualTo(DeliveryState.DELIVERED);
         assertThat(delivery.getDeliveredAt()).isEqualTo(Instant.parse("2026-11-15T10:00:00Z"));
-        assertThat(order.getState()).isEqualTo(OrderState.DELIVERED);
+        assertThat(order.getState()).isEqualTo(OrderState.COMPLETED);
         verify(orderAllocationService).issueOutHeldForOrder(eq(order), eq(9L));
-        assertThat(savedEventDescriptions()).contains("Đã giao đủ hàng");
+        assertThat(savedEventDescriptions()).contains("Đã giao đủ hàng", "Hoàn tất đơn");
     }
 
     @Test
@@ -299,12 +301,13 @@ class DeliveryServiceTest {
         when(userRepository.findById(9L)).thenReturn(Optional.of(actor));
         when(salesOrderLineRepository.findByOrder_IdOrderByIdAsc(73L)).thenReturn(List.of(line(74L, 1)));
         when(deliveryRepository.findByOrder_IdOrderByIdAsc(73L)).thenReturn(List.of(delivery));
+        when(salesOrderRepository.findById(73L)).thenReturn(Optional.of(order));
 
         service.update(81L, new DeliveryUpdateRequest(DeliveryState.DELIVERED, null), 9L);
 
-        assertThat(order.getState()).isEqualTo(OrderState.DELIVERED);
+        assertThat(order.getState()).isEqualTo(OrderState.COMPLETED);
         verify(orderAllocationService).issueOutHeldForOrder(eq(order), eq(9L));
-        assertThat(savedEventDescriptions()).contains("Khách đã nhận Đợt 1", "Đã giao đủ hàng");
+        assertThat(savedEventDescriptions()).contains("Khách đã nhận Đợt 1", "Đã giao đủ hàng", "Hoàn tất đơn");
     }
 
     @Test
@@ -319,10 +322,11 @@ class DeliveryServiceTest {
         when(userRepository.findById(9L)).thenReturn(Optional.of(actor));
         when(salesOrderLineRepository.findByOrder_IdOrderByIdAsc(75L)).thenReturn(List.of(line(76L, 4)));
         when(deliveryRepository.findByOrder_IdOrderByIdAsc(75L)).thenReturn(List.of(failed, retry));
+        when(salesOrderRepository.findById(75L)).thenReturn(Optional.of(order));
 
         service.update(83L, new DeliveryUpdateRequest(DeliveryState.DELIVERED, null), 9L);
 
-        assertThat(order.getState()).isEqualTo(OrderState.DELIVERED);
+        assertThat(order.getState()).isEqualTo(OrderState.COMPLETED);
         verify(orderAllocationService).issueOutHeldForOrder(eq(order), eq(9L));
     }
 

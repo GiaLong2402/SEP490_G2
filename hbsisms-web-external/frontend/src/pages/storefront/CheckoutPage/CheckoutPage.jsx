@@ -1,4 +1,4 @@
-import { Fragment, useRef, useState } from 'react'
+import { useRef, useState } from 'react'
 import { Link, useNavigate } from 'react-router-dom'
 import PageBanner from '@/components/storefront/PageBanner/PageBanner'
 import AddressFormDialog from '@/components/storefront/AddressFormDialog/AddressFormDialog'
@@ -6,9 +6,7 @@ import LoadState from '@/components/ui/LoadState'
 import {
   ArrowLeftIcon,
   ArrowRightIcon,
-  CalendarIcon,
   CheckIcon,
-  ClipboardIcon,
   ClockIcon,
   MapPinIcon,
   PencilIcon,
@@ -25,8 +23,7 @@ import { useAuth } from '@/context/AuthContext'
 import { useCart } from '@/context/CartContext'
 import { useAsync } from '@/hooks/useAsync'
 import { formatPrice, formatTrayLabel } from '@/utils/formatPrice'
-import { formatFullDate, sameDay, toIsoDate } from '@/utils/date'
-import DatePicker from './DatePicker'
+import { toIsoDate } from '@/utils/date'
 import PaymentStep from './PaymentStep'
 import StockShortageDialog from './StockShortageDialog'
 import './CheckoutPage.css'
@@ -36,30 +33,34 @@ const SHIPPING_FEE = 20000
 // TODO: thay bằng địa chỉ thật của cửa hàng
 const STORE_ADDRESS = 'Cửa hàng Hải sản Hòa Bình, Hải Phòng'
 
-const STEPS = ['Nhận hàng', 'Ngày giờ nhận', 'Xác nhận', 'Thanh toán']
-
-/** value gửi API (timeWindow) + label hiển thị */
+/** Khung giờ hợp lệ phía API — FE tự chọn khung gần nhất (không hiện UI). */
 const SLOTS = [
-  { id: '08:00-10:00', label: '08:00 – 10:00', start: 8 },
-  { id: '10:00-12:00', label: '10:00 – 12:00', start: 10 },
-  { id: '14:00-16:00', label: '14:00 – 16:00', start: 14 },
-  { id: '16:00-18:00', label: '16:00 – 18:00', start: 16 },
+  { id: '08:00-10:00', start: 8 },
+  { id: '10:00-12:00', start: 10 },
+  { id: '14:00-16:00', start: 14 },
+  { id: '16:00-18:00', start: 16 },
 ]
+
+/** Ngày + khung giờ mặc định: hôm nay nếu còn slot, không thì ngày mai slot đầu. */
+function defaultSchedule(now = new Date()) {
+  const today = new Date(now.getFullYear(), now.getMonth(), now.getDate())
+  const open = SLOTS.filter((s) => s.start > now.getHours() + 1)
+  if (open.length) return { date: today, timeWindow: open[0].id }
+  const tomorrow = new Date(today)
+  tomorrow.setDate(tomorrow.getDate() + 1)
+  return { date: tomorrow, timeWindow: SLOTS[0].id }
+}
 
 export default function CheckoutPage() {
   const navigate = useNavigate()
   const { user, isLoggedIn } = useAuth()
   const { items, totalItems, totalAmount, clearCart, updateQuantity, removeItem } = useCart()
 
-  const [now] = useState(() => new Date())
-  const [today] = useState(() => new Date(now.getFullYear(), now.getMonth(), now.getDate()))
-  const [step, setStep] = useState(0)
   const [method, setMethod] = useState('delivery')
   const [selectedAddressId, setSelectedAddressId] = useState(null)
   const [addrDialog, setAddrDialog] = useState(null) // null | { address? }
-  const [date, setDate] = useState(today)
-  const [slotId, setSlotId] = useState(null)
   const [note, setNote] = useState('')
+  const [schedule] = useState(() => defaultSchedule())
 
   const [placing, setPlacing] = useState(false)
   const [placeError, setPlaceError] = useState('')
@@ -81,22 +82,16 @@ export default function CheckoutPage() {
   const shipping = isDelivery ? SHIPPING_FEE : 0
   const total = totalAmount + shipping
 
-  // Hôm nay: cửa hàng cần ~2 tiếng chuẩn bị → khóa khung giờ quá sát
-  const isSlotDisabled = (s) => sameDay(date, today) && s.start <= now.getHours() + 1
-  const slot = SLOTS.find((s) => s.id === slotId && !isSlotDisabled(s))
-
-  const stepReady = [!isDelivery || Boolean(selectedAddress), Boolean(slot), !placing]
-  const blockHint = ['Thêm địa chỉ nhận hàng để tiếp tục.', 'Chọn khung giờ nhận hàng để tiếp tục.', ''][step]
-
-  function goTo(next) {
-    setStep(next)
-    window.scrollTo({ top: 0, behavior: 'smooth' })
-  }
+  const canPlace = (!isDelivery || Boolean(selectedAddress)) && !placing
+  const blockHint =
+    !canPlace && isDelivery && !selectedAddress ? 'Thêm địa chỉ nhận hàng để đặt hàng.' : ''
 
   async function placeOrder() {
+    if (!canPlace) return
     setPlacing(true)
     setPlaceError('')
     if (!idemKey.current) idemKey.current = newIdempotencyKey()
+    const { date, timeWindow } = defaultSchedule()
     try {
       const result = await checkoutApi.create(
         items,
@@ -104,18 +99,18 @@ export default function CheckoutPage() {
           fulfillmentMethod: isDelivery ? 'SHOP_DELIVERY' : 'PICKUP',
           shipAddressId: isDelivery ? selectedAddress.id : null,
           requestedDate: toIsoDate(date),
-          timeWindow: slot.id,
+          timeWindow,
           note: note.trim() || null,
         },
         idemKey.current,
       )
       idemKey.current = null
       setPlaced(result)
-      clearCart() // đơn đã tạo — giỏ trống (giống backend: checkout làm trống giỏ)
-      goTo(3)
+      clearCart()
+      window.scrollTo({ top: 0, behavior: 'smooth' })
     } catch (err) {
       if (err.status === 409 && err.payload?.shortages?.length) {
-        idemKey.current = null // giỏ sẽ đổi → lần đặt sau là yêu cầu mới
+        idemKey.current = null
         setShortages(err.payload.shortages)
       } else {
         setPlaceError(err.message || 'Không đặt được đơn. Vui lòng thử lại.')
@@ -125,19 +120,13 @@ export default function CheckoutPage() {
     }
   }
 
-  function handlePrimary() {
-    if (!stepReady[step]) return
-    if (step < 2) goTo(step + 1)
-    else placeOrder()
-  }
-
   function reduceToAvailable(rows) {
     rows.forEach(({ item, availableQty }) => {
       if (availableQty > 0) updateQuantity(item.key, availableQty)
       else removeItem(item.key)
     })
     setShortages(null)
-    setCartNotice('Đã cập nhật giỏ hàng theo số còn hàng. Kiểm tra lại rồi bấm Đặt hàng.')
+    setCartNotice('Đã cập nhật giỏ hàng theo số còn hàng. Kiểm tra lại rồi bấm Đặt hàng và thanh toán.')
   }
 
   const banner = (
@@ -151,45 +140,19 @@ export default function CheckoutPage() {
     />
   )
 
-  /* Thanh bước (đã sang thanh toán thì không quay lại sửa được) */
-  const stepper = (
-    <ol className="checkout-steps">
-      {STEPS.map((label, i) => {
-        const state = i < step ? 'is-done' : i === step ? 'is-current' : ''
-        return (
-          <Fragment key={label}>
-            {i > 0 && <li className={`checkout-steps__line ${i <= step ? 'is-done' : ''}`} aria-hidden="true" />}
-            <li className={`checkout-step ${state}`}>
-              <button
-                type="button"
-                disabled={i >= step || step === 3}
-                onClick={() => goTo(i)}
-                aria-current={i === step ? 'step' : undefined}
-              >
-                <span className="checkout-step__dot">{i < step ? <CheckIcon size={16} /> : i + 1}</span>
-                <span className="checkout-step__label">{label}</span>
-              </button>
-            </li>
-          </Fragment>
-        )
-      })}
-    </ol>
-  )
-
-  /* ----- Bước 4: thanh toán PayOS (đơn đã tạo) ----- */
+  /* Đơn đã tạo → quét QR PayOS */
   if (placed) {
     return (
       <div className="checkout-page">
         {banner}
         <div className="container checkout-page__body">
-          {stepper}
           <PaymentStep order={placed.order} payment={placed.payment} />
         </div>
       </div>
     )
   }
 
-  /* ----- Giỏ trống / chưa đăng nhập ----- */
+  /* Giỏ trống / chưa đăng nhập */
   if (items.length === 0 || !isLoggedIn) {
     return (
       <div className="checkout-page">
@@ -236,250 +199,148 @@ export default function CheckoutPage() {
 
       <div className="container checkout-page__body cart-layout">
         <div className="checkout-main">
-          {stepper}
+          {/* Cách nhận + địa chỉ */}
+          <section className="checkout-card">
+            <h2 className="checkout-card__title">
+              <TruckIcon size={22} /> Cách nhận hàng
+            </h2>
+            <div className="checkout-options" role="radiogroup" aria-label="Cách nhận hàng">
+              {[
+                { id: 'delivery', title: 'Giao tận nơi', desc: `Phí giao từ ${formatPrice(SHIPPING_FEE)}`, Icon: TruckIcon },
+                { id: 'pickup', title: 'Nhận tại cửa hàng', desc: 'Miễn phí · Đến lấy tại Hòa Bình', Icon: StoreIcon },
+              ].map(({ id, title, desc, Icon }) => (
+                <button
+                  key={id}
+                  type="button"
+                  role="radio"
+                  aria-checked={method === id}
+                  className={`checkout-option ${method === id ? 'is-active' : ''}`}
+                  onClick={() => setMethod(id)}
+                >
+                  <span className="checkout-option__icon">
+                    <Icon size={24} />
+                  </span>
+                  <span className="checkout-option__text">
+                    <strong>{title}</strong>
+                    <span>{desc}</span>
+                  </span>
+                  <span className="checkout-radio" aria-hidden="true" />
+                </button>
+              ))}
+            </div>
 
-          {/* ===== Bước 1: cách nhận + địa chỉ ===== */}
-          {step === 0 && (
-            <section className="checkout-card">
-              <h2 className="checkout-card__title">
-                <TruckIcon size={22} /> Cách nhận hàng
-              </h2>
-              <div className="checkout-options" role="radiogroup" aria-label="Cách nhận hàng">
-                {[
-                  { id: 'delivery', title: 'Giao tận nơi', desc: `Phí giao từ ${formatPrice(SHIPPING_FEE)}`, Icon: TruckIcon },
-                  { id: 'pickup', title: 'Nhận tại cửa hàng', desc: 'Miễn phí · Đến lấy tại Hòa Bình', Icon: StoreIcon },
-                ].map(({ id, title, desc, Icon }) => (
-                  <button
-                    key={id}
-                    type="button"
-                    role="radio"
-                    aria-checked={method === id}
-                    className={`checkout-option ${method === id ? 'is-active' : ''}`}
-                    onClick={() => setMethod(id)}
-                  >
-                    <span className="checkout-option__icon">
-                      <Icon size={24} />
-                    </span>
-                    <span className="checkout-option__text">
-                      <strong>{title}</strong>
-                      <span>{desc}</span>
-                    </span>
-                    <span className="checkout-radio" aria-hidden="true" />
-                  </button>
-                ))}
-              </div>
+            <div className="checkout-card__divider" />
 
-              <div className="checkout-card__divider" />
-
-              {isDelivery ? (
-                <>
-                  <div className="checkout-card__row">
-                    <h2 className="checkout-card__title">
-                      <MapPinIcon size={22} /> Địa chỉ nhận hàng
-                    </h2>
-                    {!addressesQuery.loading && !addressesQuery.error && (
-                      <button type="button" className="checkout-link" onClick={() => setAddrDialog({})}>
-                        <PlusIcon size={16} /> Thêm địa chỉ
-                      </button>
-                    )}
-                  </div>
-
-                  <LoadState
-                    loading={addressesQuery.loading}
-                    error={addressesQuery.error}
-                    onRetry={addressesQuery.reload}
-                    empty={addresses.length === 0}
-                    emptyText="Bạn chưa có địa chỉ nhận hàng."
-                    emptyAction={
-                      <button type="button" className="btn btn--primary btn--pill" onClick={() => setAddrDialog({})}>
-                        <PlusIcon size={18} /> Thêm địa chỉ
-                      </button>
-                    }
-                  >
-                    <div className="checkout-addresses" role="radiogroup" aria-label="Địa chỉ nhận hàng">
-                      {addresses.map((a) => {
-                        const active = selectedAddress?.id === a.id
-                        return (
-                          <div key={a.id} className={`checkout-address ${active ? 'is-active' : ''}`}>
-                            <button
-                              type="button"
-                              role="radio"
-                              aria-checked={active}
-                              className="checkout-address__pick"
-                              onClick={() => setSelectedAddressId(a.id)}
-                            >
-                              <span className={`checkout-radio ${active ? 'is-checked' : ''}`} aria-hidden="true" />
-                              <span className="checkout-address__text">
-                                {a.isDefault && (
-                                  <span className="checkout-address__tag">
-                                    <CheckIcon size={13} /> Mặc định
-                                  </span>
-                                )}
-                                <strong>
-                                  {a.recipientName} · {a.phone || 'Chưa có SĐT'}
-                                </strong>
-                                <span>{a.fullText}</span>
-                              </span>
-                            </button>
-                            <button type="button" className="checkout-link" onClick={() => setAddrDialog({ address: a })}>
-                              <PencilIcon size={16} /> Sửa
-                            </button>
-                          </div>
-                        )
-                      })}
-                    </div>
-                  </LoadState>
-                </>
-              ) : (
-                <>
+            {isDelivery ? (
+              <>
+                <div className="checkout-card__row">
                   <h2 className="checkout-card__title">
-                    <StoreIcon size={22} /> Nơi nhận hàng
+                    <MapPinIcon size={22} /> Địa chỉ nhận hàng
                   </h2>
-                  <div className="checkout-address is-active">
-                    <span className="checkout-address__text">
-                      <strong>{STORE_ADDRESS}</strong>
-                      <span>Cửa hàng sẽ báo khi hàng sẵn sàng để bạn đến lấy.</span>
-                    </span>
-                  </div>
-                </>
-              )}
-            </section>
-          )}
-
-          {/* ===== Bước 2: ngày + khung giờ ===== */}
-          {step === 1 && (
-            <section className="checkout-card">
-              <h2 className="checkout-card__title">
-                <CalendarIcon size={22} /> Ngày nhận hàng
-              </h2>
-              <DatePicker value={date} onChange={setDate} min={today} />
-
-              <div className="checkout-card__divider" />
-
-              <h2 className="checkout-card__title">
-                <ClockIcon size={22} /> Khung giờ nhận hàng
-              </h2>
-              <p className="checkout-card__sub">
-                {isDelivery ? 'Cửa hàng giao trong khung giờ bạn chọn.' : 'Bạn đến lấy hàng trong khung giờ này.'}
-              </p>
-              <div className="checkout-slots" role="radiogroup" aria-label="Khung giờ">
-                {SLOTS.map((s) => {
-                  const disabled = isSlotDisabled(s)
-                  const active = slot?.id === s.id
-                  return (
-                    <button
-                      key={s.id}
-                      type="button"
-                      role="radio"
-                      aria-checked={active}
-                      disabled={disabled}
-                      className={`checkout-slot ${active ? 'is-active' : ''}`}
-                      onClick={() => setSlotId(s.id)}
-                    >
-                      {s.label}
-                      {disabled && <small>Đã hết giờ nhận</small>}
-                      {active && <CheckIcon size={18} />}
+                  {!addressesQuery.loading && !addressesQuery.error && (
+                    <button type="button" className="checkout-link" onClick={() => setAddrDialog({})}>
+                      <PlusIcon size={16} /> Thêm địa chỉ
                     </button>
-                  )
-                })}
-              </div>
+                  )}
+                </div>
 
-              <label className="checkout-note">
-                <span>Ghi chú cho cửa hàng (không bắt buộc)</span>
-                <textarea
-                  rows={2}
-                  value={note}
-                  onChange={(e) => setNote(e.target.value)}
-                  placeholder="Ví dụ: gọi trước khi giao, để hàng ở bảo vệ…"
-                />
-              </label>
-            </section>
-          )}
-
-          {/* ===== Bước 3: xem lại ===== */}
-          {step === 2 && (
-            <section className="checkout-card">
-              <h2 className="checkout-card__title">
-                <ClipboardIcon size={22} /> Thông tin nhận hàng
-              </h2>
-              <dl className="checkout-review">
-                <div>
-                  <dt>Cách nhận</dt>
-                  <dd>{isDelivery ? 'Giao tận nơi' : 'Nhận tại cửa hàng'}</dd>
-                  <button type="button" className="checkout-link" onClick={() => goTo(0)}>
-                    <PencilIcon size={16} /> Sửa
-                  </button>
-                </div>
-                <div>
-                  <dt>{isDelivery ? 'Địa chỉ' : 'Nơi nhận'}</dt>
-                  <dd>
-                    {isDelivery && selectedAddress ? (
-                      <>
-                        <strong>
-                          {selectedAddress.recipientName} · {selectedAddress.phone || 'Chưa có SĐT'}
-                        </strong>
-                        <span>{selectedAddress.fullText}</span>
-                      </>
-                    ) : (
-                      STORE_ADDRESS
-                    )}
-                  </dd>
-                  <button type="button" className="checkout-link" onClick={() => goTo(0)}>
-                    <PencilIcon size={16} /> Sửa
-                  </button>
-                </div>
-                <div>
-                  <dt>Ngày giờ nhận</dt>
-                  <dd>
-                    {formatFullDate(date)} · {slot?.label}
-                  </dd>
-                  <button type="button" className="checkout-link" onClick={() => goTo(1)}>
-                    <PencilIcon size={16} /> Sửa
-                  </button>
-                </div>
-                {note.trim() && (
-                  <div>
-                    <dt>Ghi chú</dt>
-                    <dd>{note.trim()}</dd>
-                    <button type="button" className="checkout-link" onClick={() => goTo(1)}>
-                      <PencilIcon size={16} /> Sửa
+                <LoadState
+                  loading={addressesQuery.loading}
+                  error={addressesQuery.error}
+                  onRetry={addressesQuery.reload}
+                  empty={addresses.length === 0}
+                  emptyText="Bạn chưa có địa chỉ nhận hàng."
+                  emptyAction={
+                    <button type="button" className="btn btn--primary btn--pill" onClick={() => setAddrDialog({})}>
+                      <PlusIcon size={18} /> Thêm địa chỉ
                     </button>
+                  }
+                >
+                  <div className="checkout-addresses" role="radiogroup" aria-label="Địa chỉ nhận hàng">
+                    {addresses.map((a) => {
+                      const active = selectedAddress?.id === a.id
+                      return (
+                        <div key={a.id} className={`checkout-address ${active ? 'is-active' : ''}`}>
+                          <button
+                            type="button"
+                            role="radio"
+                            aria-checked={active}
+                            className="checkout-address__pick"
+                            onClick={() => setSelectedAddressId(a.id)}
+                          >
+                            <span className={`checkout-radio ${active ? 'is-checked' : ''}`} aria-hidden="true" />
+                            <span className="checkout-address__text">
+                              {a.isDefault && (
+                                <span className="checkout-address__tag">
+                                  <CheckIcon size={13} /> Mặc định
+                                </span>
+                              )}
+                              <strong>
+                                {a.recipientName} · {a.phone || 'Chưa có SĐT'}
+                              </strong>
+                              <span>{a.fullText}</span>
+                            </span>
+                          </button>
+                          <button type="button" className="checkout-link" onClick={() => setAddrDialog({ address: a })}>
+                            <PencilIcon size={16} /> Sửa
+                          </button>
+                        </div>
+                      )
+                    })}
                   </div>
-                )}
-              </dl>
+                </LoadState>
+              </>
+            ) : (
+              <>
+                <h2 className="checkout-card__title">
+                  <StoreIcon size={22} /> Nơi nhận hàng
+                </h2>
+                <div className="checkout-address is-active">
+                  <span className="checkout-address__text">
+                    <strong>{STORE_ADDRESS}</strong>
+                    <span>Cửa hàng sẽ báo khi hàng sẵn sàng để bạn đến lấy.</span>
+                  </span>
+                </div>
+              </>
+            )}
 
-              <div className="checkout-card__divider" />
+            <label className="checkout-note">
+              <span>Ghi chú cho cửa hàng (không bắt buộc)</span>
+              <textarea
+                rows={2}
+                value={note}
+                onChange={(e) => setNote(e.target.value)}
+                placeholder="Ví dụ: gọi trước khi giao, để hàng ở bảo vệ…"
+              />
+            </label>
+          </section>
 
-              <h2 className="checkout-card__title">Phương thức thanh toán</h2>
-              <div className="checkout-option is-active checkout-option--static">
-                <span className="checkout-option__icon">
-                  <QrIcon size={24} />
-                </span>
-                <span className="checkout-option__text">
-                  <strong>Thanh toán qua PayOS</strong>
-                  <span>Quét mã QR hoặc chuyển khoản ngân hàng</span>
-                </span>
-                <span className="checkout-radio is-checked" aria-hidden="true" />
-              </div>
+          {/* Phương thức thanh toán */}
+          <section className="checkout-card">
+            <h2 className="checkout-card__title">Phương thức thanh toán</h2>
+            <div className="checkout-option is-active checkout-option--static">
+              <span className="checkout-option__icon">
+                <QrIcon size={24} />
+              </span>
+              <span className="checkout-option__text">
+                <strong>Thanh toán qua PayOS</strong>
+                <span>Quét mã QR hoặc chuyển khoản ngân hàng sau khi đặt hàng</span>
+              </span>
+              <span className="checkout-radio is-checked" aria-hidden="true" />
+            </div>
+            <p className="checkout-hold">
+              <ClockIcon size={18} />
+              Hàng được giữ cho bạn trong thời gian thanh toán.
+            </p>
+          </section>
 
-              <p className="checkout-hold">
-                <ClockIcon size={18} />
-                Hàng được giữ cho bạn trong thời gian thanh toán.
-              </p>
-            </section>
-          )}
-
-          <button
-            type="button"
-            className="checkout-back"
-            onClick={() => (step === 0 ? navigate(ROUTES.CART) : goTo(step - 1))}
-          >
+          <button type="button" className="checkout-back" onClick={() => navigate(ROUTES.CART)}>
             <ArrowLeftIcon size={20} />
-            {step === 0 ? 'Quay lại giỏ hàng' : 'Quay lại'}
+            Quay lại giỏ hàng
           </button>
         </div>
 
-        {/* ===== Tóm tắt đơn (cùng kiểu trang Giỏ hàng) ===== */}
+        {/* Tóm tắt đơn + sản phẩm */}
         <aside className="cart-summary" aria-labelledby="checkout-summary-title">
           <h2 id="checkout-summary-title">Đơn hàng của bạn</h2>
 
@@ -523,13 +384,13 @@ export default function CheckoutPage() {
           <button
             type="button"
             className="cart-summary__pay checkout-sum__pay"
-            disabled={!stepReady[step]}
-            onClick={handlePrimary}
+            disabled={!canPlace}
+            onClick={placeOrder}
           >
-            {step < 2 ? 'Tiếp tục' : placing ? 'Đang tạo đơn…' : 'Đặt hàng & thanh toán'}
+            {placing ? 'Đang tạo đơn…' : 'Đặt hàng và thanh toán'}
             <ArrowRightIcon size={22} />
           </button>
-          {!stepReady[step] && blockHint && <p className="checkout-sum__block">{blockHint}</p>}
+          {blockHint && <p className="checkout-sum__block">{blockHint}</p>}
           {placeError && (
             <p className="checkout-sum__block" role="alert">
               {placeError}
@@ -562,7 +423,7 @@ export default function CheckoutPage() {
         <StockShortageDialog
           shortages={shortages}
           items={items}
-          neededDate={date}
+          neededDate={schedule.date}
           onReduce={reduceToAvailable}
           onClose={() => setShortages(null)}
         />

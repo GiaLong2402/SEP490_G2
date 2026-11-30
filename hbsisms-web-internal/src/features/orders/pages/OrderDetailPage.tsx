@@ -11,15 +11,14 @@ import type { OrderPickingSlip } from '@/features/picking';
 import { ReceiptDialog } from '@/features/pos/components/ReceiptDialog';
 import type { Receipt } from '@/features/pos/types';
 import { useAction } from '@/shared/api/useAction';
-import type { SalesReturn } from '@/shared/domain/entities';
-import { allocationStatusMeta, deliveryStateMeta, fulfillmentLabels, fulfillmentMeta, orderStateMeta, payDirectionLabels, paymentMethodLabels, paymentStatusMeta, payTxnStatusMeta, priceBasisMeta, returnStatusMeta, saleChannelLabels, type OrderState } from '@/shared/domain/enums';
+import { allocationStatusMeta, deliveryStateMeta, fulfillmentLabels, fulfillmentMeta, orderStateMeta, payDirectionLabels, paymentMethodLabels, paymentStatusMeta, payTxnStatusMeta, priceBasisMeta, saleChannelLabels, type OrderState } from '@/shared/domain/enums';
 import { date, dateTime, money, num } from '@/shared/lib/format';
 import { Alert, Button, Card, Chip, ConfirmDialog, DataTable, ErrorState, InfoList, LinkButton, Meter, PageHeader, PageLoading, StatusChip, type Column } from '@/shared/ui';
 import { ordersApi } from '../api';
 import { isCollectOnDelivery } from '../cod';
 import { OrderProgress } from '../components/OrderProgress';
 import { useOrder } from '../hooks';
-import type { OrderAuditTrailItem, OrderDeliveryView, OrderLineView } from '../types';
+import type { OrderDeliveryView, OrderLineView } from '../types';
 
 const NEXT_LABEL: Partial<Record<OrderState, string>> = { confirmed: 'Xác nhận đơn', preparing: 'Bắt đầu chuẩn bị', to_ship: 'Sẵn sàng giao', completed: 'Hoàn tất đơn' };
 
@@ -35,14 +34,6 @@ function packWeightOnly(packLabel: string | null | undefined) {
   }
   return t.replace(/^khay\s+/i, '').trim() || t;
 }
-
-const AUDIT_ACTION_LABEL: Record<string, string> = {
-  create: 'Tạo đơn',
-  update: 'Sửa đơn',
-  cancel: 'Hủy đơn',
-  print_receipt: 'In biên lai',
-  complete_counter: 'Hoàn tất quầy',
-};
 
 export default function OrderDetailPage() {
   const id = Number(useParams().id);
@@ -193,24 +184,6 @@ export default function OrderDetailPage() {
     },
   ];
 
-  const returnColumns: Column<SalesReturn>[] = [
-    { key: 'code', header: 'Mã phiếu', cell: (r) => <span className="num">{r.code}</span> },
-    { key: 'reason', header: 'Lý do', cell: (r) => r.reason ?? '—' },
-    { key: 'amount', header: 'Số tiền', align: 'right', cell: (r) => <span className="num">{money(r.amount)}</span> },
-    { key: 'status', header: 'Trạng thái', cell: (r) => <StatusChip meta={returnStatusMeta} value={r.status} /> },
-    { key: 'at', header: 'Ngày tạo', hideOnMobile: true, cell: (r) => <span className="whitespace-nowrap">{dateTime(r.createdAt)}</span> },
-  ];
-
-  const auditColumns: Column<OrderAuditTrailItem>[] = [
-    {
-      key: 'action',
-      header: 'Hành động',
-      cell: (a) => AUDIT_ACTION_LABEL[a.action] ?? a.action,
-    },
-    { key: 'who', header: 'Người thực hiện', cell: (a) => a.actorName ?? '—' },
-    { key: 'at', header: 'Thời điểm', cell: (a) => <span className="whitespace-nowrap">{dateTime(a.createdAt)}</span> },
-  ];
-
   return (
     <>
       <PageHeader
@@ -332,14 +305,6 @@ export default function OrderDetailPage() {
               </ul>
             )}
           </Card>
-          <Card title="Phiếu trả hàng" flush>
-            <DataTable
-              columns={returnColumns}
-              rows={order.returns ?? []}
-              rowKey={(r) => r.id}
-              emptyText="Chưa có phiếu trả hàng"
-            />
-          </Card>
         </div>
 
         <aside className="space-y-4">
@@ -372,14 +337,6 @@ export default function OrderDetailPage() {
                 ))}
               </ol>
             )}
-          </Card>
-          <Card title="Nhật ký thay đổi" flush>
-            <DataTable
-              columns={auditColumns}
-              rows={order.auditTrail ?? []}
-              rowKey={(a) => a.id}
-              emptyText="Chưa có nhật ký chỉnh sửa"
-            />
           </Card>
         </aside>
       </div>
