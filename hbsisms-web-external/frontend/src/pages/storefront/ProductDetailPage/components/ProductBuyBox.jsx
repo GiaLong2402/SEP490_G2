@@ -13,6 +13,7 @@ import {
 } from '@/components/icons/Icons'
 import { useCart } from '@/context/CartContext'
 import { useToast } from '@/context/ToastContext'
+import { useRequireLogin } from '@/hooks/useRequireLogin'
 import { formatPrice, formatTrayLabel, roundPriceToThousand } from '@/utils/formatPrice'
 import BulkOrderForm from './BulkOrderForm'
 import './ProductBuyBox.css'
@@ -32,6 +33,8 @@ export default function ProductBuyBox({ product, variant, onVariantChange, onAdd
   const { showToast } = useToast()
   const navigate = useNavigate()
   const location = useLocation()
+  // Khách chưa đăng nhập chỉ xem; thêm giỏ / mua ngay / đặt số lượng lớn → sang đăng nhập.
+  const requireLogin = useRequireLogin()
   // Đến từ nút "Đặt số lượng lớn" (thông báo vượt tồn) → mở sẵn form. Đổi key để form mở lại mỗi lần bấm.
   const openBulk = location.state?.openBulk
 
@@ -69,6 +72,7 @@ export default function ProductBuyBox({ product, variant, onVariantChange, onAdd
 
   // Mở form "Đặt số lượng lớn" ngay trên trang (đổi state của đường dẫn → form mở sẵn + cuộn tới).
   function openBulkOrder() {
+    if (!requireLogin('Vui lòng đăng nhập để đặt số lượng lớn.')) return
     navigate(`${location.pathname}${location.search}`, {
       replace: true,
       state: { openBulk: Date.now(), variantId: variant?.id },
@@ -87,11 +91,13 @@ export default function ProductBuyBox({ product, variant, onVariantChange, onAdd
   }
 
   function addToCart() {
+    if (!requireLogin()) return
     if (!canAdd) warnMax()
     else onAddToCart(qty)
   }
 
   function buyNow() {
+    if (!requireLogin()) return
     if (!canAdd) warnMax()
     else onBuyNow(qty)
   }
