@@ -268,12 +268,11 @@ public class PreorderFulfillmentService {
                         }
                         orderAllocationService.syncOutstandingFromHolds(fresh);
                         salesOrderRepository.save(fresh);
-                        // Còn thiếu sau reclaim / hàng đã xuất nhầm đơn khác → LSX nháp phần còn lại.
+                        // TẠM (chờ Cường + Khôi chốt): createProductionDraftsForShortage đã bị bỏ ở 20693c7.
+                        // LSX nháp đủ số lượng đơn đã tạo lúc khách đặt cọc (createProductionDraftsForOrderQty),
+                        // nên không tạo thêm nháp cho phần còn thiếu ở đây để tránh trùng lệnh.
                         if (fresh.getLines().stream().anyMatch(l -> l.getOutstandingQty() > 0)) {
-                            int drafts = createProductionDraftsForShortage(fresh, null);
-                            if (drafts > 0) {
-                                log.info("Created {} production draft(s) for remaining shortage on {}", drafts, code);
-                            }
+                            log.info("Preorder {} still short after reclaim — production drafts were created at deposit", code);
                         }
                     }
                     advanceToSettlement(orderId, null);
