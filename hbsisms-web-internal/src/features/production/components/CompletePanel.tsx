@@ -89,22 +89,29 @@ export function CompletePanel({ order }: { order: ProductionOrder }) {
   const ok = Number(okQty);
   const bad = defectQty.trim() === '' ? 0 : Number(defectQty);
   const okValid = Number.isInteger(ok) && ok > 0 && ok <= plan;
-  const badValid = Number.isInteger(bad) && bad >= 0;
+  const badValid = Number.isInteger(bad) && bad >= 0 && bad <= plan;
+  const sumOk = okValid && badValid && ok + bad === plan;
   const overPlan =
     (Number.isInteger(ok) && ok > plan)
-    || (okValid && badValid && bad > 0 && ok + bad > plan);
+    || (okValid && badValid && ok + bad > plan);
   const okError = !okQty.trim()
     ? undefined
     : !Number.isInteger(ok) || ok <= 0
       ? 'Nhập số khay nguyên > 0'
       : ok > plan
         ? `Không vượt kế hoạch ${num(plan)} khay`
-        : undefined;
+        : badValid && ok + bad !== plan
+          ? `Đạt + hỏng phải = kế hoạch ${num(plan)} (hiện ${num(ok + bad)})`
+          : undefined;
   const badError = !badValid
     ? 'Số nguyên ≥ 0'
-    : okValid && bad > 0 && ok + bad > plan
-      ? `Đạt ${num(ok)} + hỏng ${num(bad)} vượt kế hoạch ${num(plan)}`
-      : undefined;
+    : bad > plan
+      ? `Không vượt kế hoạch ${num(plan)} khay`
+      : okValid && ok + bad > plan
+        ? `Đạt ${num(ok)} + hỏng ${num(bad)} vượt kế hoạch ${num(plan)}`
+        : okValid && ok + bad !== plan
+          ? `Đạt + hỏng phải = kế hoạch ${num(plan)} (hiện ${num(ok + bad)})`
+          : undefined;
   const nOne = qtyOneKg.trim() === '' ? 0 : Number(qtyOneKg);
   const nHalf = qtyHalfKg.trim() === '' ? 0 : Number(qtyHalfKg);
   /** Quy đổi khay 1 kg: 1×1kg + 2×0,5kg = 2 (so sánh bằng số nguyên ×2 tránh lỗi float). */
@@ -237,12 +244,14 @@ export function CompletePanel({ order }: { order: ProductionOrder }) {
   const valid =
     okValid
     && badValid
+    && sumOk
     && !overPlan
     && !reasonError
     && !packError
     && !packStockError
     && !!doneDate;
 
+  /** Đạt ↔ hỏng bổ sung nhau: đạt + hỏng = kế hoạch. */
   const setOkCapped = (raw: string) => {
     if (raw.trim() === '') {
       setOkQty('');
@@ -253,12 +262,10 @@ export function CompletePanel({ order }: { order: ProductionOrder }) {
       setOkQty(raw);
       return;
     }
-    const capped = Math.max(0, Math.min(Math.floor(v), plan));
+    // Tối thiểu 1 khay đạt để còn báo làm xong; tối đa = kế hoạch.
+    const capped = Math.max(1, Math.min(Math.floor(v), plan));
     setOkQty(String(capped));
-    const halfMax = Math.max(0, plan - capped);
-    if (defectQty.trim() !== '' && Number(defectQty) > halfMax) {
-      setDefectQty(halfMax > 0 ? String(halfMax) : '0');
-    }
+    setDefectQty(String(Math.max(0, plan - capped)));
   };
   const setBadCapped = (raw: string) => {
     if (raw.trim() === '') {
@@ -270,8 +277,10 @@ export function CompletePanel({ order }: { order: ProductionOrder }) {
       setDefectQty(raw);
       return;
     }
-    const maxBad = okValid ? Math.max(0, plan - ok) : plan;
-    setDefectQty(String(Math.max(0, Math.min(Math.floor(v), maxBad))));
+    // Hỏng tối đa plan − 1 (còn ít nhất 1 khay đạt).
+    const capped = Math.max(0, Math.min(Math.floor(v), Math.max(0, plan - 1)));
+    setDefectQty(String(capped));
+    setOkQty(String(Math.max(1, plan - capped)));
   };
   const made = (okValid ? ok : 0) + (badValid ? bad : 0);
   const okPct = made > 0 ? Math.round(((okValid ? ok : 0) / Math.max(made, plan)) * 100) : 0;
@@ -315,10 +324,12 @@ export function CompletePanel({ order }: { order: ProductionOrder }) {
       }),
     {
       success: (r) => `Đã báo làm xong - tạo phiếu nhập ${r.finishedReceiptCode ?? ''} chờ nhập kho`,
-      onDone: () => {
-        // Ép list/count LSX fresh khi quay lại danh sách (không phụ thuộc SSE).
+      onDone: (r) => {
+        // Ghi cache ngay → UI đổi panel không chờ poll/SSE.
+        queryClient.setQueryData(['production-order', order.id], r);
         void queryClient.invalidateQueries({ queryKey: ['production-orders'], refetchType: 'all' });
         void queryClient.invalidateQueries({ queryKey: ['production-order', order.id], refetchType: 'all' });
+        void queryClient.invalidateQueries({ queryKey: ['receipt'], refetchType: 'all' });
       },
     },
   );
@@ -365,7 +376,7 @@ export function CompletePanel({ order }: { order: ProductionOrder }) {
             tip={
               packLocked
                 ? `Theo quy cách khóa (${packLabel}). Tối đa = kế hoạch ${num(plan)} khay.`
-                : `Theo quy đổi khay 1 kg (BOM). Tối đa = kế hoạch ${num(plan)}. Ví dụ đạt 2 → có thể đóng 1×1kg + 2×0,5kg.`
+                : `Theo quy đổi khay 1 kg (BOM). Nhập đạt → hỏng tự = kế hoạch − đạt. Ví dụ đạt 8 / KH 10 → hỏng 2.`
             }
           >
             <SuffixInput
@@ -383,7 +394,7 @@ export function CompletePanel({ order }: { order: ProductionOrder }) {
           <Field
             label="Số khay hỏng (không bắt buộc)"
             error={touched && badError ? badError : undefined}
-            tip={`Khay hỏng lúc đang làm, chưa vào kho. Đạt + hỏng ≤ kế hoạch (${num(plan)}).`}
+            tip={`Khay hỏng lúc đang làm, chưa vào kho. Nhập đạt hoặc hỏng → ô kia tự điền cho đủ kế hoạch ${num(plan)}.`}
           >
             <SuffixInput
               suffix="khay"

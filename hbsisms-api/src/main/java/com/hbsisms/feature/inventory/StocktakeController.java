@@ -2,6 +2,7 @@ package com.hbsisms.feature.inventory;
 
 import com.hbsisms.common.web.PageRequests;
 import com.hbsisms.common.web.PageResponse;
+import com.hbsisms.feature.inventory.dto.StocktakeCancelRequest;
 import com.hbsisms.feature.inventory.dto.StocktakeCompleteResponse;
 import com.hbsisms.feature.inventory.dto.StocktakeDetailResponse;
 import com.hbsisms.feature.inventory.dto.StocktakeInput;
@@ -69,9 +70,18 @@ public class StocktakeController {
         return stocktakeService.complete(id, actor == null ? null : actor.id());
     }
 
+    @PostMapping("/{id}/resume-recount")
+    public StocktakeDetailResponse resumeRecount(
+            @PathVariable Long id, @AuthenticationPrincipal AuthUser actor) {
+        return stocktakeService.resumeRecount(id, actor == null ? null : actor.id());
+    }
+
     @PostMapping("/{id}/cancel")
     @ResponseStatus(HttpStatus.NO_CONTENT)
-    public void cancel(@PathVariable Long id, @AuthenticationPrincipal AuthUser actor) {
-        stocktakeService.cancel(id, actor == null ? null : actor.id());
+    public void cancel(
+            @PathVariable Long id,
+            @Valid @RequestBody StocktakeCancelRequest request,
+            @AuthenticationPrincipal AuthUser actor) {
+        stocktakeService.cancel(id, request.note(), actor == null ? null : actor.id());
     }
 }

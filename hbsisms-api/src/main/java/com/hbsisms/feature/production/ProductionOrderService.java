@@ -177,6 +177,7 @@ public class ProductionOrderService {
         detail.put("plannedQty", saved.getPlannedQty());
         detail.put("productId", product.getId());
         auditLogService.record(actorId, "create", REF_TYPE, saved.getId(), detail);
+        emitProduction(saved.getId());
         return toResponse(saved);
     }
 

@@ -70,6 +70,7 @@ export function ReceiptPanel({ order }: { order: ProductionOrder }) {
     mfgDate: order.finishedDate ?? null,
     productCode: order.productCode,
     productName: order.productName,
+    productionOrderId: order.id,
   });
   const issue = useMaterialIssue(order.materialIssueId);
   const unitLabel = useUnitLabel();

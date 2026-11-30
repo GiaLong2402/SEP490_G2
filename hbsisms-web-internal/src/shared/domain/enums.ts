@@ -238,9 +238,20 @@ export const productionOrderStatusMeta: Meta<ProductionOrderStatus> = {
   cancelled: { label: 'Đã hủy', tone: 'red' },
 };
 
-export type StocktakeStatus = 'draft' | 'counting' | 'done' | 'cancelled';
+export type StocktakeStatus =
+  | 'draft'
+  | 'counting'
+  | 'pending_approval'
+  | 'awaiting_recount'
+  | 'done'
+  | 'cancelled';
 export const stocktakeStatusMeta: Meta<StocktakeStatus> = {
-  draft: { label: 'Nháp', tone: 'neutral' }, counting: { label: 'Đang đếm', tone: 'amber' }, done: { label: 'Hoàn tất', tone: 'green' }, cancelled: { label: 'Đã hủy', tone: 'neutral' },
+  draft: { label: 'Nháp', tone: 'neutral' },
+  counting: { label: 'Đang đếm', tone: 'amber' },
+  pending_approval: { label: 'Chờ duyệt chênh lệch', tone: 'amber' },
+  awaiting_recount: { label: 'Chờ kiểm kê lại', tone: 'amber' },
+  done: { label: 'Đã duyệt', tone: 'green' },
+  cancelled: { label: 'Đã hủy', tone: 'neutral' },
 };
 
 export type ReviewStatus = 'approved' | 'pending' | 'rejected';

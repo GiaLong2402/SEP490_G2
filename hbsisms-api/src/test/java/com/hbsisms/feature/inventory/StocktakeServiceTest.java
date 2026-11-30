@@ -23,6 +23,7 @@ import com.hbsisms.feature.inventory.dto.StocktakeCountItem;
 import com.hbsisms.feature.inventory.dto.StocktakeDetailResponse;
 import com.hbsisms.feature.inventory.dto.StocktakeInput;
 import com.hbsisms.feature.inventory.dto.StocktakeSaveCountsRequest;
+import com.hbsisms.feature.system.NotificationService;
 import com.hbsisms.feature.user.AppUser;
 import com.hbsisms.feature.user.UserRepository;
 import java.util.List;
@@ -44,6 +45,8 @@ class StocktakeServiceTest {
     @Mock
     private StocktakeLineRepository stocktakeLineRepository;
     @Mock
+    private StocktakeCountHistoryRepository countHistoryRepository;
+    @Mock
     private StockRepository stockRepository;
     @Mock
     private LocationRepository locationRepository;
@@ -55,6 +58,8 @@ class StocktakeServiceTest {
     private StockService stockService;
     @Mock
     private UserRepository userRepository;
+    @Mock
+    private NotificationService notificationService;
 
     private StocktakeService service;
     private AppUser actor;
@@ -69,12 +74,14 @@ class StocktakeServiceTest {
         service = new StocktakeService(
                 stocktakeRepository,
                 stocktakeLineRepository,
+                countHistoryRepository,
                 stockRepository,
                 locationRepository,
                 warehouseRepository,
                 approvalTaskRepository,
                 stockService,
                 userRepository);
+        service.setNotificationService(notificationService);
 
         actor = new AppUser();
         ReflectionTestUtils.setField(actor, "id", 1L);
@@ -143,6 +150,7 @@ class StocktakeServiceTest {
             line.setStocktake(parent);
             return List.of(line);
         });
+        when(countHistoryRepository.findByStocktake_IdOrderByRoundNoAscLineIdAsc(40L)).thenReturn(List.of());
         when(approvalTaskRepository.findByRefTypeAndRefIdAndStatus(
                         eq(StocktakeService.REF_TYPE), eq(40L), eq(ApprovalStatus.PENDING)))
                 .thenReturn(Optional.empty());
@@ -153,6 +161,7 @@ class StocktakeServiceTest {
         assertThat(detail.code()).isEqualTo("KK-0001");
         assertThat(detail.lines()).hasSize(1);
         assertThat(detail.lines().get(0).systemQty()).isEqualTo(12);
+        assertThat(detail.countHistory()).isEmpty();
 
         ArgumentCaptor<Stocktake> captor = ArgumentCaptor.forClass(Stocktake.class);
         verify(stocktakeRepository).save(captor.capture());
@@ -171,17 +180,20 @@ class StocktakeServiceTest {
                 .thenReturn(Optional.empty());
         when(stocktakeLineRepository.findByStocktake_Id(40L)).thenReturn(List.of(line));
         when(userRepository.findById(1L)).thenReturn(Optional.of(actor));
+        when(countHistoryRepository.findMaxRound(40L)).thenReturn(0);
 
         StocktakeCompleteResponse response = service.complete(40L, 1L);
 
         assertThat(response.needsApproval()).isFalse();
         assertThat(stocktake.getStatus()).isEqualTo(StocktakeStatus.DONE);
+        assertThat(stocktake.getDecidedBy()).isEqualTo(actor);
+        verify(countHistoryRepository).save(any(StocktakeCountHistory.class));
         verify(approvalTaskRepository, never()).save(any(ApprovalTask.class));
         verify(stockService, never()).adjustByStockId(anyLong(), anyInt(), any(), any());
     }
 
     @Test
-    void complete_whenDiff_opensApprovalWithoutAdjustingYet() {
+    void complete_whenDiff_opensApprovalAndSetsPendingApproval() {
         Stocktake stocktake = countingStocktake(40L);
         StocktakeLine line = line(100L, 12, 10);
         when(stocktakeRepository.findWithActorsById(40L)).thenReturn(Optional.of(stocktake));
@@ -190,60 +202,126 @@ class StocktakeServiceTest {
                 .thenReturn(Optional.empty());
         when(stocktakeLineRepository.findByStocktake_Id(40L)).thenReturn(List.of(line));
         when(userRepository.findById(1L)).thenReturn(Optional.of(actor));
+        when(countHistoryRepository.findMaxRound(40L)).thenReturn(0);
 
         StocktakeCompleteResponse response = service.complete(40L, 1L);
 
         assertThat(response.needsApproval()).isTrue();
-        assertThat(stocktake.getStatus()).isEqualTo(StocktakeStatus.COUNTING);
+        assertThat(stocktake.getStatus()).isEqualTo(StocktakeStatus.PENDING_APPROVAL);
         ArgumentCaptor<ApprovalTask> taskCaptor = ArgumentCaptor.forClass(ApprovalTask.class);
         verify(approvalTaskRepository).save(taskCaptor.capture());
         assertThat(taskCaptor.getValue().getApprovalType()).isEqualTo(ApprovalType.STOCKTAKE);
         assertThat(taskCaptor.getValue().getRefId()).isEqualTo(40L);
+        verify(countHistoryRepository).save(any(StocktakeCountHistory.class));
         verify(stockService, never()).adjustByStockId(anyLong(), anyInt(), any(), any());
     }
 
     @Test
     void applyApprovalDecision_approved_adjustsByCountedMinusSystem() {
-        Stocktake stocktake = countingStocktake(40L);
+        Stocktake stocktake = pendingApprovalStocktake(40L);
         StocktakeLine line = line(100L, 12, 9);
         when(stocktakeRepository.findWithActorsById(40L)).thenReturn(Optional.of(stocktake));
         when(stocktakeLineRepository.findByStocktake_Id(40L)).thenReturn(List.of(line));
         when(stockRepository.findByVariant_IdAndLot_IdAndLocation_Id(5L, 7L, 10L)).thenReturn(Optional.of(stock));
+        when(userRepository.findById(1L)).thenReturn(Optional.of(actor));
 
-        service.applyApprovalDecision(40L, true, 1L);
+        service.applyApprovalDecision(40L, true, 1L, "Điều chỉnh theo đếm", false);
 
         assertThat(stocktake.getStatus()).isEqualTo(StocktakeStatus.DONE);
+        assertThat(stocktake.getDecisionNote()).isEqualTo("Điều chỉnh theo đếm");
+        assertThat(stocktake.getDecidedBy()).isEqualTo(actor);
         verify(stockService).adjustByStockId(eq(99L), eq(-3), any(), eq(1L));
     }
 
     @Test
     void applyApprovalDecision_approved_skipsZeroDiffLines() {
-        Stocktake stocktake = countingStocktake(40L);
+        Stocktake stocktake = pendingApprovalStocktake(40L);
         StocktakeLine same = line(100L, 12, 12);
         StocktakeLine diff = line(101L, 12, 15);
         when(stocktakeRepository.findWithActorsById(40L)).thenReturn(Optional.of(stocktake));
         when(stocktakeLineRepository.findByStocktake_Id(40L)).thenReturn(List.of(same, diff));
         when(stockRepository.findByVariant_IdAndLot_IdAndLocation_Id(5L, 7L, 10L)).thenReturn(Optional.of(stock));
+        when(userRepository.findById(1L)).thenReturn(Optional.of(actor));
 
-        service.applyApprovalDecision(40L, true, 1L);
+        service.applyApprovalDecision(40L, true, 1L, null, false);
 
         verify(stockService, times(1)).adjustByStockId(eq(99L), eq(3), any(), eq(1L));
     }
 
     @Test
-    void applyApprovalDecision_rejected_keepsCountingWithoutAdjust() {
-        Stocktake stocktake = countingStocktake(40L);
+    void applyApprovalDecision_recount_setsAwaitingRecountAndNotifies() {
+        Stocktake stocktake = pendingApprovalStocktake(40L);
+        stocktake.setNote("Ghi chú kho");
+        stocktake.setCountedBy(actor);
         when(stocktakeRepository.findWithActorsById(40L)).thenReturn(Optional.of(stocktake));
+        when(userRepository.findById(1L)).thenReturn(Optional.of(actor));
+        when(userRepository.findByRole_CodeAndActiveTrue("warehouse")).thenReturn(List.of(actor));
 
-        service.applyApprovalDecision(40L, false, 1L);
+        service.applyApprovalDecision(40L, false, 1L, "Sai khu / đếm thiếu", false);
 
-        assertThat(stocktake.getStatus()).isEqualTo(StocktakeStatus.COUNTING);
+        assertThat(stocktake.getStatus()).isEqualTo(StocktakeStatus.AWAITING_RECOUNT);
+        assertThat(stocktake.getRecountCount()).isEqualTo(1);
+        assertThat(stocktake.getDecisionNote()).isEqualTo("Sai khu / đếm thiếu");
+        assertThat(stocktake.getNote()).contains("Chủ yêu cầu kiểm kê lại (1/2): Sai khu / đếm thiếu");
+        assertThat(stocktake.getClosedAt()).isNull();
         verify(stockService, never()).adjustByStockId(anyLong(), anyInt(), any(), any());
-        verify(stocktakeLineRepository, never()).findByStocktake_Id(anyLong());
+        verify(notificationService).notifyUser(eq(actor), eq("stocktake-recount"), any(), any(), any());
     }
 
     @Test
-    void cancel_marksCancelled() {
+    void applyApprovalDecision_cancel_requiresReasonAndCancels() {
+        Stocktake stocktake = pendingApprovalStocktake(40L);
+        when(stocktakeRepository.findWithActorsById(40L)).thenReturn(Optional.of(stocktake));
+        when(userRepository.findById(1L)).thenReturn(Optional.of(actor));
+
+        service.applyApprovalDecision(40L, false, 1L, "Nhầm kho", true);
+
+        assertThat(stocktake.getStatus()).isEqualTo(StocktakeStatus.CANCELLED);
+        assertThat(stocktake.getClosedAt()).isNotNull();
+        assertThat(stocktake.getDecisionNote()).isEqualTo("Nhầm kho");
+        assertThat(stocktake.getNote()).contains("Chủ hủy phiếu: Nhầm kho");
+        verify(stockService, never()).adjustByStockId(anyLong(), anyInt(), any(), any());
+    }
+
+    @Test
+    void applyApprovalDecision_recount_blocksAfterMax() {
+        Stocktake stocktake = pendingApprovalStocktake(40L);
+        stocktake.setRecountCount(StocktakeService.MAX_RECOUNT_REQUESTS);
+        when(stocktakeRepository.findWithActorsById(40L)).thenReturn(Optional.of(stocktake));
+        when(userRepository.findById(1L)).thenReturn(Optional.of(actor));
+
+        assertThatThrownBy(() -> service.applyApprovalDecision(40L, false, 1L, "Lại đếm", false))
+                .isInstanceOf(ApiException.class)
+                .extracting(ex -> ((ApiException) ex).getStatus())
+                .isEqualTo(HttpStatus.CONFLICT);
+        verify(stockService, never()).adjustByStockId(anyLong(), anyInt(), any(), any());
+    }
+
+    @Test
+    void resumeRecount_clearsCountsAndRefreshesSystemQty() {
+        Stocktake stocktake = countingStocktake(40L);
+        stocktake.setStatus(StocktakeStatus.AWAITING_RECOUNT);
+        stocktake.setRecountCount(1);
+        StocktakeLine counted = line(100L, 12, 10);
+        counted.setStocktake(stocktake);
+        when(stocktakeRepository.findWithActorsById(40L)).thenReturn(Optional.of(stocktake));
+        when(userRepository.findById(1L)).thenReturn(Optional.of(actor));
+        when(stocktakeLineRepository.findByStocktake_Id(40L)).thenReturn(List.of(counted));
+        when(stockRepository.findByVariant_IdAndLot_IdAndLocation_Id(5L, 7L, 10L)).thenReturn(Optional.of(stock));
+        when(stocktakeLineRepository.findDetailedByStocktakeId(40L)).thenReturn(List.of(counted));
+        when(countHistoryRepository.findByStocktake_IdOrderByRoundNoAscLineIdAsc(40L)).thenReturn(List.of());
+        when(warehouseRepository.count()).thenReturn(1L);
+
+        StocktakeDetailResponse detail = service.resumeRecount(40L, 1L);
+
+        assertThat(stocktake.getStatus()).isEqualTo(StocktakeStatus.COUNTING);
+        assertThat(counted.getCountedQty()).isNull();
+        assertThat(counted.getSystemQty()).isEqualTo(12);
+        assertThat(detail.status()).isEqualTo(StocktakeStatus.COUNTING);
+    }
+
+    @Test
+    void cancel_requiresNoteAndMarksCancelled() {
         Stocktake stocktake = countingStocktake(40L);
         when(stocktakeRepository.findWithActorsById(40L)).thenReturn(Optional.of(stocktake));
         when(approvalTaskRepository.findByRefTypeAndRefIdAndStatus(
@@ -251,11 +329,26 @@ class StocktakeServiceTest {
                 .thenReturn(Optional.empty());
         when(userRepository.findById(1L)).thenReturn(Optional.of(actor));
 
-        service.cancel(40L, 1L);
+        service.cancel(40L, "Trùng phiếu", 1L);
 
         assertThat(stocktake.getStatus()).isEqualTo(StocktakeStatus.CANCELLED);
         assertThat(stocktake.getClosedAt()).isNotNull();
+        assertThat(stocktake.getDecisionNote()).isEqualTo("Trùng phiếu");
         verify(stockService, never()).adjustByStockId(anyLong(), anyInt(), any(), any());
+    }
+
+    @Test
+    void cancel_rejectsBlankNote() {
+        Stocktake stocktake = countingStocktake(40L);
+        when(stocktakeRepository.findWithActorsById(40L)).thenReturn(Optional.of(stocktake));
+        when(approvalTaskRepository.findByRefTypeAndRefIdAndStatus(
+                        eq(StocktakeService.REF_TYPE), eq(40L), eq(ApprovalStatus.PENDING)))
+                .thenReturn(Optional.empty());
+
+        assertThatThrownBy(() -> service.cancel(40L, "  ", 1L))
+                .isInstanceOf(ApiException.class)
+                .extracting(ex -> ((ApiException) ex).getStatus())
+                .isEqualTo(HttpStatus.BAD_REQUEST);
     }
 
     @Test
@@ -327,6 +420,7 @@ class StocktakeServiceTest {
             line.setStocktake(parent);
             return List.of(line);
         });
+        when(countHistoryRepository.findByStocktake_IdOrderByRoundNoAscLineIdAsc(41L)).thenReturn(List.of());
         when(approvalTaskRepository.findByRefTypeAndRefIdAndStatus(
                         eq(StocktakeService.REF_TYPE), eq(41L), eq(ApprovalStatus.PENDING)))
                 .thenReturn(Optional.empty());
@@ -387,12 +481,12 @@ class StocktakeServiceTest {
     }
 
     @Test
-    void cancel_rejectsWhenNotCounting() {
+    void cancel_rejectsWhenDone() {
         Stocktake stocktake = countingStocktake(40L);
         stocktake.setStatus(StocktakeStatus.DONE);
         when(stocktakeRepository.findWithActorsById(40L)).thenReturn(Optional.of(stocktake));
 
-        assertThatThrownBy(() -> service.cancel(40L, 1L))
+        assertThatThrownBy(() -> service.cancel(40L, "Muộn", 1L))
                 .isInstanceOf(ApiException.class)
                 .extracting(ex -> ((ApiException) ex).getStatus())
                 .isEqualTo(HttpStatus.CONFLICT);
@@ -403,12 +497,13 @@ class StocktakeServiceTest {
         Stocktake stocktake = countingStocktake(40L);
         StocktakeLine line = line(100L, 12, 10);
         when(stocktakeRepository.findWithActorsById(40L)).thenReturn(Optional.of(stocktake));
-        // First call in assertCountingEditable: no pending; second in openApproval: already open
         when(approvalTaskRepository.findByRefTypeAndRefIdAndStatus(
                         eq(StocktakeService.REF_TYPE), eq(40L), eq(ApprovalStatus.PENDING)))
                 .thenReturn(Optional.empty())
                 .thenReturn(Optional.of(new ApprovalTask()));
         when(stocktakeLineRepository.findByStocktake_Id(40L)).thenReturn(List.of(line));
+        when(userRepository.findById(1L)).thenReturn(Optional.of(actor));
+        when(countHistoryRepository.findMaxRound(40L)).thenReturn(0);
 
         assertThatThrownBy(() -> service.complete(40L, 1L))
                 .isInstanceOf(ApiException.class)
@@ -435,12 +530,14 @@ class StocktakeServiceTest {
     }
 
     @Test
-    void applyApprovalDecision_rejectsWhenNotCounting() {
+    void applyApprovalDecision_rejectsWhenNotPendingApproval() {
         Stocktake stocktake = countingStocktake(40L);
-        stocktake.setStatus(StocktakeStatus.DONE);
         when(stocktakeRepository.findWithActorsById(40L)).thenReturn(Optional.of(stocktake));
+        when(approvalTaskRepository.findByRefTypeAndRefIdAndStatus(
+                        eq(StocktakeService.REF_TYPE), eq(40L), eq(ApprovalStatus.PENDING)))
+                .thenReturn(Optional.empty());
 
-        assertThatThrownBy(() -> service.applyApprovalDecision(40L, true, 1L))
+        assertThatThrownBy(() -> service.applyApprovalDecision(40L, true, 1L, null, false))
                 .isInstanceOf(ApiException.class)
                 .extracting(ex -> ((ApiException) ex).getStatus())
                 .isEqualTo(HttpStatus.CONFLICT);
@@ -448,14 +545,33 @@ class StocktakeServiceTest {
     }
 
     @Test
-    void applyApprovalDecision_approved_notFoundWhenStockMissing() {
+    void applyApprovalDecision_legacyCountingWithPendingTask_allowsApprove() {
         Stocktake stocktake = countingStocktake(40L);
+        StocktakeLine line = line(100L, 12, 9);
+        when(stocktakeRepository.findWithActorsById(40L)).thenReturn(Optional.of(stocktake));
+        when(approvalTaskRepository.findByRefTypeAndRefIdAndStatus(
+                        eq(StocktakeService.REF_TYPE), eq(40L), eq(ApprovalStatus.PENDING)))
+                .thenReturn(Optional.of(new ApprovalTask()));
+        when(stocktakeLineRepository.findByStocktake_Id(40L)).thenReturn(List.of(line));
+        when(stockRepository.findByVariant_IdAndLot_IdAndLocation_Id(5L, 7L, 10L)).thenReturn(Optional.of(stock));
+        when(userRepository.findById(1L)).thenReturn(Optional.of(actor));
+
+        service.applyApprovalDecision(40L, true, 1L, "OK", false);
+
+        assertThat(stocktake.getStatus()).isEqualTo(StocktakeStatus.DONE);
+        verify(stockService).adjustByStockId(eq(99L), eq(-3), any(), eq(1L));
+    }
+
+    @Test
+    void applyApprovalDecision_approved_notFoundWhenStockMissing() {
+        Stocktake stocktake = pendingApprovalStocktake(40L);
         StocktakeLine line = line(100L, 12, 9);
         when(stocktakeRepository.findWithActorsById(40L)).thenReturn(Optional.of(stocktake));
         when(stocktakeLineRepository.findByStocktake_Id(40L)).thenReturn(List.of(line));
         when(stockRepository.findByVariant_IdAndLot_IdAndLocation_Id(5L, 7L, 10L)).thenReturn(Optional.empty());
+        when(userRepository.findById(1L)).thenReturn(Optional.of(actor));
 
-        assertThatThrownBy(() -> service.applyApprovalDecision(40L, true, 1L))
+        assertThatThrownBy(() -> service.applyApprovalDecision(40L, true, 1L, null, false))
                 .isInstanceOf(ApiException.class)
                 .extracting(ex -> ((ApiException) ex).getStatus())
                 .isEqualTo(HttpStatus.NOT_FOUND);
@@ -472,6 +588,17 @@ class StocktakeServiceTest {
                 .isEqualTo(HttpStatus.NOT_FOUND);
     }
 
+    @Test
+    void canRequestRecount_usesRecountCount() {
+        Stocktake stocktake = countingStocktake(40L);
+        stocktake.setRecountCount(1);
+        when(stocktakeRepository.findById(40L)).thenReturn(Optional.of(stocktake));
+        assertThat(service.canRequestRecount(40L)).isTrue();
+
+        stocktake.setRecountCount(2);
+        assertThat(service.canRequestRecount(40L)).isFalse();
+    }
+
     private Stocktake countingStocktake(long id) {
         Stocktake stocktake = new Stocktake();
         ReflectionTestUtils.setField(stocktake, "id", id);
@@ -480,6 +607,12 @@ class StocktakeServiceTest {
         stocktake.setStatus(StocktakeStatus.COUNTING);
         stocktake.setCreatedBy(actor);
         stocktake.setCountedBy(actor);
+        return stocktake;
+    }
+
+    private Stocktake pendingApprovalStocktake(long id) {
+        Stocktake stocktake = countingStocktake(id);
+        stocktake.setStatus(StocktakeStatus.PENDING_APPROVAL);
         return stocktake;
     }
 

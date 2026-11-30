@@ -267,9 +267,9 @@ export function SummaryPanel({ order }: { order: ProductionOrder }) {
               </p>
             )}
           </div>
-          <div className="mt-4 border-t border-line pt-3">
-            <div className="mb-2 text-small font-medium text-ink-muted">Nguyên liệu dư trả lại kho</div>
-            {order.leftovers?.length ? (
+          {!!order.leftovers?.length && (
+            <div className="mt-4 border-t border-line pt-3">
+              <div className="mb-2 text-small font-medium text-ink-muted">Nguyên liệu dư trả lại kho</div>
               <ul className="space-y-2">
                 {order.leftovers.map((l) => (
                   <li key={`${l.rawMaterialId}-${l.lotCode}`} className="flex items-start justify-between gap-3">
@@ -284,10 +284,8 @@ export function SummaryPanel({ order }: { order: ProductionOrder }) {
                   </li>
                 ))}
               </ul>
-            ) : (
-              <p className="text-small text-ink-faint">Không có</p>
-            )}
-          </div>
+            </div>
+          )}
         </section>
         {canManageSellPrice && (
           <section className="flex flex-col rounded-lg border border-line bg-card p-4 shadow-card">

@@ -29,6 +29,8 @@ export interface FinishedReceiptContext {
   /** Mã / tên SP để gợi ý khu kho (CHA, CA…). */
   productCode?: string | null;
   productName?: string | null;
+  /** LSX gắn phiếu — cập nhật cache status ngay sau nhập kho. */
+  productionOrderId?: number | null;
 }
 
 /**
@@ -118,6 +120,12 @@ export function useFinishedReceiptForm(receipt: ReceiptListItem | null | undefin
     {
       success: (r) => `Đã nhập kho ${r.code} - lệnh sản xuất chuyển Hoàn thành`,
       onDone: () => {
+        const productionOrderId = context?.productionOrderId;
+        if (productionOrderId != null) {
+          queryClient.setQueryData(['production-order', productionOrderId], (prev: { status?: string } | undefined) =>
+            prev ? { ...prev, status: 'completed' } : prev,
+          );
+        }
         void queryClient.invalidateQueries({ queryKey: ['production-orders'], refetchType: 'all' });
         void queryClient.invalidateQueries({ queryKey: ['production-order'], refetchType: 'all' });
         void queryClient.invalidateQueries({ queryKey: ['receipt'], refetchType: 'all' });

@@ -5,11 +5,18 @@ import com.fasterxml.jackson.annotation.JsonValue;
 import java.util.Arrays;
 import java.util.Locale;
 
-/** Stocktake lifecycle. */
+/** Vòng đời phiếu kiểm kê (A duyệt / B đếm lại / C hủy). */
 public enum StocktakeStatus {
     DRAFT,
+    /** Đang đếm / đang kiểm kê lại. */
     COUNTING,
+    /** Đã gửi Owner — chờ duyệt chênh lệch. */
+    PENDING_APPROVAL,
+    /** Owner yêu cầu đếm lại — chờ kho bắt đầu. */
+    AWAITING_RECOUNT,
+    /** Đã duyệt — tồn đã điều chỉnh (hoặc khớp không lệch). */
     DONE,
+    /** Đã hủy — không chỉnh tồn. */
     CANCELLED;
 
     @JsonValue

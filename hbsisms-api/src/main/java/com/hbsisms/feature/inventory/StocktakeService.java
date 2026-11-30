@@ -9,14 +9,18 @@ import com.hbsisms.feature.approval.ApprovalTask;
 import com.hbsisms.feature.approval.ApprovalTaskRepository;
 import com.hbsisms.feature.approval.ApprovalType;
 import com.hbsisms.feature.inventory.dto.StocktakeCompleteResponse;
+import com.hbsisms.feature.inventory.dto.StocktakeCountHistoryResponse;
 import com.hbsisms.feature.inventory.dto.StocktakeCountItem;
 import com.hbsisms.feature.inventory.dto.StocktakeDetailResponse;
 import com.hbsisms.feature.inventory.dto.StocktakeInput;
 import com.hbsisms.feature.inventory.dto.StocktakeLineResponse;
 import com.hbsisms.feature.inventory.dto.StocktakeListItemResponse;
 import com.hbsisms.feature.inventory.dto.StocktakeSaveCountsRequest;
+import com.hbsisms.feature.role.DefaultRoles;
+import com.hbsisms.feature.system.NotificationService;
 import com.hbsisms.feature.user.AppUser;
 import com.hbsisms.feature.user.UserRepository;
+import org.springframework.beans.factory.annotation.Autowired;
 import jakarta.persistence.criteria.Predicate;
 import java.time.Instant;
 import java.util.ArrayList;
@@ -37,21 +41,26 @@ import org.springframework.transaction.annotation.Transactional;
 public class StocktakeService {
 
     public static final String REF_TYPE = "stocktake";
+    /** Số lần Owner được “Yêu cầu kiểm kê lại” trước khi phải Duyệt hoặc Hủy. */
+    public static final int MAX_RECOUNT_REQUESTS = 2;
 
     private static final Sort LIST_SORT = Sort.by(Sort.Direction.DESC, "id");
 
     private final StocktakeRepository stocktakeRepository;
     private final StocktakeLineRepository stocktakeLineRepository;
+    private final StocktakeCountHistoryRepository countHistoryRepository;
     private final StockRepository stockRepository;
     private final LocationRepository locationRepository;
     private final WarehouseRepository warehouseRepository;
     private final ApprovalTaskRepository approvalTaskRepository;
     private final StockService stockService;
     private final UserRepository userRepository;
+    private NotificationService notificationService;
 
     public StocktakeService(
             StocktakeRepository stocktakeRepository,
             StocktakeLineRepository stocktakeLineRepository,
+            StocktakeCountHistoryRepository countHistoryRepository,
             StockRepository stockRepository,
             LocationRepository locationRepository,
             WarehouseRepository warehouseRepository,
@@ -60,12 +69,18 @@ public class StocktakeService {
             UserRepository userRepository) {
         this.stocktakeRepository = stocktakeRepository;
         this.stocktakeLineRepository = stocktakeLineRepository;
+        this.countHistoryRepository = countHistoryRepository;
         this.stockRepository = stockRepository;
         this.locationRepository = locationRepository;
         this.warehouseRepository = warehouseRepository;
         this.approvalTaskRepository = approvalTaskRepository;
         this.stockService = stockService;
         this.userRepository = userRepository;
+    }
+
+    @Autowired(required = false)
+    void setNotificationService(NotificationService notificationService) {
+        this.notificationService = notificationService;
     }
 
     public PageResponse<StocktakeListItemResponse> list(String q, String status, int page, int pageSize) {
@@ -191,41 +206,131 @@ public class StocktakeService {
         if (lines.stream().anyMatch(l -> l.getCountedQty() == null)) {
             throw ApiException.conflict("Còn dòng chưa đếm");
         }
+        AppUser actor = requireUser(actorId);
+
+        snapshotRound(stocktake, lines, actor);
+        stocktake.setCountedBy(actor);
 
         List<StocktakeLine> diffs = lines.stream()
                 .filter(l -> !Objects.equals(l.getCountedQty(), l.getSystemQty()))
                 .toList();
         if (diffs.isEmpty()) {
-            stocktake.setStatus(StocktakeStatus.DONE);
-            stocktake.setClosedAt(Instant.now());
-            stocktake.setCountedBy(requireUser(actorId));
+            markDecided(stocktake, actor, "Khớp — không chênh lệch", StocktakeStatus.DONE);
             stocktakeRepository.save(stocktake);
             return new StocktakeCompleteResponse(false);
         }
 
         openApproval(stocktake, diffs, actorId);
+        stocktake.setStatus(StocktakeStatus.PENDING_APPROVAL);
+        stocktakeRepository.save(stocktake);
         return new StocktakeCompleteResponse(true);
     }
 
+    /**
+     * Kho bắt đầu vòng đếm lại sau khi Owner yêu cầu (B).
+     * Giữ lịch sử vòng trước; xóa số đếm hiện tại và làm mới systemQty.
+     */
     @Transactional
-    public void cancel(Long id, Long actorId) {
+    public StocktakeDetailResponse resumeRecount(Long id, Long actorId) {
         Stocktake stocktake = requireWithActors(id);
-        assertCountingEditable(stocktake);
-        stocktake.setStatus(StocktakeStatus.CANCELLED);
-        stocktake.setClosedAt(Instant.now());
-        stocktake.setCountedBy(requireUser(actorId));
+        if (stocktake.getStatus() != StocktakeStatus.AWAITING_RECOUNT) {
+            throw ApiException.conflict("Phiếu không ở trạng thái chờ kiểm kê lại");
+        }
+        AppUser actor = requireUser(actorId);
+        List<StocktakeLine> lines = stocktakeLineRepository.findByStocktake_Id(id);
+        for (StocktakeLine line : lines) {
+            refreshSystemQty(line);
+            line.setCountedQty(null);
+        }
+        stocktake.setStatus(StocktakeStatus.COUNTING);
+        stocktake.setCountedBy(actor);
+        stocktakeRepository.save(stocktake);
+        return toDetail(requireWithActors(id));
+    }
+
+    @Transactional
+    public void cancel(Long id, String note, Long actorId) {
+        Stocktake stocktake = requireWithActors(id);
+        if (stocktake.getStatus() != StocktakeStatus.COUNTING
+                && stocktake.getStatus() != StocktakeStatus.AWAITING_RECOUNT) {
+            throw ApiException.conflict("Chỉ hủy được phiếu đang đếm hoặc chờ kiểm kê lại");
+        }
+        if (stocktake.getStatus() == StocktakeStatus.COUNTING && hasPendingApproval(stocktake.getId())) {
+            throw ApiException.conflict("Phiếu đang chờ duyệt, không thể hủy từ kho");
+        }
+        String reason = Strings.trimToNull(note);
+        if (reason == null) {
+            throw ApiException.badRequest("Lý do hủy là bắt buộc");
+        }
+        AppUser actor = requireUser(actorId);
+        markDecided(stocktake, actor, reason, StocktakeStatus.CANCELLED);
+        String stamp = "Hủy phiếu: " + reason;
+        String existing = Strings.trimToNull(stocktake.getNote());
+        stocktake.setNote(existing == null ? stamp : existing + " · " + stamp);
         stocktakeRepository.save(stocktake);
     }
 
-    /** Called from ApprovalService when owner decides a stocktake task. */
+    /** Còn được yêu cầu kiểm kê lại không (theo recount_count trên phiếu). */
+    @Transactional(readOnly = true)
+    public boolean canRequestRecount(Long stocktakeId) {
+        return stocktakeRepository
+                .findById(stocktakeId)
+                .map(s -> s.getRecountCount() < MAX_RECOUNT_REQUESTS)
+                .orElse(false);
+    }
+
+    /**
+     * Owner quyết định phiếu chờ duyệt (PENDING_APPROVAL).
+     * A Duyệt → chỉnh tồn từng dòng/lô, DONE.
+     * B Yêu cầu đếm lại (tối đa {@link #MAX_RECOUNT_REQUESTS}) → AWAITING_RECOUNT + thông báo kho.
+     * C Hủy phiếu → CANCELLED, không chỉnh tồn.
+     */
     @Transactional
-    public void applyApprovalDecision(Long stocktakeId, boolean approved, Long actorId) {
+    public void applyApprovalDecision(
+            Long stocktakeId, boolean approved, Long actorId, String decisionNote, boolean closeWithoutAdjust) {
         Stocktake stocktake = requireWithActors(stocktakeId);
-        if (stocktake.getStatus() != StocktakeStatus.COUNTING) {
-            throw ApiException.conflict("Phiếu kiểm kê không còn ở trạng thái đang đếm");
+        // PENDING_APPROVAL = luồng mới; COUNTING + task PENDING = phiếu tạo trước khi thêm status.
+        if (stocktake.getStatus() == StocktakeStatus.COUNTING && hasPendingApproval(stocktakeId)) {
+            stocktake.setStatus(StocktakeStatus.PENDING_APPROVAL);
         }
+        if (stocktake.getStatus() != StocktakeStatus.PENDING_APPROVAL) {
+            throw ApiException.conflict("Phiếu kiểm kê không còn chờ duyệt");
+        }
+        AppUser actor = requireUser(actorId);
+        String reason = Strings.trimToNull(decisionNote);
+
         if (!approved) {
-            // Reject: keep COUNTING so staff can recount; pending approval is cleared by task status.
+            if (closeWithoutAdjust) {
+                if (reason == null) {
+                    throw ApiException.badRequest("Lý do hủy phiếu là bắt buộc");
+                }
+                markDecided(stocktake, actor, reason, StocktakeStatus.CANCELLED);
+                String stamp = "Chủ hủy phiếu: " + reason;
+                String existing = Strings.trimToNull(stocktake.getNote());
+                stocktake.setNote(existing == null ? stamp : existing + " · " + stamp);
+                stocktakeRepository.save(stocktake);
+                return;
+            }
+            if (stocktake.getRecountCount() >= MAX_RECOUNT_REQUESTS) {
+                throw ApiException.conflict(
+                        "Đã yêu cầu kiểm kê lại "
+                                + MAX_RECOUNT_REQUESTS
+                                + " lần — hãy Duyệt (chỉnh tồn) hoặc Hủy phiếu");
+            }
+            if (reason == null) {
+                throw ApiException.badRequest("Lý do yêu cầu kiểm kê lại là bắt buộc");
+            }
+            int next = stocktake.getRecountCount() + 1;
+            stocktake.setRecountCount(next);
+            stocktake.setDecidedBy(actor);
+            stocktake.setDecidedAt(Instant.now());
+            stocktake.setDecisionNote(reason);
+            stocktake.setStatus(StocktakeStatus.AWAITING_RECOUNT);
+            String stamp = "Chủ yêu cầu kiểm kê lại (" + next + "/" + MAX_RECOUNT_REQUESTS + "): " + reason;
+            String existing = Strings.trimToNull(stocktake.getNote());
+            stocktake.setNote(existing == null ? stamp : existing + " · " + stamp);
+            stocktakeRepository.save(stocktake);
+            notifyWarehouseRecount(stocktake, reason);
             return;
         }
 
@@ -248,9 +353,72 @@ public class StocktakeService {
                     "Điều chỉnh theo kiểm kê " + stocktake.getCode(),
                     actorId);
         }
-        stocktake.setStatus(StocktakeStatus.DONE);
-        stocktake.setClosedAt(Instant.now());
+        markDecided(
+                stocktake,
+                actor,
+                reason != null ? reason : "Duyệt — điều chỉnh tồn theo số đếm",
+                StocktakeStatus.DONE);
         stocktakeRepository.save(stocktake);
+    }
+
+    private void snapshotRound(Stocktake stocktake, List<StocktakeLine> lines, AppUser actor) {
+        int nextRound = countHistoryRepository.findMaxRound(stocktake.getId()) + 1;
+        Instant now = Instant.now();
+        for (StocktakeLine line : lines) {
+            if (line.getCountedQty() == null || line.getId() == null) {
+                continue;
+            }
+            StocktakeCountHistory row = new StocktakeCountHistory();
+            row.setStocktake(stocktake);
+            row.setRoundNo(nextRound);
+            row.setLineId(line.getId());
+            row.setSystemQty(line.getSystemQty());
+            row.setCountedQty(line.getCountedQty());
+            row.setRecordedAt(now);
+            row.setRecordedBy(actor);
+            countHistoryRepository.save(row);
+        }
+    }
+
+    private void refreshSystemQty(StocktakeLine line) {
+        if (line.getVariant() == null || line.getLot() == null || line.getLocation() == null) {
+            return;
+        }
+        stockRepository
+                .findByVariant_IdAndLot_IdAndLocation_Id(
+                        line.getVariant().getId(), line.getLot().getId(), line.getLocation().getId())
+                .ifPresent(stock -> line.setSystemQty(onHandForStocktake(stock)));
+    }
+
+    private void markDecided(Stocktake stocktake, AppUser actor, String note, StocktakeStatus status) {
+        stocktake.setDecidedBy(actor);
+        stocktake.setDecidedAt(Instant.now());
+        stocktake.setDecisionNote(Strings.trimToNull(note));
+        stocktake.setStatus(status);
+        stocktake.setClosedAt(Instant.now());
+    }
+
+    private void notifyWarehouseRecount(Stocktake stocktake, String reason) {
+        if (notificationService == null) {
+            return;
+        }
+        String title = "Yêu cầu kiểm kê lại " + stocktake.getCode();
+        String body = reason;
+        String link = "/stocktakes/" + stocktake.getId();
+        Set<Long> seen = new HashSet<>();
+        for (AppUser user : userRepository.findByRole_CodeAndActiveTrue(DefaultRoles.WAREHOUSE)) {
+            if (user.getId() != null && seen.add(user.getId())) {
+                notificationService.notifyUser(user, "stocktake-recount", title, body, link);
+            }
+        }
+        AppUser countedBy = stocktake.getCountedBy();
+        if (countedBy != null && countedBy.getId() != null && seen.add(countedBy.getId())) {
+            notificationService.notifyUser(countedBy, "stocktake-recount", title, body, link);
+        }
+        AppUser createdBy = stocktake.getCreatedBy();
+        if (createdBy != null && createdBy.getId() != null && seen.add(createdBy.getId())) {
+            notificationService.notifyUser(createdBy, "stocktake-recount", title, body, link);
+        }
     }
 
     private void openApproval(Stocktake stocktake, List<StocktakeLine> diffs, Long actorId) {
@@ -292,19 +460,35 @@ public class StocktakeService {
                 .isPresent();
     }
 
+    private boolean isPendingApproval(Stocktake stocktake) {
+        if (stocktake.getStatus() == StocktakeStatus.PENDING_APPROVAL) {
+            return true;
+        }
+        // Legacy: phiếu cũ có thể còn COUNTING + task PENDING.
+        if (stocktake.getStatus() == StocktakeStatus.COUNTING) {
+            return hasPendingApproval(stocktake.getId());
+        }
+        return false;
+    }
+
     private StocktakeListItemResponse toListItem(Stocktake stocktake) {
         List<StocktakeLine> lines = stocktakeLineRepository.findByStocktake_Id(stocktake.getId());
-        return StocktakeListItemResponse.from(stocktake, lines, hasPendingApproval(stocktake.getId()));
+        return StocktakeListItemResponse.from(stocktake, lines, isPendingApproval(stocktake));
     }
 
     private StocktakeDetailResponse toDetail(Stocktake stocktake) {
         boolean multiWarehouse = warehouseRepository.count() > 1;
         List<StocktakeLine> lines = stocktakeLineRepository.findDetailedByStocktakeId(stocktake.getId());
         StocktakeListItemResponse header =
-                StocktakeListItemResponse.from(stocktake, lines, hasPendingApproval(stocktake.getId()));
+                StocktakeListItemResponse.from(stocktake, lines, isPendingApproval(stocktake));
         List<StocktakeLineResponse> lineResponses =
                 lines.stream().map(l -> StocktakeLineResponse.from(l, multiWarehouse)).toList();
-        return StocktakeDetailResponse.from(header, lineResponses);
+        List<StocktakeCountHistoryResponse> history = countHistoryRepository
+                .findByStocktake_IdOrderByRoundNoAscLineIdAsc(stocktake.getId())
+                .stream()
+                .map(StocktakeCountHistoryResponse::from)
+                .toList();
+        return StocktakeDetailResponse.from(header, lineResponses, history);
     }
 
     private Stocktake requireWithActors(Long id) {

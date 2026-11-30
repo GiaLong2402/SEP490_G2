@@ -1,6 +1,7 @@
 import { useState } from 'react';
 import { keepPreviousData, useQuery } from '@tanstack/react-query';
 import { Pencil, Plus } from 'lucide-react';
+import { useAuth } from '@/features/auth';
 import { useAction } from '@/shared/api/useAction';
 import { dateTime } from '@/shared/lib/format';
 import { Button, Card, Checkbox, Chip, DataTable, Field, FilterBar, FilterSelect, IconButton, Input, Modal, PageHeader, Pagination, SearchBox, Select, useListParams, type Column } from '@/shared/ui';
@@ -10,6 +11,7 @@ import type { UserListItem } from '../types';
 const empty = { username: '', fullName: '', email: '', phone: '', roleId: '', position: '', employeeCode: '', isActive: true, password: '' };
 
 export default function UsersPage() {
+  const { user: me } = useAuth();
   const list = useListParams(['roleId'] as const);
   const query = { q: list.q, page: list.page, roleId: list.filters.roleId };
   const { data, isLoading, error, refetch } = useQuery({ queryKey: ['admin-users', query], queryFn: ({ signal }) => adminApi.users(query, signal), placeholderData: keepPreviousData });
@@ -18,6 +20,8 @@ export default function UsersPage() {
   const [form, setForm] = useState(empty);
   const [touched, setTouched] = useState(false);
   const isNew = editing === 'new';
+  /** API chặn tự khóa / tự đổi vai trò — FE khóa ô tương ứng. */
+  const editingSelf = !isNew && editing != null && typeof editing === 'object' && editing.id === me?.id;
 
   const openForm = (user: UserListItem | 'new') => {
     setTouched(false);
@@ -92,8 +96,17 @@ export default function UsersPage() {
           <Field label="Tên đăng nhập" required error={touched ? errors.username : undefined}><Input autoComplete="off" value={form.username} onChange={(e) => setForm({ ...form, username: e.target.value })} /></Field>
           <Field label="Email"><Input type="email" value={form.email} onChange={(e) => setForm({ ...form, email: e.target.value })} /></Field>
           <Field label="Điện thoại" required hint="SĐT đăng nhập OTP" error={touched ? errors.phone : undefined}><Input value={form.phone} onChange={(e) => setForm({ ...form, phone: e.target.value })} placeholder="090xxxxxxx" /></Field>
-          <Field label="Vai trò" required error={touched ? errors.roleId : undefined}>
-            <Select value={form.roleId} onChange={(e) => setForm({ ...form, roleId: e.target.value })}>
+          <Field
+            label="Vai trò"
+            required
+            error={touched ? errors.roleId : undefined}
+            hint={editingSelf ? 'Không thể tự đổi vai trò của chính mình' : undefined}
+          >
+            <Select
+              value={form.roleId}
+              disabled={editingSelf}
+              onChange={(e) => setForm({ ...form, roleId: e.target.value })}
+            >
               <option value="">Chọn...</option>
               {roles.map((r) => <option key={r.id} value={r.id}>{r.name}</option>)}
             </Select>
@@ -113,7 +126,19 @@ export default function UsersPage() {
               placeholder={isNew ? undefined : 'Nhập mật khẩu mới…'}
             />
           </Field>
-          <div className="sm:col-span-2"><Checkbox label="Đang hoạt động" checked={form.isActive} onChange={(e) => setForm({ ...form, isActive: e.target.checked })} /></div>
+          <div className="sm:col-span-2">
+            <Checkbox
+              label="Đang hoạt động"
+              checked={form.isActive}
+              disabled={editingSelf}
+              onChange={(e) => setForm({ ...form, isActive: e.target.checked })}
+            />
+            {editingSelf ? (
+              <p className="mt-1 text-small text-ink-muted">Không thể tự khóa tài khoản đang đăng nhập.</p>
+            ) : (
+              <p className="mt-1 text-small text-ink-muted">Bỏ chọn để khóa tài khoản (kể cả Quản trị viên khác).</p>
+            )}
+          </div>
         </div>
       </Modal>
     </>

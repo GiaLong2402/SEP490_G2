@@ -4,6 +4,9 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.put;
+import static org.hamcrest.Matchers.containsString;
+import static org.hamcrest.Matchers.greaterThan;
+import static org.hamcrest.Matchers.nullValue;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
@@ -149,7 +152,7 @@ class StocktakeDamageApiIntegrationTest {
     }
 
     @Test
-    void stocktake_withDiff_reject_keepsCountingWithoutAdjust() throws Exception {
+    void stocktake_withDiff_reject_setsAwaitingRecountWithHistory() throws Exception {
         Sites sites = createSites(100, 500);
         String lotCode = uniqueLot("ST-REJ");
         receive(sites.locationId, lotCode, 15).andExpect(status().isCreated());
@@ -168,15 +171,31 @@ class StocktakeDamageApiIntegrationTest {
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.needsApproval").value(true));
 
+        mockMvc.perform(get("/stocktakes/" + stocktakeId).header(HttpHeaders.AUTHORIZATION, bearer(adminToken)))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.status").value("pending_approval"))
+                .andExpect(jsonPath("$.countHistory").isArray())
+                .andExpect(jsonPath("$.countHistory.length()", greaterThan(0)));
+
         long taskId = pendingApprovalId(StocktakeService.REF_TYPE, stocktakeId, ApprovalType.STOCKTAKE);
-        decide(taskId, "rejected", "Đếm lại");
+        decide(taskId, "rejected", "Sai khu / đếm thiếu");
 
         mockMvc.perform(get("/stocktakes/" + stocktakeId).header(HttpHeaders.AUTHORIZATION, bearer(adminToken)))
                 .andExpect(status().isOk())
-                .andExpect(jsonPath("$.status").value("counting"));
+                .andExpect(jsonPath("$.status").value("awaiting_recount"))
+                .andExpect(jsonPath("$.pendingApproval").value(false))
+                .andExpect(jsonPath("$.recountCount").value(1))
+                .andExpect(jsonPath("$.decisionNote").value("Sai khu / đếm thiếu"))
+                .andExpect(jsonPath("$.note", containsString("Chủ yêu cầu kiểm kê lại")));
 
         Stock stock = requireStock(lotCode, sites.locationId);
         assertThat(stock.getQtyAvailable()).isEqualTo(15);
+
+        mockMvc.perform(post("/stocktakes/" + stocktakeId + "/resume-recount")
+                        .header(HttpHeaders.AUTHORIZATION, bearer(adminToken)))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.status").value("counting"))
+                .andExpect(jsonPath("$.lines[0].countedQty").value(nullValue()));
     }
 
     @Test
@@ -187,12 +206,15 @@ class StocktakeDamageApiIntegrationTest {
         long stocktakeId = createStocktake(sites.zone);
 
         mockMvc.perform(post("/stocktakes/" + stocktakeId + "/cancel")
-                        .header(HttpHeaders.AUTHORIZATION, bearer(adminToken)))
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .header(HttpHeaders.AUTHORIZATION, bearer(adminToken))
+                        .content("{\"note\":\"Trùng phiếu\"}"))
                 .andExpect(status().isNoContent());
 
         mockMvc.perform(get("/stocktakes/" + stocktakeId).header(HttpHeaders.AUTHORIZATION, bearer(adminToken)))
                 .andExpect(status().isOk())
-                .andExpect(jsonPath("$.status").value("cancelled"));
+                .andExpect(jsonPath("$.status").value("cancelled"))
+                .andExpect(jsonPath("$.decisionNote").value("Trùng phiếu"));
     }
 
     @Test

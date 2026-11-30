@@ -21,9 +21,12 @@ public record ApprovalListItemResponse(
         Instant createdAt,
         String requesterName,
         String deciderName,
-        String refLink) {
+        String refLink,
+        /** Chỉ kiểm kê: còn được “Yêu cầu đếm lại” (tối đa 2 lần). */
+        Boolean canRequestStocktakeRecount) {
 
-    public static ApprovalListItemResponse from(ApprovalTask task, String refLink) {
+    public static ApprovalListItemResponse from(
+            ApprovalTask task, String refLink, Boolean canRequestStocktakeRecount) {
         AppUser requester = task.getRequestedBy();
         AppUser decider = task.getDecidedBy();
         return new ApprovalListItemResponse(
@@ -40,6 +43,7 @@ public record ApprovalListItemResponse(
                 task.getCreatedAt(),
                 requester == null ? null : requester.getFullName(),
                 decider == null ? null : decider.getFullName(),
-                refLink);
+                refLink,
+                canRequestStocktakeRecount);
     }
 }
