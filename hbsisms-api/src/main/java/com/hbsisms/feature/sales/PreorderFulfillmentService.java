@@ -150,23 +150,32 @@ public class PreorderFulfillmentService {
     }
 
     /**
-     * Sau tất toán đủ (PayOS / thu tay): {@link OrderState#AWAITING_SETTLEMENT} → {@link OrderState#PREPARING}.
-     * Hàng đã giữ đủ + đã trả đủ — không cần Sales bấm xác nhận tay.
+     * Sau thanh toán đủ (PayOS / thu tay): chuyển {@link OrderState#PREPARING} khi đã giữ đủ hàng.
+     * <ul>
+     *   <li>Preorder: từ {@link OrderState#AWAITING_SETTLEMENT} (sau tất toán)</li>
+     *   <li>Đơn thường (báo giá / checkout): từ {@link OrderState#PENDING} hoặc {@link OrderState#CONFIRMED}</li>
+     * </ul>
      */
     @Transactional
     public void onFullyPaid(Long orderId, AppUser actor) {
         SalesOrder order = salesOrderRepository
                 .findWithDetailsById(orderId)
                 .orElse(null);
-        if (order == null || !order.isPreorder()) {
-            return;
-        }
-        if (order.getState() != OrderState.AWAITING_SETTLEMENT) {
+        if (order == null) {
             return;
         }
         if (order.getPaymentStatus() != PaymentStatus.PAID) {
             return;
         }
+
+        OrderState state = order.getState();
+        boolean fromSettlement = order.isPreorder() && state == OrderState.AWAITING_SETTLEMENT;
+        boolean fromUnpaidHold =
+                !order.isPreorder() && (state == OrderState.PENDING || state == OrderState.CONFIRMED);
+        if (!fromSettlement && !fromUnpaidHold) {
+            return;
+        }
+
         orderAllocationService.syncOutstandingFromHolds(order);
         if (order.getAllocationStatus() != AllocationStatus.FULL) {
             log.warn(
@@ -176,12 +185,16 @@ public class PreorderFulfillmentService {
             return;
         }
         order.setState(OrderState.PREPARING);
+        order.setHoldExpiresAt(null);
         salesOrderRepository.save(order);
 
         OrderEvent event = new OrderEvent();
         event.setOrder(order);
         event.setEventType("preparing");
-        event.setDescription("Tất toán xong — bắt đầu chuẩn bị hàng");
+        event.setDescription(
+                fromSettlement
+                        ? "Tất toán xong — bắt đầu chuẩn bị hàng"
+                        : "Đã thanh toán đủ — bắt đầu chuẩn bị hàng");
         event.setCreatedBy(actor);
         orderEventRepository.save(event);
         emitOrder(order);
@@ -194,19 +207,39 @@ public class PreorderFulfillmentService {
      * @return số đơn đã chuyển sang {@link OrderState#AWAITING_SETTLEMENT}
      */
     public int reconcileInProductionPreorders() {
+        return reconcileInProductionPreorders(null);
+    }
+
+    /**
+     * @param preferOrderId đơn gắn lệnh SX vừa nhập TP — ưu tiên hold + reclaim lô của lệnh đó
+     */
+    public int reconcileInProductionPreorders(Long preferOrderId) {
         List<SalesOrder> stuck = salesOrderRepository.findInProductionPreorders();
         if (stuck.isEmpty()) {
             return 0;
         }
+        if (preferOrderId != null) {
+            stuck = stuck.stream()
+                    .sorted((a, b) -> {
+                        boolean ap = preferOrderId.equals(a.getId());
+                        boolean bp = preferOrderId.equals(b.getId());
+                        if (ap == bp) {
+                            return 0;
+                        }
+                        return ap ? -1 : 1;
+                    })
+                    .toList();
+        }
         log.info(
-                "Reconciling {} IN_PRODUCTION preorder(s): {}",
+                "Reconciling {} IN_PRODUCTION preorder(s): {} (preferOrderId={})",
                 stuck.size(),
-                stuck.stream().map(SalesOrder::getCode).toList());
+                stuck.stream().map(SalesOrder::getCode).toList(),
+                preferOrderId);
         // Bắt buộc REQUIRES_NEW: gọi từ afterCommit nhập TP thì @Transactional thường
         // dính session đã đóng → "no transaction is in progress", hàng nằm khả dụng không hold.
         try {
             Integer held = requiresNewTx.execute(status ->
-                    orderAllocationService.allocateOutstandingAfterReceipt(null));
+                    orderAllocationService.allocateOutstandingAfterReceipt(null, preferOrderId));
             log.info(
                     "Reconcile allocateOutstandingAfterReceipt held {} tray(s)",
                     held == null ? 0 : held);
@@ -226,8 +259,22 @@ public class PreorderFulfillmentService {
                             .findWithDetailsById(orderId)
                             .orElse(null);
                     if (fresh != null) {
+                        int reclaimed = orderAllocationService.reclaimLotsFromLinkedProduction(fresh, null);
+                        if (reclaimed > 0) {
+                            log.info("Reclaimed {} tray(s) from linked LSX for {}", reclaimed, code);
+                            fresh = salesOrderRepository
+                                    .findWithDetailsById(orderId)
+                                    .orElse(fresh);
+                        }
                         orderAllocationService.syncOutstandingFromHolds(fresh);
                         salesOrderRepository.save(fresh);
+                        // Còn thiếu sau reclaim / hàng đã xuất nhầm đơn khác → LSX nháp phần còn lại.
+                        if (fresh.getLines().stream().anyMatch(l -> l.getOutstandingQty() > 0)) {
+                            int drafts = createProductionDraftsForShortage(fresh, null);
+                            if (drafts > 0) {
+                                log.info("Created {} production draft(s) for remaining shortage on {}", drafts, code);
+                            }
+                        }
                     }
                     advanceToSettlement(orderId, null);
                 });
@@ -312,7 +359,12 @@ public class PreorderFulfillmentService {
         orderEventRepository.save(event);
         emitOrder(order);
 
-        notifyCustomerSettlementReady(order);
+        try {
+            notifyCustomerSettlementReady(order);
+        } catch (RuntimeException ex) {
+            // Không rollback chuyển trạng thái vì lỗi chuông portal.
+            log.warn("notify settlement-ready for {} failed: {}", order.getCode(), ex.getMessage());
+        }
     }
 
     /** Chuông portal: đủ hàng → khách PayOS tất toán phần còn lại. */
@@ -374,19 +426,32 @@ public class PreorderFulfillmentService {
             }
             ProductVariant variant = variantById.get(entry.getKey());
             Product product = variant.getProduct();
-            // Tránh tạo trùng nếu đã có lệnh gắn đơn cho khay này (chưa hủy). Lệnh cũ chưa ghi khay → coi như trùng.
-            boolean exists = existing.stream()
-                    .anyMatch(po -> po.getStatus() != ProductionOrderStatus.CANCELLED
+            // Lệnh cũ không ghi quy cách khay: coi như đã cover mọi quy cách của SP (không tạo trùng).
+            boolean legacyCoversProduct = existing.stream()
+                    .anyMatch(po -> isActiveProduction(po)
                             && po.getProduct() != null
                             && product.getId().equals(po.getProduct().getId())
-                            && (po.getFinishedVariant() == null
-                                    || variant.getId().equals(po.getFinishedVariant().getId())));
-            if (exists) {
+                            && po.getFinishedVariant() == null);
+            if (legacyCoversProduct) {
                 continue;
             }
             BigDecimal trayKg = PackSizes.trayWeightKg(variant);
-            BigDecimal plannedOneKg =
+            BigDecimal needOneKg =
                     entry.getValue().multiply(trayKg).setScale(4, RoundingMode.HALF_UP);
+            // Trừ phần đã có lệnh đang chạy cùng quy cách (COMPLETED/CANCELLED không tính — còn thiếu thì LSX mới).
+            // plannedQty lệnh SX = khay quy đổi 1 kg.
+            BigDecimal alreadyPlanned = existing.stream()
+                    .filter(po -> isActiveProduction(po)
+                            && po.getProduct() != null
+                            && product.getId().equals(po.getProduct().getId())
+                            && po.getFinishedVariant() != null
+                            && variant.getId().equals(po.getFinishedVariant().getId()))
+                    .map(po -> po.getPlannedQty() == null ? needOneKg : po.getPlannedQty())
+                    .reduce(BigDecimal.ZERO, BigDecimal::add);
+            BigDecimal plannedOneKg = needOneKg.subtract(alreadyPlanned);
+            if (plannedOneKg.signum() <= 0) {
+                continue;
+            }
             try {
                 BomExplosionService.ExplosionResult explosion =
                         bomExplosionService.explode(product.getId(), plannedOneKg);
@@ -395,13 +460,15 @@ public class PreorderFulfillmentService {
                 po.setProduct(product);
                 po.setFinishedVariant(variant);
                 po.setPlannedQty(plannedOneKg);
-                po.setNote("Tự tạo từ đơn đặt trước " + order.getCode());
+                po.setNote("Tự tạo từ đơn đặt trước " + order.getCode()
+                        + (alreadyPlanned.signum() > 0 ? " (phần còn thiếu)" : ""));
                 po.setEstimatedMaterialCost(explosion.estimatedMaterialCost());
                 po.setStatus(ProductionOrderStatus.DRAFT);
                 po.setCreatedBy(actor);
                 po.setSalesOrder(order);
                 po.replaceMaterialLines(explosion.lines());
                 productionOrderRepository.save(po);
+                existing.add(po);
                 created++;
             } catch (RuntimeException ex) {
                 log.warn(
@@ -412,6 +479,13 @@ public class PreorderFulfillmentService {
             }
         }
         return created;
+    }
+
+    private static boolean isActiveProduction(ProductionOrder po) {
+        ProductionOrderStatus status = po.getStatus();
+        return status != null
+                && status != ProductionOrderStatus.CANCELLED
+                && status != ProductionOrderStatus.COMPLETED;
     }
 
     /** Job: hủy đơn đặt trước quá hạn cọc. */

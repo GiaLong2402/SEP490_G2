@@ -82,7 +82,8 @@ export function orderUiStatus(state, paymentStatus, holdExpiresAt, expiredEvent 
   }
   if (state === 'COMPLETED' || state === 'DELIVERED') return 'completed'
   if (state === 'TO_SHIP' || state === 'PARTIAL') return 'shipping'
-  if (state === 'PENDING' && unpaid) {
+  // Chờ PayOS: PENDING hoặc CONFIRMED (đơn cũ từ báo giá) khi chưa trả
+  if ((state === 'PENDING' || state === 'CONFIRMED') && unpaid) {
     return paymentPhase(holdExpiresAt, now) === 'lapsed' ? 'expired' : 'awaiting_payment'
   }
   // Đủ hàng — khách cần tất toán phần còn lại qua PayOS
@@ -93,7 +94,7 @@ export function orderUiStatus(state, paymentStatus, holdExpiresAt, expiredEvent 
   if (state === 'IN_PRODUCTION' || paymentStatus === 'DEPOSITED') {
     return 'preparing'
   }
-  return 'preparing' // PENDING đã trả, CONFIRMED, PREPARING
+  return 'preparing' // đã trả / PREPARING
 }
 
 /**

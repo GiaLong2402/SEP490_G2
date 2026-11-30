@@ -656,19 +656,23 @@ public class GoodsReceiptService {
             realtimeEvents.productionUpdated(orderId);
         }
 
-        // Sau commit: giữ hàng cho mọi đơn còn thiếu + chuyển Chờ tất toán (không cần lệnh gắn đơn).
+        // Sau commit: ưu tiên đơn gắn lệnh SX này, hold/reclaim TP + chuyển Chờ tất toán.
         final String receiptCode = receipt.getCode();
+        final Long preferSalesOrderId =
+                order.getSalesOrder() == null ? null : order.getSalesOrder().getId();
         if (TransactionSynchronizationManager.isSynchronizationActive()) {
             TransactionSynchronizationManager.registerSynchronization(new TransactionSynchronization() {
                 @Override
                 public void afterCommit() {
                     try {
-                        int advanced = preorderFulfillmentService.reconcileInProductionPreorders();
+                        int advanced =
+                                preorderFulfillmentService.reconcileInProductionPreorders(preferSalesOrderId);
                         if (advanced > 0) {
                             log.info(
-                                    "Post-receipt {}: advanced {} preorder(s) to AWAITING_SETTLEMENT",
+                                    "Post-receipt {}: advanced {} preorder(s) to AWAITING_SETTLEMENT (preferOrderId={})",
                                     receiptCode,
-                                    advanced);
+                                    advanced,
+                                    preferSalesOrderId);
                         }
                     } catch (RuntimeException ex) {
                         log.warn(

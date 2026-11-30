@@ -77,6 +77,7 @@ function orderMatchesSharedFilters(o: (typeof db.orders)[number], query: Record<
   const timeWindow = query.timeWindow ? String(query.timeWindow) : '';
   const customerId = query.customerId != null ? Number(query.customerId) : null;
   const placedBy = query.placedBy != null ? Number(query.placedBy) : null;
+  const variantId = query.variantId != null ? Number(query.variantId) : null;
   const customer = db.customers.find((c) => c.id === o.customerId);
   if (!matches(query.q, o.code, toItem(o).customerName, customer?.name, customer?.code, customer?.phone, customer?.taxCode)) {
     return false;
@@ -87,6 +88,10 @@ function orderMatchesSharedFilters(o: (typeof db.orders)[number], query: Record<
   if (query.allocationStatus && o.allocationStatus !== query.allocationStatus) return false;
   if (customerId != null && !Number.isNaN(customerId) && o.customerId !== customerId) return false;
   if (placedBy != null && !Number.isNaN(placedBy) && o.placedBy !== placedBy) return false;
+  if (variantId != null && !Number.isNaN(variantId)) {
+    const hasVariant = db.orderLines.some((l) => l.orderId === o.id && l.variantId === variantId);
+    if (!hasVariant) return false;
+  }
   if (query.fulfillmentMethod && o.fulfillmentMethod !== query.fulfillmentMethod) return false;
   if (placedFrom && o.placedAt.slice(0, 10) < placedFrom) return false;
   if (placedTo && o.placedAt.slice(0, 10) > placedTo) return false;

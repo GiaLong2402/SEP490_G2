@@ -25,6 +25,17 @@ export default function QuoteDetailPage() {
     },
   );
   const convert = useAction(() => quotesApi.convert(id), { success: (r) => `Đã tạo đơn ${r.orderCode}`, onDone: (r) => navigate(`/orders/${r.orderId}`) });
+  /** Khách đồng ý = chốt báo giá + tạo đơn (PayOS / cọc) — một bước như portal accept. */
+  const acceptAndConvert = useAction(
+    async () => {
+      await quotesApi.setStatus(id, 'approved');
+      return quotesApi.convert(id);
+    },
+    {
+      success: (r) => `Khách đồng ý — đã tạo đơn ${r.orderCode}`,
+      onDone: (r) => navigate(`/orders/${r.orderId}`),
+    },
+  );
 
   if (isLoading) return <PageLoading />;
   if (error || !quote) return <ErrorState error={error} onRetry={refetch} />;
@@ -54,10 +65,21 @@ export default function QuoteDetailPage() {
             {quote.status === 'sent' && (
               <>
                 <Button variant="danger" loading={setStatus.isPending} onClick={() => setStatus.mutate('rejected')}>Khách từ chối</Button>
-                <Button variant="primary" loading={setStatus.isPending} onClick={() => setStatus.mutate('approved')}>Khách đồng ý</Button>
+                <Button
+                  variant="primary"
+                  icon={<ArrowRightCircle size={14} />}
+                  loading={acceptAndConvert.isPending}
+                  onClick={() => acceptAndConvert.mutate()}
+                >
+                  Khách đồng ý
+                </Button>
               </>
             )}
-            {quote.status === 'approved' && !quote.convertedOrderId && <Button variant="primary" icon={<ArrowRightCircle size={14} />} loading={convert.isPending} onClick={() => convert.mutate()}>Chuyển thành đơn</Button>}
+            {quote.status === 'approved' && !quote.convertedOrderId && (
+              <Button variant="primary" icon={<ArrowRightCircle size={14} />} loading={convert.isPending} onClick={() => convert.mutate()}>
+                Chuyển thành đơn
+              </Button>
+            )}
           </>
         }
       />

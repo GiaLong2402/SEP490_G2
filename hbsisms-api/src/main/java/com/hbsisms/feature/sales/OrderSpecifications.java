@@ -39,6 +39,7 @@ final class OrderSpecifications {
             AllocationStatus allocationStatus,
             Long customerId,
             Long placedBy,
+            Long variantId,
             FulfillmentMethod fulfillmentMethod,
             LocalDate placedFrom,
             LocalDate placedTo,
@@ -74,6 +75,9 @@ final class OrderSpecifications {
         if (placedBy != null) {
             specs.add((root, query, cb) -> cb.equal(root.get("placedBy").get("id"), placedBy));
         }
+        if (variantId != null) {
+            specs.add(hasVariant(variantId));
+        }
         if (fulfillmentMethod != null) {
             specs.add((root, query, cb) -> cb.equal(root.get("fulfillmentMethod"), fulfillmentMethod));
         }
@@ -104,6 +108,7 @@ final class OrderSpecifications {
             AllocationStatus allocationStatus,
             Long customerId,
             Long placedBy,
+            Long variantId,
             FulfillmentMethod fulfillmentMethod,
             LocalDate placedFrom,
             LocalDate placedTo,
@@ -119,6 +124,7 @@ final class OrderSpecifications {
                 allocationStatus,
                 customerId,
                 placedBy,
+                variantId,
                 fulfillmentMethod,
                 placedFrom,
                 placedTo,
@@ -126,6 +132,19 @@ final class OrderSpecifications {
                 deliveryTo,
                 timeWindow,
                 null);
+    }
+
+    /** Đơn có ít nhất một dòng thuộc variant. */
+    private static Specification<SalesOrder> hasVariant(Long variantId) {
+        return (root, query, cb) -> {
+            Subquery<Long> sq = query.subquery(Long.class);
+            Root<SalesOrderLine> line = sq.from(SalesOrderLine.class);
+            sq.select(line.get("id"));
+            sq.where(
+                    cb.equal(line.get("order").get("id"), root.get("id")),
+                    cb.equal(line.get("variant").get("id"), variantId));
+            return cb.exists(sq);
+        };
     }
 
     static Specification<SalesOrder> groupSpec(OrderListGroup group) {

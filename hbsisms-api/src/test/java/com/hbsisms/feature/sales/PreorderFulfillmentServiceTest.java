@@ -133,6 +133,24 @@ class PreorderFulfillmentServiceTest {
     }
 
     @Test
+    void onDepositReceived_completedTray_createsDraftForRemainingShortage() {
+        SalesOrder order = preorder(line(halfKg, 49));
+        stubOrder(order);
+        ProductionOrder completed = existingDraft(halfKg, ProductionOrderStatus.COMPLETED);
+        completed.setPlannedQty(new BigDecimal("50.0000"));
+        when(productionOrderRepository.findBySalesOrder_Id(1L)).thenReturn(List.of(completed));
+        when(businessCodeService.nextProductionOrderCode()).thenReturn("LSX-new");
+        when(bomExplosionService.explode(eq(10L), any(), any())).thenReturn(emptyExplosion());
+
+        service.onDepositReceived(1L, null);
+
+        ArgumentCaptor<ProductionOrder> saved = ArgumentCaptor.forClass(ProductionOrder.class);
+        verify(productionOrderRepository).save(saved.capture());
+        assertThat(saved.getValue().getPlannedQty()).isEqualByComparingTo("49");
+        assertThat(saved.getValue().getFinishedVariant()).isSameAs(halfKg);
+    }
+
+    @Test
     void onDepositReceived_legacyDraftWithoutTray_doesNotDuplicate() {
         SalesOrder order = preorder(line(halfKg, 3), line(oneKg, 2));
         stubOrder(order);
@@ -143,6 +161,46 @@ class PreorderFulfillmentServiceTest {
 
         verify(productionOrderRepository, never()).save(any(ProductionOrder.class));
         verify(bomExplosionService, never()).explode(any(), any());
+    }
+
+    @Test
+    void onFullyPaid_retailPendingFull_goesPreparing() {
+        SalesOrder order = retailPendingPaid();
+        order.setAllocationStatus(AllocationStatus.FULL);
+        when(salesOrderRepository.findWithDetailsById(1L)).thenReturn(Optional.of(order));
+
+        service.onFullyPaid(1L, null);
+
+        assertThat(order.getState()).isEqualTo(OrderState.PREPARING);
+        assertThat(order.getHoldExpiresAt()).isNull();
+        verify(orderEventRepository).save(any(OrderEvent.class));
+        verify(salesOrderRepository).save(order);
+    }
+
+    @Test
+    void onFullyPaid_preorderAwaitingSettlement_goesPreparing() {
+        SalesOrder order = preorder(line(halfKg, 0));
+        order.setState(OrderState.AWAITING_SETTLEMENT);
+        order.setPaymentStatus(PaymentStatus.PAID);
+        order.setAllocationStatus(AllocationStatus.FULL);
+        when(salesOrderRepository.findWithDetailsById(1L)).thenReturn(Optional.of(order));
+
+        service.onFullyPaid(1L, null);
+
+        assertThat(order.getState()).isEqualTo(OrderState.PREPARING);
+        verify(orderEventRepository).save(any(OrderEvent.class));
+    }
+
+    private SalesOrder retailPendingPaid() {
+        SalesOrder order = new SalesOrder();
+        ReflectionTestUtils.setField(order, "id", 1L);
+        order.setCode("SO-2026-0099");
+        order.setPreorder(false);
+        order.setState(OrderState.PENDING);
+        order.setPaymentStatus(PaymentStatus.PAID);
+        order.setHoldExpiresAt(java.time.Instant.now().plusSeconds(600));
+        order.addLine(line(oneKg, 0));
+        return order;
     }
 
     private void stubOrder(SalesOrder order) {

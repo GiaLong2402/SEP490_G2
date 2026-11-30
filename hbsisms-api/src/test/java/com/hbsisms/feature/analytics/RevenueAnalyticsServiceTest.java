@@ -8,12 +8,14 @@ import static org.mockito.Mockito.when;
 
 import com.hbsisms.common.exception.ApiException;
 import com.hbsisms.feature.analytics.dto.RevenueAnalyticsResponse;
+import com.hbsisms.feature.costing.ProductionOverheadService;
 import com.hbsisms.feature.sales.SalesOrderRepository;
 import com.hbsisms.feature.sales.SalesOrderRepository.RevenueBucketRow;
 import java.math.BigDecimal;
 import java.time.Instant;
 import java.time.LocalDate;
 import java.util.List;
+import java.util.Map;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
@@ -26,11 +28,14 @@ class RevenueAnalyticsServiceTest {
     @Mock
     private SalesOrderRepository salesOrderRepository;
 
+    @Mock
+    private ProductionOverheadService productionOverheadService;
+
     private RevenueAnalyticsService service;
 
     @BeforeEach
     void setUp() {
-        service = new RevenueAnalyticsService(salesOrderRepository);
+        service = new RevenueAnalyticsService(salesOrderRepository, productionOverheadService);
     }
 
     @Test
@@ -87,6 +92,8 @@ class RevenueAnalyticsServiceTest {
         when(salesOrderRepository.aggregateCompletedRevenue(any(), any(), eq("day")))
                 .thenReturn(List.of(bucket(day, "100000", "40000", 2)))
                 .thenReturn(List.of());
+        when(productionOverheadService.prorateByBucket(any(), any(), any())).thenReturn(Map.of());
+        when(productionOverheadService.prorateTotal(any(), any())).thenReturn(BigDecimal.ZERO);
 
         RevenueAnalyticsResponse res = service.revenue(
                 LocalDate.of(2026, 1, 1), LocalDate.of(2026, 1, 31), AnalyticsGroupBy.DAY);
@@ -96,8 +103,13 @@ class RevenueAnalyticsServiceTest {
         assertThat(res.profit()).isEqualByComparingTo("60000");
         assertThat(res.marginPct()).isEqualByComparingTo("60.00");
         assertThat(res.orderCount()).isEqualTo(2);
-        assertThat(res.series()).hasSize(1);
-        assertThat(res.series().get(0).period()).isEqualTo("2026-01-10");
+        assertThat(res.series()).hasSize(31);
+        assertThat(res.series().get(0).period()).isEqualTo("2026-01-01");
+        assertThat(res.series().get(9).period()).isEqualTo("2026-01-10");
+        assertThat(res.series().get(9).revenue()).isEqualByComparingTo("100000");
+        assertThat(res.series().get(30).period()).isEqualTo("2026-01-31");
+        assertThat(res.overhead()).isEqualByComparingTo("0");
+        assertThat(res.netProfit()).isEqualByComparingTo("60000");
         assertThat(res.previousFrom()).isEqualTo(LocalDate.of(2025, 12, 1));
         assertThat(res.previousTo()).isEqualTo(LocalDate.of(2025, 12, 31));
         assertThat(res.previousRevenue()).isEqualByComparingTo("0");
@@ -105,6 +117,65 @@ class RevenueAnalyticsServiceTest {
         assertThat(res.revenueGrowthPct()).isNull();
         assertThat(res.profitGrowthPct()).isNull();
         assertThat(res.orderCountGrowthPct()).isNull();
+        assertThat(res.netProfitGrowthPct()).isNull();
+    }
+
+    @Test
+    void revenue_subtractsProratedOverheadFromNetProfit() {
+        Instant day = LocalDate.of(2026, 1, 10).atStartOfDay(AnalyticsDateSupport.VN).toInstant();
+        when(salesOrderRepository.aggregateCompletedRevenue(any(), any(), eq("day")))
+                .thenReturn(List.of(bucket(day, "100000", "40000", 2)))
+                .thenReturn(List.of());
+        when(productionOverheadService.prorateByBucket(any(), any(), any()))
+                .thenReturn(Map.of("2026-01-10", new BigDecimal("3100.00")))
+                .thenReturn(Map.of());
+        when(productionOverheadService.prorateTotal(any(), any()))
+                .thenReturn(new BigDecimal("3100.00"))
+                .thenReturn(BigDecimal.ZERO);
+
+        RevenueAnalyticsResponse res = service.revenue(
+                LocalDate.of(2026, 1, 1), LocalDate.of(2026, 1, 31), AnalyticsGroupBy.DAY);
+
+        assertThat(res.profit()).isEqualByComparingTo("60000");
+        assertThat(res.overhead()).isEqualByComparingTo("3100.00");
+        assertThat(res.netProfit()).isEqualByComparingTo("56900.00");
+        var dayPoint = res.series().stream()
+                .filter(p -> p.period().equals("2026-01-10"))
+                .findFirst()
+                .orElseThrow();
+        assertThat(dayPoint.overhead()).isEqualByComparingTo("3100.00");
+        assertThat(dayPoint.netProfit()).isEqualByComparingTo("56900.00");
+    }
+
+    @Test
+    void enumeratePeriods_day_isContiguousAndSorted() {
+        assertThat(RevenueAnalyticsService.enumeratePeriods(
+                        LocalDate.of(2026, 1, 30), LocalDate.of(2026, 2, 2), AnalyticsGroupBy.DAY))
+                .containsExactly("2026-01-30", "2026-01-31", "2026-02-01", "2026-02-02");
+    }
+
+    @Test
+    void previousComparableRange_fullMonth_usesPreviousCalendarMonth() {
+        LocalDate[] prev = RevenueAnalyticsService.previousComparableRange(
+                LocalDate.of(2026, 3, 1), LocalDate.of(2026, 3, 31));
+        assertThat(prev[0]).isEqualTo(LocalDate.of(2026, 2, 1));
+        assertThat(prev[1]).isEqualTo(LocalDate.of(2026, 2, 28));
+    }
+
+    @Test
+    void previousComparableRange_fullBillingCycle_usesPreviousCycle() {
+        LocalDate[] prev = RevenueAnalyticsService.previousComparableRange(
+                LocalDate.of(2026, 10, 25), LocalDate.of(2026, 11, 24));
+        assertThat(prev[0]).isEqualTo(LocalDate.of(2026, 9, 25));
+        assertThat(prev[1]).isEqualTo(LocalDate.of(2026, 10, 24));
+    }
+
+    @Test
+    void previousComparableRange_fullQuarter_usesPreviousQuarter() {
+        LocalDate[] prev = RevenueAnalyticsService.previousComparableRange(
+                LocalDate.of(2026, 4, 1), LocalDate.of(2026, 6, 30));
+        assertThat(prev[0]).isEqualTo(LocalDate.of(2026, 1, 1));
+        assertThat(prev[1]).isEqualTo(LocalDate.of(2026, 3, 31));
     }
 
     @Test
@@ -114,6 +185,8 @@ class RevenueAnalyticsServiceTest {
         when(salesOrderRepository.aggregateCompletedRevenue(any(), any(), eq("day")))
                 .thenReturn(List.of(bucket(cur, "200", "50", 4)))
                 .thenReturn(List.of(bucket(prev, "100", "40", 2)));
+        when(productionOverheadService.prorateByBucket(any(), any(), any())).thenReturn(Map.of());
+        when(productionOverheadService.prorateTotal(any(), any())).thenReturn(BigDecimal.ZERO);
 
         RevenueAnalyticsResponse res = service.revenue(
                 LocalDate.of(2026, 1, 11), LocalDate.of(2026, 1, 20), AnalyticsGroupBy.DAY);

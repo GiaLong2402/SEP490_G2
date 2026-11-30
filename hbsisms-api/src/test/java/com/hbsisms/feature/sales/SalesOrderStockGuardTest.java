@@ -110,6 +110,7 @@ class SalesOrderStockGuardTest {
                 auditLogService,
                 orderAllocationService,
                 payosLinkCanceller,
+                org.mockito.Mockito.mock(com.hbsisms.feature.payment.payos.PayosLinkService.class),
                 businessCodeService,
                 appConfigService,
                 new DepositPolicy(appConfigService),

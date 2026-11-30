@@ -22,17 +22,41 @@ public interface SalesOrderRepository
 
     /**
      * Bucket doanh thu / COGS đơn {@code COMPLETED} theo {@code date_trunc} (day|month|year).
-     * Revenue lấy từ {@code sales_order.total}; COGS = Σ coalesce(unit_cost,0)×qty_khay.
+     * Doanh thu = {@code total − hoàn SUCCESS}; đơn {@code REFUNDED} lấy tiền còn giữ (IN − REFUND)
+     * để phần cọc giữ lại vẫn tính. COGS tỉ lệ theo doanh thu nhận diện.
      */
     @Query(
             value = """
-                    with order_buckets as (
+                    with order_pay as (
+                        select
+                            p.order_id,
+                            coalesce(sum(case when p.direction = 'IN' and p.status = 'SUCCESS'
+                                then p.amount else 0 end), 0) as paid_in,
+                            coalesce(sum(case when p.direction = 'REFUND' and p.status = 'SUCCESS'
+                                then p.amount else 0 end), 0) as paid_refund
+                        from hbsisms.payment p
+                        group by p.order_id
+                    ),
+                    order_buckets as (
                         select
                             (date_trunc(:truncUnit, o.placed_at at time zone 'Asia/Ho_Chi_Minh')
                                 at time zone 'Asia/Ho_Chi_Minh') as bucket_start,
                             o.id as order_id,
-                            o.total as revenue
+                            o.total as order_total,
+                            case
+                                when o.payment_status = 'REFUNDED' then
+                                    greatest(
+                                        0,
+                                        case
+                                            when coalesce(op.paid_refund, 0) > 0 then
+                                                coalesce(op.paid_in, 0) - coalesce(op.paid_refund, 0)
+                                            else coalesce(o.paid_amount, 0)
+                                        end)
+                                else
+                                    greatest(0, o.total - coalesce(op.paid_refund, 0))
+                            end as revenue
                         from hbsisms.sales_order o
+                        left join order_pay op on op.order_id = o.id
                         where o.state = 'COMPLETED'
                           and o.placed_at >= :fromInstant
                           and o.placed_at < :toExclusive
@@ -48,8 +72,13 @@ public interface SalesOrderRepository
                     select
                         ob.bucket_start as bucketStart,
                         coalesce(sum(ob.revenue), 0) as revenue,
-                        coalesce(sum(oc.cogs), 0) as cogs,
-                        count(*) as orderCount
+                        coalesce(sum(
+                            case
+                                when ob.order_total > 0 then oc.cogs * (ob.revenue / ob.order_total)
+                                else 0
+                            end
+                        ), 0) as cogs,
+                        count(*) filter (where ob.revenue > 0) as orderCount
                     from order_buckets ob
                     join order_cogs oc on oc.order_id = ob.order_id
                     group by ob.bucket_start
@@ -74,24 +103,55 @@ public interface SalesOrderRepository
 
     /**
      * Top variants trên đơn {@code COMPLETED} trong khoảng — sort/limit ở service.
+     * Line được scale theo tỉ lệ doanh thu nhận diện / total (đã trừ hoàn, giữ cọc).
      */
     @Query(
             value = """
+                    with order_pay as (
+                        select
+                            p.order_id,
+                            coalesce(sum(case when p.direction = 'IN' and p.status = 'SUCCESS'
+                                then p.amount else 0 end), 0) as paid_in,
+                            coalesce(sum(case when p.direction = 'REFUND' and p.status = 'SUCCESS'
+                                then p.amount else 0 end), 0) as paid_refund
+                        from hbsisms.payment p
+                        group by p.order_id
+                    ),
+                    order_factor as (
+                        select
+                            o.id as order_id,
+                            case
+                                when o.total <= 0 then 0
+                                when o.payment_status = 'REFUNDED' then
+                                    greatest(
+                                        0,
+                                        case
+                                            when coalesce(op.paid_refund, 0) > 0 then
+                                                coalesce(op.paid_in, 0) - coalesce(op.paid_refund, 0)
+                                            else coalesce(o.paid_amount, 0)
+                                        end) / o.total
+                                else
+                                    greatest(0, o.total - coalesce(op.paid_refund, 0)) / o.total
+                            end as factor
+                        from hbsisms.sales_order o
+                        left join order_pay op on op.order_id = o.id
+                        where o.state = 'COMPLETED'
+                          and o.placed_at >= :fromInstant
+                          and o.placed_at < :toExclusive
+                    )
                     select
                         v.id as variantId,
                         p.name as productName,
                         v.sku as sku,
                         v.pack_label as packLabel,
-                        coalesce(sum(l.qty_khay), 0) as qtyKhay,
-                        coalesce(sum(l.line_total), 0) as revenue,
-                        coalesce(sum(l.line_total - coalesce(l.unit_cost, 0) * l.qty_khay), 0) as profit
-                    from hbsisms.sales_order o
-                    join hbsisms.sales_order_line l on l.order_id = o.id
+                        coalesce(sum(l.qty_khay * f.factor), 0) as qtyKhay,
+                        coalesce(sum(l.line_total * f.factor), 0) as revenue,
+                        coalesce(sum((l.line_total - coalesce(l.unit_cost, 0) * l.qty_khay) * f.factor), 0) as profit
+                    from order_factor f
+                    join hbsisms.sales_order_line l on l.order_id = f.order_id
                     join hbsisms.product_variant v on v.id = l.variant_id
                     join hbsisms.product p on p.id = v.product_id
-                    where o.state = 'COMPLETED'
-                      and o.placed_at >= :fromInstant
-                      and o.placed_at < :toExclusive
+                    where f.factor > 0
                     group by v.id, p.name, v.sku, v.pack_label
                     """,
             nativeQuery = true)
@@ -117,31 +177,61 @@ public interface SalesOrderRepository
 
     /**
      * Top khách trên đơn {@code COMPLETED} — walk-in ({@code customer_id} null) gộp một nhóm.
+     * Doanh thu/lãi đã trừ hoàn (cọc giữ lại vẫn tính).
      */
     @Query(
             value = """
-                    with order_stats as (
+                    with order_pay as (
+                        select
+                            p.order_id,
+                            coalesce(sum(case when p.direction = 'IN' and p.status = 'SUCCESS'
+                                then p.amount else 0 end), 0) as paid_in,
+                            coalesce(sum(case when p.direction = 'REFUND' and p.status = 'SUCCESS'
+                                then p.amount else 0 end), 0) as paid_refund
+                        from hbsisms.payment p
+                        group by p.order_id
+                    ),
+                    order_stats as (
                         select
                             o.id as order_id,
                             o.customer_id as customer_id,
                             o.customer_name as customer_name,
                             o.order_type as order_type,
-                            o.total as revenue,
-                            coalesce(sum(l.line_total - coalesce(l.unit_cost, 0) * l.qty_khay), 0) as profit
+                            o.total as order_total,
+                            case
+                                when o.payment_status = 'REFUNDED' then
+                                    greatest(
+                                        0,
+                                        case
+                                            when coalesce(op.paid_refund, 0) > 0 then
+                                                coalesce(op.paid_in, 0) - coalesce(op.paid_refund, 0)
+                                            else coalesce(o.paid_amount, 0)
+                                        end)
+                                else
+                                    greatest(0, o.total - coalesce(op.paid_refund, 0))
+                            end as revenue,
+                            coalesce(sum(l.line_total - coalesce(l.unit_cost, 0) * l.qty_khay), 0) as gross_profit
                         from hbsisms.sales_order o
+                        left join order_pay op on op.order_id = o.id
                         left join hbsisms.sales_order_line l on l.order_id = o.id
                         where o.state = 'COMPLETED'
                           and o.placed_at >= :fromInstant
                           and o.placed_at < :toExclusive
-                        group by o.id, o.customer_id, o.customer_name, o.order_type, o.total
+                        group by o.id, o.customer_id, o.customer_name, o.order_type, o.total,
+                                 o.payment_status, o.paid_amount, op.paid_in, op.paid_refund
                     )
                     select
                         os.customer_id as customerId,
                         coalesce(max(c.name), max(os.customer_name), 'Khách vãng lai') as customerName,
                         max(os.order_type) as orderType,
-                        count(*) as orderCount,
+                        count(*) filter (where os.revenue > 0) as orderCount,
                         coalesce(sum(os.revenue), 0) as revenue,
-                        coalesce(sum(os.profit), 0) as profit
+                        coalesce(sum(
+                            case
+                                when os.order_total > 0 then os.gross_profit * (os.revenue / os.order_total)
+                                else 0
+                            end
+                        ), 0) as profit
                     from order_stats os
                     left join hbsisms.customer c on c.id = os.customer_id
                     group by os.customer_id

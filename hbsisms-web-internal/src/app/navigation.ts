@@ -1,4 +1,4 @@
-import { BarChart3, Boxes, Calculator, ChefHat, ClipboardCheck, ClipboardList, ClipboardPen, CreditCard, FileText, HandCoins, History, LayoutDashboard, PackagePlus, PackageSearch, PackageX, Ruler, RotateCcw, Scale, Settings, ShieldCheck, ShoppingCart, Star, Store, Tags, TicketPercent, Truck, Users, UsersRound, Warehouse, type LucideIcon } from 'lucide-react';
+import { BarChart3, Boxes, Calculator, ChefHat, ClipboardCheck, ClipboardList, ClipboardPen, CreditCard, Factory, FileText, HandCoins, History, LayoutDashboard, PackagePlus, PackageSearch, PackageX, Ruler, RotateCcw, Scale, Settings, ShieldCheck, ShoppingCart, Star, Store, Tags, TicketPercent, Truck, Users, UsersRound, Warehouse, type LucideIcon } from 'lucide-react';
 import type { Permission } from '@/shared/domain/enums';
 
 export interface NavItem {
@@ -14,7 +14,12 @@ export interface NavGroup {
 }
 
 export const navigation: NavGroup[] = [
-  { items: [{ to: '/', label: 'Tổng quan', icon: LayoutDashboard }] },
+  {
+    items: [
+      { to: '/', label: 'Tổng quan', icon: LayoutDashboard },
+      { to: '/reports', label: 'Báo cáo', icon: BarChart3, permission: 'reports' },
+    ],
+  },
   {
     label: 'Bán hàng',
     items: [
@@ -44,6 +49,7 @@ export const navigation: NavGroup[] = [
       { to: '/debt', label: 'Công nợ', icon: HandCoins, permission: 'debt' },
       { to: '/costing', label: 'Giá vốn theo kỳ', icon: Calculator, permission: ['inventory', 'admin', 'reports'] },
       { to: '/costing/wac', label: 'Giá vốn tồn kho', icon: Scale, permission: ['inventory', 'admin', 'reports'] },
+      { to: '/production-overhead', label: 'Chi phí sản xuất', icon: Factory, permission: ['inventory', 'admin', 'reports'] },
     ],
   },
   {
@@ -61,7 +67,6 @@ export const navigation: NavGroup[] = [
     label: 'Điều hành',
     items: [
       { to: '/approvals', label: 'Phê duyệt', icon: ClipboardCheck, permission: 'approve' },
-      { to: '/reports', label: 'Báo cáo', icon: BarChart3, permission: 'reports' },
     ],
   },
   {

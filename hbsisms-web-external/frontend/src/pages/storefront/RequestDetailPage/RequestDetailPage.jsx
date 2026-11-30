@@ -14,7 +14,7 @@ import {
 } from '@/components/icons/Icons'
 import { salesRequestsApi } from '@/api/salesRequests'
 import { REQUEST_STATUS } from '@/constants/orderStatus'
-import { ROUTES, orderDetailPath } from '@/constants/routes'
+import { ROUTES, orderDetailPath, resumePaymentPath } from '@/constants/routes'
 import { useAsync } from '@/hooks/useAsync'
 import { useRealtimeSubscription } from '@/hooks/useCustomerRealtime'
 import { formatDate, formatDateTime } from '@/utils/date'
@@ -25,7 +25,10 @@ import './RequestDetailPage.css'
 const HEADLINE = {
   NEW: { title: 'Cửa hàng đang xem xét yêu cầu', sub: 'Hòa Bình sẽ kiểm tra khả năng chế biến và báo lại cho bạn.' },
   QUOTING: { title: 'Cửa hàng đã báo giá', sub: 'Xem giá bên dưới rồi Đồng ý để chốt đơn, hoặc Từ chối nếu chưa phù hợp.' },
-  ORDERED: { title: 'Yêu cầu đã được chốt thành đơn hàng', sub: 'Thanh toán đơn để cửa hàng bắt đầu chuẩn bị hàng.' },
+  ORDERED: {
+    title: 'Yêu cầu đã được chốt thành đơn hàng',
+    sub: 'Thanh toán (hoặc cọc nếu thiếu hàng) để cửa hàng chuẩn bị / sản xuất.',
+  },
   REJECTED: { title: 'Yêu cầu đã từ chối', sub: 'Xem lý do bên dưới, bạn có thể gửi lại với số lượng hoặc ngày khác.' },
   CLOSED: { title: 'Yêu cầu đã đóng', sub: 'Yêu cầu này không còn được xử lý.' },
 }
@@ -62,6 +65,19 @@ export default function RequestDetailPage() {
   )
 }
 
+/** Thiếu hàng so với lúc yêu cầu / dòng hàng → sau Đồng ý sẽ cọc + sản xuất phần thiếu. */
+function needsDepositFromShortage(req) {
+  if (req.shortageQty != null && req.shortageQty > 0) return true
+  if (
+    req.availableQty != null &&
+    req.requestedQty != null &&
+    Number(req.availableQty) < Number(req.requestedQty)
+  ) {
+    return true
+  }
+  return Array.isArray(req.lines) && req.lines.some((l) => l.shortageQty != null && l.shortageQty > 0)
+}
+
 function RequestDetail({ req, onChanged }) {
   const navigate = useNavigate()
   const status = REQUEST_STATUS[req.status] || REQUEST_STATUS.NEW
@@ -72,6 +88,7 @@ function RequestDetail({ req, onChanged }) {
   const quote = req.quote
   const quoteSent = quote && quote.status === 'SENT'
   const canDecide = req.status === 'QUOTING' && quoteSent
+  const needsDeposit = needsDepositFromShortage(req)
 
   const [accepting, setAccepting] = useState(false)
   const [rejectOpen, setRejectOpen] = useState(false)
@@ -89,7 +106,8 @@ function RequestDetail({ req, onChanged }) {
       const updated = await salesRequestsApi.accept(req.code)
       setAccepting(false)
       if (updated.orderCode) {
-        navigate(orderDetailPath(updated.orderCode))
+        // Đủ hàng → PayOS full; thiếu hàng / đơn lớn → màn cọc (ResumePayment).
+        navigate(resumePaymentPath(updated.orderCode))
       } else {
         await onChanged?.()
       }
@@ -280,9 +298,11 @@ function RequestDetail({ req, onChanged }) {
           </strong>
           <span>
             {canDecide
-              ? 'Đồng ý sẽ tạo đơn theo giá báo giá. Từ chối cần ghi lý do để cửa hàng xem.'
+              ? needsDeposit
+                ? 'Kho chưa đủ — Đồng ý sẽ tạo đơn đặt trước và thanh toán cọc; cửa hàng sản xuất phần thiếu rồi mới tất toán. Từ chối cần ghi lý do.'
+                : 'Đủ hàng — Đồng ý sẽ tạo đơn và thanh toán đủ qua PayOS. Từ chối cần ghi lý do để cửa hàng xem.'
               : req.status === 'ORDERED'
-                ? 'Xem đơn để kiểm tra giá chốt và thanh toán.'
+                ? 'Xem đơn để kiểm tra giá chốt và thanh toán / cọc.'
                 : 'Liên hệ cửa hàng để thay đổi số lượng hoặc ngày nhận.'}
           </span>
           {actionError && <p className="rq-action-error">{actionError}</p>}
@@ -325,7 +345,13 @@ function RequestDetail({ req, onChanged }) {
         open={accepting}
         onClose={() => !busy && setAccepting(false)}
         title="Đồng ý báo giá?"
-        description={quote ? `Tổng ${formatPrice(quote.total)} — hệ thống sẽ tạo đơn hàng cho bạn.` : undefined}
+        description={
+          quote
+            ? needsDeposit
+              ? `Tổng ${formatPrice(quote.total)} — tạo đơn đặt trước, thanh toán cọc trước.`
+              : `Tổng ${formatPrice(quote.total)} — tạo đơn và thanh toán đủ qua PayOS.`
+            : undefined
+        }
         busy={busy}
         footer={
           <>
@@ -333,12 +359,16 @@ function RequestDetail({ req, onChanged }) {
               Để sau
             </button>
             <button type="button" className="btn btn--primary" disabled={busy} onClick={onAccept}>
-              {busy ? 'Đang chốt…' : 'Đồng ý & tạo đơn'}
+              {busy ? 'Đang chốt…' : needsDeposit ? 'Đồng ý & thanh toán cọc' : 'Đồng ý & thanh toán'}
             </button>
           </>
         }
       >
-        <p>Sau khi đồng ý, bạn có thể thanh toán trên trang đơn hàng.</p>
+        <p>
+          {needsDeposit
+            ? 'Sau khi cọc, cửa hàng giữ phần hàng sẵn có và tạo lệnh sản xuất phần thiếu. Khi đủ hàng bạn tất toán phần còn lại.'
+            : 'Sau khi đồng ý, bạn thanh toán đủ trên trang PayOS; cửa hàng bắt đầu chuẩn bị hàng.'}
+        </p>
       </Modal>
 
       <Modal

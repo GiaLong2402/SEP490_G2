@@ -84,6 +84,7 @@ export default function OrdersPage() {
     'allocationStatus',
     'fulfillmentMethod',
     'customerId',
+    'variantId',
     'placedFrom',
     'placedTo',
   ] as const;
@@ -131,6 +132,7 @@ export default function OrdersPage() {
       allocationStatus: list.filters.allocationStatus || undefined,
       fulfillmentMethod: list.filters.fulfillmentMethod || undefined,
       customerId: list.filters.customerId || undefined,
+      variantId: list.filters.variantId || undefined,
       placedFrom: list.filters.placedFrom || undefined,
       placedTo: list.filters.placedTo || undefined,
     }),

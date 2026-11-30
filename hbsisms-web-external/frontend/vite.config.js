@@ -5,9 +5,29 @@ import { fileURLToPath } from 'url'
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url))
 
+/** Firebase Phone Auth từ chối Host: localhost — 307 sang 127.0.0.1 cùng path. */
+function redirectLocalhostToLoopback() {
+  return {
+    name: 'redirect-localhost-to-127',
+    configureServer(server) {
+      server.middlewares.use((req, res, next) => {
+        const host = String(req.headers.host || '')
+        if (!/^localhost(?::|$)/i.test(host) && !host.startsWith('[::1]')) {
+          next()
+          return
+        }
+        const port = host.includes(':') ? host.split(':').pop() : String(server.config.server.port || 5173)
+        res.statusCode = 307
+        res.setHeader('Location', `http://127.0.0.1:${port}${req.url || '/'}`)
+        res.end()
+      })
+    },
+  }
+}
+
 // Vite config — alias @ trỏ vào thư mục src để import ngắn gọn
 export default defineConfig({
-  plugins: [react()],
+  plugins: [react(), redirectLocalhostToLoopback()],
   resolve: {
     alias: {
       '@': path.resolve(__dirname, './src'),
@@ -20,11 +40,10 @@ export default defineConfig({
     // Chỉ máy này — không mở LAN (192.168.x.x). OTP/Firebase: mở http://127.0.0.1:5173
     host: '127.0.0.1',
     port: 5173,
-    // Sau này gọi Spring Boot qua proxy (vd: /api -> http://localhost:8080)
+    // Proxy /api → Spring Boot (mặc định :8081 như .env local; override API_PROXY_TARGET)
     proxy: {
       '/api': {
-        // Khớp server.port Spring Boot. Override: API_PROXY_TARGET=http://localhost:8081
-        target: process.env.API_PROXY_TARGET || 'http://localhost:8080',
+        target: process.env.API_PROXY_TARGET || 'http://127.0.0.1:8081',
         changeOrigin: true,
       },
     },

@@ -40,4 +40,31 @@ public interface StockLedgerRepository extends JpaRepository<StockLedger, Long> 
             """)
     List<StockLedger> findByRefTypeAndRefIdForAllocation(
             @Param("refType") String refType, @Param("refId") Long refId);
+
+    /**
+     * Lô thành phẩm nhập từ phiếu gắn lệnh SX của đơn — dùng reclaim hold về đúng đơn đặt trước.
+     */
+    @Query("""
+            select distinct e.lot.id from StockLedger e
+            where e.entryType = com.hbsisms.feature.inventory.LedgerEntryType.IN
+              and e.refType = 'goods_receipt'
+              and e.lot is not null
+              and e.refId in (
+                    select gr.id from com.hbsisms.feature.inventory.GoodsReceipt gr
+                    where gr.productionOrderId in (
+                          select po.id from com.hbsisms.feature.production.ProductionOrder po
+                          where po.salesOrder.id = :salesOrderId
+                    )
+              )
+            """)
+    List<Long> findLotIdsReceivedForSalesOrder(@Param("salesOrderId") Long salesOrderId);
+
+    /** Mọi bút toán sales_order trên các lô (để tính net HOLD theo đơn khác). */
+    @Query("""
+            select e from StockLedger e
+            where e.lot.id in :lotIds
+              and e.refType = 'sales_order'
+            order by e.id asc
+            """)
+    List<StockLedger> findSalesOrderEntriesForLots(@Param("lotIds") List<Long> lotIds);
 }
