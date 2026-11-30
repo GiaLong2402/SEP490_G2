@@ -3,11 +3,11 @@ import { Link, useNavigate } from 'react-router-dom'
 import { QRCodeSVG } from 'qrcode.react'
 import {
   ArrowRightIcon,
-  CalendarIcon,
   ClockIcon,
   CloseIcon,
   HeadsetIcon,
   HelpIcon,
+  MapPinIcon,
   PackageIcon,
   QrIcon,
   ShieldIcon,
@@ -18,7 +18,6 @@ import CancelOrderDialog from '@/components/storefront/CancelOrderDialog/CancelO
 import { paymentsApi } from '@/api/payments'
 import { PAYMENT_GRACE_SECONDS, paymentPhase } from '@/constants/orderStatus'
 import { ROUTES, orderDetailPath } from '@/constants/routes'
-import { formatSchedule } from '@/utils/date'
 import { formatPrice } from '@/utils/formatPrice'
 import payosLogo from '@/assets/payment/payos.svg'
 
@@ -271,18 +270,32 @@ export default function PaymentStep({ order, payment }) {
               </div>
               <div className="pay-order__row">
                 <dt>
-                  <CalendarIcon size={18} />
-                  <span>Ngày giờ nhận</span>
+                  <MapPinIcon size={18} />
+                  <span>Địa chỉ</span>
                 </dt>
-                <dd>{formatSchedule(order.schedule)}</dd>
+                <dd>
+                  {order.isDelivery
+                    ? order.receiver?.address?.trim() || '—'
+                    : 'Nhận tại cửa hàng'}
+                </dd>
               </div>
-              <div className="pay-order__row">
+              <div className="pay-order__row pay-order__row--products">
                 <dt>
                   <PackageIcon size={18} />
                   <span>Sản phẩm</span>
                 </dt>
                 <dd>
-                  {order.lines.length} loại · {order.lines.reduce((sum, l) => sum + l.qty, 0)} khay
+                  <ul className="pay-order__products">
+                    {order.lines.map((line) => (
+                      <li key={line.id ?? `${line.variantId}-${line.name}`}>
+                        <span className="pay-order__product-name">
+                          {line.name}
+                          {line.packLabel ? ` · ${line.packLabel}` : ''}
+                        </span>
+                        <span className="pay-order__product-qty">{line.qty} khay</span>
+                      </li>
+                    ))}
+                  </ul>
                 </dd>
               </div>
             </dl>

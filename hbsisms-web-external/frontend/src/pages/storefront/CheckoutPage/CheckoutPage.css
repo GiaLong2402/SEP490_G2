@@ -8,85 +8,10 @@
 }
 
 .checkout-main {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
   min-width: 0;
-}
-
-/* ---------- Thanh 3 bước ---------- */
-.checkout-steps {
-  display: grid;
-  grid-template-columns: auto minmax(20px, 1fr) auto minmax(20px, 1fr) auto minmax(20px, 1fr) auto;
-  align-items: center;
-  gap: 12px;
-  margin: 0 0 18px;
-  padding: 0;
-  list-style: none;
-}
-
-/* Đường nối giữa các bước: các đoạn bằng nhau → các bước cách đều */
-.checkout-steps__line {
-  height: 2px;
-  border-radius: 2px;
-  background: var(--color-border);
-}
-
-.checkout-steps__line.is-done {
-  background: var(--color-accent);
-}
-
-.checkout-step button {
-  display: inline-flex;
-  align-items: center;
-  gap: 10px;
-  padding: 4px 0;
-  border: none;
-  background: transparent;
-  color: var(--color-muted);
-  font-size: 15px;
-  font-weight: 600;
-  white-space: nowrap;
-}
-
-.checkout-step button:disabled {
-  cursor: default;
-}
-
-.checkout-step.is-done button {
-  color: var(--color-brand);
-  cursor: pointer;
-}
-
-.checkout-step.is-done button:hover .checkout-step__label {
-  text-decoration: underline;
-}
-
-.checkout-step.is-current button {
-  color: var(--color-brand);
-  font-weight: 800;
-}
-
-.checkout-step__dot {
-  display: grid;
-  place-items: center;
-  width: 32px;
-  height: 32px;
-  border: 2px solid var(--color-border);
-  border-radius: 50%;
-  background: var(--color-white);
-  font-size: 14px;
-  font-weight: 800;
-}
-
-.checkout-step.is-current .checkout-step__dot {
-  border-color: var(--color-accent);
-  background: var(--color-accent);
-  color: var(--color-white);
-  box-shadow: 0 0 0 4px rgba(18, 184, 208, 0.18);
-}
-
-.checkout-step.is-done .checkout-step__dot {
-  border-color: var(--color-accent);
-  background: #e0f6fa;
-  color: #0b8ea2;
 }
 
 /* ---------- Thẻ nội dung ---------- */
@@ -1197,6 +1122,31 @@
   overflow-wrap: anywhere;
 }
 
+.pay-order__products {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  display: grid;
+  gap: 8px;
+}
+
+.pay-order__products li {
+  display: grid;
+  gap: 2px;
+  text-align: right;
+}
+
+.pay-order__product-name {
+  font-weight: 700;
+  color: var(--color-brand);
+}
+
+.pay-order__product-qty {
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--color-muted);
+}
+
 .pay-order__money {
   margin: 14px 0;
   display: grid;
@@ -1460,14 +1410,6 @@
     padding: 18px 16px;
   }
 
-  .checkout-step__label {
-    display: none;
-  }
-
-  .checkout-step.is-current .checkout-step__label {
-    display: inline;
-  }
-
   .checkout-options,
   .checkout-slots {
     grid-template-columns: 1fr;
@@ -1502,19 +1444,5 @@
 
   .pay-guide li + li {
     border-left: none;
-  }
-
-  .checkout-steps {
-    grid-template-columns: auto minmax(8px, 1fr) auto minmax(8px, 1fr) auto minmax(8px, 1fr) auto;
-    gap: 6px;
-  }
-
-  .checkout-step__dot {
-    width: 30px;
-    height: 30px;
-  }
-
-  .checkout-step.is-current .checkout-step__label {
-    font-size: 14px;
   }
 }

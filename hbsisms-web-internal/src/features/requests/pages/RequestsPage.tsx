@@ -7,7 +7,7 @@ import { useAction } from '@/shared/api/useAction';
 import type { CustomerAddress } from '@/shared/domain/entities';
 import { requestStatusMeta, saleChannelLabels, staffSaleChannelLabels, type SaleChannel } from '@/shared/domain/enums';
 import { date, dateTime, num, todayISO } from '@/shared/lib/format';
-import { Button, Card, Chip, DataTable, DateInput, Field, FilterBar, FilterSelect, Input, LinkButton, Modal, PageHeader, Pagination, SearchBox, Select, StatusChip, Textarea, enumOptions, useListParams, type Column } from '@/shared/ui';
+import { Button, Card, DataTable, DateInput, Field, FilterBar, FilterSelect, LinkButton, Modal, PageHeader, Pagination, SearchBox, Select, StatusChip, Textarea, enumOptions, useListParams, type Column } from '@/shared/ui';
 import { requestsApi } from '../api';
 import { useRequest, useRequests } from '../hooks';
 import type { RequestListItem } from '../types';
@@ -87,7 +87,7 @@ function requestProductLabel(r: RequestListItem) {
 }
 
 const emptyForm = {
-  walkIn: true,
+  walkIn: false,
   customerId: null as number | null,
   customerName: '',
   contactPhone: '',
@@ -136,9 +136,7 @@ export default function RequestsPage() {
     });
   }, [feasibilityDetail.data]);
 
-  const walkInOk = form.customerName.trim().length > 0;
-  const systemOk = form.customerId != null;
-  const customerOk = form.walkIn ? walkInOk : systemOk;
+  const customerOk = form.customerId != null;
   const summaryOk = form.summary.trim().length > 0;
   const rejectReasonOk = feasForm.note.trim().length > 0;
   const expectedDateOk =
@@ -296,61 +294,13 @@ export default function RequestsPage() {
         footer={<><Button onClick={() => setCreating(false)}>Hủy bỏ</Button><Button type="submit" variant="primary" loading={create.isPending}>Lưu</Button></>}
       >
         <div className="space-y-3">
-          <div className="flex flex-wrap gap-2">
-            <Chip tone={form.walkIn ? 'blue' : 'neutral'}>
-              <button
-                type="button"
-                className="bg-transparent"
-                onClick={() => setForm({ ...form, walkIn: true, customerId: null })}
-              >
-                Khách vãng lai
-              </button>
-            </Chip>
-            <Chip tone={!form.walkIn ? 'blue' : 'neutral'}>
-              <button
-                type="button"
-                className="bg-transparent"
-                onClick={() => setForm({ ...form, walkIn: false, customerName: '', contactPhone: '', contactAddress: '' })}
-              >
-                Khách trên hệ thống
-              </button>
-            </Chip>
-          </div>
-
-          {form.walkIn ? (
-            <>
-              <Field label="Tên khách" required error={touched && !walkInOk ? 'Nhập tên khách vãng lai' : undefined}>
-                <Input
-                  value={form.customerName}
-                  onChange={(e) => setForm({ ...form, customerName: e.target.value })}
-                  placeholder="VD: Anh Minh"
-                />
-              </Field>
-              <Field label="Số ĐT">
-                <Input
-                  value={form.contactPhone}
-                  onChange={(e) => setForm({ ...form, contactPhone: e.target.value })}
-                  placeholder="09…"
-                  inputMode="tel"
-                />
-              </Field>
-              <Field label="Địa chỉ">
-                <Input
-                  value={form.contactAddress}
-                  onChange={(e) => setForm({ ...form, contactAddress: e.target.value })}
-                  placeholder="Số nhà, đường, phường/xã…"
-                />
-              </Field>
-            </>
-          ) : (
-            <Field label="Tìm khách hàng" required error={touched && !systemOk ? 'Chọn khách trên hệ thống' : undefined}>
-              <CustomerSearchField
-                value={form.customerId}
-                onChange={(customerId) => setForm({ ...form, customerId })}
-                placeholder="Tìm SĐT, tên, mã KH hoặc MST…"
-              />
-            </Field>
-          )}
+          <Field label="Tìm khách hàng" required error={touched && !customerOk ? 'Chọn khách trên hệ thống' : undefined}>
+            <CustomerSearchField
+              value={form.customerId}
+              onChange={(customerId) => setForm({ ...form, customerId })}
+              placeholder="Tìm SĐT, tên, mã KH hoặc MST…"
+            />
+          </Field>
 
           <Field label="Kênh" required>
             <Select value={form.channel} onChange={(e) => setForm({ ...form, channel: e.target.value as SaleChannel })}>
@@ -434,9 +384,6 @@ export default function RequestsPage() {
                     ?? (customerAddresses.isLoading ? 'Đang tải…' : '—')}
                 </dd>
               </div>
-              <p className="sm:col-span-2 text-ink-faint">
-                Dựa vào địa chỉ và khoảng cách để chọn Ngày dự kiến giao bên dưới.
-              </p>
             </dl>
           )}
           <Field label="Đáp ứng được?" required>
@@ -455,7 +402,7 @@ export default function RequestsPage() {
           </Field>
           {feasForm.feasible ? (
             <>
-              <Field label="Ngày dự kiến" required error={expectedDateError}>
+              <Field label="Ngày dự kiến giao" required error={expectedDateError}>
                 <DateInput
                   min={todayISO()}
                   value={feasForm.expectedDate}

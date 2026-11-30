@@ -10,6 +10,7 @@ import com.hbsisms.feature.customer.Customer;
 import com.hbsisms.feature.customer.CustomerRepository;
 import com.hbsisms.feature.customer.pricing.PricingService;
 import com.hbsisms.feature.customer.pricing.dto.PricedLineResponse;
+import com.hbsisms.feature.customer.pricing.dto.PricingLineInput;
 import com.hbsisms.feature.customer.pricing.dto.PricingRequest;
 import com.hbsisms.feature.customer.pricing.dto.PricingResultResponse;
 import com.hbsisms.feature.sales.dto.OrderDetailResponse;
@@ -145,7 +146,7 @@ public class QuoteService {
                 null,
                 ZERO,
                 ZERO,
-                request.lines()));
+                systemPricedLines(request.lines())));
 
         Quote quote = new Quote();
         quote.setCode(nextQuoteCode());
@@ -219,7 +220,7 @@ public class QuoteService {
                 null,
                 ZERO,
                 ZERO,
-                request.lines()));
+                systemPricedLines(request.lines())));
 
         quote.setCustomer(customer);
         quote.setValidUntil(request.validUntil());
@@ -357,5 +358,12 @@ public class QuoteService {
         } catch (IllegalArgumentException ex) {
             throw ApiException.badRequest(ex.getMessage());
         }
+    }
+
+    /** Báo giá không cho nhập tay — luôn resolve Niêm yết / Bậc / Giá riêng. */
+    private static List<PricingLineInput> systemPricedLines(List<PricingLineInput> lines) {
+        return lines.stream()
+                .map((line) -> new PricingLineInput(line.variantId(), line.unit(), line.qty(), null))
+                .toList();
     }
 }

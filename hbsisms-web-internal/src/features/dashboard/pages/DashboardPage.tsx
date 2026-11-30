@@ -7,7 +7,7 @@ import { money, moneyShort, num } from '@/shared/lib/format';
 import { BarChart, Card, ErrorState, PageHeader, PageLoading, StatCard, StatusChip } from '@/shared/ui';
 import { dashboardApi } from '../api';
 import { PendingTasksCard } from '../components/PendingTasksCard';
-import { DeliveriesTodayCard, OverdueDebtCard } from '../components/SideCards';
+import { DeliveriesTodayCard } from '../components/SideCards';
 import { StockAlertsCard } from '../components/StockAlertsCard';
 
 function greeting() {
@@ -69,7 +69,7 @@ export default function DashboardPage() {
   if (isLoading) return <PageLoading />;
   if (error || !data) return <ErrorState error={error} onRetry={refetch} />;
 
-  const { sales, debt, approvals, inventory, deliveries } = data;
+  const { sales, approvals, inventory, deliveries } = data;
   const pending = tasks?.pending ?? null;
   const lowStock = tasks?.lowStock ?? null;
   const change = sales ? revenueChangePct(sales.revenueToday, sales.revenueYesterday) : null;
@@ -184,16 +184,6 @@ export default function DashboardPage() {
       sub: 'SL × giá vốn lô',
     });
   }
-  if (debt) {
-    minis.push({
-      key: 'debt',
-      label: 'Công nợ quá hạn',
-      value: moneyShort(debt.overdue),
-      sub: `Tổng nợ ${moneyShort(debt.total)}`,
-      danger: debt.overdue > 0,
-      to: '/debt',
-    });
-  }
   if (deliveries && !promoted.has('deliveries')) {
     minis.push({
       key: 'deliveries',
@@ -206,7 +196,6 @@ export default function DashboardPage() {
   const side: ReactNode[] = [];
   if (inventory) side.push(<StockAlertsCard key="stock" inventory={inventory} lowStock={lowStock} />);
   if (deliveries) side.push(<DeliveriesTodayCard key="deliveries" deliveries={deliveries} />);
-  if (debt && debt.overdueCustomers.length > 0) side.push(<OverdueDebtCard key="debt" debt={debt} />);
 
   const bottom: ReactNode[] = [];
   if (showRevenue && sales.daily.length > 0) {

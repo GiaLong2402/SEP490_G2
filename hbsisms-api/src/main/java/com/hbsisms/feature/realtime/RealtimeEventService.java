@@ -3,6 +3,7 @@ package com.hbsisms.feature.realtime;
 import com.hbsisms.feature.customer.Customer;
 import com.hbsisms.feature.sales.SalesOrder;
 import com.hbsisms.feature.user.AppUser;
+import org.hibernate.Hibernate;
 import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.stereotype.Service;
 
@@ -68,14 +69,22 @@ public class RealtimeEventService {
         publish(RealtimeEvent.notification(notificationId, user.getId()));
     }
 
+    /**
+     * Lấy user id khách để fan-out SSE. An toàn sau {@code clearAutomatically} (xuất kho HOLD→OUT):
+     * không khởi tạo lazy proxy khi session đã clear — tránh 500 LazyInitializationException.
+     */
     public static Long customerUserId(SalesOrder order) {
-        if (order == null) {
+        if (order == null || !Hibernate.isInitialized(order)) {
             return null;
         }
         Customer customer = order.getCustomer();
-        if (customer == null || customer.getAccountUser() == null) {
+        if (customer == null || !Hibernate.isInitialized(customer)) {
             return null;
         }
-        return customer.getAccountUser().getId();
+        AppUser account = customer.getAccountUser();
+        if (account == null || !Hibernate.isInitialized(account)) {
+            return null;
+        }
+        return account.getId();
     }
 }

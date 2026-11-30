@@ -13,3 +13,21 @@ export function matchesText(text, query) {
   const q = plainText(String(query ?? '').trim())
   return q === '' || plainText(text).includes(q)
 }
+
+/**
+ * Tách summary yêu cầu portal thành từng dòng:
+ * SP · quy cách × N khay / SĐT / Địa chỉ / Ghi chú.
+ * Hỗ trợ cả bản cũ nối bằng " — ".
+ */
+export function formatRequestSummary(summary) {
+  const raw = String(summary ?? '').trim()
+  if (!raw) return ''
+  return raw
+    .split(/\n+/)
+    .flatMap((line) =>
+      line.split(/\s*[—–]\s*(?=SĐT liên hệ:|Địa chỉ nhận:|Ghi chú:)/i),
+    )
+    .map((s) => s.trim())
+    .filter(Boolean)
+    .join('\n')
+}

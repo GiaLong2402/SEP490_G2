@@ -64,7 +64,7 @@ function buildSummary({ productName, variantLabel, trays, phone, addressText, no
   if (addressText) parts.push(`Địa chỉ nhận: ${addressText}`)
   const noteText = String(note || '').trim()
   if (noteText) parts.push(`Ghi chú: ${noteText}`)
-  return parts.join(' — ')
+  return parts.join('\n')
 }
 
 function addressOptionLabel(a) {
