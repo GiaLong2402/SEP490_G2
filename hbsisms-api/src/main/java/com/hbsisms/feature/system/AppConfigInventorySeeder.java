@@ -96,8 +96,20 @@ public class AppConfigInventorySeeder implements ApplicationRunner {
             log.info("Seeded app_config {}={}", key, value);
             return;
         }
+        boolean dirty = false;
+        // Ngưỡng cũ (14/15) → 50 (tồn thấp dưới 50 khay). Không đè nếu admin đã đặt mức khác.
+        if (AppConfigService.LOW_STOCK_THRESHOLD.equals(key)
+                && ("14".equals(row.getValue()) || "15".equals(row.getValue()))) {
+            String previous = row.getValue();
+            row.setValue(value);
+            dirty = true;
+            log.info("Updated app_config {} {}→{}", key, previous, value);
+        }
         if (description != null && !description.equals(row.getDescription())) {
             row.setDescription(description);
+            dirty = true;
+        }
+        if (dirty) {
             appConfigRepository.save(row);
         }
     }

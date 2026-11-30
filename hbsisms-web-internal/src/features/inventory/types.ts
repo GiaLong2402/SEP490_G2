@@ -3,6 +3,7 @@ import type { ID, Location, StockLedger } from '@/shared/domain/entities';
 /** v_variant_stock + danh sách lô theo FEFO. */
 export interface VariantStockRow {
   variantId: ID;
+  productId: ID;
   sku: string;
   packLabel: string;
   productName: string;

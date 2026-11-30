@@ -16,6 +16,7 @@ import com.hbsisms.feature.sales.OrderState;
 import com.hbsisms.feature.sales.SalesOrder;
 import com.hbsisms.feature.sales.SalesOrderRepository;
 import com.hbsisms.feature.system.AppConfigService;
+import com.hbsisms.feature.system.CustomerOrderNotifier;
 import java.math.BigDecimal;
 import java.util.HashMap;
 import java.util.List;
@@ -24,6 +25,7 @@ import java.util.Map;
 import java.util.Optional;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -45,6 +47,12 @@ public class PayosOrderExpireHandler {
     private final AppConfigService appConfigService;
     private final PayosAmountMismatchRecorder mismatchRecorder;
     private final DeliveryRepository deliveryRepository;
+    private CustomerOrderNotifier customerOrderNotifier;
+
+    @Autowired
+    void setCustomerOrderNotifier(CustomerOrderNotifier customerOrderNotifier) {
+        this.customerOrderNotifier = customerOrderNotifier;
+    }
 
     public PayosOrderExpireHandler(
             PayosProperties properties,
@@ -174,6 +182,14 @@ public class PayosOrderExpireHandler {
         event.setEventType("expired");
         event.setDescription(note + " — hủy đơn và giải phóng hold");
         orderEventRepository.save(event);
+        if (customerOrderNotifier != null) {
+            String code = order.getCode() == null ? "" : order.getCode();
+            customerOrderNotifier.notify(
+                    order,
+                    "order-cancelled",
+                    salesChannel ? "Đơn hết hạn giữ hàng" : "Đơn hết hạn thanh toán",
+                    "Đơn #" + code + " đã hủy: " + note + ".");
+        }
         return true;
     }
 

@@ -15,9 +15,11 @@ import com.hbsisms.feature.inventory.dto.StocktakeInput;
 import com.hbsisms.feature.inventory.dto.StocktakeLineResponse;
 import com.hbsisms.feature.inventory.dto.StocktakeListItemResponse;
 import com.hbsisms.feature.inventory.dto.StocktakeSaveCountsRequest;
+import com.hbsisms.feature.system.OwnerNotifier;
 import com.hbsisms.feature.user.AppUser;
 import com.hbsisms.feature.user.UserRepository;
 import jakarta.persistence.criteria.Predicate;
+import org.springframework.beans.factory.annotation.Autowired;
 import java.time.Instant;
 import java.util.ArrayList;
 import java.util.HashSet;
@@ -48,6 +50,12 @@ public class StocktakeService {
     private final ApprovalTaskRepository approvalTaskRepository;
     private final StockService stockService;
     private final UserRepository userRepository;
+    private OwnerNotifier ownerNotifier;
+
+    @Autowired
+    void setOwnerNotifier(OwnerNotifier ownerNotifier) {
+        this.ownerNotifier = ownerNotifier;
+    }
 
     public StocktakeService(
             StocktakeRepository stocktakeRepository,
@@ -275,6 +283,9 @@ public class StocktakeService {
         task.setStatus(ApprovalStatus.PENDING);
         task.setRequestedBy(requester);
         approvalTaskRepository.save(task);
+        if (ownerNotifier != null) {
+            ownerNotifier.notifyOwners("approval", "Có việc chờ duyệt", task.getTitle(), "/approvals");
+        }
     }
 
     private void assertCountingEditable(Stocktake stocktake) {

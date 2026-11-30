@@ -18,15 +18,18 @@ import com.hbsisms.feature.sales.dto.SalesRequestLineInput;
 import com.hbsisms.feature.sales.dto.SalesRequestRejectRequest;
 import com.hbsisms.feature.sales.dto.SalesRequestResponse;
 import com.hbsisms.feature.system.BusinessCodeService;
+import com.hbsisms.feature.system.CustomerRequestNotifier;
 import com.hbsisms.feature.user.AppUser;
 import com.hbsisms.feature.user.UserRepository;
 import java.time.Clock;
 import java.time.Instant;
 import java.time.LocalDate;
 import java.time.ZoneId;
+import java.time.format.DateTimeFormatter;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.stream.Collectors;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.data.domain.Sort;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -44,6 +47,14 @@ public class SalesRequestService {
     private final SalesOrderService salesOrderService;
     private final BusinessCodeService businessCodeService;
     private final Clock clock;
+    private CustomerRequestNotifier customerRequestNotifier;
+
+    private static final DateTimeFormatter VN_DATE = DateTimeFormatter.ofPattern("dd/MM/yyyy");
+
+    @Autowired
+    void setCustomerRequestNotifier(CustomerRequestNotifier customerRequestNotifier) {
+        this.customerRequestNotifier = customerRequestNotifier;
+    }
 
     public SalesRequestService(
             SalesRequestRepository salesRequestRepository,
@@ -155,6 +166,11 @@ public class SalesRequestService {
             row.setRejectReason(reason);
             row.setFeasible(false);
             assignHandler(row, actorId);
+            notifyCustomerRequest(
+                    row,
+                    "request-rejected",
+                    "Cửa hàng từ chối yêu cầu",
+                    "Yêu cầu #" + codeOf(row) + " không thể đáp ứng: " + reason);
             return new FeasibilityResultResponse(SalesRequestResponse.from(row), null);
         }
 
@@ -177,8 +193,10 @@ public class SalesRequestService {
         }
         assignHandler(row, actorId);
 
+        boolean becameQuoting = false;
         if (row.getStatus() == RequestStatus.NEW) {
             row.setStatus(RequestStatus.QUOTING);
+            becameQuoting = true;
         }
 
         OrderDetailResponse order = null;
@@ -189,6 +207,26 @@ public class SalesRequestService {
             order = salesOrderService.createFromRequest(request.order(), actorId);
             row.setStatus(RequestStatus.ORDERED);
             row.setOrderCode(order.code());
+            notifyCustomerRequest(
+                    row,
+                    "request-ordered",
+                    "Yêu cầu đã thành đơn",
+                    "Yêu cầu #"
+                            + codeOf(row)
+                            + " đã chốt thành đơn #"
+                            + order.code()
+                            + ".");
+        } else if (becameQuoting || Boolean.TRUE.equals(row.getFeasible())) {
+            String expected = row.getExpectedDate() == null ? "" : " · giao dự kiến " + VN_DATE.format(row.getExpectedDate());
+            notifyCustomerRequest(
+                    row,
+                    "request-updated",
+                    "Cửa hàng đã phản hồi yêu cầu",
+                    "Yêu cầu #"
+                            + codeOf(row)
+                            + " — cửa hàng đáp ứng được"
+                            + expected
+                            + ". Xem chi tiết để chờ / nhận báo giá.");
         }
 
         return new FeasibilityResultResponse(SalesRequestResponse.from(row), order);
@@ -224,6 +262,11 @@ public class SalesRequestService {
         row.setRejectReason(reason);
         row.setFeasible(false);
         assignHandler(row, actorId);
+        notifyCustomerRequest(
+                row,
+                "request-rejected",
+                "Cửa hàng từ chối yêu cầu",
+                "Yêu cầu #" + codeOf(row) + " đã bị từ chối: " + reason);
         return SalesRequestResponse.from(row);
     }
 
@@ -240,9 +283,24 @@ public class SalesRequestService {
                 row.setNote(Strings.trimToNull(request.note()));
             }
             assignHandler(row, actorId);
+            notifyCustomerRequest(
+                    row,
+                    "request-closed",
+                    "Yêu cầu đã đóng",
+                    "Yêu cầu #" + codeOf(row) + " đã được cửa hàng đóng.");
             return SalesRequestResponse.from(row);
         }
         throw ApiException.badRequest("PATCH chỉ hỗ trợ đóng yêu cầu (status=closed)");
+    }
+
+    private static String codeOf(SalesRequest row) {
+        return row.getCode() == null ? "" : row.getCode();
+    }
+
+    private void notifyCustomerRequest(SalesRequest row, String type, String title, String body) {
+        if (customerRequestNotifier != null) {
+            customerRequestNotifier.notify(row, type, title, body);
+        }
     }
 
     /** Dòng đáp ứng Sales chọn: qty = fulfillableQty, shortage = 0. */
