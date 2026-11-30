@@ -115,6 +115,25 @@ function orderRoutes(method, parts) {
     })
     return clone(o)
   }
+  if (parts[3] === 'payos-link' && method === 'POST') {
+    if (o.isPreorder) throw new ApiError(400, 'Đơn đặt trước: dùng link cọc hoặc tất toán')
+    if (o.paymentStatus === 'PAID') throw new ApiError(409, 'Đơn đã thanh toán đủ')
+    const code = o.payment?.payosOrderCode || 900000 + o.id
+    o.payment = {
+      ...(o.payment || {}),
+      payosOrderCode: code,
+      method: 'PAYOS',
+      status: 'PENDING',
+      checkoutUrl: 'https://pay.payos.vn/web/mock',
+    }
+    return {
+      payosOrderCode: code,
+      amount: o.total,
+      checkoutUrl: o.payment.checkoutUrl,
+      qrCode: '000201mock',
+      expiresAt: o.holdExpiresAt,
+    }
+  }
   return NOT_MOCKED
 }
 

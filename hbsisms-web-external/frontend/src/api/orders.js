@@ -42,4 +42,16 @@ export const ordersApi = {
       expiresAt: data.expiresAt || null,
     }
   },
+
+  /** Link PayOS thanh toán đủ đơn thường (từ báo giá / chưa có link). */
+  async createOrderPayosLink(code) {
+    const data = await api.post(`/me/orders/${encodeURIComponent(code)}/payos-link`)
+    return {
+      payosOrderCode: data.payosOrderCode,
+      amount: data.amount != null ? Number(data.amount) : null,
+      checkoutUrl: data.checkoutUrl || null,
+      qrCode: data.qrCode || null,
+      expiresAt: data.expiresAt || null,
+    }
+  },
 }

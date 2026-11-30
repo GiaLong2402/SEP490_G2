@@ -6,6 +6,7 @@ import { AuthProvider } from '@/features/auth';
 import { ApiError, configureApi, createHybridTransport, createHttpTransport } from '@/shared/api/client';
 import { API_BASE_URL, HTTP_PATH_PREFIXES, isHybridMode, isMockMode } from '@/shared/api/config';
 import { pathMatchesHttpPrefix } from '@/shared/api/httpPaths';
+import { ensureFirebasePhoneAuthHost } from '@/lib/ensureFirebasePhoneAuthHost';
 import { ToastProvider } from '@/shared/ui';
 import { router } from './routes';
 import './index.css';
@@ -39,6 +40,7 @@ async function bootstrap() {
   } else {
     configureApi(createHttpTransport(API_BASE_URL));
   }
+  if (ensureFirebasePhoneAuthHost()) return;
   createRoot(document.getElementById('root')!).render(
     <StrictMode>
       <QueryClientProvider client={queryClient}>

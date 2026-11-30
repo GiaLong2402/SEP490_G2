@@ -3,20 +3,26 @@ package com.hbsisms.feature.analytics;
 import com.hbsisms.common.exception.ApiException;
 import com.hbsisms.feature.analytics.dto.RevenueAnalyticsResponse;
 import com.hbsisms.feature.analytics.dto.RevenueSeriesPointResponse;
+import com.hbsisms.feature.costing.ProductionOverheadService;
 import com.hbsisms.feature.sales.SalesOrderRepository;
+
 import com.hbsisms.feature.sales.SalesOrderRepository.RevenueBucketRow;
 import java.math.BigDecimal;
 import java.math.RoundingMode;
 import java.time.Instant;
 import java.time.LocalDate;
+import java.time.YearMonth;
 import java.time.format.DateTimeFormatter;
 import java.time.temporal.ChronoUnit;
 import java.util.ArrayList;
+import java.util.HashMap;
+import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Map;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
-/** COMPLETED-order revenue / COGS / profit series + period-over-period growth (Inter 4). */
+/** COMPLETED-order revenue / COGS / gross & net profit series + period-over-period growth. */
 @Service
 public class RevenueAnalyticsService {
 
@@ -25,9 +31,13 @@ public class RevenueAnalyticsService {
     private static final DateTimeFormatter YEAR = DateTimeFormatter.ofPattern("yyyy");
 
     private final SalesOrderRepository salesOrderRepository;
+    private final ProductionOverheadService productionOverheadService;
 
-    public RevenueAnalyticsService(SalesOrderRepository salesOrderRepository) {
+    public RevenueAnalyticsService(
+            SalesOrderRepository salesOrderRepository,
+            ProductionOverheadService productionOverheadService) {
         this.salesOrderRepository = salesOrderRepository;
+        this.productionOverheadService = productionOverheadService;
     }
 
     @Transactional(readOnly = true)
@@ -42,9 +52,9 @@ public class RevenueAnalyticsService {
 
         PeriodTotals current = loadTotals(fromDate, toDate, bucket);
 
-        long spanDays = ChronoUnit.DAYS.between(fromDate, toDate);
-        LocalDate previousTo = fromDate.minusDays(1);
-        LocalDate previousFrom = previousTo.minusDays(spanDays);
+        LocalDate[] previousRange = previousComparableRange(fromDate, toDate);
+        LocalDate previousFrom = previousRange[0];
+        LocalDate previousTo = previousRange[1];
         PeriodTotals previous = loadTotals(previousFrom, previousTo, bucket);
 
         return new RevenueAnalyticsResponse(
@@ -64,7 +74,13 @@ public class RevenueAnalyticsService {
                 previous.orderCount(),
                 growthPct(current.revenue(), previous.revenue()),
                 growthPct(current.profit(), previous.profit()),
-                growthPct(current.orderCount(), previous.orderCount()));
+                growthPct(current.orderCount(), previous.orderCount()),
+                current.overhead(),
+                current.netProfit(),
+                marginPct(current.revenue(), current.netProfit()),
+                previous.overhead(),
+                previous.netProfit(),
+                growthPct(current.netProfit(), previous.netProfit()));
     }
 
     private PeriodTotals loadTotals(LocalDate fromDate, LocalDate toDate, AnalyticsGroupBy bucket) {
@@ -73,34 +89,139 @@ public class RevenueAnalyticsService {
         List<RevenueBucketRow> rows = salesOrderRepository.aggregateCompletedRevenue(
                 from, toExclusive, bucket.truncUnit());
 
-        List<RevenueSeriesPointResponse> series = new ArrayList<>(rows.size());
+        Map<String, BigDecimal> overheadByBucket = new HashMap<>(
+                productionOverheadService.prorateByBucket(
+                        fromDate, toDate, day -> formatLocal(day, bucket)));
+        BigDecimal totalOverhead = productionOverheadService.prorateTotal(fromDate, toDate);
+
+        Map<String, OrderBucket> byPeriod = new HashMap<>();
         BigDecimal totalRevenue = BigDecimal.ZERO;
         BigDecimal totalCogs = BigDecimal.ZERO;
         long totalOrders = 0L;
 
         for (RevenueBucketRow row : rows) {
+            String period = formatPeriod(row.getBucketStart(), bucket);
             BigDecimal revenue = nz(row.getRevenue());
             BigDecimal cogs = nz(row.getCogs());
-            BigDecimal profit = revenue.subtract(cogs);
-            BigDecimal margin = marginPct(revenue, profit);
             long orderCount = row.getOrderCount();
-
-            series.add(new RevenueSeriesPointResponse(
-                    formatPeriod(row.getBucketStart(), bucket),
-                    revenue,
-                    cogs,
-                    profit,
-                    margin,
-                    orderCount));
-
+            byPeriod.put(period, new OrderBucket(revenue, cogs, orderCount));
             totalRevenue = totalRevenue.add(revenue);
             totalCogs = totalCogs.add(cogs);
             totalOrders += orderCount;
         }
 
+        // Đủ mọi bucket trong kỳ, tăng dần theo lịch — ngày/tháng trống vẫn hiện (doanh thu 0).
+        List<RevenueSeriesPointResponse> series = new ArrayList<>();
+        for (String period : enumeratePeriods(fromDate, toDate, bucket)) {
+            OrderBucket order = byPeriod.getOrDefault(period, OrderBucket.EMPTY);
+            BigDecimal overhead = nz(overheadByBucket.remove(period));
+            BigDecimal profit = order.revenue().subtract(order.cogs());
+            BigDecimal netProfit = profit.subtract(overhead);
+            series.add(new RevenueSeriesPointResponse(
+                    period,
+                    order.revenue(),
+                    order.cogs(),
+                    profit,
+                    marginPct(order.revenue(), profit),
+                    order.orderCount(),
+                    overhead,
+                    netProfit,
+                    marginPct(order.revenue(), netProfit)));
+        }
+
         BigDecimal totalProfit = totalRevenue.subtract(totalCogs);
+        BigDecimal totalNet = totalProfit.subtract(totalOverhead);
         return new PeriodTotals(
-                totalRevenue, totalCogs, totalProfit, totalOrders, List.copyOf(series));
+                totalRevenue,
+                totalCogs,
+                totalProfit,
+                totalOrders,
+                totalOverhead,
+                totalNet,
+                List.copyOf(series));
+    }
+
+    /** Danh sách period liên tục từ {@code from} → {@code to} (đã sort). */
+    static List<String> enumeratePeriods(LocalDate from, LocalDate to, AnalyticsGroupBy groupBy) {
+        LinkedHashMap<String, Boolean> periods = new LinkedHashMap<>();
+        switch (groupBy) {
+            case DAY -> {
+                for (LocalDate day = from; !day.isAfter(to); day = day.plusDays(1)) {
+                    periods.put(formatLocal(day, AnalyticsGroupBy.DAY), Boolean.TRUE);
+                }
+            }
+            case MONTH -> {
+                YearMonth start = YearMonth.from(from);
+                YearMonth end = YearMonth.from(to);
+                for (YearMonth month = start; !month.isAfter(end); month = month.plusMonths(1)) {
+                    periods.put(MONTH.format(month.atDay(1)), Boolean.TRUE);
+                }
+            }
+            case YEAR -> {
+                for (int year = from.getYear(); year <= to.getYear(); year++) {
+                    periods.put(YEAR.format(LocalDate.of(year, 1, 1)), Boolean.TRUE);
+                }
+            }
+        }
+        return List.copyOf(periods.keySet());
+    }
+
+    private record OrderBucket(BigDecimal revenue, BigDecimal cogs, long orderCount) {
+        static final OrderBucket EMPTY = new OrderBucket(BigDecimal.ZERO, BigDecimal.ZERO, 0L);
+    }
+
+    /**
+     * Kỳ so sánh: chu kỳ 25→25 → chu kỳ trước; tháng lịch → tháng trước; quý → quý trước;
+     * còn lại → cùng số ngày liền trước.
+     */
+    static LocalDate[] previousComparableRange(LocalDate fromDate, LocalDate toDate) {
+        if (isFullBillingCycle(fromDate, toDate)) {
+            LocalDate prevFrom = fromDate.minusMonths(1);
+            LocalDate prevTo = toDate.minusMonths(1);
+            // Cùng ngày trong tháng (25 → 24); minusMonths giữ day-of-month an toàn cho 25/24.
+            return new LocalDate[] {prevFrom, prevTo};
+        }
+        if (isFullCalendarMonth(fromDate, toDate)) {
+            LocalDate prevMonth = fromDate.minusMonths(1);
+            return new LocalDate[] {prevMonth.withDayOfMonth(1), prevMonth.withDayOfMonth(prevMonth.lengthOfMonth())};
+        }
+        if (isFullCalendarQuarter(fromDate, toDate)) {
+            LocalDate prevQuarterStart = fromDate.minusMonths(3);
+            LocalDate prevQuarterEnd =
+                    prevQuarterStart.plusMonths(2).withDayOfMonth(prevQuarterStart.plusMonths(2).lengthOfMonth());
+            return new LocalDate[] {prevQuarterStart, prevQuarterEnd};
+        }
+        long spanDays = ChronoUnit.DAYS.between(fromDate, toDate);
+        LocalDate previousTo = fromDate.minusDays(1);
+        LocalDate previousFrom = previousTo.minusDays(spanDays);
+        return new LocalDate[] {previousFrom, previousTo};
+    }
+
+    /** Chu kỳ chốt điện/nước: từ 25 tháng trước đến hết ngày 24 tháng nhãn (inclusive). */
+    static boolean isFullBillingCycle(LocalDate from, LocalDate to) {
+        if (from.getDayOfMonth() != ProductionOverheadService.BILLING_DAY) {
+            return false;
+        }
+        LocalDate expectedEnd = from.plusMonths(1).withDayOfMonth(ProductionOverheadService.BILLING_DAY - 1);
+        return to.equals(expectedEnd);
+    }
+
+    static boolean isFullCalendarMonth(LocalDate from, LocalDate to) {
+        return from.getDayOfMonth() == 1
+                && to.equals(from.withDayOfMonth(from.lengthOfMonth()));
+    }
+
+    /** Q1=1–3, Q2=4–6, Q3=7–9, Q4=10–12 — from ngày 1 tháng đầu, to ngày cuối tháng cuối. */
+    static boolean isFullCalendarQuarter(LocalDate from, LocalDate to) {
+        int startMonth = from.getMonthValue();
+        if (startMonth != 1 && startMonth != 4 && startMonth != 7 && startMonth != 10) {
+            return false;
+        }
+        if (from.getDayOfMonth() != 1 || from.getYear() != to.getYear()) {
+            return false;
+        }
+        LocalDate expectedEnd = from.plusMonths(2).withDayOfMonth(from.plusMonths(2).lengthOfMonth());
+        return to.equals(expectedEnd);
     }
 
     static BigDecimal marginPct(BigDecimal revenue, BigDecimal profit) {
@@ -135,6 +256,10 @@ public class RevenueAnalyticsService {
             return "";
         }
         LocalDate local = bucketStart.atZone(AnalyticsDateSupport.VN).toLocalDate();
+        return formatLocal(local, groupBy);
+    }
+
+    static String formatLocal(LocalDate local, AnalyticsGroupBy groupBy) {
         return switch (groupBy) {
             case DAY -> DAY.format(local);
             case MONTH -> MONTH.format(local);
@@ -151,5 +276,7 @@ public class RevenueAnalyticsService {
             BigDecimal cogs,
             BigDecimal profit,
             long orderCount,
+            BigDecimal overhead,
+            BigDecimal netProfit,
             List<RevenueSeriesPointResponse> series) {}
 }

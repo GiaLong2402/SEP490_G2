@@ -139,6 +139,69 @@ public class MeOrderService {
     }
 
     /**
+     * Tạo / lấy lại link PayOS thanh toán đủ (đơn thường từ báo giá / checkout — không đặt trước).
+     */
+    @Transactional
+    public PayosLinkResponse createOrderPayosLink(Customer customer, String code) {
+        SalesOrder order = requireOwned(customer, code);
+        if (order.isPreorder()) {
+            throw ApiException.badRequest("Đơn đặt trước: dùng link cọc hoặc tất toán");
+        }
+        if (order.getPaymentStatus() == PaymentStatus.PAID) {
+            throw ApiException.conflict("Đơn đã thanh toán đủ");
+        }
+        if (order.getPaymentStatus() != PaymentStatus.UNPAID
+                && order.getPaymentStatus() != PaymentStatus.WAITING) {
+            throw ApiException.conflict("Đơn không còn ở trạng thái chờ thanh toán");
+        }
+        if (order.getState() != OrderState.PENDING && order.getState() != OrderState.CONFIRMED) {
+            throw ApiException.conflict("Đơn không thể thanh toán ở trạng thái hiện tại");
+        }
+
+        Long accountUserId =
+                customer.getAccountUser() == null ? null : customer.getAccountUser().getId();
+        Payment existing = paymentRepository.findByOrder_IdOrderByPaidAtAscIdAsc(order.getId()).stream()
+                .filter(p -> p.getMethod() == PaymentMethod.PAYOS
+                        && p.getStatus() == PayTxnStatus.PENDING
+                        && (p.getPurpose() == PaymentPurpose.ORDER || p.getPurpose() == null)
+                        && p.getCheckoutUrl() != null
+                        && !p.getCheckoutUrl().isBlank())
+                .reduce((first, second) -> second)
+                .orElse(null);
+        if (existing != null && existing.getPayosOrderCode() != null) {
+            try {
+                return payosLinkService.getActiveLink(existing.getPayosOrderCode(), accountUserId);
+            } catch (ApiException ignored) {
+                // Link hết hạn → tạo mới
+            }
+        }
+
+        Instant holdExpires = order.getHoldExpiresAt();
+        if (holdExpires == null || !Instant.now().isBefore(holdExpires)) {
+            throw ApiException.conflict("Hết hạn giữ hàng — không tạo được link thanh toán");
+        }
+        if (order.getPaymentMethod() != PaymentMethod.PAYOS) {
+            order.setPaymentMethod(PaymentMethod.PAYOS);
+            salesOrderRepository.save(order);
+        }
+        Payment payment = payosLinkService.createForCheckout(order, customer, holdExpires);
+        String qr = null;
+        if (payment.getRawPayload() != null && payment.getRawPayload().get("qrCode") != null) {
+            String raw = String.valueOf(payment.getRawPayload().get("qrCode"));
+            if (!raw.isBlank()) {
+                qr = raw;
+            }
+        }
+        return new PayosLinkResponse(
+                payment.getPayosOrderCode(),
+                payment.getAmount(),
+                payment.getCheckoutUrl(),
+                qr,
+                holdExpires,
+                null);
+    }
+
+    /**
      * Tạo / lấy lại link PayOS tất toán phần còn lại (đơn đặt trước đã đủ hàng).
      */
     @Transactional
@@ -210,7 +273,7 @@ public class MeOrderService {
     public MeOrderDetailResponse cancelMine(Customer customer, String code) {
         SalesOrder order = requireOwned(customer, code);
         if (!portalCanCancel(order)) {
-            throw ApiException.conflict("Đơn không thể hủy (chỉ hủy khi chờ thanh toán cọc hoặc chờ tất toán)");
+            throw ApiException.conflict("Đơn không thể hủy (chỉ hủy khi chờ thanh toán hoặc chờ tất toán)");
         }
 
         boolean forfeitDeposit = isSettlementCancel(order);
@@ -276,11 +339,14 @@ public class MeOrderService {
     }
 
     /**
-     * Khách hủy được khi: (1) chờ thanh toán cọc/đơn thường, hoặc (2) chờ tất toán sau khi đã
-     * cọc — hủy lúc này = mất cọc + nhả hàng.
+     * Khách hủy được khi: (1) chờ thanh toán (PENDING/CONFIRMED chưa PAID — gồm đơn từ báo giá),
+     * hoặc (2) chờ tất toán sau khi đã cọc — hủy lúc này = mất cọc + nhả hàng.
      */
     static boolean portalCanCancel(SalesOrder order) {
-        if (order.getState() == OrderState.PENDING && order.getPaymentStatus() != PaymentStatus.PAID) {
+        if (order.getPaymentStatus() == PaymentStatus.PAID) {
+            return false;
+        }
+        if (order.getState() == OrderState.PENDING || order.getState() == OrderState.CONFIRMED) {
             return true;
         }
         return isSettlementCancel(order);

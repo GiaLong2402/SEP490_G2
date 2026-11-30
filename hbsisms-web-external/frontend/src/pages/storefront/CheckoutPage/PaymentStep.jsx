@@ -337,16 +337,16 @@ export default function PaymentStep({ order, payment }) {
                 </p>
               )
             })()}
-            {/* QR đóng hoặc không được hủy: về chi tiết đơn */}
-            {qrClosed || !order.canCancel ? (
+            {/* Đang chờ quét QR + được hủy → Hủy đơn; QR đóng / không hủy được → xem chi tiết */}
+            {!qrClosed && order.canCancel ? (
+              <button type="button" className="pay-cancel" onClick={() => setCancelOpen(true)}>
+                <CloseIcon size={18} />
+                Hủy đơn
+              </button>
+            ) : (
               <Link to={orderDetailPath(order.code)} className="pay-cancel">
                 Xem đơn hàng
               </Link>
-            ) : (
-              <button type="button" className="pay-cancel" onClick={() => setCancelOpen(true)}>
-                <CloseIcon size={18} />
-                Hủy đơn hàng
-              </button>
             )}
           </div>
 

@@ -4,7 +4,7 @@ import { Check, CircleAlert, PackagePlus } from 'lucide-react';
 import { Link, useNavigate } from 'react-router-dom';
 import { isOwnerOrAdmin, useAuth } from '@/features/auth';
 import { useAction } from '@/shared/api/useAction';
-import { date, dateTimeFull, money, num, todayISO } from '@/shared/lib/format';
+import { date, dateTimeFull, formatThousands, money, num, parseThousands, todayISO } from '@/shared/lib/format';
 import { Button, Chip, ConfirmDialog, DateInput, Field, InfoTip, Textarea } from '@/shared/ui';
 import { useUnitLabel } from '@/features/receipts';
 import { productionApi } from '../api';
@@ -65,6 +65,11 @@ export function PlanEditor({ order }: { order: ProductionOrder | null }) {
   const [qtyBadInput, setQtyBadInput] = useState(false);
   /** Chỉ dùng cho lệnh đặt trước (packLocked); lệnh tay không nhập ngày. */
   const [due, setDue] = useState(order?.plannedDueDate ?? '');
+  const [cost, setCost] = useState(
+    order?.estimatedProductionCost != null && order.estimatedProductionCost > 0
+      ? String(Math.round(order.estimatedProductionCost))
+      : '',
+  );
   const [note, setNote] = useState(order?.note ?? '');
   const [touched, setTouched] = useState(false);
   const [cancelling, setCancelling] = useState(false);
@@ -74,6 +79,11 @@ export function PlanEditor({ order }: { order: ProductionOrder | null }) {
     setProductId(String(order.productId));
     setQty(String(order.plannedQty));
     setDue(order.plannedDueDate ?? '');
+    setCost(
+      order.estimatedProductionCost != null && order.estimatedProductionCost > 0
+        ? String(Math.round(order.estimatedProductionCost))
+        : '',
+    );
     setNote(order.note ?? '');
   }, [order]);
 
@@ -85,12 +95,14 @@ export function PlanEditor({ order }: { order: ProductionOrder | null }) {
   const qtyWhole = !qtyBadInput && /^[1-9]\d*$/.test(qtyText);
   const showQtyError = touched || qtyText !== '' || qtyBadInput;
   const n = packLocked && order ? Number(order.plannedQty) : qtyWhole ? Number(qtyText) : 0;
+  const production = Number(parseThousands(cost)) || 0;
   const promised = order?.customerPromisedDate ?? null;
   const dueAfterPromised = !!promised && !!due && due > promised;
   const dirty =
     !order ||
     (!packLocked && n !== order.plannedQty) ||
     (packLocked && (due || null) !== order.plannedDueDate) ||
+    (production || null) !== (order.estimatedProductionCost ?? null) ||
     (note.trim() || null) !== (order.note ?? null);
   const product = bomProducts.items.find((p) => String(p.id) === productId);
   const pid = Number(productId) || 0;
@@ -134,8 +146,7 @@ export function PlanEditor({ order }: { order: ProductionOrder | null }) {
   const allEnough = rows.length > 0 && enough === rows.length;
   const materialTotal = rows.reduce((s, r) => s + (r.cost ?? 0), 0);
   const noBom = !!productId && bomProducts.items.length > 0 && !product;
-  /** Giá vốn tạm / khay 1 kg — chỉ theo NVL (không còn chi phí SX dự tính). */
-  const estUnit = n > 0 ? Math.round(materialTotal / n) : null;
+  const estUnit = n > 0 ? Math.round((materialTotal + production) / n) : null;
 
   const errors = {
     product: !(pid > 0) ? 'Chọn thành phẩm' : noBom ? 'Sản phẩm chưa có định mức nguyên liệu (BOM)' : undefined,
@@ -160,7 +171,7 @@ export function PlanEditor({ order }: { order: ProductionOrder | null }) {
     // Lệnh tay: không gửi ngày. Lệnh đặt trước: bắt buộc ngày ≤ hẹn khách.
     plannedDueDate: packLocked ? due || null : null,
     note: note.trim() || null,
-    estimatedProductionCost: null as number | null,
+    estimatedProductionCost: production || null,
     variantId: packLocked ? (order?.finishedVariantId ?? null) : null,
   };
   const persist = () =>
@@ -248,9 +259,10 @@ export function PlanEditor({ order }: { order: ProductionOrder | null }) {
               ] as [string, string][])
             : []),
           ['Tiền NVL theo kg (tạm)', money(materialTotal)],
+          ['Chi phí sản xuất', money(production)],
         ]}
         footer={[
-          'Giá vốn NVL tạm',
+          'Giá vốn tạm',
           <>
             <b className="text-h1 tabular-nums text-ink">{money(estUnit)}</b>
             <span className="text-ink-muted"> / khay 1 kg</span>
@@ -347,6 +359,19 @@ export function PlanEditor({ order }: { order: ProductionOrder | null }) {
               />
             </Field>
           )}
+          <Field
+            label="Chi phí sản xuất dự tính (không bắt buộc)"
+            tip="Phụ phí riêng lệnh (không gồm điện/nước/ga tháng — nhập ở Chi phí sản xuất). Thực tế ghi lúc báo làm xong."
+          >
+            <SuffixInput
+              suffix="₫"
+              inputMode="numeric"
+              className="text-right"
+              placeholder="0"
+              value={formatThousands(cost)}
+              onChange={(e) => setCost(parseThousands(e.target.value))}
+            />
+          </Field>
           <div className="sm:col-span-2 lg:col-span-4">
             <Field label="Ghi chú sản xuất (không bắt buộc)">
               <Textarea

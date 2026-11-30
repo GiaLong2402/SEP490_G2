@@ -32,6 +32,7 @@ public class CostingSchemaRunner implements ApplicationRunner {
         ensureCostItemBalanceTable();
         ensureOneOpenPeriodIndex();
         ensureCostRunningBalanceTable();
+        ensureProductionOverheadTables();
     }
 
     /** WAC liên hoàn ngoài sổ kỳ — nguồn sự thật ĐG/GT/SL. */
@@ -135,6 +136,41 @@ public class CostingSchemaRunner implements ApplicationRunner {
             log.info("Ensured {}.uk_cost_period_one_open", SCHEMA);
         } catch (Exception ex) {
             log.warn("Could not ensure uk_cost_period_one_open: {}", ex.getMessage());
+        }
+    }
+
+    /** Chi phí SX gián tiếp theo tháng (điện, nước, ga…) — trừ trên báo cáo lãi ròng. */
+    private void ensureProductionOverheadTables() {
+        try {
+            jdbc.execute(
+                    "create table if not exists "
+                            + T
+                            + "production_overhead_month ("
+                            + "id bigserial primary key, "
+                            + "year_month varchar(7) not null, "
+                            + "note varchar(500), "
+                            + "created_at timestamptz not null default now(), "
+                            + "updated_at timestamptz not null default now(), "
+                            + "constraint uk_prod_overhead_ym unique (year_month))");
+            jdbc.execute(
+                    "create table if not exists "
+                            + T
+                            + "production_overhead_line ("
+                            + "id bigserial primary key, "
+                            + "month_id bigint not null references "
+                            + T
+                            + "production_overhead_month (id) on delete cascade, "
+                            + "category varchar(20) not null, "
+                            + "amount numeric(14,2) not null, "
+                            + "description varchar(255), "
+                            + "constraint chk_prod_overhead_amount check (amount > 0))");
+            jdbc.execute(
+                    "create index if not exists idx_prod_overhead_line_month on "
+                            + T
+                            + "production_overhead_line (month_id)");
+            log.info("Ensured {}.production_overhead_month / line", SCHEMA);
+        } catch (Exception ex) {
+            log.warn("Could not ensure production_overhead tables: {}", ex.getMessage());
         }
     }
 }

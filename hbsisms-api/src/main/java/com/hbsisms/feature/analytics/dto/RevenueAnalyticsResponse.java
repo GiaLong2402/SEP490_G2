@@ -7,7 +7,7 @@ import java.util.List;
 
 /**
  * Totals + time series for COMPLETED-order revenue / COGS / profit, plus comparison vs previous
- * equal-length period (Inter 4 — Cường growth).
+ * equal-length period. {@code profit} = lãi gộp; {@code netProfit} = lãi gộp − chi phí SX (prorate).
  */
 public record RevenueAnalyticsResponse(
         LocalDate fromDate,
@@ -26,4 +26,10 @@ public record RevenueAnalyticsResponse(
         long previousOrderCount,
         BigDecimal revenueGrowthPct,
         BigDecimal profitGrowthPct,
-        BigDecimal orderCountGrowthPct) {}
+        BigDecimal orderCountGrowthPct,
+        BigDecimal overhead,
+        BigDecimal netProfit,
+        BigDecimal netMarginPct,
+        BigDecimal previousOverhead,
+        BigDecimal previousNetProfit,
+        BigDecimal netProfitGrowthPct) {}

@@ -39,16 +39,43 @@ function shiftRange(fromDate: string, toDate: string) {
   return { previousFrom: localDate(prevFrom), previousTo: localDate(prevTo) };
 }
 
+function orderRefund(orderId: number) {
+  return db.payments
+    .filter((p) => p.orderId === orderId && p.direction === 'refund' && p.status === 'success')
+    .reduce((s, p) => s + p.amount, 0);
+}
+
+function orderPaidIn(orderId: number) {
+  return db.payments
+    .filter((p) => p.orderId === orderId && p.direction === 'in' && p.status === 'success')
+    .reduce((s, p) => s + p.amount, 0);
+}
+
+/** Doanh thu nhận diện: trừ hoàn; đơn refunded giữ phần còn lại (cọc / paidAmount). */
+function recognizedRevenue(o: (typeof db.orders)[number]) {
+  const refund = orderRefund(o.id);
+  if (o.paymentStatus === 'refunded') {
+    if (refund > 0) return Math.max(0, orderPaidIn(o.id) - refund);
+    return Math.max(0, Number(o.paidAmount ?? 0));
+  }
+  return Math.max(0, o.total - refund);
+}
+
 function totals(orders: typeof db.orders) {
-  const revenue = orders.reduce((s, o) => s + o.total, 0);
+  let revenue = 0;
   let cogs = 0;
+  let orderCount = 0;
   for (const o of orders) {
+    const rev = recognizedRevenue(o);
+    if (rev <= 0) continue;
+    orderCount += 1;
+    revenue += rev;
+    const factor = o.total > 0 ? rev / o.total : 0;
     for (const l of db.orderLines.filter((x) => x.orderId === o.id)) {
-      // Mock không có unitCost — coi COGS ≈ 40% line.
-      cogs += Math.round(l.lineTotal * 0.4);
+      cogs += Math.round(l.lineTotal * 0.4 * factor);
     }
   }
-  return { revenue, cogs, profit: revenue - cogs, orderCount: orders.length };
+  return { revenue, cogs, profit: revenue - cogs, orderCount };
 }
 
 mock('GET', API_PATHS.analytics.revenue, ({ query }) => {
@@ -58,33 +85,69 @@ mock('GET', API_PATHS.analytics.revenue, ({ query }) => {
   const { previousFrom, previousTo } = shiftRange(fromDate, toDate);
   const prev = totals(completedInRange(previousFrom, previousTo));
 
-  const byDay = new Map<string, { revenue: number; profit: number; orderCount: number }>();
+  const groupBy = String(query.groupBy ?? 'day') === 'month' ? 'month' : 'day';
+  const byBucket = new Map<string, { revenue: number; profit: number; orderCount: number }>();
   for (const o of currentOrders) {
+    const rev = recognizedRevenue(o);
+    if (rev <= 0) continue;
     const day = localDate(new Date(o.placedAt));
-    const row = byDay.get(day) ?? { revenue: 0, profit: 0, orderCount: 0 };
-    row.revenue += o.total;
+    const period = groupBy === 'month' ? day.slice(0, 7) : day;
+    const row = byBucket.get(period) ?? { revenue: 0, profit: 0, orderCount: 0 };
+    row.revenue += rev;
     row.orderCount += 1;
+    const factor = o.total > 0 ? rev / o.total : 0;
     const lineCogs = db.orderLines
       .filter((l) => l.orderId === o.id)
-      .reduce((s, l) => s + Math.round(l.lineTotal * 0.4), 0);
-    row.profit += o.total - lineCogs;
-    byDay.set(day, row);
+      .reduce((s, l) => s + Math.round(l.lineTotal * 0.4 * factor), 0);
+    row.profit += rev - lineCogs;
+    byBucket.set(period, row);
   }
-  const series = [...byDay.entries()]
-    .sort(([a], [b]) => a.localeCompare(b))
-    .map(([period, v]) => ({
+  // Mock: không đọc bảng overhead — coi 5% doanh thu là chi phí SX để demo lãi ròng.
+  const overhead = Math.round(cur.revenue * 0.05);
+  const prevOverhead = Math.round(prev.revenue * 0.05);
+  const netProfit = cur.profit - overhead;
+  const prevNet = prev.profit - prevOverhead;
+
+  const periods: string[] = [];
+  if (groupBy === 'month') {
+    const start = new Date(`${fromDate}T00:00:00`);
+    const end = new Date(`${toDate}T00:00:00`);
+    const cur = new Date(start.getFullYear(), start.getMonth(), 1);
+    const last = new Date(end.getFullYear(), end.getMonth(), 1);
+    while (cur <= last) {
+      periods.push(`${cur.getFullYear()}-${String(cur.getMonth() + 1).padStart(2, '0')}`);
+      cur.setMonth(cur.getMonth() + 1);
+    }
+  } else {
+    const cur = new Date(`${fromDate}T00:00:00`);
+    const end = new Date(`${toDate}T00:00:00`);
+    while (cur <= end) {
+      periods.push(localDate(cur));
+      cur.setDate(cur.getDate() + 1);
+    }
+  }
+
+  const series = periods.map((period) => {
+    const v = byBucket.get(period) ?? { revenue: 0, profit: 0, orderCount: 0 };
+    const dayOh = Math.round(v.revenue * 0.05);
+    const net = v.profit - dayOh;
+    return {
       period,
       revenue: v.revenue,
       cogs: v.revenue - v.profit,
       profit: v.profit,
       marginPct: v.revenue ? Math.round((v.profit / v.revenue) * 10000) / 100 : 0,
       orderCount: v.orderCount,
-    }));
+      overhead: dayOh,
+      netProfit: net,
+      netMarginPct: v.revenue ? Math.round((net / v.revenue) * 10000) / 100 : 0,
+    };
+  });
 
   return {
     fromDate,
     toDate,
-    groupBy: 'day',
+    groupBy,
     revenue: cur.revenue,
     cogs: cur.cogs,
     profit: cur.profit,
@@ -99,6 +162,12 @@ mock('GET', API_PATHS.analytics.revenue, ({ query }) => {
     revenueGrowthPct: growthPct(cur.revenue, prev.revenue),
     profitGrowthPct: growthPct(cur.profit, prev.profit),
     orderCountGrowthPct: growthPct(cur.orderCount, prev.orderCount),
+    overhead,
+    netProfit,
+    netMarginPct: cur.revenue ? Math.round((netProfit / cur.revenue) * 10000) / 100 : 0,
+    previousOverhead: prevOverhead,
+    previousNetProfit: prevNet,
+    netProfitGrowthPct: growthPct(netProfit, prevNet),
   };
 });
 
@@ -108,6 +177,9 @@ mock('GET', API_PATHS.analytics.topProducts, ({ query }) => {
   const sortBy = String(query.sortBy ?? 'revenue');
   const map = new Map<number, { productName: string; sku: string; packLabel: string; qtyKhay: number; revenue: number; profit: number }>();
   for (const o of completedInRange(fromDate, toDate)) {
+    const rev = recognizedRevenue(o);
+    if (rev <= 0 || o.total <= 0) continue;
+    const factor = rev / o.total;
     for (const l of db.orderLines.filter((x) => x.orderId === o.id)) {
       const label = variantLabel(l.variantId);
       const row = map.get(l.variantId) ?? {
@@ -118,9 +190,9 @@ mock('GET', API_PATHS.analytics.topProducts, ({ query }) => {
         revenue: 0,
         profit: 0,
       };
-      row.qtyKhay += l.qtyKhay;
-      row.revenue += l.lineTotal;
-      row.profit += l.lineTotal - Math.round(l.lineTotal * 0.4);
+      row.qtyKhay += l.qtyKhay * factor;
+      row.revenue += l.lineTotal * factor;
+      row.profit += (l.lineTotal - Math.round(l.lineTotal * 0.4)) * factor;
       map.set(l.variantId, row);
     }
   }
@@ -139,6 +211,8 @@ mock('GET', API_PATHS.analytics.topCustomers, ({ query }) => {
   const sortBy = String(query.sortBy ?? 'revenue');
   const map = new Map<string, { customerId: number | null; customerName: string; orderType: string; orderCount: number; revenue: number; profit: number }>();
   for (const o of completedInRange(fromDate, toDate)) {
+    const rev = recognizedRevenue(o);
+    if (rev <= 0) continue;
     const key = o.customerId == null ? 'walkin' : String(o.customerId);
     const row = map.get(key) ?? {
       customerId: o.customerId,
@@ -149,11 +223,12 @@ mock('GET', API_PATHS.analytics.topCustomers, ({ query }) => {
       profit: 0,
     };
     row.orderCount += 1;
-    row.revenue += o.total;
+    row.revenue += rev;
+    const factor = o.total > 0 ? rev / o.total : 0;
     const cogs = db.orderLines
       .filter((l) => l.orderId === o.id)
-      .reduce((s, l) => s + Math.round(l.lineTotal * 0.4), 0);
-    row.profit += o.total - cogs;
+      .reduce((s, l) => s + Math.round(l.lineTotal * 0.4 * factor), 0);
+    row.profit += rev - cogs;
     map.set(key, row);
   }
   const rows = [...map.values()];

@@ -1,4 +1,5 @@
 import { RecaptchaVerifier, signInWithPhoneNumber, type ConfirmationResult } from 'firebase/auth'
+import { assertFirebasePhoneAuthHost } from '@/lib/ensureFirebasePhoneAuthHost'
 import { getFirebaseAuth, isFirebaseConfigured } from '@/lib/firebase'
 import { ApiError } from '@/shared/api/client'
 import { toE164Vn } from '@/shared/utils/phone'
@@ -47,12 +48,14 @@ export async function sendPhoneOtp(phone: string): Promise<{ mode: 'stub' | 'fir
     return { mode: 'stub' }
   }
 
+  assertFirebasePhoneAuthHost()
   const auth = getFirebaseAuth()
   clearPhoneAuthSession()
 
   try {
     const widget = createFreshRecaptchaWidget()
     recaptchaVerifier = new RecaptchaVerifier(auth, widget, { size: 'invisible' })
+    await recaptchaVerifier.render()
     confirmationResult = await signInWithPhoneNumber(auth, toE164Vn(phone), recaptchaVerifier)
     return { mode: 'firebase' }
   } catch (err) {
@@ -90,6 +93,14 @@ export function mapFirebaseAuthError(err: unknown): string {
   if (code === 'auth/code-expired') return 'Mã OTP đã hết hạn. Nhận lại mã mới.'
   if (code === 'auth/invalid-verification-code') return 'Mã OTP không đúng.'
   if (code === 'auth/captcha-check-failed') return 'Xác minh reCAPTCHA thất bại. Tải lại trang.'
+  if (code === 'auth/invalid-app-credential' || /invalid-app-credential/i.test(message)) {
+    const port = typeof window !== 'undefined' && window.location.port ? window.location.port : '5180'
+    return (
+      `Firebase từ chối xác minh app (thường do mở localhost hoặc chưa whitelist domain). ` +
+      `Dùng http://127.0.0.1:${port}, thêm 127.0.0.1 vào Authentication → Authorized domains, ` +
+      `và kiểm tra Sign-in method Phone + SMS region policy (VN/+84).`
+    )
+  }
   if (message.includes('already been rendered')) {
     return 'reCAPTCHA bị kẹt. Tải lại trang rồi thử lại.'
   }
