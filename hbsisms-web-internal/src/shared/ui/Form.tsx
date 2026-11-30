@@ -1,5 +1,5 @@
 import { cloneElement, useEffect, useId, useRef, useState, type CSSProperties, type InputHTMLAttributes, type ReactElement, type ReactNode, type SelectHTMLAttributes, type TextareaHTMLAttributes } from 'react';
-import { CalendarDays, Info } from 'lucide-react';
+import { CalendarDays, Check, Eye, EyeOff, Info } from 'lucide-react';
 
 const TIP_MAX_WIDTH = 320;
 
@@ -95,6 +95,58 @@ export function Field({ label, error, hint, tip, required, className = '', child
 }
 
 export const Input = ({ className = '', ...rest }: InputHTMLAttributes<HTMLInputElement>) => <input className={`field-control ${className}`} {...rest} />;
+
+/**
+ * Ô mật khẩu có nút con mắt để hiện / ẩn — nút chỉ hiện khi ô đã có chữ.
+ * id, aria-* từ <Field> rơi vào thẳng thẻ input.
+ */
+export function PasswordInput({ className = '', ...rest }: Omit<InputHTMLAttributes<HTMLInputElement>, 'type'>) {
+  const [visible, setVisible] = useState(false);
+  const hasValue = String(rest.value ?? '').length > 0;
+  return (
+    <div className="relative">
+      <input
+        type={visible && hasValue ? 'text' : 'password'}
+        className={`field-control ${hasValue ? 'pr-10' : ''} ${className}`}
+        {...rest}
+      />
+      {hasValue && <button
+        type="button"
+        className="absolute inset-y-0 right-0 flex w-10 items-center justify-center rounded-r-md text-ink-muted transition-colors hover:text-ink focus-visible:text-primary focus-visible:outline-none disabled:opacity-50"
+        aria-label={visible ? 'Ẩn mật khẩu' : 'Hiện mật khẩu'}
+        aria-pressed={visible}
+        title={visible ? 'Ẩn mật khẩu' : 'Hiện mật khẩu'}
+        disabled={rest.disabled}
+        // Giữ con trỏ trong ô khi bấm con mắt (không làm ô "rời khỏi" → không nháy lỗi).
+        onMouseDown={(e) => e.preventDefault()}
+        onClick={() => setVisible((v) => !v)}
+      >
+        {visible ? <EyeOff size={17} aria-hidden /> : <Eye size={17} aria-hidden />}
+      </button>}
+    </div>
+  );
+}
+
+/**
+ * Danh sách yêu cầu hiện ngay dưới ô khi đang gõ: đạt → tick xanh, chưa đạt → chấm xám.
+ * Đặt ngay sau <Field> (cùng một khối) và chỉ bật khi ô đang được gõ.
+ */
+export function RuleChecklist({ rules, value, id }: { rules: { label: string; test: (v: string) => boolean }[]; value: string; id?: string }) {
+  return (
+    <ul id={id} className="mt-1.5 space-y-0.5 text-small" aria-live="polite">
+      {rules.map((rule) => {
+        const ok = rule.test(value);
+        return (
+          <li key={rule.label} className={`flex items-center gap-1.5 ${ok ? 'text-green-fg' : 'text-ink-muted'}`}>
+            {ok ? <Check size={13} strokeWidth={3} aria-hidden /> : <span className="mx-[4.5px] h-1 w-1 rounded-full bg-current" aria-hidden />}
+            <span>{rule.label}</span>
+            <span className="sr-only">{ok ? '(đạt)' : '(chưa đạt)'}</span>
+          </li>
+        );
+      })}
+    </ul>
+  );
+}
 
 const isoToVn = (iso: string) => (/^\d{4}-\d{2}-\d{2}$/.test(iso) ? `${iso.slice(8, 10)}/${iso.slice(5, 7)}/${iso.slice(0, 4)}` : '');
 function vnToIso(text: string): string | null {

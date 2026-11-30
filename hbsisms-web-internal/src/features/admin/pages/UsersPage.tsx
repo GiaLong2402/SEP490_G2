@@ -3,8 +3,9 @@ import { keepPreviousData, useQuery } from '@tanstack/react-query';
 import { Pencil, Plus } from 'lucide-react';
 import { useAuth } from '@/features/auth';
 import { useAction } from '@/shared/api/useAction';
+import { PASSWORD_RULES, USERNAME_RULES, passwordError, usernameError } from '@/shared/lib/credentials';
 import { dateTime } from '@/shared/lib/format';
-import { Button, Card, Checkbox, Chip, DataTable, Field, FilterBar, FilterSelect, IconButton, Input, Modal, PageHeader, Pagination, SearchBox, Select, useListParams, type Column } from '@/shared/ui';
+import { Button, Card, Checkbox, Chip, DataTable, Field, FilterBar, FilterSelect, IconButton, Input, Modal, PasswordInput, RuleChecklist, PageHeader, Pagination, SearchBox, Select, useListParams, type Column } from '@/shared/ui';
 import { adminApi } from '../api';
 import type { UserListItem } from '../types';
 
@@ -19,21 +20,35 @@ export default function UsersPage() {
   const [editing, setEditing] = useState<UserListItem | 'new' | null>(null);
   const [form, setForm] = useState(empty);
   const [touched, setTouched] = useState(false);
+  /** Ô đã rời khỏi → báo lỗi ngay ô đó, không chờ bấm Lưu. */
+  const [seen, setSeen] = useState<Set<string>>(() => new Set());
+  const see = (id: string) => setSeen((prev) => (prev.has(id) ? prev : new Set(prev).add(id)));
+  const show = (id: string) => touched || seen.has(id);
+  /** Ô đang gõ → hiện danh sách yêu cầu thay cho dòng lỗi. */
+  const [typingIn, setTypingIn] = useState<'username' | 'password' | null>(null);
   const isNew = editing === 'new';
   /** API chặn tự khóa / tự đổi vai trò — FE khóa ô tương ứng. */
   const editingSelf = !isNew && editing != null && typeof editing === 'object' && editing.id === me?.id;
 
   const openForm = (user: UserListItem | 'new') => {
     setTouched(false);
+    setSeen(new Set());
     setEditing(user);
     setForm(user === 'new' ? empty : { username: user.username ?? '', fullName: user.fullName, email: user.email ?? '', phone: user.phone ?? '', roleId: String(user.roleId ?? ''), position: '', employeeCode: user.employeeCode ?? '', isActive: user.isActive, password: '' });
   };
+  // Tài khoản cũ (đặt trước luật mới) vẫn sửa được thông tin khác: chỉ kiểm tra luật khi tạo mới hoặc đổi tên.
+  const originalUsername = !isNew && editing && typeof editing === 'object' ? (editing.username ?? '') : '';
+  const usernameChanged = isNew || form.username.trim().toLowerCase() !== originalUsername.toLowerCase();
+  // Đang gõ (ô có chữ, đang chọn ô) → hiện yêu cầu. Tài khoản cũ không đổi tên thì không hiện.
+  const showUsernameRules = typingIn === 'username' && form.username.length > 0 && usernameChanged;
+  const showPasswordRules = typingIn === 'password' && form.password.length > 0;
   const errors = {
-    username: !form.username.trim() ? 'Bắt buộc' : undefined,
+    username: usernameChanged ? usernameError(form.username) : undefined,
     fullName: !form.fullName.trim() ? 'Bắt buộc' : undefined,
     phone: !form.phone.trim() ? 'Bắt buộc (đăng nhập OTP)' : undefined,
     roleId: !form.roleId ? 'Vui lòng chọn vai trò' : undefined,
-    password: form.password && form.password.length < 8 ? 'Tối thiểu 8 ký tự' : (isNew && !form.password ? 'Tối thiểu 8 ký tự' : undefined),
+    // Sửa tài khoản: để trống = giữ mật khẩu cũ.
+    password: isNew || form.password ? passwordError(form.password) : undefined,
   };
   const save = useAction(
     () => {
@@ -47,7 +62,7 @@ export default function UsersPage() {
         employeeCode: form.employeeCode.trim() || null,
         isActive: form.isActive,
       };
-      const password = form.password.trim();
+      const password = form.password;
       if (isNew) {
         return adminApi.createUser({ ...body, password });
       }
@@ -93,7 +108,22 @@ export default function UsersPage() {
       >
         <div className="grid gap-3 sm:grid-cols-2">
           <Field label="Họ tên" required error={touched ? errors.fullName : undefined}><Input value={form.fullName} onChange={(e) => setForm({ ...form, fullName: e.target.value })} /></Field>
-          <Field label="Tên đăng nhập" required error={touched ? errors.username : undefined}><Input autoComplete="off" value={form.username} onChange={(e) => setForm({ ...form, username: e.target.value })} /></Field>
+          <div>
+            <Field label="Tên đăng nhập" required error={show('username') && !showUsernameRules ? errors.username : undefined}>
+              <Input
+                autoComplete="off"
+                maxLength={40}
+                value={form.username}
+                onChange={(e) => setForm({ ...form, username: e.target.value })}
+                onFocus={() => setTypingIn('username')}
+                onBlur={() => {
+                  see('username');
+                  setTypingIn(null);
+                }}
+              />
+            </Field>
+            {showUsernameRules && <RuleChecklist rules={USERNAME_RULES} value={form.username} />}
+          </div>
           <Field label="Email"><Input type="email" value={form.email} onChange={(e) => setForm({ ...form, email: e.target.value })} /></Field>
           <Field label="Điện thoại" required hint="SĐT đăng nhập OTP" error={touched ? errors.phone : undefined}><Input value={form.phone} onChange={(e) => setForm({ ...form, phone: e.target.value })} placeholder="090xxxxxxx" /></Field>
           <Field
@@ -114,20 +144,28 @@ export default function UsersPage() {
           <Field label="Mã nhân viên">
             <Input value={form.employeeCode} onChange={(e) => setForm({ ...form, employeeCode: e.target.value })} />
           </Field>
-          <Field
-            label={isNew ? 'Mật khẩu ban đầu' : 'Đặt lại mật khẩu'}
-            required={isNew}
-            hint={isNew ? undefined : 'Để trống nếu giữ mật khẩu cũ'}
-            error={touched ? errors.password : undefined}
-          >
-            <Input
-              type="password"
-              autoComplete="new-password"
-              value={form.password}
-              onChange={(e) => setForm({ ...form, password: e.target.value })}
-              placeholder={isNew ? undefined : 'Nhập mật khẩu mới…'}
-            />
-          </Field>
+          <div>
+            <Field
+              label={isNew ? 'Mật khẩu ban đầu' : 'Đặt lại mật khẩu'}
+              required={isNew}
+              hint={isNew || showPasswordRules ? undefined : 'Để trống nếu giữ mật khẩu cũ'}
+              error={show('password') && !showPasswordRules ? errors.password : undefined}
+            >
+              <PasswordInput
+                autoComplete="new-password"
+                maxLength={40}
+                value={form.password}
+                onChange={(e) => setForm({ ...form, password: e.target.value })}
+                onFocus={() => setTypingIn('password')}
+                onBlur={() => {
+                  see('password');
+                  setTypingIn(null);
+                }}
+                placeholder={isNew ? undefined : 'Nhập mật khẩu mới…'}
+              />
+            </Field>
+            {showPasswordRules && <RuleChecklist rules={PASSWORD_RULES} value={form.password} />}
+          </div>
           <div className="sm:col-span-2">
             <Checkbox
               label="Đang hoạt động"

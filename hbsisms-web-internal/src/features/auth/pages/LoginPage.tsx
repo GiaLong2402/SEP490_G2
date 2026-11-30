@@ -1,10 +1,11 @@
-import { useEffect, useState, type FormEvent } from 'react';
+import { useEffect, useRef, useState, type FormEvent } from 'react';
 import { Fish } from 'lucide-react';
 import { Navigate, useLocation, useNavigate } from 'react-router-dom';
 import { ApiError } from '@/shared/api/client';
 import { isMockMode } from '@/shared/api/config';
+import { PASSWORD_RULES, USERNAME_RULES, passwordError as passwordRuleError, usernameError as usernameRuleError } from '@/shared/lib/credentials';
 import { isValidVietnamPhone } from '@/shared/utils/phone';
-import { Alert, Button, Field, Input } from '@/shared/ui';
+import { Alert, Button, Field, Input, PasswordInput, RuleChecklist } from '@/shared/ui';
 import OtpCodeInput from '../components/OtpCodeInput';
 import { useAuth } from '../context';
 import { homePathForRole } from '../homePath';
@@ -41,6 +42,20 @@ export default function LoginPage() {
   const [passwordTouched, setPasswordTouched] = useState(false);
   const [passwordBusy, setPasswordBusy] = useState(false);
   const [passwordError, setPasswordError] = useState<string | null>(null);
+  /** Ô đã rời khỏi (blur) → bắt đầu báo lỗi ô đó; sau đó báo ngay khi gõ. */
+  const [seenUsername, setSeenUsername] = useState(false);
+  const [seenPassword, setSeenPassword] = useState(false);
+  const passwordFormRef = useRef<HTMLFormElement>(null);
+  /** Ô đang gõ → hiện danh sách yêu cầu thay cho dòng lỗi. */
+  const [typingIn, setTypingIn] = useState<'username' | 'password' | null>(null);
+  // Chế độ demo (mock) dùng tài khoản mẫu cũ → chỉ kiểm tra không bỏ trống.
+  const usernameErr = isMockMode
+    ? !username.trim() ? 'Vui lòng nhập tên đăng nhập' : undefined
+    : usernameRuleError(username);
+  const passwordErr = isMockMode ? (!password ? 'Vui lòng nhập mật khẩu' : undefined) : passwordRuleError(password);
+  // Đang gõ (ô có chữ, đang chọn ô) → hiện yêu cầu; chế độ demo không áp luật nên không hiện.
+  const showUsernameRules = !isMockMode && typingIn === 'username' && username.length > 0;
+  const showPasswordRules = !isMockMode && typingIn === 'password' && password.length > 0;
 
   // --- otp ---
   const [otpStep, setOtpStep] = useState<OtpStep>('phone');
@@ -79,7 +94,13 @@ export default function LoginPage() {
   const submitPassword = async (event: FormEvent) => {
     event.preventDefault();
     setPasswordTouched(true);
-    if (!username.trim() || !password) return;
+    if (usernameErr || passwordErr) {
+      // Đưa con trỏ về ô sai đầu tiên (sau khi lỗi đã hiện).
+      requestAnimationFrame(() =>
+        passwordFormRef.current?.querySelector<HTMLInputElement>('[aria-invalid="true"]')?.focus(),
+      );
+      return;
+    }
     setPasswordBusy(true);
     setPasswordError(null);
     try {
@@ -324,32 +345,55 @@ export default function LoginPage() {
                 </form>
               )
             ) : (
-              <form onSubmit={submitPassword} noValidate className="space-y-4">
+              <form ref={passwordFormRef} onSubmit={submitPassword} noValidate className="space-y-4">
                 {passwordError && <Alert tone="danger">{passwordError}</Alert>}
-                <Field
-                  label="Tên đăng nhập"
-                  required
-                  error={passwordTouched && !username.trim() ? 'Vui lòng nhập tên đăng nhập' : undefined}
-                >
-                  <Input
-                    autoFocus
-                    autoComplete="username"
-                    value={username}
-                    onChange={(e) => setUsername(e.target.value)}
-                  />
-                </Field>
-                <Field
-                  label="Mật khẩu"
-                  required
-                  error={passwordTouched && !password ? 'Vui lòng nhập mật khẩu' : undefined}
-                >
-                  <Input
-                    type="password"
-                    autoComplete="current-password"
-                    value={password}
-                    onChange={(e) => setPassword(e.target.value)}
-                  />
-                </Field>
+                <div>
+                  <Field
+                    label="Tên đăng nhập"
+                    required
+                    error={(passwordTouched || seenUsername) && !showUsernameRules ? usernameErr : undefined}
+                  >
+                    <Input
+                      autoFocus
+                      autoComplete="username"
+                      maxLength={40}
+                      value={username}
+                      onChange={(e) => {
+                        setUsername(e.target.value);
+                        setPasswordError(null);
+                      }}
+                      onFocus={() => setTypingIn('username')}
+                      onBlur={() => {
+                        setSeenUsername(true);
+                        setTypingIn(null);
+                      }}
+                    />
+                  </Field>
+                  {showUsernameRules && <RuleChecklist rules={USERNAME_RULES} value={username} />}
+                </div>
+                <div>
+                  <Field
+                    label="Mật khẩu"
+                    required
+                    error={(passwordTouched || seenPassword) && !showPasswordRules ? passwordErr : undefined}
+                  >
+                    <PasswordInput
+                      autoComplete="current-password"
+                      maxLength={40}
+                      value={password}
+                      onChange={(e) => {
+                        setPassword(e.target.value);
+                        setPasswordError(null);
+                      }}
+                      onFocus={() => setTypingIn('password')}
+                      onBlur={() => {
+                        setSeenPassword(true);
+                        setTypingIn(null);
+                      }}
+                    />
+                  </Field>
+                  {showPasswordRules && <RuleChecklist rules={PASSWORD_RULES} value={password} />}
+                </div>
                 <Button type="submit" variant="primary" loading={passwordBusy} className="login-submit w-full">
                   Đăng nhập
                 </Button>
