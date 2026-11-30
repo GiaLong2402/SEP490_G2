@@ -130,7 +130,7 @@ export default function LoginPage() {
     try {
       const idToken = await confirmPhoneOtp(code, phone)
       try {
-        const loggedIn = await loginWithOtp({ idToken })
+        const loggedIn = await loginWithOtp({ idToken, keepLoggedIn })
         clearPhoneAuthSession()
         navigate(redirectTo || getHomePathForRole(loggedIn.role), { replace: true })
       } catch (err) {
@@ -177,6 +177,7 @@ export default function LoginPage() {
         idToken,
         fullName: profile.fullName,
         email: profile.email || undefined,
+        keepLoggedIn,
       })
 
       // Đăng ký API chỉ tạo user — tạo luôn địa chỉ đầu tiên vào sổ /me/addresses

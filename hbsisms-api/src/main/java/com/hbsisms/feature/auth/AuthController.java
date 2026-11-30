@@ -8,10 +8,13 @@ import com.hbsisms.feature.auth.dto.OtpPrecheckRequest;
 import com.hbsisms.feature.auth.dto.OtpPrecheckResponse;
 import com.hbsisms.feature.auth.dto.OtpRegisterRequest;
 import com.hbsisms.security.AuthUser;
+import com.hbsisms.security.TokenService;
 import jakarta.validation.Valid;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
+import org.springframework.security.core.Authentication;
 import org.springframework.security.core.annotation.AuthenticationPrincipal;
+import org.springframework.security.oauth2.jwt.Jwt;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestBody;
@@ -63,6 +66,13 @@ public class AuthController {
     @GetMapping("/me")
     public CurrentUserResponse me(@AuthenticationPrincipal AuthUser user) {
         return authService.currentUser(user.id());
+    }
+
+    /** Swap a still-valid token for a fresh one of the same kind (normal 8h / "Duy trì đăng nhập" 30 days). */
+    @PostMapping("/refresh")
+    public LoginResponse refresh(@AuthenticationPrincipal AuthUser user, Authentication authentication) {
+        boolean remembered = authentication.getCredentials() instanceof Jwt jwt && TokenService.isRemembered(jwt);
+        return authService.refresh(user.id(), remembered);
     }
 
     @PostMapping("/logout")

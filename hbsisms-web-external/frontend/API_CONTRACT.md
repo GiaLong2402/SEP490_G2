@@ -54,6 +54,20 @@ Kịch bản mock qua URL: `?mock=shortage | pay-pending | pay-cancelled | pay-f
 
 ---
 
+## 0b. Duy trì đăng nhập (Long)
+
+File FE: `src/api/auth.js`, `src/api/client.js` (`tokenStore`), `src/context/AuthContext.jsx`.
+
+| Method | URL | Body | Trả về |
+|---|---|---|---|
+| POST | `/auth/login/otp` | `{ idToken, keepLoggedIn? }` | `LoginResponse { token, expiresAt, user }` |
+| POST | `/auth/register/otp` | `{ idToken, fullName, email?, keepLoggedIn? }` | `LoginResponse` (201) |
+| POST | `/auth/refresh` | — (cần Bearer) | `LoginResponse` — token mới **cùng loại** token đang dùng |
+
+- `keepLoggedIn=true` + tài khoản **khách hàng** → token 30 ngày (`JWT_REMEMBER_TTL`, mặc định `P30D`). Nhân viên luôn nhận token thường (8 giờ, `JWT_TTL`).
+- FE: có tick → lưu `localStorage`, mỗi lần mở web gọi `/auth/refresh` để gia hạn thêm 30 ngày. Không tick → lưu cookie phiên (đóng trình duyệt là đăng xuất), không gọi refresh.
+- `keepLoggedIn` không gửi / `false` → như cũ (token 8 giờ). Token hết hạn hoặc đã đăng xuất → `/auth/refresh` trả 401.
+
 ## 1a. Hồ sơ — task "Hồ sơ & địa chỉ của tôi" (Duy)
 
 File FE: `src/api/profile.js`. Dùng ở trang Tài khoản.

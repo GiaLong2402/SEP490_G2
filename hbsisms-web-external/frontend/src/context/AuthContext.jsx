@@ -33,16 +33,28 @@ export function AuthProvider({ children }) {
       .me()
       .then((me) => {
         const mapped = mapApiUser(me)
-        if (isStaff(mapped.role)) clearSession()
-        else setUser(mapped)
+        if (isStaff(mapped.role)) {
+          clearSession()
+          return
+        }
+        setUser(mapped)
+        // "Duy trì đăng nhập": mỗi lần quay lại web thì gia hạn thêm 30 ngày (như Shopee).
+        if (tokenStore.isPersistent()) {
+          authApi
+            .refresh()
+            .then((r) => {
+              if (r?.token && tokenStore.isPersistent()) tokenStore.set(r.token, { persist: true })
+            })
+            .catch(() => {})
+        }
       })
       .catch(() => clearSession())
       .finally(() => setLoading(false))
   }, [clearSession])
 
-  const applyLoginResult = useCallback(async (result) => {
+  const applyLoginResult = useCallback(async (result, keepLoggedIn = false) => {
     const mapped = mapApiUser(result.user)
-    tokenStore.set(result.token)
+    tokenStore.set(result.token, { persist: keepLoggedIn })
     if (isStaff(mapped.role)) {
       // Thu hồi token vừa cấp rồi báo như số chưa có tài khoản (404, không phải 403 = "tạo tài khoản")
       await authApi.logout().catch(() => {})
@@ -54,27 +66,27 @@ export function AuthProvider({ children }) {
   }, [])
 
   const login = useCallback(
-    async ({ username, password }) => {
+    async ({ username, password, keepLoggedIn = false }) => {
       const result = await authApi.login({ username, password })
-      return applyLoginResult(result)
+      return applyLoginResult(result, keepLoggedIn)
     },
     [applyLoginResult],
   )
 
   const loginWithOtp = useCallback(
-    async ({ idToken }) => {
-      const result = await authApi.loginOtp({ idToken })
-      return applyLoginResult(result)
+    async ({ idToken, keepLoggedIn = false }) => {
+      const result = await authApi.loginOtp({ idToken, keepLoggedIn })
+      return applyLoginResult(result, keepLoggedIn)
     },
     [applyLoginResult],
   )
 
   const registerWithOtp = useCallback(
-    async ({ idToken, fullName, email }) => {
-      const body = { idToken, fullName }
+    async ({ idToken, fullName, email, keepLoggedIn = false }) => {
+      const body = { idToken, fullName, keepLoggedIn }
       if (email) body.email = email
       const result = await authApi.registerOtp(body)
-      return applyLoginResult(result)
+      return applyLoginResult(result, keepLoggedIn)
     },
     [applyLoginResult],
   )
