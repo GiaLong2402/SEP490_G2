@@ -165,7 +165,7 @@ public class AuthService {
                 identity.setLastLoginAt(now);
                 identity = authIdentityRepository.save(identity);
                 linkWalkInCustomer(user, walkIn, phone, "otp_login");
-                return completeOtpSession(user, identity, phone, now);
+                return completeOtpSession(user, identity, phone, now, request.remember());
             }
             if (authIdentityRepository.existsByUser_IdAndProvider(user.getId(), AuthIdentity.PROVIDER_FIREBASE)) {
                 throw ApiException.conflict("Tài khoản đã liên kết Firebase khác. Liên hệ Admin");
@@ -178,7 +178,7 @@ public class AuthService {
             throw ApiException.forbidden(ACCOUNT_LOCKED);
         }
 
-        return completeOtpSession(user, identity, phone, now);
+        return completeOtpSession(user, identity, phone, now, request.remember());
     }
 
     /**
@@ -213,7 +213,7 @@ public class AuthService {
 
         linkOrCreateB2cCustomer(user, phone, fullName, email, "otp_register");
 
-        return completeOtpSession(user, identity, phone, now);
+        return completeOtpSession(user, identity, phone, now, request.remember());
     }
 
     private AppUser createCustomerAppUser(String phone, String fullName, String email, Instant now) {
@@ -291,7 +291,8 @@ public class AuthService {
         return identity;
     }
 
-    private LoginResponse completeOtpSession(AppUser user, AuthIdentity identity, String phone, Instant now) {
+    private LoginResponse completeOtpSession(
+            AppUser user, AuthIdentity identity, String phone, Instant now, boolean keepLoggedIn) {
         identity.setLastLoginAt(now);
         identity.setPhone(phone);
         identity.setSignInMethod("phone");
@@ -301,8 +302,28 @@ public class AuthService {
         userRepository.updatePhoneVerifiedAt(user.getId(), now);
 
         AppUser withRole = userRepository.findWithRoleById(user.getId()).orElse(user);
-        IssuedToken token = tokenService.issue(withRole);
-        return new LoginResponse(token.value(), token.expiresAt(), CurrentUserResponse.from(withRole));
+        return sessionFor(withRole, keepLoggedIn);
+    }
+
+    /**
+     * Sliding renewal: a still-valid token is swapped for a fresh one of the same kind, so a customer who
+     * ticked "Duy trì đăng nhập" and keeps coming back is never logged out (like Shopee).
+     */
+    @Transactional(readOnly = true)
+    public LoginResponse refresh(Long userId, boolean remembered) {
+        AppUser user = userRepository.findWithRoleById(userId)
+                .orElseThrow(() -> ApiException.notFound("Không tìm thấy người dùng"));
+        if (!user.isActive()) {
+            throw ApiException.forbidden(ACCOUNT_LOCKED);
+        }
+        return sessionFor(user, remembered);
+    }
+
+    /** Long sessions are for customers only; staff always get the normal (short) token. */
+    private LoginResponse sessionFor(AppUser user, boolean keepLoggedIn) {
+        boolean customer = user.getRole() != null && DefaultRoles.CUSTOMER.equals(user.getRole().getCode());
+        IssuedToken token = keepLoggedIn && customer ? tokenService.issueRemembered(user) : tokenService.issue(user);
+        return new LoginResponse(token.value(), token.expiresAt(), CurrentUserResponse.from(user));
     }
 
     public CurrentUserResponse currentUser(Long userId) {

@@ -9,5 +9,7 @@ export const authApi = {
   /** Precheck chống spam OTP — POST /auth/otp/precheck (429 nếu khoá) */
   otpPrecheck: (body) => api.post('/auth/otp/precheck', body),
   me: () => api.get('/auth/me'),
+  /** Đổi token còn hạn lấy token mới cùng loại (gia hạn "Duy trì đăng nhập") — POST /auth/refresh */
+  refresh: () => api.post('/auth/refresh'),
   logout: () => api.post('/auth/logout'),
 }

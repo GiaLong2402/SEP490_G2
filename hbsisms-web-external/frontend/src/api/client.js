@@ -12,21 +12,66 @@ export class ApiError extends Error {
   }
 }
 
+/*
+ * "Duy trì đăng nhập":
+ * - Có tick  → localStorage: đóng trình duyệt vẫn còn đăng nhập (API cấp phiên 30 ngày, tự gia hạn).
+ * - Không tick → cookie phiên (không đặt hạn): các tab dùng chung, đóng trình duyệt là mất.
+ * API chỉ đọc header Bearer, không đọc cookie này.
+ */
+function readSessionCookie() {
+  try {
+    const hit = document.cookie.split('; ').find((c) => c.startsWith(`${TOKEN_KEY}=`))
+    return hit ? decodeURIComponent(hit.slice(TOKEN_KEY.length + 1)) : null
+  } catch {
+    return null
+  }
+}
+
+function writeSessionCookie(token) {
+  try {
+    const secure = window.location.protocol === 'https:' ? '; Secure' : ''
+    document.cookie = token
+      ? `${TOKEN_KEY}=${encodeURIComponent(token)}; Path=/; SameSite=Strict${secure}`
+      : `${TOKEN_KEY}=; Path=/; Max-Age=0; SameSite=Strict${secure}`
+  } catch {
+    // ignore cookie errors
+  }
+}
+
+function readPersistent() {
+  try {
+    return localStorage.getItem(TOKEN_KEY)
+  } catch {
+    return null
+  }
+}
+
+function writePersistent(token) {
+  try {
+    if (token) localStorage.setItem(TOKEN_KEY, token)
+    else localStorage.removeItem(TOKEN_KEY)
+  } catch {
+    // ignore storage errors
+  }
+}
+
 export const tokenStore = {
   get() {
-    try {
-      return localStorage.getItem(TOKEN_KEY)
-    } catch {
-      return null
-    }
+    return readPersistent() || readSessionCookie()
   },
-  set(token) {
-    try {
-      if (token) localStorage.setItem(TOKEN_KEY, token)
-      else localStorage.removeItem(TOKEN_KEY)
-    } catch {
-      // ignore storage errors
+  /** Token đang lưu kiểu "Duy trì đăng nhập" (còn sau khi đóng trình duyệt)? */
+  isPersistent() {
+    return Boolean(readPersistent())
+  },
+  /** set(token, { persist }) — persist=true khi khách tick "Duy trì đăng nhập"; set(null) xóa cả hai. */
+  set(token, { persist = false } = {}) {
+    if (!token) {
+      writePersistent(null)
+      writeSessionCookie(null)
+      return
     }
+    writePersistent(persist ? token : null)
+    writeSessionCookie(persist ? null : token)
   },
 }
 

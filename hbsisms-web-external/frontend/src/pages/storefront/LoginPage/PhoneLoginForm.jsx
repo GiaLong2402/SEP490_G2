@@ -79,8 +79,9 @@ export default function PhoneLoginForm({
                 <span aria-hidden="true">?</span>
               </span>
               <span id={`${keepId}-tip`} className="auth-keep__tooltip" role="tooltip">
-                Duy trì đăng nhập kể cả khi đóng trình duyệt. Không nên dùng trên
-                thiết bị dùng chung hoặc công cộng.
+                Giữ đăng nhập trên thiết bị này kể cả khi đóng trình duyệt. Bạn chỉ phải
+                đăng nhập lại nếu không ghé shop quá 30 ngày. Không nên chọn trên máy dùng
+                chung hoặc máy công cộng.
               </span>
             </span>
           </label>
