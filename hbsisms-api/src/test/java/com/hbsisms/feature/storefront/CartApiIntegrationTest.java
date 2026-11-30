@@ -80,8 +80,8 @@ class CartApiIntegrationTest {
                         .content(objectMapper.writeValueAsString(Map.of("qty", 10))))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.items[0].qty").value(10))
-                // TOM-SU-500 listPrice 189000 × (1 − 3%) = 183330
-                .andExpect(jsonPath("$.items[0].unitPrice").value(183330.0));
+                // TOM-SU-500 listPrice 189000 × (1 − 3%) = 183330 → làm tròn 1.000 ₫ = 183000
+                .andExpect(jsonPath("$.items[0].unitPrice").value(183000.0));
 
         mockMvc.perform(delete("/carts/current/items/" + itemId).header(CartService.SESSION_HEADER, session))
                 .andExpect(status().isOk())

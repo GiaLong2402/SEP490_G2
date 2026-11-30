@@ -13,7 +13,7 @@ import {
 } from '@/components/icons/Icons'
 import { useCart } from '@/context/CartContext'
 import { useToast } from '@/context/ToastContext'
-import { formatPrice, formatTrayLabel } from '@/utils/formatPrice'
+import { formatPrice, formatTrayLabel, roundPriceToThousand } from '@/utils/formatPrice'
 import BulkOrderForm from './BulkOrderForm'
 import './ProductBuyBox.css'
 
@@ -122,7 +122,9 @@ export default function ProductBuyBox({ product, variant, onVariantChange, onAdd
       {tiers.length > 0 ? (
         <ul className="buy-box__tiers" aria-label="Giá theo số lượng">
           {tiers.map((tier) => {
-            const discounted = Math.round((variant.price || 0) * (1 - (tier.discountPercent || 0) / 100))
+            const discounted = roundPriceToThousand(
+              (variant.price || 0) * (1 - (tier.discountPercent || 0) / 100),
+            )
             return (
               <li key={`${tier.minQtyKhay}-${tier.discountPercent}`}>
                 Từ {tier.minQtyKhay} khay: <strong>−{tier.discountPercent}%</strong>

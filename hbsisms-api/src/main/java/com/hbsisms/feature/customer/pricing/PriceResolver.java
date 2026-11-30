@@ -8,6 +8,7 @@ import com.hbsisms.feature.catalog.ProductVariantRepository;
 import com.hbsisms.feature.catalog.VolumeTier;
 import com.hbsisms.feature.catalog.VolumeTierRepository;
 import com.hbsisms.feature.sales.PriceBasis;
+import com.hbsisms.feature.system.AppConfigService;
 import java.math.BigDecimal;
 import java.math.RoundingMode;
 import java.time.LocalDate;
@@ -17,7 +18,7 @@ import org.springframework.transaction.annotation.Transactional;
 
 /**
  * Task 22 — tính giá áp dụng cho (khách, variant, SL khay).
- * Ưu tiên: giá riêng đã duyệt còn hiệu lực → bậc số lượng (% giảm listPrice) → niêm yết.
+ * Ưu tiên: giá riêng đã duyệt còn hiệu lực → bậc số lượng (% giảm listPrice, làm tròn 1.000 ₫) → niêm yết.
  * Service nội bộ cho module bán hàng; chữ ký ổn định.
  */
 @Service
@@ -73,6 +74,6 @@ public class PriceResolver {
         BigDecimal base = listPrice == null ? BigDecimal.ZERO : listPrice;
         BigDecimal pct = discountPercent == null ? BigDecimal.ZERO : discountPercent;
         BigDecimal factor = BigDecimal.ONE.subtract(pct.divide(HUNDRED, 8, RoundingMode.HALF_UP));
-        return base.multiply(factor).setScale(2, RoundingMode.HALF_UP);
+        return AppConfigService.roundToThousand(base.multiply(factor));
     }
 }
