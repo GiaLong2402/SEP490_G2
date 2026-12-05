@@ -35,7 +35,7 @@ import org.springframework.transaction.annotation.Transactional;
 
 /**
  * Tạo giao hàng (mọi đơn có giao hàng, kể cả đơn Sales tạo) — một đơn giao một lần, trọn đơn. Cập nhật đợt giao: bắt đầu giao / đã giao / thất bại (lấy tại quầy: khách đã nhận / không đến).
- * Cách giao chỉ là nhãn: Shop tự giao / Khách đến lấy / Đối tác giao — không gán nhân viên giao.
+ * Giao tận nơi: phân công người giao khi bắt đầu; ghi chi phí thực tế khi đã giao; lý do thất bại → phí giao lại.
  * Đồng bộ trạng thái đơn theo tổng khay đã giao ({@code partial} / {@code delivered}).
  */
 @Service
@@ -49,17 +49,11 @@ public class DeliveryService {
     private static final Map<DeliveryState, Set<DeliveryState>> ALLOWED_PICKUP = Map.of(
             DeliveryState.READY, EnumSet.of(DeliveryState.DELIVERED, DeliveryState.FAILED));
 
-    /** Mặc định: ngày giao mới nhất trước; cùng ngày thì khung giờ sớm trước (chưa có khung giờ xếp cuối); rồi id mới trước. */
-    private static final Sort LIST_SORT_NEWEST = Sort.by(
-            Sort.Order.desc("scheduledDate"),
-            Sort.Order.asc("timeWindow"),
-            Sort.Order.desc("id"));
+    /** Mặc định: mã / id mới nhất trước (đợt giao vừa tạo lên đầu). */
+    private static final Sort LIST_SORT_NEWEST = Sort.by(Sort.Direction.DESC, "id");
 
-    /** {@code sort=asc}: ngày giao cũ nhất trước; cùng ngày thì khung giờ sớm trước; rồi id cũ trước. */
-    private static final Sort LIST_SORT_OLDEST = Sort.by(
-            Sort.Order.asc("scheduledDate"),
-            Sort.Order.asc("timeWindow"),
-            Sort.Order.asc("id"));
+    /** {@code sort=asc}: mã / id cũ nhất trước. */
+    private static final Sort LIST_SORT_OLDEST = Sort.by(Sort.Direction.ASC, "id");
 
     /** Inter 3 dòng 20: chỉ tạo đợt giao khi đơn Chờ giao / Giao một phần. */
     private static final Set<OrderState> CREATABLE_ORDER_STATES = EnumSet.of(OrderState.TO_SHIP, OrderState.PARTIAL);
@@ -79,6 +73,7 @@ public class DeliveryService {
     private final CustomerAddressRepository customerAddressRepository;
     private final BusinessCodeService businessCodeService;
     private final AuditLogService auditLogService;
+    private final ShippingFeeService shippingFeeService;
     private final Clock clock;
     private RealtimeEventService realtimeEvents;
     private CustomerOrderNotifier customerOrderNotifier;
@@ -117,6 +112,7 @@ public class DeliveryService {
             CustomerAddressRepository customerAddressRepository,
             BusinessCodeService businessCodeService,
             AuditLogService auditLogService,
+            ShippingFeeService shippingFeeService,
             Clock clock) {
         this.deliveryRepository = deliveryRepository;
         this.salesOrderRepository = salesOrderRepository;
@@ -128,6 +124,7 @@ public class DeliveryService {
         this.customerAddressRepository = customerAddressRepository;
         this.businessCodeService = businessCodeService;
         this.auditLogService = auditLogService;
+        this.shippingFeeService = shippingFeeService;
         this.clock = clock;
     }
 
@@ -208,9 +205,10 @@ public class DeliveryService {
             throw ApiException.conflict("Chỉ tạo đợt giao khi đơn ở trạng thái Chờ giao hoặc Giao một phần");
         }
 
-        FulfillmentMethod method = request.fulfillmentMethod() != null
-                ? request.fulfillmentMethod()
-                : order.getFulfillmentMethod();
+        FulfillmentMethod method = (request.fulfillmentMethod() != null
+                        ? request.fulfillmentMethod()
+                        : order.getFulfillmentMethod())
+                .normalized();
 
         LocalDate scheduledDate = parseDate(request.scheduledDate());
         if (scheduledDate == null) {
@@ -251,18 +249,31 @@ public class DeliveryService {
         delivery.setFulfillmentMethod(method);
         delivery.setAddress(address);
         delivery.setInRadius(address == null || address.isInDeliveryRadius());
-        delivery.setDistanceKm(address == null ? null : address.getDistanceKm());
+        delivery.setDistanceKm(
+                order.getDistanceKm() != null
+                        ? order.getDistanceKm()
+                        : (address == null ? null : address.getDistanceKm()));
+        ShippingSnapshots.applyDelivery(delivery, order, address);
         delivery.setItems(items);
         delivery.setState(DeliveryState.READY);
         delivery.setNote(Strings.trimToNull(request.note()));
+        if (attempt > 1) {
+            applyRedeliveryFee(delivery, order, existing);
+        }
         Delivery saved = deliveryRepository.save(delivery);
 
         int qtyKhay = items.stream().mapToInt(DeliveryItem::qtyKhay).sum();
         AppUser actor = actorId == null ? null : userRepository.findById(actorId).orElse(null);
+        String redeliveryNote = saved.getRedeliveryFee() == null
+                ? ""
+                : (saved.getRedeliveryFee().signum() == 0
+                        ? " · giao lại miễn phí"
+                        : " · phí giao lại " + saved.getRedeliveryFee().toPlainString() + "₫");
         addEvent(order, "delivery", "Tạo giao hàng " + legLabel
                 + (attempt > 1 ? " (giao lại lần " + attempt + ")" : "")
                 + " · " + scheduledDate.format(EVENT_DATE)
-                + (timeWindow == null ? "" : " " + timeWindow) + " · " + qtyKhay + " khay", actor);
+                + (timeWindow == null ? "" : " " + timeWindow) + " · " + qtyKhay + " khay"
+                + redeliveryNote, actor);
 
         Map<String, Object> detail = new HashMap<>();
         detail.put("orderId", order.getId());
@@ -352,25 +363,38 @@ public class DeliveryService {
     }
 
     /**
-     * Cập nhật đợt giao: đổi trạng thái (bắt đầu giao / đã giao / thất bại) và/hoặc ghi chú.
-     * Bắt đầu giao không cần gán người giao — cách giao chỉ là nhãn; lưu giờ bắt đầu để khách theo dõi.
-     * Khóa dòng đợt giao để 2 người bấm cùng lúc không chuyển trạng thái 2 lần.
+     * Cập nhật đợt giao: bắt đầu (có người giao) / đã giao (chi phí thực tế) / thất bại (lý do).
      */
     @Transactional
     public void update(Long id, DeliveryUpdateRequest request, Long actorId) {
         String note = request == null ? null : Strings.trimToNull(request.note());
-        if (request == null || (request.state() == null && note == null)) {
+        if (request == null
+                || (request.state() == null
+                        && note == null
+                        && request.shipperType() == null
+                        && Strings.trimToNull(request.shipperName()) == null
+                        && request.actualCost() == null
+                        && request.failureReason() == null)) {
             throw ApiException.badRequest("Không có trường nào để cập nhật");
         }
         Delivery delivery = deliveryRepository
                 .findByIdForUpdate(id)
                 .orElseThrow(() -> ApiException.notFound("Không tìm thấy đợt giao"));
 
-        if (delivery.getState() == DeliveryState.DELIVERED) {
+        boolean delivered = delivery.getState() == DeliveryState.DELIVERED;
+        if (delivered && request.state() != null) {
             throw ApiException.conflict("Đợt giao đã hoàn tất");
         }
         if (delivery.getState() == DeliveryState.FAILED && request.state() != null) {
             throw ApiException.conflict("Đợt giao đã thất bại, không thể đổi trạng thái");
+        }
+        // Đã giao: vẫn cho bổ sung/sửa người giao + chi phí thật (không đổi trạng thái).
+        if (delivered
+                && request.shipperType() == null
+                && Strings.trimToNull(request.shipperName()) == null
+                && request.actualCost() == null
+                && note == null) {
+            throw ApiException.conflict("Đợt giao đã hoàn tất");
         }
 
         AppUser actor = actorId == null ? null : userRepository.findById(actorId).orElse(null);
@@ -378,23 +402,30 @@ public class DeliveryService {
             delivery.setNote(note);
         }
         if (request.state() != null) {
-            applyState(delivery, request.state(), note, actor, actorId);
+            applyState(delivery, request, note, actor, actorId);
+        } else {
+            if (request.shipperType() != null || Strings.trimToNull(request.shipperName()) != null) {
+                applyShipper(delivery, request.shipperType(), request.shipperName());
+            }
+            if (request.actualCost() != null) {
+                delivery.setActualCost(request.actualCost().max(java.math.BigDecimal.ZERO));
+            }
         }
         deliveryRepository.save(delivery);
         emitDelivery(delivery);
     }
 
     private void applyState(
-            Delivery delivery, DeliveryState target, String note, AppUser actor, Long actorId) {
+            Delivery delivery, DeliveryUpdateRequest request, String note, AppUser actor, Long actorId) {
+        DeliveryState target = request.state();
         DeliveryState current = delivery.getState();
-        boolean pickup = delivery.getFulfillmentMethod() == FulfillmentMethod.PICKUP;
+        boolean pickup = delivery.getFulfillmentMethod().normalized() == FulfillmentMethod.PICKUP;
         Set<DeliveryState> allowed = (pickup ? ALLOWED_PICKUP : ALLOWED).getOrDefault(current, Set.of());
         if (!allowed.contains(target)) {
             throw ApiException.conflict("Không thể chuyển đợt giao sang trạng thái này");
         }
 
         SalesOrder order = delivery.getOrder();
-        // Chỉ giao khi đơn đã qua xác nhận → chuẩn bị → sẵn sàng giao (hoặc đang giao dở).
         OrderState orderState = order.getState();
         if (orderState != OrderState.TO_SHIP && orderState != OrderState.PARTIAL) {
             throw ApiException.conflict(
@@ -408,6 +439,10 @@ public class DeliveryService {
                 throw ApiException.conflict(
                         "Chưa đến ngày giao (" + scheduled.format(EVENT_DATE) + ") — chưa thể bắt đầu giao");
             }
+            applyShipper(delivery, request.shipperType(), request.shipperName());
+            if (delivery.getShipperType() == null || Strings.trimToNull(delivery.getShipperName()) == null) {
+                throw ApiException.badRequest("Giao tận nơi cần chọn người giao (nhân viên hoặc đơn vị vận chuyển)");
+            }
         }
 
         if (target == DeliveryState.DELIVERED
@@ -417,16 +452,43 @@ public class DeliveryService {
                     "Đơn COD — cần ghi nhận thanh toán đủ trước khi xác nhận đã giao");
         }
 
+        if (target == DeliveryState.FAILED && !pickup) {
+            DeliveryFailureReason failureReason = request.failureReason();
+            if (failureReason == null) {
+                throw ApiException.badRequest("Vui lòng chọn lý do giao thất bại");
+            }
+            if (failureReason == DeliveryFailureReason.OTHER && note == null) {
+                throw ApiException.badRequest("Lý do khác cần ghi chú");
+            }
+            delivery.setFailureReason(failureReason);
+        }
+
+        if (target == DeliveryState.DELIVERED && request.actualCost() != null) {
+            delivery.setActualCost(request.actualCost().max(java.math.BigDecimal.ZERO));
+        }
+
         delivery.setState(target);
         String leg = delivery.getLegLabel() == null ? delivery.getCode() : delivery.getLegLabel();
 
         if (target == DeliveryState.GOING) {
             delivery.setStartedAt(Instant.now(clock));
-            addEvent(order, "delivery", "Bắt đầu giao " + leg + " · " + methodLabel(delivery.getFulfillmentMethod()), actor);
+            String who = delivery.getShipperType().label() + " · " + delivery.getShipperName();
+            addEvent(
+                    order,
+                    "delivery",
+                    "Bắt đầu giao " + leg + " · " + methodLabel(delivery.getFulfillmentMethod()) + " · " + who,
+                    actor);
             notifyCustomerDelivery(order, "order-shipping", "Đơn đang được giao", "Đơn #" + codeOf(order) + " đang trên đường giao.");
         } else if (target == DeliveryState.FAILED) {
-            String reason = note == null ? "" : ": " + note;
-            addEvent(order, "delivery", (pickup ? "Khách không đến lấy " : "Giao thất bại ") + leg + reason, actor);
+            String reasonLabel = delivery.getFailureReason() == null
+                    ? ""
+                    : ": " + delivery.getFailureReason().label();
+            String extra = note == null ? "" : (reasonLabel.isEmpty() ? ": " + note : " — " + note);
+            addEvent(
+                    order,
+                    "delivery",
+                    (pickup ? "Khách không đến lấy " : "Giao thất bại ") + leg + reasonLabel + extra,
+                    actor);
             notifyCustomerDelivery(
                     order,
                     "order-delivery-failed",
@@ -435,7 +497,10 @@ public class DeliveryService {
                             + (note == null || note.isBlank() ? "" : " " + note));
         } else if (target == DeliveryState.DELIVERED) {
             delivery.setDeliveredAt(Instant.now(clock));
-            addEvent(order, "delivery", (pickup ? "Khách đã nhận " : "Đã giao ") + leg, actor);
+            String costNote = delivery.getActualCost() == null
+                    ? ""
+                    : " · chi phí thực tế " + delivery.getActualCost().toPlainString() + "₫";
+            addEvent(order, "delivery", (pickup ? "Khách đã nhận " : "Đã giao ") + leg + costNote, actor);
             syncOrderAfterDelivery(order, actor, actorId);
         }
 
@@ -444,18 +509,72 @@ public class DeliveryService {
         if (note != null) {
             detail.put("note", note);
         }
+        if (delivery.getShipperName() != null) {
+            detail.put("shipperName", delivery.getShipperName());
+            detail.put("shipperType", delivery.getShipperType() == null ? null : delivery.getShipperType().code());
+        }
+        if (delivery.getFailureReason() != null) {
+            detail.put("failureReason", delivery.getFailureReason().code());
+        }
+        if (delivery.getActualCost() != null) {
+            detail.put("actualCost", delivery.getActualCost());
+        }
         auditLogService.record(actorId, "update", "delivery", delivery.getId(), detail);
+    }
+
+    private static void applyShipper(Delivery delivery, ShipperType type, String name) {
+        if (type != null) {
+            delivery.setShipperType(type);
+        }
+        String trimmed = Strings.trimToNull(name);
+        if (trimmed != null) {
+            delivery.setShipperName(trimmed);
+            delivery.setCarrier(trimmed);
+        }
+    }
+
+    /** Gán phí giao lại theo lý do thất bại chuyến trước. */
+    private void applyRedeliveryFee(Delivery delivery, SalesOrder order, List<Delivery> existing) {
+        Delivery lastFailed = existing.stream()
+                .filter(d -> d.getState() == DeliveryState.FAILED)
+                .reduce((a, b) -> b)
+                .orElse(null);
+        if (lastFailed == null || lastFailed.getFailureReason() == null) {
+            delivery.setRedeliveryFee(java.math.BigDecimal.ZERO);
+            return;
+        }
+        DeliveryFailureReason reason = lastFailed.getFailureReason();
+        if (reason.shopFault() || reason == DeliveryFailureReason.CUSTOMER_REFUSED) {
+            delivery.setRedeliveryFee(java.math.BigDecimal.ZERO);
+            return;
+        }
+        if (reason == DeliveryFailureReason.OTHER) {
+            // Mặc định miễn phí; nhân viên đã ghi lý do trên chuyến thất bại.
+            delivery.setRedeliveryFee(java.math.BigDecimal.ZERO);
+            return;
+        }
+        // Lỗi khách: thu thêm phí theo quote hiện tại.
+        var quote = shippingFeeService.quote(
+                order.getDistanceKm() != null ? order.getDistanceKm() : delivery.getDistanceKm(),
+                order.isDistanceEstimated(),
+                order.getSubtotal());
+        java.math.BigDecimal fee = quote.fee() == null ? java.math.BigDecimal.ZERO : quote.fee();
+        delivery.setRedeliveryFee(fee);
+        if (fee.signum() > 0) {
+            order.setShippingFee(order.getShippingFee().add(fee));
+            order.setTotal(order.getTotal().add(fee));
+            salesOrderRepository.save(order);
+        }
     }
 
     /** Nhãn cách giao (khớp {@code fulfillmentLabels} của web nội bộ). */
     static String methodLabel(FulfillmentMethod method) {
         if (method == null) {
-            return "Shop tự giao";
+            return "Giao tận nơi";
         }
-        return switch (method) {
-            case SHOP_DELIVERY -> "Shop tự giao";
-            case PICKUP -> "Khách đến lấy";
-            case PARTNER_DELIVERY -> "Đối tác giao";
+        return switch (method.normalized()) {
+            case SHOP_DELIVERY, PARTNER_DELIVERY -> "Giao tận nơi";
+            case PICKUP -> "Nhận tại cửa hàng";
         };
     }
 

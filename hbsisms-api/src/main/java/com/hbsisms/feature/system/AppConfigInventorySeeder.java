@@ -37,7 +37,19 @@ public class AppConfigInventorySeeder implements ApplicationRunner {
         ensure(
                 AppConfigService.SHIPPING_FEE_DELIVERY,
                 String.valueOf(AppConfigService.DEFAULT_SHIPPING_FEE_DELIVERY),
-                "Phí giao tận nơi (online)");
+                "Phí giao flat (fallback khi chưa có bảng bậc km)");
+        ensure(
+                AppConfigService.FREE_SHIP_MAX_KM,
+                String.valueOf(AppConfigService.DEFAULT_FREE_SHIP_MAX_KM),
+                "Miễn phí ship trong bán kính (km)");
+        ensure(
+                AppConfigService.FREE_SHIP_THRESHOLD,
+                String.valueOf(AppConfigService.DEFAULT_FREE_SHIP_THRESHOLD),
+                "Ngưỡng tạm tính miễn phí ship (VND)");
+        ensureString(
+                AppConfigService.MAX_DELIVERY_KM,
+                "",
+                "Km tối đa giao tận nơi (trống = không giới hạn)");
         ensure(
                 AppConfigService.PAYMENT_GRACE_MINUTES,
                 String.valueOf(AppConfigService.DEFAULT_PAYMENT_GRACE_MINUTES),
@@ -85,12 +97,20 @@ public class AppConfigInventorySeeder implements ApplicationRunner {
     }
 
     private void ensure(String key, String value, String description) {
+        ensureTyped(key, value, "int", description);
+    }
+
+    private void ensureString(String key, String value, String description) {
+        ensureTyped(key, value, "string", description);
+    }
+
+    private void ensureTyped(String key, String value, String valueType, String description) {
         AppConfig row = appConfigRepository.findById(key).orElse(null);
         if (row == null) {
             row = new AppConfig();
             row.setKey(key);
             row.setValue(value);
-            row.setValueType("int");
+            row.setValueType(valueType);
             row.setDescription(description);
             appConfigRepository.save(row);
             log.info("Seeded app_config {}={}", key, value);

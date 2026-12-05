@@ -175,6 +175,14 @@ public class OrderDetailAssembler {
                 order.getPlacedBy() == null ? null : order.getPlacedBy().getFullName(),
                 order.getApprovedBy() == null ? null : order.getApprovedBy().getFullName(),
                 nextStates,
-                canCancel);
+                canCancel,
+                order.getRecipientName(),
+                order.getRecipientPhone(),
+                order.getShipAddressText(),
+                order.getDistanceKm(),
+                order.isDistanceEstimated(),
+                order.getShippingFeePayer(),
+                order.getShippingFeeWaived(),
+                order.getShippingFeeOverrideReason());
     }
 }

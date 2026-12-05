@@ -65,13 +65,16 @@ public class CustomerAddressService {
         return AddressResponse.from(address);
     }
 
-    /** Cập nhật lại distanceKm / inDeliveryRadius trên entity khi đã có pin. */
+    /** Cập nhật lại distanceKm / inDeliveryRadius trên entity khi đã có pin (ưu tiên đường đi Goong). */
     public boolean refreshDistanceFromShop(CustomerAddress address) {
         if (address.getLatitude() == null || address.getLongitude() == null) {
             return false;
         }
         GeoPoint dest = new GeoPoint(address.getLatitude(), address.getLongitude());
-        BigDecimal km = GeoDistance.kmBetween(goongGeocodeService.shopLocation(), dest);
+        var dist = goongGeocodeService.distanceTo(dest);
+        BigDecimal km = dist != null
+                ? dist.distanceKm()
+                : GeoDistance.kmBetween(goongGeocodeService.shopLocation(), dest);
         BigDecimal radius = goongGeocodeService.deliveryRadiusKm() != null
                 ? goongGeocodeService.deliveryRadiusKm()
                 : DELIVERY_RADIUS_KM;
@@ -153,7 +156,8 @@ public class CustomerAddressService {
 
         if (requestLat != null && requestLng != null) {
             GeoPoint dest = new GeoPoint(requestLat, requestLng);
-            BigDecimal km = GeoDistance.kmBetween(goongGeocodeService.shopLocation(), dest);
+            var dist = goongGeocodeService.distanceTo(dest);
+            BigDecimal km = dist != null ? dist.distanceKm() : GeoDistance.kmBetween(goongGeocodeService.shopLocation(), dest);
             address.setLatitude(dest.latitude());
             address.setLongitude(dest.longitude());
             address.setDistanceKm(km);
@@ -166,7 +170,10 @@ public class CustomerAddressService {
             var point = goongGeocodeService.geocode(query);
             if (point.isPresent()) {
                 GeoPoint dest = point.get();
-                BigDecimal km = GeoDistance.kmBetween(goongGeocodeService.shopLocation(), dest);
+                var dist = goongGeocodeService.distanceTo(dest);
+                BigDecimal km = dist != null
+                        ? dist.distanceKm()
+                        : GeoDistance.kmBetween(goongGeocodeService.shopLocation(), dest);
                 address.setLatitude(dest.latitude());
                 address.setLongitude(dest.longitude());
                 address.setDistanceKm(km);

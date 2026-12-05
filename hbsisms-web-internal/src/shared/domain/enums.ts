@@ -153,10 +153,21 @@ export const orderListAllocationStatusMeta: Record<string, { label: string; tone
 );
 
 export type FulfillmentMethod = 'shop_delivery' | 'pickup' | 'partner_delivery';
-export const fulfillmentLabels: Record<FulfillmentMethod, string> = { shop_delivery: 'Shop tự giao', pickup: 'Khách đến lấy', partner_delivery: 'Đối tác giao' };
-/** Nhãn cách giao (màn Giao hàng, chi tiết đơn): Shop tự giao = cửa hàng tự lo (người trong tiệm / gửi nhà xe khi xa); Đối tác giao = book đơn vị vận chuyển. */
+/** partner_delivery giữ để đọc dữ liệu cũ — hiển thị như Giao tận nơi. */
+export const fulfillmentLabels: Record<FulfillmentMethod, string> = {
+  shop_delivery: 'Giao tận nơi',
+  pickup: 'Nhận tại cửa hàng',
+  partner_delivery: 'Giao tận nơi',
+};
 export const fulfillmentMeta: Meta<FulfillmentMethod> = {
-  shop_delivery: { label: 'Shop tự giao', tone: 'blue' }, pickup: { label: 'Khách đến lấy', tone: 'neutral' }, partner_delivery: { label: 'Đối tác giao', tone: 'amber' },
+  shop_delivery: { label: 'Giao tận nơi', tone: 'blue' },
+  pickup: { label: 'Nhận tại cửa hàng', tone: 'neutral' },
+  partner_delivery: { label: 'Giao tận nơi', tone: 'blue' },
+};
+/** Option chọn trên form — không còn Đối tác giao. */
+export const fulfillmentSelectMeta: Meta<'shop_delivery' | 'pickup'> = {
+  shop_delivery: { label: 'Giao tận nơi', tone: 'blue' },
+  pickup: { label: 'Nhận tại cửa hàng', tone: 'neutral' },
 };
 
 export type SellUnit = 'pack' | 'case';

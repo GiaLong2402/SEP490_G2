@@ -83,6 +83,8 @@ export interface OrderInput {
   /** Địa chỉ nhập nhanh (thay shipAddressId) khi vãng lai giao hàng. */
   shipAddress?: ShipAddressInput | null;
   shippingFee: number;
+  /** Bắt buộc nếu muốn ghi đè phí BE tính. */
+  shippingFeeOverrideReason?: string | null;
   discountTotal: number;
   voucherCode: string | null;
   note: string | null;

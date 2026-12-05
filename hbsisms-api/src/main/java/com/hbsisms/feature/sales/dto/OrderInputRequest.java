@@ -44,8 +44,14 @@ public record OrderInputRequest(
         @Valid
         ShipAddressInput shipAddress,
 
+        /**
+         * Chỉ dùng khi có {@link #shippingFeeOverrideReason()} — BE mặc định tự tính theo bảng km.
+         */
         @DecimalMin(value = "0", message = "Phí ship không được âm")
         BigDecimal shippingFee,
+
+        /** Bắt buộc nếu muốn ghi đè phí giao do BE tính. */
+        String shippingFeeOverrideReason,
 
         @DecimalMin(value = "0", message = "Giảm giá không được âm")
         BigDecimal discountTotal,

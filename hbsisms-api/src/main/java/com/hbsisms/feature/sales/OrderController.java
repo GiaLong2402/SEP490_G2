@@ -4,7 +4,9 @@ import com.hbsisms.common.web.PageRequests;
 import com.hbsisms.common.web.PageResponse;
 import com.hbsisms.feature.payment.Payment;
 import com.hbsisms.feature.payment.payos.PayosLinkService;
+import com.hbsisms.feature.payment.payos.PayosSimulateService;
 import com.hbsisms.feature.payment.payos.dto.PayosLinkResponse;
+import com.hbsisms.feature.payment.payos.dto.PayosReturnResponse;
 import com.hbsisms.feature.sales.dto.DailyPickingSlipResponse;
 import com.hbsisms.feature.sales.dto.OrderCancelRequest;
 import com.hbsisms.feature.sales.dto.OrderCountsResponse;
@@ -56,6 +58,7 @@ public class OrderController {
     private final OrderOwnerInboxService orderOwnerInboxService;
     private final PickingSlipService pickingSlipService;
     private final PayosLinkService payosLinkService;
+    private final PayosSimulateService payosSimulateService;
     private final SalesOrderRepository salesOrderRepository;
 
     public OrderController(
@@ -65,6 +68,7 @@ public class OrderController {
             OrderOwnerInboxService orderOwnerInboxService,
             PickingSlipService pickingSlipService,
             PayosLinkService payosLinkService,
+            PayosSimulateService payosSimulateService,
             SalesOrderRepository salesOrderRepository) {
         this.salesOrderService = salesOrderService;
         this.counterFulfillmentService = counterFulfillmentService;
@@ -72,6 +76,7 @@ public class OrderController {
         this.orderOwnerInboxService = orderOwnerInboxService;
         this.pickingSlipService = pickingSlipService;
         this.payosLinkService = payosLinkService;
+        this.payosSimulateService = payosSimulateService;
         this.salesOrderRepository = salesOrderRepository;
     }
 
@@ -274,12 +279,34 @@ public class OrderController {
                 .findWithDetailsById(id)
                 .orElseThrow(() -> com.hbsisms.common.exception.ApiException.notFound("Không tìm thấy đơn hàng"));
         Payment payment = payosLinkService.createDepositLink(order);
+        String qr = null;
+        if (payment.getRawPayload() != null && payment.getRawPayload().get("qrCode") != null) {
+            String raw = String.valueOf(payment.getRawPayload().get("qrCode"));
+            if (!raw.isBlank()) {
+                qr = raw;
+            }
+        }
         return new PayosLinkResponse(
                 payment.getPayosOrderCode(),
                 payment.getAmount(),
                 payment.getCheckoutUrl(),
-                null,
+                qr,
                 order.getDepositDueAt(),
                 salesOrderService.getDetail(id));
+    }
+
+    /** Lấy / tạo lại QR PayOS cho đơn Sales (gửi khách qua Zalo/Facebook). */
+    @PostMapping("/{id}/payos-link")
+    public PayosLinkResponse createOrderPayosLink(@PathVariable Long id) {
+        return salesOrderService.createOrderPayosLink(id);
+    }
+
+    /**
+     * Dev/sandbox: Sale giả lập khách đã thanh toán PayOS (không cần quét QR / webhook).
+     * Tắt bằng {@code app.payment.payos.allow-simulate=false}.
+     */
+    @PostMapping("/{id}/simulate-payos-paid")
+    public PayosReturnResponse simulatePayosPaid(@PathVariable Long id) {
+        return payosSimulateService.simulatePaidForOrder(id);
     }
 }

@@ -25,6 +25,11 @@ export const API_PATHS = {
     cancel: (id: string | number) => `/orders/${id}/cancel`,
     receipt: (id: string | number) => `/orders/${id}/receipt`,
     completeAtCounter: (id: string | number) => `/orders/${id}/complete-at-counter`,
+    /** Lấy / tạo lại QR PayOS cho đơn Sales gửi khách. */
+    payosLink: (id: string | number) => `/orders/${id}/payos-link`,
+    /** Dev/sandbox: Sale giả lập khách đã trả PayOS. */
+    simulatePayosPaid: (id: string | number) => `/orders/${id}/simulate-payos-paid`,
+    depositPayosLink: (id: string | number) => `/orders/${id}/deposit-payos-link`,
     /** Cường Inter 3 — phiếu soạn từ HOLD. */
     pickingSlip: (id: string | number) => `/orders/${id}/picking-slip`,
     pickingSlipDaily: '/orders/picking-slip-daily',
@@ -66,6 +71,8 @@ export const SALES_READY_HTTP_PATH_PREFIXES = [
   '/pricing',
   '/customers',
   '/analytics',
+  '/shipping',
+  '/deliveries',
 ] as const;
 
 /** Giá trị gợi ý cho `.env` khi gắn Sales (không gồm /pos — vẫn mock). */

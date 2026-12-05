@@ -10,6 +10,8 @@ import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
 import com.hbsisms.common.exception.ApiException;
+import com.hbsisms.feature.customer.Customer;
+import com.hbsisms.feature.customer.CustomerAddress;
 import com.hbsisms.feature.customer.CustomerAddressRepository;
 import com.hbsisms.feature.payment.PaymentMethod;
 import com.hbsisms.feature.payment.PaymentStatus;
@@ -56,6 +58,8 @@ class DeliveryServiceTest {
     private BusinessCodeService businessCodeService;
     @Mock
     private AuditLogService auditLogService;
+    @Mock
+    private ShippingFeeService shippingFeeService;
 
     private DeliveryService service;
     private final Clock clock = Clock.fixed(Instant.parse("2026-11-15T10:00:00Z"), ZoneOffset.UTC);
@@ -74,6 +78,7 @@ class DeliveryServiceTest {
                 customerAddressRepository,
                 businessCodeService,
                 auditLogService,
+                shippingFeeService,
                 clock);
         actor = new AppUser();
         setId(actor, 9L);
@@ -118,10 +123,15 @@ class DeliveryServiceTest {
         when(deliveryRepository.findByIdForUpdate(34L)).thenReturn(Optional.of(delivery));
         when(userRepository.findById(9L)).thenReturn(Optional.of(actor));
 
-        service.update(34L, new DeliveryUpdateRequest(DeliveryState.GOING, null), 9L);
+        service.update(
+                34L,
+                new DeliveryUpdateRequest(
+                        DeliveryState.GOING, null, ShipperType.STAFF, "Shipper Test", null, null),
+                9L);
 
         assertThat(delivery.getState()).isEqualTo(DeliveryState.GOING);
         assertThat(delivery.getStartedAt()).isNotNull();
+        assertThat(delivery.getShipperName()).isEqualTo("Shipper Test");
     }
 
     @Test
@@ -145,38 +155,88 @@ class DeliveryServiceTest {
         verify(deliveryRepository).save(delivery);
     }
 
-    // ---- Inter 3 dòng 21: bắt đầu giao (không gán người giao — cách giao chỉ là nhãn) ----
+    // ---- Bắt đầu giao: bắt buộc người giao ----
 
     @Test
-    void start_shopDelivery_withoutAssignee_goesGoingAndRecordsStartedAt() {
+    void start_shopDelivery_withoutAssignee_rejects() {
         SalesOrder order = order(50L, PaymentMethod.CASH, PaymentStatus.PAID, OrderState.TO_SHIP);
         Delivery delivery = delivery(60L, order, DeliveryState.READY);
         when(deliveryRepository.findByIdForUpdate(60L)).thenReturn(Optional.of(delivery));
         when(userRepository.findById(9L)).thenReturn(Optional.of(actor));
 
-        service.update(60L, new DeliveryUpdateRequest(DeliveryState.GOING, null), 9L);
+        assertThatThrownBy(() -> service.update(60L, new DeliveryUpdateRequest(DeliveryState.GOING, null), 9L))
+                .isInstanceOf(ApiException.class)
+                .hasMessageContaining("người giao");
+    }
+
+    @Test
+    void start_shopDelivery_withShipper_goesGoing() {
+        SalesOrder order = order(50L, PaymentMethod.CASH, PaymentStatus.PAID, OrderState.TO_SHIP);
+        Delivery delivery = delivery(60L, order, DeliveryState.READY);
+        when(deliveryRepository.findByIdForUpdate(60L)).thenReturn(Optional.of(delivery));
+        when(userRepository.findById(9L)).thenReturn(Optional.of(actor));
+
+        service.update(
+                60L,
+                new DeliveryUpdateRequest(
+                        DeliveryState.GOING, null, ShipperType.STAFF, "Nguyễn Văn A", null, null),
+                9L);
 
         assertThat(delivery.getState()).isEqualTo(DeliveryState.GOING);
+        assertThat(delivery.getShipperType()).isEqualTo(ShipperType.STAFF);
+        assertThat(delivery.getShipperName()).isEqualTo("Nguyễn Văn A");
         assertThat(delivery.getStartedAt()).isEqualTo(Instant.parse("2026-11-15T10:00:00Z"));
-        assertThat(delivery.getDeliveredAt()).isNull();
-        assertThat(order.getState()).isEqualTo(OrderState.TO_SHIP);
-        assertThat(savedEvent().getDescription()).isEqualTo("Bắt đầu giao Đợt 1 · Shop tự giao");
-        verify(auditLogService).record(eq(9L), eq("update"), eq("delivery"), eq(60L), any());
+        assertThat(savedEvent().getDescription())
+                .isEqualTo("Bắt đầu giao Đợt 1 · Giao tận nơi · Nhân viên · Nguyễn Văn A");
         verify(deliveryRepository).save(delivery);
     }
 
     @Test
-    void start_partnerDelivery_eventShowsPartnerLabel() {
+    void start_partnerDelivery_withCarrier_goesGoing() {
         SalesOrder order = order(51L, PaymentMethod.BANK_TRANSFER, PaymentStatus.PAID, OrderState.TO_SHIP);
         Delivery delivery = delivery(61L, order, DeliveryState.READY);
         delivery.setFulfillmentMethod(FulfillmentMethod.PARTNER_DELIVERY);
         when(deliveryRepository.findByIdForUpdate(61L)).thenReturn(Optional.of(delivery));
         when(userRepository.findById(9L)).thenReturn(Optional.of(actor));
 
-        service.update(61L, new DeliveryUpdateRequest(DeliveryState.GOING, null), 9L);
+        service.update(
+                61L,
+                new DeliveryUpdateRequest(
+                        DeliveryState.GOING, null, ShipperType.CARRIER, "Grab Express", null, null),
+                9L);
 
         assertThat(delivery.getState()).isEqualTo(DeliveryState.GOING);
-        assertThat(savedEvent().getDescription()).isEqualTo("Bắt đầu giao Đợt 1 · Đối tác giao");
+        assertThat(savedEvent().getDescription())
+                .isEqualTo("Bắt đầu giao Đợt 1 · Giao tận nơi · Đơn vị vận chuyển · Grab Express");
+    }
+
+    @Test
+    void update_delivered_allowsAssigningShipper() {
+        SalesOrder order = order(55L, PaymentMethod.CASH, PaymentStatus.PAID, OrderState.COMPLETED);
+        Delivery delivery = delivery(65L, order, DeliveryState.DELIVERED);
+        when(deliveryRepository.findByIdForUpdate(65L)).thenReturn(Optional.of(delivery));
+        when(userRepository.findById(9L)).thenReturn(Optional.of(actor));
+
+        service.update(
+                65L,
+                new DeliveryUpdateRequest(null, null, ShipperType.STAFF, "Nguyễn Văn A", null, null),
+                9L);
+
+        assertThat(delivery.getState()).isEqualTo(DeliveryState.DELIVERED);
+        assertThat(delivery.getShipperType()).isEqualTo(ShipperType.STAFF);
+        assertThat(delivery.getShipperName()).isEqualTo("Nguyễn Văn A");
+        verify(deliveryRepository).save(delivery);
+    }
+
+    @Test
+    void update_delivered_changingState_returns409() {
+        SalesOrder order = order(56L, PaymentMethod.CASH, PaymentStatus.PAID, OrderState.COMPLETED);
+        Delivery delivery = delivery(66L, order, DeliveryState.DELIVERED);
+        when(deliveryRepository.findByIdForUpdate(66L)).thenReturn(Optional.of(delivery));
+
+        assertConflict(
+                () -> service.update(66L, new DeliveryUpdateRequest(DeliveryState.GOING, null), 9L),
+                "đã hoàn tất");
     }
 
     @Test
@@ -272,9 +332,9 @@ class DeliveryServiceTest {
 
     @Test
     void methodLabel_matchesInternalWebTags() {
-        assertThat(DeliveryService.methodLabel(FulfillmentMethod.SHOP_DELIVERY)).isEqualTo("Shop tự giao");
-        assertThat(DeliveryService.methodLabel(FulfillmentMethod.PICKUP)).isEqualTo("Khách đến lấy");
-        assertThat(DeliveryService.methodLabel(FulfillmentMethod.PARTNER_DELIVERY)).isEqualTo("Đối tác giao");
+        assertThat(DeliveryService.methodLabel(FulfillmentMethod.SHOP_DELIVERY)).isEqualTo("Giao tận nơi");
+        assertThat(DeliveryService.methodLabel(FulfillmentMethod.PICKUP)).isEqualTo("Nhận tại cửa hàng");
+        assertThat(DeliveryService.methodLabel(FulfillmentMethod.PARTNER_DELIVERY)).isEqualTo("Giao tận nơi");
     }
 
     // ---- Inter 3 dòng 23 (sửa lỗi): đợt giao checkout web không có danh sách hàng = giao trọn đơn ----
@@ -406,6 +466,167 @@ class DeliveryServiceTest {
         assertThat(result.code()).isEqualTo("DL-2026-0099");
         assertThat(result.state()).isEqualTo(DeliveryState.READY);
         verify(deliveryRepository).save(any(Delivery.class));
+    }
+
+    @Test
+    void fail_shopDelivery_withoutReason_rejects() {
+        SalesOrder order = order(100L, PaymentMethod.CASH, PaymentStatus.PAID, OrderState.TO_SHIP);
+        Delivery delivery = delivery(101L, order, DeliveryState.GOING);
+        when(deliveryRepository.findByIdForUpdate(101L)).thenReturn(Optional.of(delivery));
+        when(userRepository.findById(9L)).thenReturn(Optional.of(actor));
+
+        assertThatThrownBy(() -> service.update(101L, new DeliveryUpdateRequest(DeliveryState.FAILED, null), 9L))
+                .isInstanceOf(ApiException.class)
+                .hasMessageContaining("lý do");
+    }
+
+    @Test
+    void fail_withReason_setsFailureReason() {
+        SalesOrder order = order(102L, PaymentMethod.CASH, PaymentStatus.PAID, OrderState.TO_SHIP);
+        Delivery delivery = delivery(103L, order, DeliveryState.GOING);
+        when(deliveryRepository.findByIdForUpdate(103L)).thenReturn(Optional.of(delivery));
+        when(userRepository.findById(9L)).thenReturn(Optional.of(actor));
+
+        service.update(
+                103L,
+                new DeliveryUpdateRequest(
+                        DeliveryState.FAILED,
+                        null,
+                        null,
+                        null,
+                        null,
+                        DeliveryFailureReason.CUSTOMER_UNAVAILABLE),
+                9L);
+
+        assertThat(delivery.getState()).isEqualTo(DeliveryState.FAILED);
+        assertThat(delivery.getFailureReason()).isEqualTo(DeliveryFailureReason.CUSTOMER_UNAVAILABLE);
+        assertThat(savedEvent().getDescription()).contains("Khách không nghe máy");
+    }
+
+    @Test
+    void delivered_withActualCost_persistsCost() {
+        SalesOrder order = order(104L, PaymentMethod.CASH, PaymentStatus.PAID, OrderState.TO_SHIP);
+        Delivery delivery = delivery(105L, order, DeliveryState.GOING);
+        delivery.setItems(List.of());
+        when(deliveryRepository.findByIdForUpdate(105L)).thenReturn(Optional.of(delivery));
+        when(userRepository.findById(9L)).thenReturn(Optional.of(actor));
+        when(salesOrderLineRepository.findByOrder_IdOrderByIdAsc(104L)).thenReturn(List.of(line(106L, 1)));
+        when(deliveryRepository.findByOrder_IdOrderByIdAsc(104L)).thenReturn(List.of(delivery));
+        when(salesOrderRepository.findById(104L)).thenReturn(Optional.of(order));
+
+        service.update(
+                105L,
+                new DeliveryUpdateRequest(
+                        DeliveryState.DELIVERED,
+                        null,
+                        null,
+                        null,
+                        new java.math.BigDecimal("25000"),
+                        null),
+                9L);
+
+        assertThat(delivery.getActualCost()).isEqualByComparingTo("25000");
+        assertThat(savedEventDescriptions()).anyMatch(s -> s.contains("25000"));
+    }
+
+    @Test
+    void create_redelivery_afterCustomerFault_chargesFee() {
+        SalesOrder order = order(110L, PaymentMethod.CASH, PaymentStatus.PAID, OrderState.TO_SHIP);
+        CustomerAddress address = attachAddress(order, 210L);
+        order.setSubtotal(new java.math.BigDecimal("200000.00"));
+        order.setShippingFee(new java.math.BigDecimal("20000.00"));
+        order.setTotal(new java.math.BigDecimal("220000.00"));
+        order.setDistanceKm(new java.math.BigDecimal("5.00"));
+        Delivery failed = delivery(111L, order, DeliveryState.FAILED);
+        failed.setFailureReason(DeliveryFailureReason.CUSTOMER_UNAVAILABLE);
+        SalesOrderLine orderLine = line(112L, 1);
+
+        when(salesOrderRepository.findByIdForUpdate(110L)).thenReturn(Optional.of(order));
+        when(deliveryRepository.findByOrder_IdOrderByIdAsc(110L)).thenReturn(List.of(failed));
+        when(salesReturnRepository.findByDelivery_IdAndStatusNot(111L, ReturnStatus.REJECTED))
+                .thenReturn(List.of());
+        when(salesOrderLineRepository.findByOrder_IdOrderByIdAsc(110L)).thenReturn(List.of(orderLine));
+        when(customerAddressRepository.findById(210L)).thenReturn(Optional.of(address));
+        when(businessCodeService.nextDeliveryCode()).thenReturn("DL-RED-1");
+        when(shippingFeeService.quote(any(), org.mockito.ArgumentMatchers.anyBoolean(), any()))
+                .thenReturn(new com.hbsisms.feature.sales.dto.ShippingQuoteResponse(
+                        new java.math.BigDecimal("5.00"),
+                        false,
+                        true,
+                        true,
+                        null,
+                        new java.math.BigDecimal("20000.00"),
+                        new java.math.BigDecimal("20000.00"),
+                        false,
+                        java.math.BigDecimal.ZERO,
+                        ShippingFeePayer.CUSTOMER,
+                        null));
+        when(deliveryRepository.save(any(Delivery.class))).thenAnswer(inv -> {
+            Delivery d = inv.getArgument(0);
+            setId(d, 113L);
+            return d;
+        });
+
+        var result = service.create(
+                new DeliveryCreateRequest(
+                        110L, "2026-11-20", "10:00-12:00", FulfillmentMethod.SHOP_DELIVERY, null, List.of(), null),
+                9L);
+
+        ArgumentCaptor<Delivery> captor = ArgumentCaptor.forClass(Delivery.class);
+        verify(deliveryRepository).save(captor.capture());
+        assertThat(captor.getValue().getRedeliveryFee()).isEqualByComparingTo("20000.00");
+        assertThat(order.getShippingFee()).isEqualByComparingTo("40000.00");
+        assertThat(order.getTotal()).isEqualByComparingTo("240000.00");
+        assertThat(result.code()).isEqualTo("DL-RED-1");
+    }
+
+    @Test
+    void create_redelivery_afterShopFault_isFree() {
+        SalesOrder order = order(120L, PaymentMethod.CASH, PaymentStatus.PAID, OrderState.TO_SHIP);
+        CustomerAddress address = attachAddress(order, 220L);
+        order.setSubtotal(new java.math.BigDecimal("200000.00"));
+        order.setShippingFee(new java.math.BigDecimal("20000.00"));
+        order.setTotal(new java.math.BigDecimal("220000.00"));
+        Delivery failed = delivery(121L, order, DeliveryState.FAILED);
+        failed.setFailureReason(DeliveryFailureReason.SHOP_FAULT);
+        SalesOrderLine orderLine = line(122L, 1);
+
+        when(salesOrderRepository.findByIdForUpdate(120L)).thenReturn(Optional.of(order));
+        when(deliveryRepository.findByOrder_IdOrderByIdAsc(120L)).thenReturn(List.of(failed));
+        when(salesReturnRepository.findByDelivery_IdAndStatusNot(121L, ReturnStatus.REJECTED))
+                .thenReturn(List.of());
+        when(salesOrderLineRepository.findByOrder_IdOrderByIdAsc(120L)).thenReturn(List.of(orderLine));
+        when(customerAddressRepository.findById(220L)).thenReturn(Optional.of(address));
+        when(businessCodeService.nextDeliveryCode()).thenReturn("DL-RED-2");
+        when(deliveryRepository.save(any(Delivery.class))).thenAnswer(inv -> {
+            Delivery d = inv.getArgument(0);
+            setId(d, 123L);
+            return d;
+        });
+
+        service.create(
+                new DeliveryCreateRequest(
+                        120L, "2026-11-20", "10:00-12:00", FulfillmentMethod.SHOP_DELIVERY, null, List.of(), null),
+                9L);
+
+        ArgumentCaptor<Delivery> captor = ArgumentCaptor.forClass(Delivery.class);
+        verify(deliveryRepository).save(captor.capture());
+        assertThat(captor.getValue().getRedeliveryFee()).isEqualByComparingTo("0");
+        assertThat(order.getShippingFee()).isEqualByComparingTo("20000.00");
+        verify(shippingFeeService, never()).quote(any(), org.mockito.ArgumentMatchers.anyBoolean(), any());
+    }
+
+    private CustomerAddress attachAddress(SalesOrder order, long addressId) {
+        Customer customer = new Customer();
+        setId(customer, 900L + addressId);
+        order.setCustomer(customer);
+        CustomerAddress address = new CustomerAddress();
+        setId(address, addressId);
+        address.setCustomer(customer);
+        address.setInDeliveryRadius(true);
+        address.setDistanceKm(new java.math.BigDecimal("5.00"));
+        order.setShipAddress(address);
+        return address;
     }
 
     private static SalesOrderLine line(long id, int qtyKhay) {

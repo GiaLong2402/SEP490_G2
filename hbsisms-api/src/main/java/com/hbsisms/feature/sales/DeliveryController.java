@@ -34,7 +34,7 @@ public class DeliveryController {
 
     /**
      * Danh sách đợt giao: lọc ngày, khung giờ, trạng thái, người giao, cách nhận; tìm mã đợt / mã đơn / tên khách.
-     * {@code sort=asc} = ngày giao cũ nhất trước; mặc định mới nhất trước.
+     * {@code sort=asc} = mã cũ nhất trước; mặc định mã mới nhất trước.
      */
     @GetMapping
     public PageResponse<DeliveryListItemResponse> list(

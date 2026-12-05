@@ -83,7 +83,7 @@ class MeOrderServiceGetMineTest {
         when(salesOrderRepository.findWithDetailsById(9L)).thenReturn(Optional.of(order));
         when(deliveryRepository.findByOrder_IdOrderByIdAsc(9L)).thenReturn(List.of());
         when(paymentRepository.findByOrder_IdOrderByPaidAtAscIdAsc(9L)).thenReturn(List.of());
-        when(orderEventRepository.findByOrder_IdOrderByCreatedAtAscIdAsc(9L)).thenReturn(List.of());
+        when(orderEventRepository.findTimelineByOrderId(9L)).thenReturn(List.of());
 
         MeOrderDetailResponse detail = service.getMine(me, "SO-MINE");
 

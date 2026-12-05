@@ -1,4 +1,4 @@
-import { useRef, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { Link, useNavigate } from 'react-router-dom'
 import PageBanner from '@/components/storefront/PageBanner/PageBanner'
 import AddressFormDialog from '@/components/storefront/AddressFormDialog/AddressFormDialog'
@@ -18,6 +18,7 @@ import {
 } from '@/components/icons/Icons'
 import { addressesApi } from '@/api/addresses'
 import { checkoutApi, newIdempotencyKey } from '@/api/checkout'
+import { shippingApi } from '@/api/shipping'
 import { ROUTES } from '@/constants/routes'
 import { useAuth } from '@/context/AuthContext'
 import { useCart } from '@/context/CartContext'
@@ -27,8 +28,6 @@ import PaymentStep from './PaymentStep'
 import StockShortageDialog from './StockShortageDialog'
 import './CheckoutPage.css'
 
-// Phí giao ước tính để hiển thị — backend tính lại khi tạo đơn (theo khoảng cách)
-const SHIPPING_FEE = 20000
 // TODO: thay bằng địa chỉ thật của cửa hàng
 const STORE_ADDRESS = 'Cửa hàng Hải sản Hòa Bình, Hải Phòng'
 
@@ -59,12 +58,33 @@ export default function CheckoutPage() {
     addresses.find((a) => a.id === selectedAddressId) || addresses.find((a) => a.isDefault) || addresses[0] || null
 
   const isDelivery = method === 'delivery'
-  const shipping = isDelivery ? SHIPPING_FEE : 0
-  const total = totalAmount + shipping
+  const [shippingQuote, setShippingQuote] = useState(null)
 
-  const canPlace = (!isDelivery || Boolean(selectedAddress)) && !placing
-  const blockHint =
-    !canPlace && isDelivery && !selectedAddress ? 'Thêm địa chỉ nhận hàng để đặt hàng.' : ''
+  useEffect(() => {
+    if (!isDelivery || !selectedAddress?.id) {
+      setShippingQuote(null)
+      return
+    }
+    const ac = new AbortController()
+    shippingApi
+      .quote({ addressId: selectedAddress.id, subtotal: totalAmount }, ac.signal)
+      .then(setShippingQuote)
+      .catch(() => setShippingQuote(null))
+    return () => ac.abort()
+  }, [isDelivery, selectedAddress?.id, totalAmount])
+
+  const shipping = isDelivery ? Number(shippingQuote?.fee ?? 0) : 0
+  const total = totalAmount + shipping
+  const shippingBlocked = isDelivery && shippingQuote && shippingQuote.allowed === false
+
+  const canPlace = (!isDelivery || Boolean(selectedAddress)) && !placing && !shippingBlocked
+  const blockHint = !canPlace
+    ? shippingBlocked
+      ? shippingQuote?.blockReason || 'Không thể giao tới địa chỉ này.'
+      : isDelivery && !selectedAddress
+        ? 'Thêm địa chỉ nhận hàng để đặt hàng.'
+        : ''
+    : ''
 
   async function placeOrder() {
     if (!canPlace) return
@@ -351,8 +371,24 @@ export default function CheckoutPage() {
             </p>
             <p>
               <span>Phí giao hàng</span>
-              <strong>{shipping ? formatPrice(shipping) : 'Miễn phí'}</strong>
+              <strong>
+                {isDelivery
+                  ? shippingQuote?.waived
+                    ? 'Miễn phí'
+                    : shipping
+                      ? formatPrice(shipping)
+                      : shippingQuote
+                        ? 'Miễn phí'
+                        : 'Đang tính…'
+                  : 'Miễn phí'}
+              </strong>
             </p>
+            {isDelivery && shippingQuote?.waived && (
+              <p className="checkout-sum__hint">Cửa hàng chịu {formatPrice(shippingQuote.waivedAmount)}</p>
+            )}
+            {isDelivery && shippingQuote?.notice && (
+              <p className="checkout-sum__hint">{shippingQuote.notice}</p>
+            )}
           </div>
 
           <div className="cart-summary__total">

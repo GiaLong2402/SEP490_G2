@@ -4,11 +4,13 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.Mockito.lenient;
 import static org.mockito.Mockito.when;
 
 import com.hbsisms.common.exception.ApiException;
 import com.hbsisms.feature.analytics.dto.RevenueAnalyticsResponse;
 import com.hbsisms.feature.costing.ProductionOverheadService;
+import com.hbsisms.feature.sales.DeliveryRepository;
 import com.hbsisms.feature.sales.SalesOrderRepository;
 import com.hbsisms.feature.sales.SalesOrderRepository.RevenueBucketRow;
 import java.math.BigDecimal;
@@ -31,11 +33,17 @@ class RevenueAnalyticsServiceTest {
     @Mock
     private ProductionOverheadService productionOverheadService;
 
+    @Mock
+    private DeliveryRepository deliveryRepository;
+
     private RevenueAnalyticsService service;
 
     @BeforeEach
     void setUp() {
-        service = new RevenueAnalyticsService(salesOrderRepository, productionOverheadService);
+        service = new RevenueAnalyticsService(salesOrderRepository, productionOverheadService, deliveryRepository);
+        lenient()
+                .when(deliveryRepository.sumActualCostDeliveredBetween(any(), any()))
+                .thenReturn(BigDecimal.ZERO);
     }
 
     @Test

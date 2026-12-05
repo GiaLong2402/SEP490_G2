@@ -23,6 +23,7 @@ public record PaymentViewResponse(
         String gateway,
         Long payosOrderCode,
         String checkoutUrl,
+        String qrCode,
         Instant paidAt,
         Long receivedBy,
         String note) {
@@ -42,8 +43,17 @@ public record PaymentViewResponse(
                 payment.getGateway(),
                 payment.getPayosOrderCode(),
                 payment.getCheckoutUrl(),
+                qrFrom(payment),
                 payment.getPaidAt(),
                 payment.getReceivedBy() == null ? null : payment.getReceivedBy().getId(),
                 payment.getNote());
+    }
+
+    private static String qrFrom(Payment payment) {
+        if (payment.getRawPayload() == null || payment.getRawPayload().get("qrCode") == null) {
+            return null;
+        }
+        String qr = String.valueOf(payment.getRawPayload().get("qrCode"));
+        return qr.isBlank() ? null : qr;
     }
 }

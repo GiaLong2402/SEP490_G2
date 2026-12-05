@@ -29,6 +29,8 @@ import com.hbsisms.feature.customer.pricing.dto.PricingRequest;
 import com.hbsisms.feature.customer.pricing.dto.PricingResultResponse;
 import com.hbsisms.feature.payment.payos.PayosLinkCanceller;
 import com.hbsisms.feature.payment.CustomerDebtLedgerRepository;
+import com.hbsisms.feature.payment.PayTxnStatus;
+import com.hbsisms.feature.payment.Payment;
 import com.hbsisms.feature.payment.PaymentMethod;
 import com.hbsisms.feature.payment.PaymentRepository;
 import com.hbsisms.feature.payment.PaymentStatus;
@@ -87,11 +89,15 @@ class SalesOrderServiceTest {
     @Mock
     private PricingService pricingService;
     @Mock
+    private ShippingFeeService shippingFeeService;
+    @Mock
     private AuditLogService auditLogService;
     @Mock
     private OrderAllocationService orderAllocationService;
     @Mock
     private PayosLinkCanceller payosLinkCanceller;
+    @Mock
+    private com.hbsisms.feature.payment.payos.PayosLinkService payosLinkService;
     @Mock
     private BusinessCodeService businessCodeService;
     @Mock
@@ -125,10 +131,11 @@ class SalesOrderServiceTest {
                 customerDebtLedgerRepository,
                 quoteRepository,
                 pricingService,
+                shippingFeeService,
                 auditLogService,
                 orderAllocationService,
                 payosLinkCanceller,
-                org.mockito.Mockito.mock(com.hbsisms.feature.payment.payos.PayosLinkService.class),
+                payosLinkService,
                 businessCodeService,
                 appConfigService,
                 new DepositPolicy(appConfigService),
@@ -141,6 +148,32 @@ class SalesOrderServiceTest {
 
         lenient().when(businessCodeService.nextSalesOrderCode()).thenReturn("SO-2026-0001");
         lenient().when(appConfigService.orderDiscountApprovePct()).thenReturn(5);
+        lenient().when(appConfigService.paymentHoldMinutes()).thenReturn(15);
+        lenient()
+                .when(payosLinkService.createForCheckout(any(), any(), any()))
+                .thenAnswer(inv -> {
+                    Payment payment = new Payment();
+                    payment.setMethod(PaymentMethod.PAYOS);
+                    payment.setStatus(PayTxnStatus.PENDING);
+                    payment.setAmount(new BigDecimal("100000.00"));
+                    payment.setPayosOrderCode(42L);
+                    payment.setCheckoutUrl("https://pay.example/qr");
+                    return payment;
+                });
+        lenient()
+                .when(shippingFeeService.quote(any(), org.mockito.ArgumentMatchers.anyBoolean(), any()))
+                .thenReturn(new com.hbsisms.feature.sales.dto.ShippingQuoteResponse(
+                        new BigDecimal("5.00"),
+                        true,
+                        true,
+                        true,
+                        null,
+                        new BigDecimal("20000.00"),
+                        new BigDecimal("20000.00"),
+                        false,
+                        BigDecimal.ZERO.setScale(2),
+                        ShippingFeePayer.CUSTOMER,
+                        null));
 
         retailCustomer = new Customer();
         setId(retailCustomer, 1L);
@@ -211,9 +244,65 @@ class SalesOrderServiceTest {
 
         assertThat(detail.state()).isEqualTo(OrderState.CONFIRMED);
         verify(orderAllocationService).holdForOrder(any(SalesOrder.class), eq(9L), eq(false));
+        verify(payosLinkService, never()).createForCheckout(any(), any(), any());
         verify(auditLogService).record(eq(9L), eq("create"), eq("sales_order"), anyLong(), any());
         verify(approvalTaskRepository, never()).save(any());
         verify(notificationService, never()).notifyUser(any(), any(), any(), any(), any());
+    }
+
+    @Test
+    void create_bankTransferPhone_createsPayosQrAndStaysPending() {
+        when(customerRepository.findById(1L)).thenReturn(Optional.of(retailCustomer));
+        when(userRepository.findById(9L)).thenReturn(Optional.of(actor));
+        when(pricingService.resolve(any(PricingRequest.class))).thenReturn(priced(false));
+        when(productVariantRepository.findById(10L)).thenReturn(Optional.of(variant));
+        when(salesOrderRepository.save(any(SalesOrder.class))).thenAnswer(inv -> {
+            SalesOrder o = inv.getArgument(0);
+            if (o.getId() == null) {
+                setId(o, ids.incrementAndGet());
+            }
+            return o;
+        });
+        when(orderAllocationService.holdForOrder(any(), eq(9L), eq(false))).thenAnswer(inv -> {
+            SalesOrder o = inv.getArgument(0);
+            o.setAllocationStatus(AllocationStatus.FULL);
+            o.setHoldExpiresAt(Instant.parse("2026-11-09T10:15:00Z"));
+            o.setPaymentMethod(PaymentMethod.PAYOS);
+            o.setPaymentStatus(PaymentStatus.WAITING);
+            o.setState(OrderState.PENDING);
+            return 1;
+        });
+        when(salesOrderRepository.findWithDetailsById(anyLong())).thenAnswer(inv -> {
+            SalesOrder o = new SalesOrder();
+            setId(o, inv.getArgument(0));
+            o.setCode("SO-2026-0001");
+            o.setCustomer(retailCustomer);
+            o.setOrderType(OrderType.RETAIL);
+            o.setChannel(SaleChannel.PHONE);
+            o.setPaymentMethod(PaymentMethod.PAYOS);
+            o.setPaymentStatus(PaymentStatus.WAITING);
+            o.setAllocationStatus(AllocationStatus.FULL);
+            o.setFulfillmentMethod(FulfillmentMethod.PICKUP);
+            o.setState(OrderState.PENDING);
+            o.setHoldExpiresAt(Instant.parse("2026-11-09T10:15:00Z"));
+            o.setSubtotal(new BigDecimal("100000.00"));
+            o.setDiscountTotal(BigDecimal.ZERO.setScale(2));
+            o.setShippingFee(BigDecimal.ZERO.setScale(2));
+            o.setTotal(new BigDecimal("100000.00"));
+            o.setOverLimit(false);
+            o.setOverLimitAmount(BigDecimal.ZERO.setScale(2));
+            o.setPlacedAt(Instant.now(clock));
+            o.setPlacedBy(actor);
+            return Optional.of(o);
+        });
+
+        var detail = service.create(input(1L, PaymentMethod.BANK_TRANSFER), 9L);
+
+        assertThat(detail.state()).isEqualTo(OrderState.PENDING);
+        assertThat(detail.paymentMethod()).isEqualTo(PaymentMethod.PAYOS);
+        assertThat(detail.paymentStatus()).isEqualTo(PaymentStatus.WAITING);
+        assertThat(detail.holdExpiresAt()).isEqualTo(Instant.parse("2026-11-09T10:15:00Z"));
+        verify(payosLinkService).createForCheckout(any(SalesOrder.class), eq(retailCustomer), any());
     }
 
     @Test
@@ -366,6 +455,7 @@ class SalesOrderServiceTest {
                 base.shipAddressId(),
                 base.shipAddress(),
                 base.shippingFee(),
+                null,
                 new BigDecimal("10000"),
                 base.voucherCode(),
                 base.note(),
@@ -566,6 +656,7 @@ class SalesOrderServiceTest {
                 null,
                 null,
                 BigDecimal.ZERO,
+                null,
                 BigDecimal.ZERO,
                 null,
                 null,
@@ -579,27 +670,8 @@ class SalesOrderServiceTest {
     }
 
     @Test
-    void create_discountOverThreshold_opensApprovalWithoutHold() {
-        when(customerRepository.findById(1L)).thenReturn(Optional.of(retailCustomer));
-        when(userRepository.findById(9L)).thenReturn(Optional.of(actor));
-        when(pricingService.resolve(any(PricingRequest.class))).thenReturn(priced(false));
-        when(productVariantRepository.findById(10L)).thenReturn(Optional.of(variant));
-        when(salesOrderRepository.save(any(SalesOrder.class))).thenAnswer(inv -> {
-            SalesOrder o = inv.getArgument(0);
-            if (o.getId() == null) {
-                setId(o, ids.incrementAndGet());
-            }
-            return o;
-        });
-        when(approvalTaskRepository.save(any(ApprovalTask.class))).thenAnswer(inv -> inv.getArgument(0));
-        when(salesOrderRepository.findWithDetailsById(anyLong())).thenAnswer(inv -> {
-            SalesOrder o = baseOrder(inv.getArgument(0), OrderState.PENDING, PaymentStatus.UNPAID, AllocationStatus.NONE);
-            o.setPlacedBy(actor);
-            o.setDiscountTotal(new BigDecimal("10000.00"));
-            return Optional.of(o);
-        });
-
-        // 10% giảm trên 100k > ngưỡng 5% → chờ duyệt, chưa hold.
+    void create_staffDiscount_stillRejected() {
+        // Chiết khấu trên đơn Sales đã bị tắt — giữ assert để tránh hồi quy.
         OrderInputRequest request = new OrderInputRequest(
                 1L,
                 null,
@@ -611,16 +683,16 @@ class SalesOrderServiceTest {
                 null,
                 null,
                 BigDecimal.ZERO,
+                null,
                 new BigDecimal("10000.00"),
                 null,
                 null,
                 List.of(new PricingLineInput(10L, SellUnit.PACK, 1, null)));
 
-        var detail = service.create(request, 9L);
-
-        assertThat(detail.state()).isEqualTo(OrderState.PENDING);
-        verify(approvalTaskRepository).save(any(ApprovalTask.class));
-        verify(orderAllocationService, never()).holdForOrder(any(), any(), anyBoolean());
+        assertThatThrownBy(() -> service.create(request, 9L))
+                .isInstanceOf(ApiException.class)
+                .hasMessageContaining("chiết khấu");
+        verify(salesOrderRepository, never()).save(any());
     }
 
     @Test
@@ -726,6 +798,9 @@ class SalesOrderServiceTest {
     void create_cashShopDelivery_staysCash_notCod() {
         com.hbsisms.feature.customer.CustomerAddress address = new com.hbsisms.feature.customer.CustomerAddress();
         setId(address, 55L);
+        address.setRecipientName("An");
+        address.setPhone("0912345678");
+        address.setDistanceKm(new BigDecimal("5"));
         when(customerRepository.findById(1L)).thenReturn(Optional.of(retailCustomer));
         when(customerAddressRepository.findByIdAndCustomerId(55L, 1L)).thenReturn(Optional.of(address));
         when(userRepository.findById(9L)).thenReturn(Optional.of(actor));
@@ -762,6 +837,7 @@ class SalesOrderServiceTest {
                         55L,
                         null,
                         BigDecimal.ZERO,
+                        null,
                         BigDecimal.ZERO,
                         null,
                         null,
@@ -771,7 +847,7 @@ class SalesOrderServiceTest {
         verify(salesOrderRepository, org.mockito.Mockito.atLeastOnce()).save(org.mockito.ArgumentMatchers.argThat(
                 (SalesOrder o) -> o.getPaymentMethod() == PaymentMethod.CASH
                         && o.getFulfillmentMethod() == FulfillmentMethod.SHOP_DELIVERY));
-        verify(pricingService).resolve(org.mockito.ArgumentMatchers.argThat(
+        verify(pricingService, org.mockito.Mockito.atLeastOnce()).resolve(org.mockito.ArgumentMatchers.argThat(
                 (PricingRequest req) -> "cash".equals(req.paymentMethod())));
     }
 
@@ -789,6 +865,7 @@ class SalesOrderServiceTest {
                                 55L,
                                 null,
                                 BigDecimal.ZERO,
+                                null,
                                 BigDecimal.ZERO,
                                 null,
                                 null,
@@ -989,7 +1066,7 @@ class SalesOrderServiceTest {
         assertThat(receipt.code()).isEqualTo("SO-17");
         assertThat(receipt.customerName()).isEqualTo("Anh Minh");
         assertThat(receipt.cashierName()).isEqualTo("NV Ban");
-        assertThat(receipt.fulfillmentLabel()).isEqualTo("Khách đến lấy");
+        assertThat(receipt.fulfillmentLabel()).isEqualTo("Nhận tại cửa hàng");
         assertThat(receipt.shipAddressText()).isNull();
         assertThat(receipt.total()).isEqualByComparingTo("100000.00");
         verify(auditLogService).record(eq(9L), eq("print_receipt"), eq("sales_order"), eq(17L), any());
@@ -1054,6 +1131,7 @@ class SalesOrderServiceTest {
                 base.shipAddressId(),
                 base.shipAddress(),
                 base.shippingFee(),
+                base.shippingFeeOverrideReason(),
                 base.discountTotal(),
                 base.voucherCode(),
                 base.note(),
@@ -1072,6 +1150,7 @@ class SalesOrderServiceTest {
                 base.shipAddressId(),
                 base.shipAddress(),
                 base.shippingFee(),
+                base.shippingFeeOverrideReason(),
                 base.discountTotal(),
                 base.voucherCode(),
                 base.note(),
@@ -1136,6 +1215,7 @@ class SalesOrderServiceTest {
                 null,
                 null,
                 BigDecimal.ZERO,
+                null,
                 BigDecimal.ZERO,
                 null,
                 null,
@@ -1154,6 +1234,7 @@ class SalesOrderServiceTest {
                 null,
                 null,
                 BigDecimal.ZERO,
+                null,
                 BigDecimal.ZERO,
                 null,
                 null,
@@ -1211,7 +1292,15 @@ class SalesOrderServiceTest {
                 null,
                 null,
                 List.of(),
-                true);
+                true,
+                order.getRecipientName(),
+                order.getRecipientPhone(),
+                order.getShipAddressText(),
+                order.getDistanceKm(),
+                order.isDistanceEstimated(),
+                order.getShippingFeePayer(),
+                order.getShippingFeeWaived(),
+                order.getShippingFeeOverrideReason());
     }
 
     private static void setId(Object entity, Long id) {

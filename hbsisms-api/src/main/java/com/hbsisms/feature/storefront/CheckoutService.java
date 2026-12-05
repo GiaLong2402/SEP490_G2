@@ -34,6 +34,9 @@ import com.hbsisms.feature.sales.SalesOrderLine;
 import com.hbsisms.feature.sales.SalesOrderRepository;
 import com.hbsisms.feature.sales.SalesOrderService;
 import com.hbsisms.feature.sales.SellUnit;
+import com.hbsisms.feature.sales.ShippingFeeService;
+import com.hbsisms.feature.sales.ShippingSnapshots;
+import com.hbsisms.feature.sales.dto.ShippingQuoteResponse;
 import com.hbsisms.feature.storefront.dto.CheckoutLineRequest;
 import com.hbsisms.feature.storefront.dto.CheckoutPaymentResponse;
 import com.hbsisms.feature.storefront.dto.CheckoutRequest;
@@ -76,6 +79,7 @@ public class CheckoutService {
     private final CartService cartService;
     private final UserRepository userRepository;
     private final AppConfigService appConfigService;
+    private final ShippingFeeService shippingFeeService;
     private final PayosLinkService payosLinkService;
     private final BusinessCodeService businessCodeService;
     private final DepositPolicy depositPolicy;
@@ -108,6 +112,7 @@ public class CheckoutService {
             CartService cartService,
             UserRepository userRepository,
             AppConfigService appConfigService,
+            ShippingFeeService shippingFeeService,
             PayosLinkService payosLinkService,
             BusinessCodeService businessCodeService,
             DepositPolicy depositPolicy,
@@ -126,6 +131,7 @@ public class CheckoutService {
         this.cartService = cartService;
         this.userRepository = userRepository;
         this.appConfigService = appConfigService;
+        this.shippingFeeService = shippingFeeService;
         this.payosLinkService = payosLinkService;
         this.businessCodeService = businessCodeService;
         this.depositPolicy = depositPolicy;
@@ -173,11 +179,27 @@ public class CheckoutService {
             throw ApiException.conflict("Một số sản phẩm không đủ hàng", shortages);
         }
 
+        FulfillmentMethod fulfillment = request.fulfillmentMethod().normalized();
+        CustomerAddress shipAddress = null;
+        ShippingQuoteResponse shippingQuote = null;
+        BigDecimal shippingFee = ZERO;
+        if (fulfillment == FulfillmentMethod.SHOP_DELIVERY) {
+            shipAddress = customerAddressRepository
+                    .findByIdAndCustomerId(request.shipAddressId(), customer.getId())
+                    .orElseThrow(() -> ApiException.badRequest("Địa chỉ giao hàng không hợp lệ"));
+            requireDeliveryRecipient(shipAddress);
+            shippingQuote = shippingFeeService.quote(shipAddress.getDistanceKm(), true, subtotal);
+            if (!shippingQuote.allowed()) {
+                throw ApiException.badRequest(
+                        shippingQuote.blockReason() != null
+                                ? shippingQuote.blockReason()
+                                : "Không thể giao tận nơi tới địa chỉ này");
+            }
+            shippingFee = shippingQuote.fee();
+        }
+
         int maxLineQty = prepared.stream().mapToInt(PreparedLine::qtyKhay).max().orElse(0);
-        BigDecimal shippingPreview = request.fulfillmentMethod() == FulfillmentMethod.SHOP_DELIVERY
-                ? BigDecimal.valueOf(appConfigService.shippingFeeDelivery())
-                : ZERO;
-        BigDecimal totalPreview = subtotal.add(shippingPreview);
+        BigDecimal totalPreview = subtotal.add(shippingFee);
         if (depositPolicy.isLargeOrder(maxLineQty, totalPreview)) {
             throw ApiException.conflict(
                     "Đơn vượt ngưỡng số lượng lớn — vui lòng gửi yêu cầu đặt trước (có cọc), không mua thẳng qua giỏ hàng");
@@ -189,13 +211,6 @@ public class CheckoutService {
 
         AppUser placedBy = userRepository.findById(userId).orElse(null);
 
-        CustomerAddress shipAddress = null;
-        if (request.fulfillmentMethod() == FulfillmentMethod.SHOP_DELIVERY) {
-            shipAddress = customerAddressRepository
-                    .findByIdAndCustomerId(request.shipAddressId(), customer.getId())
-                    .orElseThrow(() -> ApiException.badRequest("Địa chỉ giao hàng không hợp lệ"));
-        }
-
         SalesOrder order = new SalesOrder();
         order.setCode(businessCodeService.nextSalesOrderCode());
         order.setCustomer(customer);
@@ -205,16 +220,16 @@ public class CheckoutService {
         order.setPaymentTermDays((short) 0);
         order.setPaymentStatus(PaymentStatus.WAITING);
         order.setAllocationStatus(AllocationStatus.NONE);
-        order.setFulfillmentMethod(request.fulfillmentMethod());
+        order.setFulfillmentMethod(fulfillment);
         order.setShipAddress(shipAddress);
         order.setState(OrderState.PENDING);
         order.setSubtotal(subtotal);
         order.setDiscountTotal(ZERO);
-        // Giao tận nơi: cộng phí giao (app_config shipping_fee_delivery); nhận tại cửa hàng: 0
-        BigDecimal shippingFee = request.fulfillmentMethod() == FulfillmentMethod.SHOP_DELIVERY
-                ? BigDecimal.valueOf(appConfigService.shippingFeeDelivery())
-                : ZERO;
-        order.setShippingFee(shippingFee);
+        if (fulfillment == FulfillmentMethod.PICKUP) {
+            ShippingSnapshots.applyOrderPickup(order);
+        } else {
+            ShippingSnapshots.applyOrderDelivery(order, shipAddress, shippingQuote, shippingFee, null);
+        }
         order.setTotal(subtotal.add(shippingFee));
         order.setOverLimit(false);
         order.setOverLimitAmount(ZERO);
@@ -246,14 +261,18 @@ public class CheckoutService {
         delivery.setLegLabel("Trọn đơn");
         delivery.setScheduledDate(request.requestedDate());
         delivery.setTimeWindow(Strings.trimToNull(request.timeWindow()));
-        delivery.setFulfillmentMethod(request.fulfillmentMethod());
+        delivery.setFulfillmentMethod(fulfillment);
         delivery.setAddress(shipAddress);
         if (shipAddress != null) {
             delivery.setInRadius(shipAddress.isInDeliveryRadius());
-            delivery.setDistanceKm(shipAddress.getDistanceKm());
+            delivery.setDistanceKm(
+                    shippingQuote != null && shippingQuote.distanceKm() != null
+                            ? shippingQuote.distanceKm()
+                            : shipAddress.getDistanceKm());
         } else {
             delivery.setInRadius(true);
         }
+        ShippingSnapshots.applyDelivery(delivery, order, shipAddress);
         delivery.setState(DeliveryState.READY);
         delivery.setItems(List.of());
         deliveryRepository.save(delivery);
@@ -308,7 +327,9 @@ public class CheckoutService {
         if (method != PaymentMethod.PAYOS) {
             throw ApiException.badRequest("Checkout B2C hiện chỉ hỗ trợ PAYOS");
         }
-        FulfillmentMethod fulfillment = request.fulfillmentMethod();
+        FulfillmentMethod fulfillment = request.fulfillmentMethod() == null
+                ? null
+                : request.fulfillmentMethod().normalized();
         if (fulfillment == FulfillmentMethod.SHOP_DELIVERY) {
             if (request.shipAddressId() == null) {
                 throw ApiException.badRequest("Vui lòng chọn địa chỉ giao hàng");
@@ -326,6 +347,17 @@ public class CheckoutService {
         String window = Strings.trimToNull(request.timeWindow());
         if (window != null && !DeliveryTimeWindows.isValid(window)) {
             throw ApiException.badRequest("Khung giờ không hợp lệ");
+        }
+    }
+
+    private static void requireDeliveryRecipient(CustomerAddress address) {
+        String name = Strings.trimToNull(address.getRecipientName());
+        String phone = Strings.trimToNull(address.getPhone());
+        if (name == null) {
+            throw ApiException.badRequest("Giao tận nơi cần tên người nhận");
+        }
+        if (phone == null || !phone.matches("^0\\d{9}$")) {
+            throw ApiException.badRequest("Số điện thoại người nhận phải gồm 10 số và bắt đầu bằng 0");
         }
     }
 
