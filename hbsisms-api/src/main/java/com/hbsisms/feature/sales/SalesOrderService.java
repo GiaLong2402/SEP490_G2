@@ -43,6 +43,7 @@ import com.hbsisms.feature.sales.dto.OrderListItemResponse;
 import com.hbsisms.feature.sales.dto.OrderReceiptLineResponse;
 import com.hbsisms.feature.sales.dto.OrderReceiptResponse;
 import com.hbsisms.feature.sales.dto.ShipAddressInput;
+import com.hbsisms.feature.sales.dto.ShippingQuoteResponse;
 import com.hbsisms.feature.realtime.RealtimeEventService;
 import com.hbsisms.feature.system.AppConfigService;
 import com.hbsisms.feature.system.AuditLogService;
@@ -109,6 +110,7 @@ public class SalesOrderService {
     private final CustomerDebtLedgerRepository customerDebtLedgerRepository;
     private final QuoteRepository quoteRepository;
     private final PricingService pricingService;
+    private final ShippingFeeService shippingFeeService;
     private final AuditLogService auditLogService;
     private final OrderAllocationService orderAllocationService;
     private final PayosLinkCanceller payosLinkCanceller;
@@ -158,6 +160,7 @@ public class SalesOrderService {
             CustomerDebtLedgerRepository customerDebtLedgerRepository,
             QuoteRepository quoteRepository,
             PricingService pricingService,
+            ShippingFeeService shippingFeeService,
             AuditLogService auditLogService,
             OrderAllocationService orderAllocationService,
             PayosLinkCanceller payosLinkCanceller,
@@ -181,6 +184,7 @@ public class SalesOrderService {
         this.customerDebtLedgerRepository = customerDebtLedgerRepository;
         this.quoteRepository = quoteRepository;
         this.pricingService = pricingService;
+        this.shippingFeeService = shippingFeeService;
         this.auditLogService = auditLogService;
         this.orderAllocationService = orderAllocationService;
         this.payosLinkCanceller = payosLinkCanceller;
@@ -311,12 +315,15 @@ public class SalesOrderService {
             throw ApiException.badRequest("Đơn phải có ít nhất một dòng hàng");
         }
 
-        PaymentMethod paymentMethod =
+        PaymentMethod requestedMethod =
                 CollectOnDelivery.normalize(request.paymentMethod(), request.fulfillmentMethod());
+        boolean usePayosQr = shouldUsePayosQr(request.channel(), requestedMethod);
+        PaymentMethod paymentMethod = usePayosQr ? PaymentMethod.PAYOS : requestedMethod;
 
         Customer customer = resolveCustomerForOrder(request);
         String customerName = resolveCustomerName(customer, request.customerName());
-        CustomerAddress shipAddress = resolveShipAddress(customer, request);
+        FulfillmentMethod fulfillment = request.fulfillmentMethod().normalized();
+        CustomerAddress shipAddress = resolveShipAddress(customer, request, fulfillment);
 
         AppUser placedBy = actorId == null
                 ? null
@@ -324,10 +331,19 @@ public class SalesOrderService {
                         .findById(actorId)
                         .orElseThrow(() -> ApiException.notFound("Không tìm thấy người dùng"));
 
+        // Tạm tính dòng trước (shipping=0) rồi BE tự quote phí theo km.
+        PricingResultResponse pricedLines = pricingService.resolve(new PricingRequest(
+                customer.getId(),
+                paymentMethod.code(),
+                ZERO,
+                ZERO,
+                request.lines()));
+        ResolvedShipping shipping = resolveShipping(
+                fulfillment, shipAddress, pricedLines.subtotal(), request.shippingFee(), request.shippingFeeOverrideReason());
         PricingResultResponse priced = pricingService.resolve(new PricingRequest(
                 customer.getId(),
                 paymentMethod.code(),
-                moneyOrZero(request.shippingFee()),
+                shipping.fee(),
                 ZERO,
                 request.lines()));
 
@@ -348,14 +364,14 @@ public class SalesOrderService {
         order.setChannel(request.channel());
         order.setPaymentMethod(paymentMethod);
         order.setPaymentTermDays((short) 0);
-        order.setPaymentStatus(PaymentStatus.UNPAID);
+        order.setPaymentStatus(usePayosQr ? PaymentStatus.WAITING : PaymentStatus.UNPAID);
         order.setAllocationStatus(AllocationStatus.NONE);
-        order.setFulfillmentMethod(request.fulfillmentMethod());
+        order.setFulfillmentMethod(fulfillment);
         order.setShipAddress(shipAddress);
         order.setState(OrderState.PENDING);
         order.setSubtotal(priced.subtotal());
         order.setDiscountTotal(discountTotal);
-        order.setShippingFee(moneyOrZero(request.shippingFee()));
+        applyShippingToOrder(order, shipAddress, shipping);
         order.setTotal(priced.total());
         order.setVoucherCode(Strings.trimToNull(request.voucherCode()));
         // Không bán nợ → không còn vượt hạn mức công nợ trên đơn Sales mới.
@@ -383,7 +399,11 @@ public class SalesOrderService {
         }
 
         salesOrderRepository.save(order);
-        addEvent(order, "created", "Tạo đơn", placedBy);
+        addEvent(
+                order,
+                "created",
+                usePayosQr ? "Tạo đơn — chờ thanh toán PayOS QR" : "Tạo đơn",
+                placedBy);
 
         // Giảm giá / giá tay vượt ngưỡng → chờ Chủ duyệt, chưa hold / chưa PayOS.
         if (!allowOutstandingShortage && requiresPriceApproval(priced, discountTotal)) {
@@ -397,11 +417,16 @@ public class SalesOrderService {
             return getDetail(order.getId());
         }
 
-        confirmOrder(order, placedBy, allowOutstandingShortage);
+        if (usePayosQr) {
+            holdPendingPayos(order, customer, placedBy, allowOutstandingShortage);
+        } else {
+            confirmOrder(order, placedBy, allowOutstandingShortage);
+        }
         notifyCustomerOrderCreatedByStaff(order, placedBy);
 
         Map<String, Object> auditDetail = new HashMap<>();
         auditDetail.put("total", order.getTotal());
+        auditDetail.put("payosQr", usePayosQr);
         auditLogService.record(actorId, "create", "sales_order", order.getId(), auditDetail);
 
         return getDetail(order.getId());
@@ -442,7 +467,11 @@ public class SalesOrderService {
         if (approved) {
             order.setApprovedBy(actor);
             addEvent(order, "approved", "Chủ cửa hàng duyệt " + label + suffix, actor);
-            confirmOrder(order, actor, false);
+            if (order.getPaymentMethod() == PaymentMethod.PAYOS) {
+                holdPendingPayos(order, order.getCustomer(), actor, false);
+            } else {
+                confirmOrder(order, actor, false);
+            }
         } else {
             cancelOrderInternal(order, "Từ chối duyệt " + label + suffix, actor, false);
         }
@@ -473,12 +502,15 @@ public class SalesOrderService {
             throw ApiException.badRequest("Đơn phải có ít nhất một dòng hàng");
         }
 
-        PaymentMethod paymentMethod =
+        PaymentMethod requestedMethod =
                 CollectOnDelivery.normalize(request.paymentMethod(), request.fulfillmentMethod());
+        boolean usePayosQr = shouldUsePayosQr(request.channel(), requestedMethod);
+        PaymentMethod paymentMethod = usePayosQr ? PaymentMethod.PAYOS : requestedMethod;
 
         Customer customer = resolveCustomerForOrder(request);
         String customerName = resolveCustomerName(customer, request.customerName());
-        CustomerAddress shipAddress = resolveShipAddress(customer, request);
+        FulfillmentMethod fulfillment = request.fulfillmentMethod().normalized();
+        CustomerAddress shipAddress = resolveShipAddress(customer, request, fulfillment);
 
         AppUser actor = actorId == null
                 ? null
@@ -486,10 +518,14 @@ public class SalesOrderService {
                         .findById(actorId)
                         .orElseThrow(() -> ApiException.notFound("Không tìm thấy người dùng"));
 
-        boolean wasConfirmed = state == OrderState.CONFIRMED;
+        boolean wasHeld = state == OrderState.CONFIRMED
+                || (state == OrderState.PENDING && order.getHoldExpiresAt() != null);
         boolean wasDebt = order.getPaymentStatus() == PaymentStatus.DEBT;
 
-        if (wasConfirmed) {
+        // Đổi nội dung đơn → khóa QR PayOS cũ (nếu có) rồi tạo lại sau khi hold.
+        payosLinkCanceller.cancelPendingLinks(order, "Sửa đơn");
+
+        if (wasHeld) {
             orderAllocationService.releaseForOrder(order, actorId, "Sửa đơn — giải phóng hold cũ");
             salesOrderRepository.saveAndFlush(order);
         }
@@ -498,10 +534,18 @@ public class SalesOrderService {
             order.setPaymentStatus(PaymentStatus.UNPAID);
         }
 
+        PricingResultResponse pricedLines = pricingService.resolve(new PricingRequest(
+                customer.getId(),
+                paymentMethod.code(),
+                ZERO,
+                ZERO,
+                request.lines()));
+        ResolvedShipping shipping = resolveShipping(
+                fulfillment, shipAddress, pricedLines.subtotal(), request.shippingFee(), request.shippingFeeOverrideReason());
         PricingResultResponse priced = pricingService.resolve(new PricingRequest(
                 customer.getId(),
                 paymentMethod.code(),
-                moneyOrZero(request.shippingFee()),
+                shipping.fee(),
                 ZERO,
                 request.lines()));
 
@@ -519,11 +563,12 @@ public class SalesOrderService {
         order.setChannel(request.channel());
         order.setPaymentMethod(paymentMethod);
         order.setPaymentTermDays((short) 0);
-        order.setFulfillmentMethod(request.fulfillmentMethod());
+        order.setPaymentStatus(usePayosQr ? PaymentStatus.WAITING : PaymentStatus.UNPAID);
+        order.setFulfillmentMethod(fulfillment);
         order.setShipAddress(shipAddress);
         order.setSubtotal(priced.subtotal());
         order.setDiscountTotal(ZERO);
-        order.setShippingFee(moneyOrZero(request.shippingFee()));
+        applyShippingToOrder(order, shipAddress, shipping);
         order.setTotal(priced.total());
         order.setVoucherCode(Strings.trimToNull(request.voucherCode()));
         order.setOverLimit(false);
@@ -531,6 +576,7 @@ public class SalesOrderService {
         order.setNote(Strings.trimToNull(request.note()));
         order.setHoldExpiresAt(null);
         order.setAllocationStatus(AllocationStatus.NONE);
+        order.setState(OrderState.PENDING);
 
         for (PricedLineResponse line : priced.lines()) {
             ProductVariant variant = productVariantRepository
@@ -551,30 +597,25 @@ public class SalesOrderService {
         salesOrderRepository.saveAndFlush(order);
 
         final SalesOrder current = order;
-        if (wasConfirmed) {
-            int held = orderAllocationService.holdForOrder(current, actorId, false);
-            addEvent(
-                    current,
-                    "updated",
-                    "Sửa đơn — giữ lại " + held + " khay (" + current.getAllocationStatus().code() + ")",
-                    actor);
-            salesOrderRepository.save(current);
+        approvalTaskRepository
+                .findByRefTypeAndRefIdAndStatus(REF_TYPE, current.getId(), ApprovalStatus.PENDING)
+                .ifPresent(task -> {
+                    task.setStatus(ApprovalStatus.APPROVED);
+                    task.setNote("Đơn sau khi sửa — không còn đường bán nợ/vượt hạn mức");
+                    task.setDecidedAt(Instant.now(clock));
+                    task.setDecidedBy(actor);
+                    approvalTaskRepository.save(task);
+                });
+        addEvent(current, "updated", usePayosQr ? "Sửa đơn — chờ PayOS QR mới" : "Sửa đơn", actor);
+        if (usePayosQr) {
+            holdPendingPayos(current, customer, actor, false);
         } else {
-            approvalTaskRepository
-                    .findByRefTypeAndRefIdAndStatus(REF_TYPE, current.getId(), ApprovalStatus.PENDING)
-                    .ifPresent(task -> {
-                        task.setStatus(ApprovalStatus.APPROVED);
-                        task.setNote("Đơn sau khi sửa — không còn đường bán nợ/vượt hạn mức");
-                        task.setDecidedAt(Instant.now(clock));
-                        task.setDecidedBy(actor);
-                        approvalTaskRepository.save(task);
-                    });
-            addEvent(current, "updated", "Sửa đơn", actor);
             confirmOrder(current, actor, false);
         }
 
         Map<String, Object> auditDetail = new HashMap<>();
         auditDetail.put("total", current.getTotal());
+        auditDetail.put("payosQr", usePayosQr);
         auditLogService.record(actorId, "update", REF_TYPE, current.getId(), auditDetail);
 
         return getDetail(current.getId());
@@ -717,6 +758,67 @@ public class SalesOrderService {
         detail.put("reason", why);
         detail.put("paymentStatus", order.getPaymentStatus().code());
         auditLogService.record(actorId, "cancel", REF_TYPE, order.getId(), detail);
+    }
+
+    /**
+     * Đơn Sales thu QR qua chat (điện thoại / Zalo / Facebook): CK trên form → PayOS.
+     * Quầy tiền mặt / CK tay không đi nhánh này.
+     */
+    static boolean shouldUsePayosQr(SaleChannel channel, PaymentMethod method) {
+        if (method != PaymentMethod.BANK_TRANSFER && method != PaymentMethod.PAYOS) {
+            return false;
+        }
+        return channel == SaleChannel.PHONE
+                || channel == SaleChannel.ZALO
+                || channel == SaleChannel.FACEBOOK;
+    }
+
+    /**
+     * Giữ PENDING + hold FEFO + link PayOS (không CONFIRMED trước khi khách trả).
+     * Cửa sổ giữ = {@code payment_hold_minutes} vì method đã là PAYOS.
+     */
+    private void holdPendingPayos(
+            SalesOrder order, Customer customer, AppUser actor, boolean allowOutstandingShortage) {
+        if (customer == null) {
+            throw ApiException.badRequest("Đơn PayOS cần khách hàng");
+        }
+        order.setPaymentMethod(PaymentMethod.PAYOS);
+        order.setPaymentStatus(PaymentStatus.WAITING);
+        order.setState(OrderState.PENDING);
+        salesOrderRepository.save(order);
+
+        Long actorId = actor == null ? null : actor.getId();
+        int held = orderAllocationService.holdForOrder(order, actorId, allowOutstandingShortage);
+        SalesOrder fresh = salesOrderRepository
+                .findWithDetailsById(order.getId())
+                .orElseThrow(() -> ApiException.notFound("Không tìm thấy đơn"));
+        Instant holdExpires = fresh.getHoldExpiresAt();
+        if (holdExpires == null) {
+            holdExpires = Instant.now(clock).plusSeconds(appConfigService.paymentHoldMinutes() * 60L);
+            fresh.setHoldExpiresAt(holdExpires);
+            salesOrderRepository.save(fresh);
+        }
+        addEvent(
+                fresh,
+                "held",
+                "Giữ " + held + " khay (FEFO) — chờ PayOS QR ("
+                        + appConfigService.paymentHoldMinutes()
+                        + " phút)",
+                actor);
+        payosLinkService.createForCheckout(fresh, customer, holdExpires);
+        emitOrderUpdated(fresh);
+    }
+
+    /** Sales nội bộ: lấy / tạo lại link PayOS QR khi đơn còn trong hạn giữ hàng. */
+    @Transactional
+    public com.hbsisms.feature.payment.payos.dto.PayosLinkResponse createOrderPayosLink(Long orderId) {
+        SalesOrder order = salesOrderRepository
+                .findWithDetailsById(orderId)
+                .orElseThrow(() -> ApiException.notFound("Không tìm thấy đơn hàng"));
+        if (order.getCustomer() == null) {
+            throw ApiException.badRequest("Đơn không có khách hàng");
+        }
+        return payosLinkService.createOrGetForSalesOrder(order, order.getCustomer());
     }
 
     /** Xác nhận đơn + giữ hàng FEFO. Không bán nợ — không ghi DEBT. */
@@ -945,54 +1047,110 @@ public class SalesOrderService {
         return customerRepository.save(created);
     }
 
-    private CustomerAddress resolveShipAddress(Customer customer, OrderInputRequest request) {
-        boolean needsAddress = request.fulfillmentMethod() != FulfillmentMethod.PICKUP;
+    private CustomerAddress resolveShipAddress(
+            Customer customer, OrderInputRequest request, FulfillmentMethod fulfillment) {
+        boolean needsAddress = fulfillment != FulfillmentMethod.PICKUP;
 
+        CustomerAddress address = null;
         if (request.shipAddressId() != null) {
-            return customerAddressRepository
+            address = customerAddressRepository
                     .findByIdAndCustomerId(request.shipAddressId(), customer.getId())
                     .orElseThrow(() -> ApiException.badRequest("Địa chỉ giao hàng không hợp lệ"));
-        }
-
-        ShipAddressInput input = request.shipAddress();
-        if (input != null) {
-            String line1 = Strings.trimToNull(input.line1());
-            if (line1 == null) {
-                throw ApiException.badRequest("Địa chỉ là bắt buộc");
+        } else {
+            ShipAddressInput input = request.shipAddress();
+            if (input != null) {
+                String line1 = Strings.trimToNull(input.line1());
+                if (line1 == null) {
+                    throw ApiException.badRequest("Địa chỉ là bắt buộc");
+                }
+                String recipient = Strings.trimToNull(input.recipientName());
+                if (recipient == null) {
+                    recipient = customer.getName();
+                }
+                String phone = Strings.trimToNull(input.phone());
+                if (phone == null) {
+                    phone = customer.getPhone();
+                }
+                String province = Strings.trimToNull(input.province());
+                AddressResponse created = customerAddressService.create(
+                        customer.getId(),
+                        new AddressRequest(
+                                AddressKind.SHIPPING,
+                                recipient,
+                                phone,
+                                line1,
+                                Strings.trimToNull(input.ward()),
+                                Strings.trimToNull(input.district()),
+                                province,
+                                input.latitude(),
+                                input.longitude(),
+                                input.distanceKm(),
+                                Boolean.TRUE));
+                address = customerAddressRepository
+                        .findByIdAndCustomerId(created.id(), customer.getId())
+                        .orElseThrow(() -> ApiException.badRequest("Địa chỉ giao hàng không hợp lệ"));
             }
-            String recipient = Strings.trimToNull(input.recipientName());
-            if (recipient == null) {
-                recipient = customer.getName();
-            }
-            String phone = Strings.trimToNull(input.phone());
-            if (phone == null) {
-                phone = customer.getPhone();
-            }
-            String province = Strings.trimToNull(input.province());
-            AddressResponse created = customerAddressService.create(
-                    customer.getId(),
-                    new AddressRequest(
-                            AddressKind.SHIPPING,
-                            recipient,
-                            phone,
-                            line1,
-                            Strings.trimToNull(input.ward()),
-                            Strings.trimToNull(input.district()),
-                            province,
-                            input.latitude(),
-                            input.longitude(),
-                            input.distanceKm(),
-                            Boolean.TRUE));
-            return customerAddressRepository
-                    .findByIdAndCustomerId(created.id(), customer.getId())
-                    .orElseThrow(() -> ApiException.badRequest("Địa chỉ giao hàng không hợp lệ"));
         }
 
         if (needsAddress) {
-            throw ApiException.badRequest("Vui lòng nhập địa chỉ giao hàng");
+            if (address == null) {
+                throw ApiException.badRequest("Vui lòng nhập địa chỉ giao hàng");
+            }
+            requireDeliveryRecipient(address);
         }
-        return null;
+        return address;
     }
+
+    /** Giao tận nơi: bắt buộc tên + SĐT VN (10 số, bắt đầu 0). */
+    private static void requireDeliveryRecipient(CustomerAddress address) {
+        String name = Strings.trimToNull(address.getRecipientName());
+        String phone = Strings.trimToNull(address.getPhone());
+        if (name == null) {
+            throw ApiException.badRequest("Giao tận nơi cần tên người nhận");
+        }
+        if (phone == null || !VN_PHONE.matcher(phone).matches()) {
+            throw ApiException.badRequest("Số điện thoại người nhận phải gồm 10 số và bắt đầu bằng 0");
+        }
+    }
+
+    private ResolvedShipping resolveShipping(
+            FulfillmentMethod fulfillment,
+            CustomerAddress shipAddress,
+            BigDecimal subtotal,
+            BigDecimal requestedFee,
+            String overrideReason) {
+        if (fulfillment == null || fulfillment == FulfillmentMethod.PICKUP) {
+            return new ResolvedShipping(ZERO, null, null);
+        }
+        ShippingQuoteResponse quote = shippingFeeService.quote(
+                shipAddress == null ? null : shipAddress.getDistanceKm(),
+                true,
+                subtotal);
+        if (!quote.allowed()) {
+            throw ApiException.badRequest(
+                    quote.blockReason() != null
+                            ? quote.blockReason()
+                            : "Không thể giao tận nơi tới địa chỉ này");
+        }
+        // Chỉ nhận phí FE gửi lên khi có lý do ghi đè; không có lý do → luôn dùng quote.
+        String reason = Strings.trimToNull(overrideReason);
+        if (reason != null && requestedFee != null) {
+            return new ResolvedShipping(moneyOrZero(requestedFee), quote, reason);
+        }
+        return new ResolvedShipping(quote.fee(), quote, null);
+    }
+
+    private static void applyShippingToOrder(
+            SalesOrder order, CustomerAddress shipAddress, ResolvedShipping shipping) {
+        if (shipping.quote() == null && shipping.fee().signum() == 0 && shipAddress == null) {
+            ShippingSnapshots.applyOrderPickup(order);
+            return;
+        }
+        ShippingSnapshots.applyOrderDelivery(
+                order, shipAddress, shipping.quote(), shipping.fee(), shipping.overrideReason());
+    }
+
+    private record ResolvedShipping(BigDecimal fee, ShippingQuoteResponse quote, String overrideReason) {}
 
     private String nextB2cCustomerCode() {
         String prefix = CustomerCodeGenerator.prefixFor(CustomerType.B2C);
@@ -1103,11 +1261,9 @@ public class SalesOrderService {
                 .stream()
                 .findFirst()
                 .orElse(null);
-        FulfillmentMethod fulfillment = shipAddress == null
-                ? FulfillmentMethod.PICKUP
-                : (shipAddress.isInDeliveryRadius()
-                        ? FulfillmentMethod.SHOP_DELIVERY
-                        : FulfillmentMethod.PARTNER_DELIVERY);
+        // Một cách giao tận nơi — không còn auto PARTNER ngoài bán kính.
+        FulfillmentMethod fulfillment =
+                shipAddress == null ? FulfillmentMethod.PICKUP : FulfillmentMethod.SHOP_DELIVERY;
 
         List<PricingLineInput> pricingLines = quote.getLines().stream()
                 .map(line -> new PricingLineInput(
@@ -1123,6 +1279,9 @@ public class SalesOrderService {
         if (!preorder) {
             assertSufficientStock(priced);
         }
+
+        ResolvedShipping shipping = resolveShipping(fulfillment, shipAddress, quote.getSubtotal(), null, null);
+        BigDecimal orderTotal = quote.getSubtotal().add(shipping.fee()).setScale(2, RoundingMode.HALF_UP);
 
         AppUser placedBy = actorId == null
                 ? null
@@ -1141,15 +1300,15 @@ public class SalesOrderService {
         order.setSourceQuote(quote);
         order.setPaymentMethod(paymentMethod);
         order.setPaymentTermDays((short) 0);
-        order.setPaymentStatus(PaymentStatus.UNPAID);
+        order.setPaymentStatus(PaymentStatus.WAITING);
         order.setAllocationStatus(AllocationStatus.NONE);
         order.setFulfillmentMethod(fulfillment);
         order.setShipAddress(shipAddress);
         order.setState(OrderState.PENDING);
         order.setSubtotal(quote.getSubtotal());
         order.setDiscountTotal(ZERO);
-        order.setShippingFee(ZERO);
-        order.setTotal(quote.getTotal());
+        applyShippingToOrder(order, shipAddress, shipping);
+        order.setTotal(orderTotal);
         order.setOverLimit(false);
         order.setOverLimitAmount(ZERO);
         order.setPlacedBy(placedBy);

@@ -206,6 +206,54 @@ public class PayosLinkService {
     }
 
     /**
+     * Sales nội bộ: lấy lại link QR đang chờ, hoặc tạo mới nếu còn trong cửa sổ {@code holdExpiresAt}.
+     * Không kiểm tra ownership khách (nhân viên gửi QR qua Zalo/Facebook).
+     */
+    @Transactional
+    public PayosLinkResponse createOrGetForSalesOrder(SalesOrder order, Customer customer) {
+        requireEnabled();
+        if (order.getPaymentStatus() == PaymentStatus.PAID) {
+            throw ApiException.conflict("Đơn đã thanh toán đủ");
+        }
+        if (order.getPaymentStatus() != PaymentStatus.UNPAID
+                && order.getPaymentStatus() != PaymentStatus.WAITING) {
+            throw ApiException.conflict("Đơn không còn ở trạng thái chờ thanh toán");
+        }
+        if (order.getState() != OrderState.PENDING && order.getState() != OrderState.CONFIRMED) {
+            throw ApiException.conflict("Đơn không thể thanh toán ở trạng thái hiện tại");
+        }
+        Instant holdExpires = order.getHoldExpiresAt();
+        Instant now = Instant.now(clock);
+        if (holdExpires == null || !now.isBefore(holdExpires)) {
+            throw ApiException.conflict("Hết hạn giữ hàng — không tạo được link thanh toán");
+        }
+
+        Payment existing = paymentRepository.findByOrder_IdOrderByPaidAtAscIdAsc(order.getId()).stream()
+                .filter(p -> p.getMethod() == PaymentMethod.PAYOS
+                        && p.getStatus() == PayTxnStatus.PENDING
+                        && (p.getPurpose() == PaymentPurpose.ORDER || p.getPurpose() == null)
+                        && p.getCheckoutUrl() != null
+                        && !p.getCheckoutUrl().isBlank())
+                .reduce((first, second) -> second)
+                .orElse(null);
+        if (existing != null) {
+            Instant expires = resolveExpiresAt(existing);
+            if (expires != null && now.isBefore(expires)) {
+                return toLinkResponse(existing, holdExpires);
+            }
+        }
+
+        if (order.getPaymentMethod() != PaymentMethod.PAYOS) {
+            order.setPaymentMethod(PaymentMethod.PAYOS);
+        }
+        if (order.getPaymentStatus() != PaymentStatus.WAITING) {
+            order.setPaymentStatus(PaymentStatus.WAITING);
+        }
+        Payment payment = createForCheckout(order, customer, holdExpires);
+        return toLinkResponse(payment, holdExpires);
+    }
+
+    /**
      * Return existing PayOS link when still PENDING and within hold window.
      * Expired / missing URL → 409 (recreate after cancel is #38).
      */
@@ -229,13 +277,7 @@ public class PayosLinkService {
             throw ApiException.conflict("Link thanh toán không còn hiệu lực");
         }
 
-        return new PayosLinkResponse(
-                payment.getPayosOrderCode(),
-                payment.getAmount(),
-                payment.getCheckoutUrl(),
-                qrFrom(payment),
-                expiresAt,
-                salesOrderService.getDetail(payment.getOrder().getId()));
+        return toLinkResponse(payment, expiresAt);
     }
 
     public CheckoutPaymentResponse toCheckoutPayment(Payment payment, Instant fallbackExpires) {
@@ -263,6 +305,20 @@ public class PayosLinkService {
         if (!properties.enabled()) {
             throw new ApiException(HttpStatus.SERVICE_UNAVAILABLE, "PayOS chưa cấu hình");
         }
+    }
+
+    private PayosLinkResponse toLinkResponse(Payment payment, Instant fallbackExpires) {
+        Instant expires = resolveExpiresAt(payment);
+        if (expires == null) {
+            expires = fallbackExpires;
+        }
+        return new PayosLinkResponse(
+                payment.getPayosOrderCode(),
+                payment.getAmount(),
+                payment.getCheckoutUrl(),
+                qrFrom(payment),
+                expires,
+                salesOrderService.getDetail(payment.getOrder().getId()));
     }
 
     private static Instant resolveExpiresAt(Payment payment) {

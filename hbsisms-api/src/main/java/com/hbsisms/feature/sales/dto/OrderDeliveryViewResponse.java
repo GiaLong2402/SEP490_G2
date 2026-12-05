@@ -25,9 +25,44 @@ public record OrderDeliveryViewResponse(
         DeliveryState state,
         Instant startedAt,
         Instant deliveredAt,
-        String note) {
+        String note,
+        String recipientName,
+        String recipientPhone,
+        String addressText,
+        com.hbsisms.feature.sales.ShipperType shipperType,
+        String shipperName,
+        BigDecimal actualCost,
+        com.hbsisms.feature.sales.DeliveryFailureReason failureReason,
+        BigDecimal redeliveryFee) {
 
     public static OrderDeliveryViewResponse from(Delivery delivery) {
+        var order = delivery.getOrder();
+        var address = delivery.getAddress();
+        String recipientName = delivery.getRecipientName();
+        String recipientPhone = delivery.getRecipientPhone();
+        String addressText = delivery.getAddressText();
+        if (recipientName == null && order != null) {
+            recipientName = order.getRecipientName();
+        }
+        if (recipientPhone == null && order != null) {
+            recipientPhone = order.getRecipientPhone();
+        }
+        if (addressText == null && order != null) {
+            addressText = order.getShipAddressText();
+        }
+        if (recipientName == null && address != null) {
+            recipientName = address.getRecipientName();
+        }
+        if (recipientPhone == null && address != null) {
+            recipientPhone = address.getPhone();
+        }
+        if (addressText == null) {
+            addressText = com.hbsisms.feature.sales.ShipAddressTexts.format(address);
+        }
+        String shipperName = delivery.getShipperName();
+        if (shipperName == null || shipperName.isBlank()) {
+            shipperName = delivery.getCarrier();
+        }
         return new OrderDeliveryViewResponse(
                 delivery.getId(),
                 delivery.getCode(),
@@ -36,13 +71,21 @@ public record OrderDeliveryViewResponse(
                 delivery.getScheduledDate(),
                 delivery.getTimeWindow(),
                 delivery.getFulfillmentMethod(),
-                delivery.getAddress() == null ? null : delivery.getAddress().getId(),
+                address == null ? null : address.getId(),
                 delivery.isInRadius(),
                 delivery.getDistanceKm(),
                 delivery.getItems(),
                 delivery.getState(),
                 delivery.getStartedAt(),
                 delivery.getDeliveredAt(),
-                delivery.getNote());
+                delivery.getNote(),
+                recipientName,
+                recipientPhone,
+                addressText,
+                delivery.getShipperType(),
+                shipperName,
+                delivery.getActualCost(),
+                delivery.getFailureReason(),
+                delivery.getRedeliveryFee());
     }
 }

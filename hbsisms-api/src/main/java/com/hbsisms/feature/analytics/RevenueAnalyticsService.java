@@ -4,6 +4,7 @@ import com.hbsisms.common.exception.ApiException;
 import com.hbsisms.feature.analytics.dto.RevenueAnalyticsResponse;
 import com.hbsisms.feature.analytics.dto.RevenueSeriesPointResponse;
 import com.hbsisms.feature.costing.ProductionOverheadService;
+import com.hbsisms.feature.sales.DeliveryRepository;
 import com.hbsisms.feature.sales.SalesOrderRepository;
 
 import com.hbsisms.feature.sales.SalesOrderRepository.RevenueBucketRow;
@@ -32,12 +33,15 @@ public class RevenueAnalyticsService {
 
     private final SalesOrderRepository salesOrderRepository;
     private final ProductionOverheadService productionOverheadService;
+    private final DeliveryRepository deliveryRepository;
 
     public RevenueAnalyticsService(
             SalesOrderRepository salesOrderRepository,
-            ProductionOverheadService productionOverheadService) {
+            ProductionOverheadService productionOverheadService,
+            DeliveryRepository deliveryRepository) {
         this.salesOrderRepository = salesOrderRepository;
         this.productionOverheadService = productionOverheadService;
+        this.deliveryRepository = deliveryRepository;
     }
 
     @Transactional(readOnly = true)
@@ -93,6 +97,7 @@ public class RevenueAnalyticsService {
                 productionOverheadService.prorateByBucket(
                         fromDate, toDate, day -> formatLocal(day, bucket)));
         BigDecimal totalOverhead = productionOverheadService.prorateTotal(fromDate, toDate);
+        BigDecimal deliveryCost = nz(deliveryRepository.sumActualCostDeliveredBetween(from, toExclusive));
 
         Map<String, OrderBucket> byPeriod = new HashMap<>();
         BigDecimal totalRevenue = BigDecimal.ZERO;
@@ -130,7 +135,8 @@ public class RevenueAnalyticsService {
         }
 
         BigDecimal totalProfit = totalRevenue.subtract(totalCogs);
-        BigDecimal totalNet = totalProfit.subtract(totalOverhead);
+        // Chi phí giao thực tế (xăng / đơn vị vận chuyển) trừ vào lãi ròng kỳ.
+        BigDecimal totalNet = totalProfit.subtract(totalOverhead).subtract(deliveryCost);
         return new PeriodTotals(
                 totalRevenue,
                 totalCogs,

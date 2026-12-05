@@ -70,15 +70,45 @@ public class Delivery {
     @JoinColumn(name = "address_id")
     private CustomerAddress address;
 
+    /** Snapshot người nhận trên phiếu giao. */
+    @Column(name = "recipient_name", length = 160)
+    private String recipientName;
+
+    @Column(name = "recipient_phone", length = 20)
+    private String recipientPhone;
+
+    /** Snapshot địa chỉ lúc tạo chuyến (không đổi khi khách sửa sổ địa chỉ). */
+    @Column(name = "address_text", length = 500)
+    private String addressText;
+
     @Column(nullable = false)
     private boolean inRadius;
 
     @Column(precision = 6, scale = 2)
     private BigDecimal distanceKm;
 
-    /** Tên đơn vị vận chuyển — để dành khi nối API đơn vị vận chuyển (hiện chưa dùng). */
+    /** @deprecated Dùng {@link #shipperName}; giữ cột cũ cho dữ liệu lịch sử. */
     @Column(length = 120)
     private String carrier;
+
+    @Enumerated(EnumType.STRING)
+    @Column(name = "shipper_type", length = 20)
+    private ShipperType shipperType;
+
+    @Column(name = "shipper_name", length = 160)
+    private String shipperName;
+
+    /** Chi phí giao thực tế (xăng / trả đơn vị vận chuyển) — nhập khi giao xong, không bắt buộc. */
+    @Column(name = "actual_cost", precision = 14, scale = 2)
+    private BigDecimal actualCost;
+
+    @Enumerated(EnumType.STRING)
+    @Column(name = "failure_reason", length = 40)
+    private DeliveryFailureReason failureReason;
+
+    /** Phí giao lại gắn chuyến mới (0 = miễn phí). */
+    @Column(name = "redelivery_fee", precision = 14, scale = 2)
+    private BigDecimal redeliveryFee;
 
     @JdbcTypeCode(SqlTypes.JSON)
     private List<DeliveryItem> items = new ArrayList<>();

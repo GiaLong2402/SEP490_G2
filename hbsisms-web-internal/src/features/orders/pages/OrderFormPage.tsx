@@ -8,19 +8,21 @@ import { LineItemsEditor, isCompleteLine, newLine, toPricingLines, type Editable
 import { useVariantOptions } from '@/features/products';
 import { useAction } from '@/shared/api/useAction';
 import { geoApi } from '@/shared/api/geo';
-import { fulfillmentLabels, paymentMethodLabels, saleChannelLabels, staffSaleChannelLabels, staffSaleChannels, type FulfillmentMethod, type PaymentMethod, type SaleChannel } from '@/shared/domain/enums';
+import { shippingApi } from '@/shared/api/shipping';
+import { fulfillmentSelectMeta, paymentMethodLabels, saleChannelLabels, staffSaleChannelLabels, staffSaleChannels, type FulfillmentMethod, type PaymentMethod, type SaleChannel } from '@/shared/domain/enums';
 import { AdminUnitFields } from '@/shared/geo/AdminUnitFields';
 import { formatThousands, money, parseThousands } from '@/shared/lib/format';
 import { Alert, Button, Card, Chip, Field, Input, PageHeader, Select, Textarea, enumOptions } from '@/shared/ui';
 import { ordersApi } from '../api';
+import { PaymentQrDialog, pendingPayosFromOrder } from '../components/PaymentQrDialog';
 import { useOrder } from '../hooks';
-import type { ShipAddressInput } from '../types';
+import type { OrderDetail, ShipAddressInput } from '../types';
 
 const GEOCODE_DEBOUNCE_MS = 700;
 const DEFAULT_RADIUS_KM = 8;
 
 /** Không bán nợ / không COD — chỉ tiền mặt / chuyển khoản trên form Sales.
- *  PayOS (cổng QR web) bản chất cũng là CK → gộp vào bank_transfer, không hiện riêng. */
+ *  CK + kênh điện thoại/Zalo/Facebook → backend tạo PayOS QR để sale gửi khách. */
 const SALES_PAYMENT_OPTIONS = Object.entries(paymentMethodLabels).filter(
   ([key]) => key === 'cash' || key === 'bank_transfer',
 );
@@ -65,6 +67,10 @@ export default function OrderFormPage() {
   const [addressModalOpen, setAddressModalOpen] = useState(false);
   const [addressInitial, setAddressInitial] = useState<AddressInput | null>(null);
   const [shippingFee, setShippingFee] = useState('0');
+  const [shippingOverride, setShippingOverride] = useState(false);
+  const [shippingOverrideReason, setShippingOverrideReason] = useState('');
+  const [shippingNotice, setShippingNotice] = useState<string | null>(null);
+  const [shippingBlock, setShippingBlock] = useState<string | null>(null);
   const [note, setNote] = useState('');
   const [lines, setLines] = useState<EditableLine[]>([newLine()]);
   const [touched, setTouched] = useState(false);
@@ -72,6 +78,7 @@ export default function OrderFormPage() {
   const [radiusKm, setRadiusKm] = useState(DEFAULT_RADIUS_KM);
   const [locating, setLocating] = useState(false);
   const [locateError, setLocateError] = useState<string | null>(null);
+  const [payosOrder, setPayosOrder] = useState<OrderDetail | null>(null);
   const lastQueryRef = useRef('');
 
   const isB2b = !walkIn && customer?.customerType === 'b2b';
@@ -106,7 +113,7 @@ export default function OrderFormPage() {
     }
     setChannel(o.channel ?? 'phone');
     setPaymentMethod(toSalesPaymentMethod(o.paymentMethod));
-    setFulfillment(o.fulfillmentMethod);
+    setFulfillment(o.fulfillmentMethod === 'partner_delivery' ? 'shop_delivery' : o.fulfillmentMethod);
     setAddressId(o.shipAddressId);
     setShippingFee(String(o.shippingFee ?? 0));
     setNote(o.note ?? '');
@@ -201,6 +208,60 @@ export default function OrderFormPage() {
   const selectedAddress = addresses?.find((a) => a.id === addressId);
   const walkInInRadius = walkInAddress.distanceKm != null && walkInAddress.distanceKm <= radiusKm;
   const pricingLines = useMemo(() => toPricingLines(lines), [lines]);
+  const subtotalForQuote = pricingLines.reduce((sum, l) => sum + (Number(l.qty) || 0) * (Number(l.manualPrice) || 0), 0);
+  const pricedSubtotal = usePricing({
+    customerId: walkIn ? null : customerId,
+    paymentMethod,
+    shippingFee: 0,
+    discountTotal: 0,
+    lines: toPricingLines(lines.filter(isCompleteLine)),
+  });
+
+  useEffect(() => {
+    if (fulfillment === 'pickup') {
+      if (!shippingOverride) setShippingFee('0');
+      setShippingNotice(null);
+      setShippingBlock(null);
+      return;
+    }
+    const addressIdParam = !walkIn && addressId ? addressId : undefined;
+    const distanceParam = walkIn ? walkInAddress.distanceKm ?? undefined : selectedAddress?.distanceKm ?? undefined;
+    if (addressIdParam == null && distanceParam == null) {
+      if (!shippingOverride) setShippingFee('0');
+      setShippingNotice(null);
+      setShippingBlock(null);
+      return;
+    }
+    const subtotal = pricedSubtotal.data?.subtotal ?? subtotalForQuote;
+    const ac = new AbortController();
+    shippingApi
+      .quote({ addressId: addressIdParam, distanceKm: addressIdParam == null ? distanceParam : undefined, subtotal }, ac.signal)
+      .then((q) => {
+        if (!q.allowed) {
+          setShippingBlock(q.blockReason);
+          if (!shippingOverride) setShippingFee('0');
+          setShippingNotice(null);
+          return;
+        }
+        setShippingBlock(null);
+        setShippingNotice(q.waived ? `Miễn phí — cửa hàng chịu ${money(q.waivedAmount)}` : q.notice);
+        if (!shippingOverride) setShippingFee(String(q.fee ?? 0));
+      })
+      .catch(() => {
+        /* giữ fee hiện tại khi quote lỗi */
+      });
+    return () => ac.abort();
+  }, [
+    fulfillment,
+    walkIn,
+    addressId,
+    walkInAddress.distanceKm,
+    selectedAddress?.distanceKm,
+    pricedSubtotal.data?.subtotal,
+    subtotalForQuote,
+    shippingOverride,
+  ]);
+
   const pricing = usePricing({
     customerId: walkIn ? null : customerId,
     paymentMethod,
@@ -242,19 +303,46 @@ export default function OrderFormPage() {
         }
       : null,
     shippingFee: Number(shippingFee) || 0,
+    shippingFeeOverrideReason: shippingOverride ? (shippingOverrideReason.trim() || null) : null,
     discountTotal: 0,
     voucherCode: null,
     note: note.trim() || null,
     lines: pricingLines,
   });
 
+  const simulatePayos = useAction((orderId: number) => ordersApi.simulatePayosPaid(orderId), {
+    success: 'Đã giả lập thanh toán — đơn được coi như khách đã trả',
+    onDone: () => {
+      const id = payosOrder?.id;
+      setPayosOrder(null);
+      if (id != null) navigate(`/orders/${id}`);
+    },
+  });
   const create = useAction(
     () => ordersApi.create(body()),
-    { success: (o) => `Đã tạo đơn ${o.code}`, onDone: (o) => navigate(`/orders/${o.id}`) },
+    {
+      success: (o) => `Đã tạo đơn ${o.code}`,
+      onDone: (o) => {
+        if (pendingPayosFromOrder(o)) {
+          setPayosOrder(o);
+          return;
+        }
+        navigate(`/orders/${o.id}`);
+      },
+    },
   );
   const update = useAction(
     () => ordersApi.update(editId!, body()),
-    { success: (o) => `Đã cập nhật đơn ${o.code}`, onDone: (o) => navigate(`/orders/${o.id}`) },
+    {
+      success: (o) => `Đã cập nhật đơn ${o.code}`,
+      onDone: (o) => {
+        if (pendingPayosFromOrder(o)) {
+          setPayosOrder(o);
+          return;
+        }
+        navigate(`/orders/${o.id}`);
+      },
+    },
   );
 
   const submit = () => {
@@ -306,7 +394,12 @@ export default function OrderFormPage() {
                 <Select value={channel} onChange={(e) => setChannel(e.target.value as SaleChannel)}>{enumOptions(channelLabels)}</Select>
               </Field>
               <Field label="Hình thức giao" required className="xl:col-span-1">
-                <Select value={fulfillment} onChange={(e) => setFulfillment(e.target.value as FulfillmentMethod)}>{enumOptions(fulfillmentLabels)}</Select>
+                <Select
+                  value={fulfillment === 'partner_delivery' ? 'shop_delivery' : fulfillment}
+                  onChange={(e) => setFulfillment(e.target.value as FulfillmentMethod)}
+                >
+                  {enumOptions(fulfillmentSelectMeta)}
+                </Select>
               </Field>
               {needsAddress && walkIn && (
                 <>
@@ -388,7 +481,9 @@ export default function OrderFormPage() {
             </div>
             {needsAddress && !walkIn && selectedAddress && (
               <div className="mt-2 flex items-center gap-2">
-                <Chip tone={selectedAddress.inDeliveryRadius ? 'green' : 'amber'}>{selectedAddress.inDeliveryRadius ? 'Trong bán kính tự giao' : 'Ngoài bán kính, nên dùng đối tác giao'}</Chip>
+                <Chip tone={selectedAddress.inDeliveryRadius ? 'green' : 'amber'}>
+                  {selectedAddress.inDeliveryRadius ? 'Trong vùng miễn phí (nếu đủ ngưỡng)' : 'Ngoài vùng miễn phí — phí theo km'}
+                </Chip>
                 {selectedAddress.distanceKm !== null && <span className="text-small text-ink-muted">{selectedAddress.distanceKm} km</span>}
               </div>
             )}
@@ -399,13 +494,15 @@ export default function OrderFormPage() {
                 {walkInAddress.distanceKm != null && (
                   <div className="flex items-center gap-2">
                     <Chip tone={walkInInRadius ? 'green' : 'amber'}>
-                      {walkInInRadius ? 'Trong bán kính tự giao' : 'Ngoài bán kính, nên dùng đối tác giao'}
+                      {walkInInRadius ? 'Trong vùng miễn phí (nếu đủ ngưỡng)' : 'Ngoài vùng miễn phí — phí theo km'}
                     </Chip>
-                    <span className="text-small text-ink-muted">{walkInAddress.distanceKm} km · bán kính {radiusKm} km</span>
+                    <span className="text-small text-ink-muted">{walkInAddress.distanceKm} km · vùng miễn phí ≤ {radiusKm} km</span>
                   </div>
                 )}
               </div>
             )}
+            {shippingBlock && <p className="mt-2 text-small text-red-fg">{shippingBlock}</p>}
+            {shippingNotice && !shippingBlock && <p className="mt-2 text-small text-ink-muted">{shippingNotice}</p>}
           </Card>
           <Card title="Dòng hàng" flush>
             <LineItemsEditor
@@ -439,16 +536,35 @@ export default function OrderFormPage() {
                   ))}
                 </Select>
               </Field>
-              <Field label="Phí giao (₫)">
-                <Input
-                  type="text"
-                  inputMode="numeric"
-                  autoComplete="off"
-                  className="text-right"
-                  value={formatThousands(shippingFee)}
-                  onChange={(e) => setShippingFee(parseThousands(e.target.value))}
-                />
-              </Field>
+              <div>
+                <Field label="Phí giao (₫)">
+                  <Input
+                    type="text"
+                    inputMode="numeric"
+                    autoComplete="off"
+                    className="text-right"
+                    value={formatThousands(shippingFee)}
+                    readOnly={!shippingOverride}
+                    onChange={(e) => setShippingFee(parseThousands(e.target.value))}
+                  />
+                </Field>
+                <label className="mt-1 flex items-center gap-2 text-small text-ink-muted">
+                  <input
+                    type="checkbox"
+                    checked={shippingOverride}
+                    onChange={(e) => setShippingOverride(e.target.checked)}
+                  />
+                  Sửa phí (bắt buộc lý do)
+                </label>
+                {shippingOverride && (
+                  <Input
+                    className="mt-1"
+                    placeholder="Lý do sửa phí giao"
+                    value={shippingOverrideReason}
+                    onChange={(e) => setShippingOverrideReason(e.target.value)}
+                  />
+                )}
+              </div>
               <Field label="Ghi chú"><Textarea rows={2} value={note} onChange={(e) => setNote(e.target.value)} /></Field>
               <dl className="space-y-1.5 border-t border-line pt-3">
                 <div className="flex justify-between">
@@ -486,6 +602,24 @@ export default function OrderFormPage() {
           onSaved={(saved) => setAddressId(saved.id)}
         />
       )}
+
+      <PaymentQrDialog
+        open={!!payosOrder}
+        orderCode={payosOrder?.code ?? ''}
+        payos={pendingPayosFromOrder(payosOrder)}
+        simulating={simulatePayos.isPending}
+        onSimulatePaid={payosOrder ? () => simulatePayos.mutate(payosOrder.id) : undefined}
+        onClose={() => {
+          const id = payosOrder?.id;
+          setPayosOrder(null);
+          if (id != null) navigate(`/orders/${id}`);
+        }}
+        onViewOrder={() => {
+          const id = payosOrder?.id;
+          setPayosOrder(null);
+          if (id != null) navigate(`/orders/${id}`);
+        }}
+      />
     </>
   );
 }

@@ -7,7 +7,7 @@ export interface DeliveryQuery extends ListQuery {
   /** shop_delivery | pickup | partner_delivery */
   fulfillmentMethod?: string;
   date?: string;
-  /** 'asc' = ngày giao cũ nhất trước; bỏ trống = mới nhất trước. */
+  /** 'asc' = mã cũ nhất trước; bỏ trống = mã mới nhất trước. */
   sort?: string;
 }
 

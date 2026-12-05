@@ -1,0 +1,46 @@
+package com.hbsisms.feature.sales;
+
+import jakarta.persistence.Column;
+import jakarta.persistence.Entity;
+import jakarta.persistence.GeneratedValue;
+import jakarta.persistence.GenerationType;
+import jakarta.persistence.Id;
+import jakarta.persistence.Table;
+import java.math.BigDecimal;
+import lombok.Getter;
+import lombok.NoArgsConstructor;
+import lombok.Setter;
+
+/** Bậc phí giao theo khoảng cách (km). {@code toKm} null = không giới hạn trên. */
+@Entity
+@Table(name = "delivery_fee_rule")
+@Getter
+@Setter
+@NoArgsConstructor
+public class DeliveryFeeRule {
+
+    @Id
+    @GeneratedValue(strategy = GenerationType.IDENTITY)
+    @Setter(lombok.AccessLevel.NONE)
+    private Long id;
+
+    @Column(name = "from_km", nullable = false, precision = 8, scale = 2)
+    private BigDecimal fromKm;
+
+    /** Null = bậc mở (ví dụ &gt; 30 km). */
+    @Column(name = "to_km", precision = 8, scale = 2)
+    private BigDecimal toKm;
+
+    @Column(nullable = false, precision = 14, scale = 2)
+    private BigDecimal fee = BigDecimal.ZERO;
+
+    /** Phí cộng thêm mỗi km vượt {@code toKm} của bậc trước / ngưỡng bậc mở. */
+    @Column(name = "per_km_over", nullable = false, precision = 14, scale = 2)
+    private BigDecimal perKmOver = BigDecimal.ZERO;
+
+    @Column(nullable = false)
+    private boolean active = true;
+
+    @Column(name = "sort_order", nullable = false)
+    private int sortOrder;
+}

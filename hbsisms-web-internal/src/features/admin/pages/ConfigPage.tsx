@@ -26,9 +26,16 @@ const GROUPS: { id: GroupId; title: string; blurb: string; keys: string[] }[] = 
   },
   {
     id: 'payment',
-    title: 'Thanh toán & online',
-    blurb: 'Giữ đơn PayOS, ân hạn, phí giao.',
-    keys: ['payment_hold_minutes', 'payment_grace_minutes', 'shipping_fee_delivery'],
+    title: 'Thanh toán & giao hàng',
+    blurb: 'Giữ đơn PayOS, ân hạn, miễn phí ship, giới hạn km. Phí theo bậc km chỉnh ở bảng delivery_fee_rule (API).',
+    keys: [
+      'payment_hold_minutes',
+      'payment_grace_minutes',
+      'shipping_fee_delivery',
+      'free_ship_max_km',
+      'free_ship_threshold',
+      'max_delivery_km',
+    ],
   },
   {
     id: 'other',
@@ -57,7 +64,7 @@ const COPY: Record<string, { title: string; hint: string }> = {
   },
   sales_unpaid_hold_hours: {
     title: 'Thời gian giữ hàng (Sales)',
-    hint: 'Đơn quầy / điện thoại / Zalo chưa thanh toán được giữ tối đa bao lâu.',
+    hint: 'Chỉ đơn Sales không dùng PayOS QR (vd. quầy TM/CK tay). Đơn PayOS dùng «Thời gian giữ hàng (PayOS)».',
   },
   sales_hold_warn_minutes: {
     title: 'Nhắc trước khi hết giữ hàng',
@@ -72,16 +79,28 @@ const COPY: Record<string, { title: string; hint: string }> = {
     hint: 'Giá vốn/khay × (1 + % này). Chỉ gợi ý sau sản xuất, không tự đổi giá đang bán.',
   },
   payment_hold_minutes: {
-    title: 'Thời gian giữ hàng (online)',
-    hint: 'Đơn web chưa thanh toán PayOS được giữ tối đa bao lâu.',
+    title: 'Thời gian giữ hàng (PayOS)',
+    hint: 'Đơn web và đơn Sales gửi QR PayOS (Zalo/điện thoại/Facebook) được giữ tối đa bao lâu.',
   },
   payment_grace_minutes: {
     title: 'Ân hạn nhận thanh toán',
     hint: 'Thêm vài phút sau hết giữ hàng để nhận giao dịch đang chuyển.',
   },
   shipping_fee_delivery: {
-    title: 'Phí giao tận nơi (online)',
-    hint: 'Cộng vào đơn web khi khách chọn giao tận nơi. Nhận tại shop = 0.',
+    title: 'Phí giao flat (fallback)',
+    hint: 'Chỉ dùng khi chưa có bảng bậc km. Ưu tiên delivery_fee_rule.',
+  },
+  free_ship_max_km: {
+    title: 'Miễn phí ship trong bán kính',
+    hint: 'Đơn trong số km này và đủ ngưỡng tạm tính → miễn phí (cửa hàng chịu).',
+  },
+  free_ship_threshold: {
+    title: 'Ngưỡng tạm tính miễn phí ship',
+    hint: 'Tạm tính ≥ mức này (VND) trong bán kính free_ship_max_km → miễn phí.',
+  },
+  max_delivery_km: {
+    title: 'Km tối đa giao tận nơi',
+    hint: 'Trống = không giới hạn. Có số → ngoài mức chỉ nhận tại cửa hàng.',
   },
   large_order_qty_threshold: {
     title: 'Ngưỡng SL lớn (khay/dòng)',
@@ -122,7 +141,7 @@ function unitFor(key: string): string | null {
   if (key.endsWith('_hours')) return 'giờ';
   if (key.endsWith('_minutes')) return 'phút';
   if (key.endsWith('_pct') || key.endsWith('_percent')) return '%';
-  if (key.includes('fee') || key.includes('shipping')) return '₫';
+  if (key.includes('fee') || key.includes('shipping') || key === 'free_ship_threshold') return '₫';
   if (key.endsWith('_km')) return 'km';
   if (key === 'low_stock_threshold' || key === 'large_order_qty_threshold') return 'khay';
   if (key === 'large_order_value_threshold') return '₫';

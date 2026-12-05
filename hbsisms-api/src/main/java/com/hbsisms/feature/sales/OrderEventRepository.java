@@ -13,6 +13,19 @@ public interface OrderEventRepository extends JpaRepository<OrderEvent, Long> {
     @EntityGraph(attributePaths = "createdBy")
     List<OrderEvent> findByOrder_IdOrderByCreatedAtAscIdAsc(Long orderId);
 
+    /**
+     * Timeline portal ({@code /me/orders}) — không fetch {@code createdBy}.
+     * Sau khi save {@link OrderEvent} {@code @Immutable} (kèm lazy {@code AppUser}), EntityGraph
+     * {@code createdBy} trong cùng session dễ ném {@code TransientObjectException}.
+     */
+    @Query(
+            """
+            select e from OrderEvent e
+            where e.order.id = :orderId
+            order by e.createdAt asc, e.id asc
+            """)
+    List<OrderEvent> findTimelineByOrderId(@Param("orderId") Long orderId);
+
     /** Ví dụ: đơn đã bị job hủy vì hết hạn thanh toán ({@code eventType = "expired"}). */
     boolean existsByOrder_IdAndEventType(Long orderId, String eventType);
 

@@ -142,6 +142,7 @@ class SalesRequestServiceTest {
                 null,
                 null,
                 null,
+                null,
                 List.of());
         OrderDetailResponse stubOrder = org.mockito.Mockito.mock(OrderDetailResponse.class);
         when(salesOrderService.createFromRequest(any(), eq(1L))).thenReturn(stubOrder);

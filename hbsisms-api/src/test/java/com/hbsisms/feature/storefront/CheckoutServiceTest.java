@@ -114,6 +114,7 @@ class CheckoutServiceTest {
                 cartService,
                 userRepository,
                 appConfigService,
+                org.mockito.Mockito.mock(com.hbsisms.feature.sales.ShippingFeeService.class),
                 payosLinkService,
                 businessCodeService,
                 new com.hbsisms.feature.sales.DepositPolicy(appConfigService),
@@ -362,7 +363,8 @@ class CheckoutServiceTest {
 
     /** UTCID09: PARTNER_DELIVERY → 400. */
     @Test
-    void checkout_partnerDelivery_rejects() {
+    void checkout_partnerDelivery_mapsToShopAndRequiresAddress() {
+        // partner_delivery gộp vào Giao tận nơi → vẫn cần địa chỉ.
         when(idempotencyRepository.findByUserIdAndIdemKey(1L, "k")).thenReturn(Optional.empty());
         CheckoutRequest request = new CheckoutRequest(
                 FulfillmentMethod.PARTNER_DELIVERY,
@@ -376,7 +378,7 @@ class CheckoutServiceTest {
         assertApi(
                 () -> checkoutService.checkout(1L, customer(3L), "k", request, null),
                 HttpStatus.BAD_REQUEST,
-                "Cách nhận hàng không hỗ trợ trên web khách");
+                "Vui lòng chọn địa chỉ giao hàng");
         verify(salesOrderRepository, never()).save(any());
     }
 
@@ -538,6 +540,14 @@ class CheckoutServiceTest {
                 null,
                 null,
                 List.of(),
-                true);
+                true,
+                null,
+                null,
+                null,
+                null,
+                false,
+                null,
+                BigDecimal.ZERO,
+                null);
     }
 }
