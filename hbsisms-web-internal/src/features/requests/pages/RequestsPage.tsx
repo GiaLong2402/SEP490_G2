@@ -1,90 +1,117 @@
-import { useEffect, useMemo, useState } from 'react';
-import { useQuery } from '@tanstack/react-query';
-import { CheckCircle2, FileText, Plus } from 'lucide-react';
+import { useState } from 'react';
+import {
+  ArrowDown,
+  ArrowUp,
+  CheckCircle2,
+  Clock,
+  FileText,
+  Globe,
+  MapPin,
+  MessageCircle,
+  Phone,
+  Plus,
+  RefreshCw,
+  RotateCcw,
+  Store,
+  XCircle,
+} from 'lucide-react';
 import { Link } from 'react-router-dom';
-import { customersApi, CustomerSearchField } from '@/features/customers';
+import { CustomerSearchField } from '@/features/customers';
 import { useAction } from '@/shared/api/useAction';
-import type { CustomerAddress } from '@/shared/domain/entities';
-import { requestStatusMeta, saleChannelLabels, staffSaleChannelLabels, type SaleChannel } from '@/shared/domain/enums';
-import { date, dateTime, num, todayISO } from '@/shared/lib/format';
-import { Button, Card, DataTable, DateInput, Field, FilterBar, FilterSelect, LinkButton, Modal, PageHeader, Pagination, SearchBox, Select, StatusChip, Textarea, enumOptions, useListParams, type Column } from '@/shared/ui';
+import {
+  orderListSaleChannelLabels,
+  requestStatusMeta,
+  saleChannelLabels,
+  staffSaleChannelLabels,
+  type RequestStatus,
+  type SaleChannel,
+} from '@/shared/domain/enums';
+import { date, dateTimeFull, daysUntil, num } from '@/shared/lib/format';
+import {
+  Button,
+  Card,
+  DataTable,
+  Field,
+  FilterBar,
+  FilterSelect,
+  IconButton,
+  LinkButton,
+  Modal,
+  PageHeader,
+  Pagination,
+  SearchBox,
+  Select,
+  StatusChip,
+  Tabs,
+  Textarea,
+  enumOptions,
+  useListParams,
+  type Column,
+} from '@/shared/ui';
 import { requestsApi } from '../api';
-import { useRequest, useRequests } from '../hooks';
+import { RequestDetailModal } from '../components/RequestDetailModal';
+import { RequestFeasibilityModal } from '../components/RequestFeasibilityModal';
+import { useRequests } from '../hooks';
 import type { RequestListItem } from '../types';
+import {
+  quoteNewPath,
+  requestProductLabel,
+  requestShipAddress,
+  requestTrayQty,
+  summaryContactPhone,
+  summaryNotePart,
+} from '../utils';
 
-function normAddr(s: string) {
-  return s.toLowerCase().replace(/\s+/g, ' ').trim();
-}
+type StatusTabKey = 'all' | RequestStatus;
 
-function formatCustomerAddress(a: CustomerAddress) {
-  return [a.line1, a.ward, a.province || a.district].filter(Boolean).join(', ');
-}
-
-/** Khớp địa chỉ chữ trên yêu cầu với sổ địa chỉ khách để lấy khoảng cách tới shop. */
-function matchAddress(addresses: CustomerAddress[], contactAddress: string | null | undefined) {
-  if (!addresses.length) return null;
-  if (contactAddress?.trim()) {
-    const target = normAddr(contactAddress);
-    const hit = addresses.find((a) => {
-      const full = normAddr(formatCustomerAddress(a));
-      return full === target || full.includes(target) || target.includes(full) || target.includes(normAddr(a.line1));
-    });
-    if (hit) return hit;
-  }
-  return addresses.find((a) => a.isDefault) ?? (addresses.length === 1 ? addresses[0] : null);
-}
-
-function matchDistanceKm(addresses: CustomerAddress[], contactAddress: string | null | undefined) {
-  return matchAddress(addresses, contactAddress)?.distanceKm ?? null;
-}
-
-/** Tách phần sản phẩm khỏi summary dạng portal: "SP · quy cách × N khay — SĐT… — Địa chỉ…" */
-function summaryProductPart(summary: string | null | undefined) {
-  if (!summary?.trim()) return null;
-  const head = summary.split(/\s*[—–]\s*/)[0]?.trim() || summary.trim();
-  return head.replace(/\s*[×x]\s*\d+\s*khay\s*$/i, '').trim() || head;
-}
-
-function summaryAddressPart(summary: string | null | undefined) {
-  if (!summary?.trim()) return null;
-  const m = summary.match(/Địa chỉ nhận:\s*(.+?)(?:\s*[—–]\s*Ghi chú:|$)/i);
-  return m?.[1]?.trim() || null;
-}
-
-function requestShipAddress(
-  r: RequestListItem,
-  addresses: CustomerAddress[],
-) {
-  if (r.contactAddress?.trim()) return r.contactAddress.trim();
-  const fromSummary = summaryAddressPart(r.summary);
-  if (fromSummary) return fromSummary;
-  const matched = matchAddress(addresses, r.contactAddress);
-  return matched ? formatCustomerAddress(matched) : null;
-}
-
-function summaryTrayQty(summary: string | null | undefined) {
-  if (!summary) return null;
-  const m = summary.match(/[×x]\s*(\d+)\s*khay/i) ?? summary.match(/(\d+)\s*khay/i);
-  return m ? Number(m[1]) : null;
-}
-
-function requestTrayQty(r: RequestListItem) {
-  if (r.requestedQty != null && r.requestedQty > 0) return r.requestedQty;
-  const lines = r.lines ?? [];
-  if (lines.length) return lines.reduce((s, l) => s + (l.qtyKhay || l.qty || 0), 0);
-  return summaryTrayQty(r.summary);
-}
-
-function requestProductLabel(r: RequestListItem) {
-  const lines = r.lines ?? [];
-  if (lines.length) {
-    const first = lines[0];
-    const pack = first.packLabel ? ` · ${first.packLabel}` : '';
-    const more = lines.length > 1 ? ` (+${lines.length - 1} dòng)` : '';
-    return `${first.productName ?? first.sku}${pack}${more}`;
-  }
-  return summaryProductPart(r.summary);
-}
+const STATUS_TABS: { key: StatusTabKey; label: JSX.Element | string }[] = [
+  { key: 'all', label: 'Tất cả' },
+  {
+    key: 'new',
+    label: (
+      <span className="inline-flex items-center gap-1.5">
+        <span className="h-2 w-2 rounded-full bg-blue-fg" aria-hidden />
+        Mới
+      </span>
+    ),
+  },
+  {
+    key: 'quoting',
+    label: (
+      <span className="inline-flex items-center gap-1.5">
+        <span className="h-2 w-2 rounded-full bg-amber-fg" aria-hidden />
+        Đang báo giá
+      </span>
+    ),
+  },
+  {
+    key: 'ordered',
+    label: (
+      <span className="inline-flex items-center gap-1.5">
+        <span className="h-2 w-2 rounded-full bg-green-fg" aria-hidden />
+        Đã lên đơn
+      </span>
+    ),
+  },
+  {
+    key: 'rejected',
+    label: (
+      <span className="inline-flex items-center gap-1.5">
+        <span className="h-2 w-2 rounded-full bg-red-fg" aria-hidden />
+        Từ chối
+      </span>
+    ),
+  },
+  {
+    key: 'closed',
+    label: (
+      <span className="inline-flex items-center gap-1.5">
+        <span className="h-2 w-2 rounded-full bg-ink-faint" aria-hidden />
+        Đã đóng
+      </span>
+    ),
+  },
+];
 
 const emptyForm = {
   walkIn: false,
@@ -96,60 +123,122 @@ const emptyForm = {
   summary: '',
 };
 
+function ChannelBadge({ channel }: { channel: SaleChannel }) {
+  const Icon =
+    channel === 'web' || channel === 'app'
+      ? Globe
+      : channel === 'phone'
+        ? Phone
+        : channel === 'counter'
+          ? Store
+          : MessageCircle;
+  return (
+    <span className="inline-flex items-center gap-1 whitespace-nowrap rounded bg-rowalt px-1.5 py-0.5 text-micro font-medium text-ink-muted">
+      <Icon size={10} aria-hidden />
+      {saleChannelLabels[channel]}
+    </span>
+  );
+}
+
+function RequestSummaryCell({ row }: { row: RequestListItem }) {
+  const productLabel = requestProductLabel(row);
+  const trayQty = requestTrayQty(row);
+  const summaryPhone = summaryContactPhone(row.summary);
+  const showAltPhone = summaryPhone && summaryPhone !== row.contactPhone;
+  const note = summaryNotePart(row.summary);
+  const addr = requestShipAddress(row, []);
+  const subline = addr || (note ? `Ghi chú: ${note}` : null);
+  const isStructured = !!productLabel && (trayQty != null || (row.lines && row.lines.length > 0));
+
+  if (isStructured) {
+    return (
+      <div className="min-w-0">
+        <div className="flex items-center justify-between gap-2">
+          <div className="flex min-w-0 flex-wrap items-center gap-1.5">
+            <span className="font-medium leading-5 text-ink">{productLabel}</span>
+            {showAltPhone && (
+              <span className="inline-flex items-center gap-1 whitespace-nowrap rounded bg-rowalt px-1.5 py-0.5 font-mono text-micro text-ink-muted">
+                <Phone size={10} aria-hidden />
+                {summaryPhone}
+              </span>
+            )}
+          </div>
+          {trayQty != null && (
+            <span className="shrink-0 whitespace-nowrap rounded bg-primary-soft px-2 py-0.5 font-mono text-micro font-semibold text-primary">
+              {num(trayQty)} khay
+            </span>
+          )}
+        </div>
+        {subline && (
+          <div className="mt-0.5 flex min-w-0 items-start gap-1 text-micro leading-[18px] text-ink-muted">
+            {addr && <MapPin size={11} className="mt-[3px] shrink-0 text-red-fg" aria-hidden />}
+            {/* Cho xuống dòng (tối đa 2 dòng) thay vì ép 1 dòng: địa chỉ dài không kéo bảng rộng ra → không có thanh cuộn ngang. */}
+            <span className="line-clamp-2 min-w-0" title={subline}>{subline}</span>
+          </div>
+        )}
+      </div>
+    );
+  }
+
+  return <p className="line-clamp-2 text-body leading-5 text-ink">{row.summary || '—'}</p>;
+}
+
+function NeededDateHint({ neededDate, status }: { neededDate: string | null; status: RequestStatus }) {
+  if (!neededDate) {
+    return <span className="text-micro text-ink-faint">Chưa hẹn giao</span>;
+  }
+  const open = status === 'new' || status === 'quoting';
+  const diff = open ? daysUntil(neededDate) : null;
+  const badge =
+    diff == null
+      ? null
+      : diff < 0
+        ? { text: 'Quá hạn', cls: 'bg-red-bg text-red-fg' }
+        : diff === 0
+          ? { text: 'Hôm nay', cls: 'bg-amber-bg text-amber-fg' }
+          : diff === 1
+            ? { text: 'Ngày mai', cls: 'bg-amber-bg text-amber-fg' }
+            : null;
+
+  return (
+    <div className="flex flex-wrap items-center gap-1 text-micro text-ink-muted">
+      <span className="whitespace-nowrap">Giao: {date(neededDate)}</span>
+      {badge && (
+        <span className={`rounded px-1 py-px text-[10px] font-semibold leading-tight ${badge.cls}`}>
+          {badge.text}
+        </span>
+      )}
+    </div>
+  );
+}
+
 export default function RequestsPage() {
-  const list = useListParams(['status', 'channel'] as const);
-  const { data, isLoading, error, refetch } = useRequests({ q: list.q, page: list.page, status: list.filters.status, channel: list.filters.channel });
-  const [creating, setCreating] = useState(false);
-  const [touched, setTouched] = useState(false);
-  const [feasTouched, setFeasTouched] = useState(false);
-  const [viewingReject, setViewingReject] = useState<RequestListItem | null>(null);
-  const [feasibilityId, setFeasibilityId] = useState<number | null>(null);
-  const [feasForm, setFeasForm] = useState({ feasible: true, expectedDate: '', note: '' });
-  const [form, setForm] = useState(emptyForm);
-
-  const feasibilityDetail = useRequest(feasibilityId);
-  const feasibility = feasibilityDetail.data ?? data?.items.find((r) => r.id === feasibilityId) ?? null;
-
-  const customerAddresses = useQuery({
-    queryKey: ['customer-addresses', feasibility?.customerId],
-    queryFn: ({ signal }) => customersApi.addresses(feasibility!.customerId!, signal),
-    enabled: feasibilityId != null && feasibility?.customerId != null,
+  const list = useListParams(['status', 'channel', 'sort'] as const);
+  const oldestFirst = list.filters.sort === 'asc';
+  const { data, isLoading, isFetching, error, refetch } = useRequests({
+    q: list.q,
+    page: list.page,
+    status: list.filters.status,
+    channel: list.filters.channel,
+    sort: list.filters.sort,
   });
 
-  const shipAddressText = useMemo(
-    () => (feasibility ? requestShipAddress(feasibility, customerAddresses.data ?? []) : null),
-    [feasibility, customerAddresses.data],
-  );
+  const [creating, setCreating] = useState(false);
+  const [touched, setTouched] = useState(false);
+  const [form, setForm] = useState(emptyForm);
+  const [detailRequest, setDetailRequest] = useState<RequestListItem | null>(null);
+  const [feasibilityId, setFeasibilityId] = useState<number | null>(null);
+  const [viewingReject, setViewingReject] = useState<RequestListItem | null>(null);
 
-  const shipDistanceKm = useMemo(
-    () => matchDistanceKm(customerAddresses.data ?? [], feasibility?.contactAddress ?? shipAddressText),
-    [customerAddresses.data, feasibility?.contactAddress, shipAddressText],
-  );
+  const activeTab: StatusTabKey = (
+    STATUS_TABS.some((t) => t.key === list.filters.status) ? list.filters.status : 'all'
+  ) as StatusTabKey;
 
-  useEffect(() => {
-    if (!feasibilityDetail.data) return;
-    const r = feasibilityDetail.data;
-    setFeasForm({
-      feasible: r.feasible ?? true,
-      expectedDate: r.expectedDate ?? '',
-      note: r.rejectReason ?? r.note ?? '',
-    });
-  }, [feasibilityDetail.data]);
+  const hasActiveFilter = !!(list.q || list.filters.status || list.filters.channel);
+  const feasibilityFallback = data?.items.find((r) => r.id === feasibilityId) ?? null;
 
   const customerOk = form.customerId != null;
   const summaryOk = form.summary.trim().length > 0;
-  const rejectReasonOk = feasForm.note.trim().length > 0;
-  const expectedDateOk =
-    !feasForm.feasible
-    || (!!feasForm.expectedDate && feasForm.expectedDate >= todayISO());
-  const expectedDateError =
-    feasForm.feasible && feasTouched
-      ? !feasForm.expectedDate
-        ? 'Chọn ngày dự kiến'
-        : feasForm.expectedDate < todayISO()
-          ? 'Không chọn ngày quá khứ'
-          : undefined
-      : undefined;
 
   const create = useAction(
     () =>
@@ -167,119 +256,228 @@ export default function RequestsPage() {
     },
   );
 
-  const saveFeasibility = useAction(
-    () => {
-      if (!feasForm.feasible) {
-        return requestsApi.reject(feasibilityId!, { rejectReason: feasForm.note.trim() });
-      }
-      return requestsApi.feasibility(feasibilityId!, {
-        feasible: true,
-        expectedDate: feasForm.expectedDate || null,
-        note: feasForm.note || null,
-        customerAccepted: false,
-      });
-    },
-    {
-      success: (r) =>
-        'request' in r ? 'Đã ghi khả năng đáp ứng' : `Đã từ chối ${r.code}`,
-      onDone: () => setFeasibilityId(null),
-    },
-  );
-
-  function submitFeasibility() {
-    setFeasTouched(true);
-    if (!feasForm.feasible && !rejectReasonOk) return;
-    if (feasForm.feasible && !expectedDateOk) return;
-    saveFeasibility.mutate();
-  }
-
   const columns: Column<RequestListItem>[] = [
-    { key: 'code', header: 'Mã', cell: (r) => <span className="num">{r.code}</span> },
     {
-      key: 'customer',
-      header: 'Khách',
+      key: 'code',
+      header: (
+        <button
+          type="button"
+          className="inline-flex items-center gap-1 uppercase tracking-wide hover:text-ink"
+          onClick={() => list.setFilter('sort', oldestFirst ? '' : 'asc')}
+          title={oldestFirst ? 'Đang xếp cũ nhất trước. Bấm để xếp mới nhất trước' : 'Đang xếp mới nhất trước. Bấm để xếp cũ nhất trước'}
+          aria-label={oldestFirst ? 'Mã, cũ nhất trước. Bấm để xếp mới nhất trước' : 'Mã, mới nhất trước. Bấm để xếp cũ nhất trước'}
+        >
+          Mã {oldestFirst ? <ArrowUp size={13} aria-hidden /> : <ArrowDown size={13} aria-hidden />}
+        </button>
+      ),
+      width: '148px',
       cell: (r) => (
-        <div className="min-w-0">
-          <div className="font-medium">{r.customerName ?? '—'}</div>
-          {r.contactPhone && <div className="text-small text-ink-muted">{r.contactPhone}</div>}
+        <div className="whitespace-nowrap">
+          <button
+            type="button"
+            onClick={() => setDetailRequest(r)}
+            className="num font-semibold text-primary hover:underline"
+          >
+            {r.code}
+          </button>
+          <div className="mt-0.5 font-mono text-micro text-ink-faint">{dateTimeFull(r.receivedAt)}</div>
         </div>
       ),
     },
-    { key: 'channel', header: 'Kênh', cell: (r) => saleChannelLabels[r.channel] },
-    { key: 'summary', header: 'Nội dung', cell: (r) => <span className="line-clamp-2 min-w-[200px]">{r.summary}</span> },
     {
-      key: 'feasible',
-      header: 'Đáp ứng',
+      key: 'customer',
+      header: 'Khách hàng',
+      width: '165px',
+      cell: (r) => (
+        <div className="min-w-0">
+          <div className="font-medium text-ink">{r.customerName ?? '—'}</div>
+          <div className="mt-0.5 flex flex-wrap items-center gap-1">
+            {r.contactPhone && <span className="font-mono text-micro text-ink-muted">{r.contactPhone}</span>}
+            <ChannelBadge channel={r.channel} />
+          </div>
+        </div>
+      ),
+    },
+    {
+      key: 'summary',
+      header: 'Nội dung yêu cầu',
+      cell: (r) => <RequestSummaryCell row={r} />,
+    },
+    {
+      key: 'feasibility',
+      header: 'Đáp ứng & Giao',
+      width: '126px',
+      hideOnMobile: true,
+      cell: (r) => (
+        <div className="flex flex-col gap-0.5">
+          {r.status === 'rejected' || r.feasible === false ? (
+            <span className="inline-flex items-center gap-1 whitespace-nowrap text-small font-medium text-red-fg">
+              <XCircle size={13} aria-hidden />
+              Không đáp ứng
+            </span>
+          ) : r.feasible === true ? (
+            <span className="inline-flex items-center gap-1 whitespace-nowrap text-small font-medium text-green-fg">
+              <CheckCircle2 size={13} aria-hidden />
+              Đáp ứng được
+            </span>
+          ) : (
+            <span className="inline-flex items-center gap-1 whitespace-nowrap text-small text-ink-faint">
+              <Clock size={13} aria-hidden />
+              Chưa đánh giá
+            </span>
+          )}
+          <NeededDateHint neededDate={r.neededDate} status={r.status} />
+        </div>
+      ),
+    },
+    {
+      key: 'handler',
+      header: 'Phụ trách',
+      width: '124px',
       hideOnMobile: true,
       cell: (r) =>
-        r.status === 'rejected' ? (
-          <span className="text-red-700">Không đáp ứng</span>
-        ) : r.feasible == null ? (
-          <span className="text-ink-faint">Chưa đánh giá</span>
-        ) : r.feasible ? (
-          <span className="text-green-700">Có</span>
+        r.handlerName ? (
+          <span className="text-small text-ink">{r.handlerName}</span>
         ) : (
-          <span className="text-red-700">Không</span>
+          <span className="text-small italic text-ink-faint">Chưa phân công</span>
         ),
     },
-    { key: 'at', header: 'Tiếp nhận', hideOnMobile: true, cell: (r) => <span className="whitespace-nowrap">{dateTime(r.receivedAt)}</span> },
-    {
-      key: 'neededDate',
-      header: 'Ngày cần giao',
-      hideOnMobile: true,
-      cell: (r) =>
-        r.neededDate ? (
-          <span className="whitespace-nowrap">{date(r.neededDate)}</span>
-        ) : (
-          <span className="text-ink-faint">—</span>
-        ),
-    },
-    { key: 'handler', header: 'Phụ trách', hideOnMobile: true, cell: (r) => r.handlerName ?? <span className="text-ink-faint">Chưa có</span> },
     {
       key: 'status',
       header: 'Trạng thái',
+      width: '104px',
       cell: (r) => (
-        <div className="flex flex-wrap items-center gap-1.5">
+        <div className="flex flex-col items-start gap-1">
           <StatusChip meta={requestStatusMeta} value={r.status} />
           {r.status === 'rejected' && r.rejectReason && (
-            <Button variant="ghost" onClick={() => setViewingReject(r)}>Xem lý do</Button>
+            <button
+              type="button"
+              onClick={() => setViewingReject(r)}
+              className="text-micro font-medium text-red-fg underline-offset-2 hover:underline"
+            >
+              Xem lý do
+            </button>
+          )}
+          {r.status === 'ordered' && r.orderCode && (
+            <Link
+              to={`/orders?q=${encodeURIComponent(r.orderCode)}`}
+              className="font-mono text-micro font-medium text-primary hover:underline"
+            >
+              {r.orderCode}
+            </Link>
           )}
         </div>
       ),
     },
     {
-      key: 'actions', header: '', align: 'right',
-      cell: (r) => (r.status === 'new' || r.status === 'quoting') && (
-        <div className="flex justify-end gap-1.5">
-          <Button variant="ghost" icon={<CheckCircle2 size={14} />} onClick={() => {
-            setFeasibilityId(r.id);
-            setFeasTouched(false);
-          }}>Khả năng đáp ứng</Button>
-          <LinkButton
-            to={
-              r.customerId
-                ? `/quotes/new?requestId=${r.id}&customerId=${r.customerId}`
-                : `/quotes/new?requestId=${r.id}`
-            }
-            icon={<FileText size={14} />}
-          >
-            Báo giá
-          </LinkButton>
-        </div>
-      ),
+      key: 'actions',
+      header: 'Thao tác',
+      align: 'right',
+      width: '146px',
+      cell: (r) => {
+        const canAct = r.status === 'new' || r.status === 'quoting';
+        if (!canAct) {
+          return <span className="text-micro text-ink-faint">—</span>;
+        }
+        return (
+          <div className="flex items-center justify-end gap-1 whitespace-nowrap">
+            <Button
+              variant="secondary"
+              className="h-7 px-2 text-small"
+              title="Đánh giá khả năng đáp ứng"
+              icon={<CheckCircle2 size={13} />}
+              onClick={() => setFeasibilityId(r.id)}
+            >
+              Đáp ứng
+            </Button>
+            <LinkButton
+              to={quoteNewPath(r)}
+              variant="primary"
+              className="h-7 px-2 text-small"
+              icon={<FileText size={13} />}
+            >
+              Báo giá
+            </LinkButton>
+          </div>
+        );
+      },
     },
   ];
 
   return (
     <>
-      <PageHeader title="Yêu cầu khách hàng" subtitle="Tiếp nhận từ điện thoại, Zalo, website và tại quầy" actions={<Button variant="primary" icon={<Plus size={15} />} onClick={() => { setForm(emptyForm); setTouched(false); setCreating(true); }}>Ghi nhận yêu cầu</Button>} />
+      <PageHeader
+        title="Yêu cầu khách hàng"
+        subtitle="Tiếp nhận và đánh giá khả năng đáp ứng từ điện thoại, Zalo, website và tại quầy"
+        actions={
+          <Button
+            variant="primary"
+            icon={<Plus size={15} />}
+            onClick={() => {
+              setForm(emptyForm);
+              setTouched(false);
+              setCreating(true);
+            }}
+          >
+            Ghi nhận yêu cầu
+          </Button>
+        }
+      />
+
       <Card flush>
-        <FilterBar>
-          <SearchBox value={list.q} onChange={list.setQ} placeholder="Tìm mã, khách, nội dung..." />
-          <FilterSelect label="Trạng thái" value={list.filters.status} onChange={(v) => list.setFilter('status', v)}>{enumOptions(requestStatusMeta)}</FilterSelect>
-          <FilterSelect label="Kênh" value={list.filters.channel} onChange={(v) => list.setFilter('channel', v)}>{enumOptions(staffSaleChannelLabels)}</FilterSelect>
+        <Tabs
+          label="Lọc theo trạng thái yêu cầu"
+          tabs={STATUS_TABS}
+          value={activeTab}
+          onChange={(key) => list.setFilter('status', key === 'all' ? '' : key)}
+        />
+
+        <FilterBar
+          actions={
+            <div className="flex items-center gap-2">
+              {data && (
+                <span className="text-small text-ink-muted tabular-nums">
+                  {num(data.total)} yêu cầu
+                </span>
+              )}
+              <IconButton label="Làm mới danh sách" onClick={() => refetch()} disabled={isFetching}>
+                <RefreshCw size={15} className={isFetching ? 'animate-spin' : ''} />
+              </IconButton>
+            </div>
+          }
+        >
+          <SearchBox value={list.q} onChange={list.setQ} placeholder="Tìm mã, khách, SĐT, nội dung..." />
+          <FilterSelect
+            label="Kênh"
+            value={list.filters.channel}
+            onChange={(v) => list.setFilter('channel', v)}
+          >
+            {enumOptions(orderListSaleChannelLabels)}
+          </FilterSelect>
+          {hasActiveFilter && (
+            <Button variant="ghost" icon={<RotateCcw size={13} />} onClick={list.clearFilters}>
+              Xóa lọc
+            </Button>
+          )}
         </FilterBar>
-        <DataTable columns={columns} rows={data?.items} rowKey={(r) => r.id} loading={isLoading} error={error} onRetry={refetch} emptyText="Không có yêu cầu phù hợp" />
+
+        <DataTable
+          columns={columns}
+          rows={data?.items}
+          rowKey={(r) => r.id}
+          loading={isLoading}
+          error={error}
+          onRetry={refetch}
+          onRowClick={(r) => setDetailRequest(r)}
+          emptyText={hasActiveFilter ? 'Không có yêu cầu khớp bộ lọc hiện tại' : 'Chưa có yêu cầu nào'}
+          emptyAction={
+            hasActiveFilter ? (
+              <Button variant="secondary" onClick={list.clearFilters}>
+                Xóa bộ lọc
+              </Button>
+            ) : undefined
+          }
+        />
         {data && <Pagination page={data.page} pageSize={data.pageSize} total={data.total} onChange={list.setPage} />}
       </Card>
 
@@ -291,7 +489,14 @@ export default function RequestsPage() {
           setTouched(true);
           if (customerOk && summaryOk) create.mutate();
         }}
-        footer={<><Button onClick={() => setCreating(false)}>Hủy bỏ</Button><Button type="submit" variant="primary" loading={create.isPending}>Lưu</Button></>}
+        footer={
+          <>
+            <Button onClick={() => setCreating(false)}>Hủy bỏ</Button>
+            <Button type="submit" variant="primary" loading={create.isPending}>
+              Lưu
+            </Button>
+          </>
+        }
       >
         <div className="space-y-3">
           <Field label="Tìm khách hàng" required error={touched && !customerOk ? 'Chọn khách trên hệ thống' : undefined}>
@@ -317,131 +522,27 @@ export default function RequestsPage() {
         </div>
       </Modal>
 
-      <Modal
-        open={feasibilityId !== null}
-        title={feasibility ? `Khả năng đáp ứng · ${feasibility.code}` : 'Khả năng đáp ứng'}
+      <RequestDetailModal
+        request={detailRequest}
+        onClose={() => setDetailRequest(null)}
+        onOpenFeasibility={(id) => setFeasibilityId(id)}
+      />
+
+      <RequestFeasibilityModal
+        requestId={feasibilityId}
+        fallbackItem={feasibilityFallback}
         onClose={() => setFeasibilityId(null)}
-        onSubmit={submitFeasibility}
-        footer={
-          <>
-            <Button onClick={() => setFeasibilityId(null)}>Hủy</Button>
-            <Button type="submit" variant="primary" loading={saveFeasibility.isPending || feasibilityDetail.isLoading}>
-              {feasForm.feasible ? 'Lưu kết quả' : 'Từ chối yêu cầu'}
-            </Button>
-          </>
-        }
-      >
-        <div className="space-y-3">
-          {feasibilityDetail.isLoading && <p className="text-small text-ink-muted">Đang tải chi tiết yêu cầu…</p>}
-          {feasibility && (
-            <dl className="grid gap-2 rounded border border-line bg-rowalt/40 px-3 py-2.5 text-small sm:grid-cols-2">
-              <div className="sm:col-span-2">
-                <dt className="text-ink-muted">Sản phẩm</dt>
-                <dd className="font-medium text-ink">{requestProductLabel(feasibility) ?? '—'}</dd>
-              </div>
-              <div>
-                <dt className="text-ink-muted">Số khay</dt>
-                <dd className="font-semibold tabular-nums text-ink">
-                  {requestTrayQty(feasibility) != null ? `${num(requestTrayQty(feasibility)!)} khay` : '—'}
-                </dd>
-              </div>
-              <div>
-                <dt className="text-ink-muted">Khách hàng</dt>
-                <dd className="font-medium text-ink">{feasibility.customerName ?? '—'}</dd>
-              </div>
-              <div>
-                <dt className="text-ink-muted">SĐT</dt>
-                <dd className="tabular-nums text-ink">{feasibility.contactPhone ?? '—'}</dd>
-              </div>
-              <div>
-                <dt className="text-ink-muted">Khoảng cách tới shop</dt>
-                <dd className="font-medium text-ink">
-                  {!feasibility.customerId
-                    ? '—'
-                    : customerAddresses.isLoading
-                      ? 'Đang tính…'
-                      : shipDistanceKm != null
-                        ? `~${num(shipDistanceKm)} km`
-                        : (
-                          <span className="space-y-1">
-                            <span className="block text-ink-muted">Chưa gắn khoảng cách trên sổ địa chỉ</span>
-                            <Link
-                              to={`/customers/${feasibility.customerId}`}
-                              className="text-small font-medium text-primary underline-offset-2 hover:underline"
-                              target="_blank"
-                              rel="noreferrer"
-                            >
-                              Mở sổ địa chỉ → sửa và chọn trên bản đồ
-                            </Link>
-                          </span>
-                        )}
-                </dd>
-              </div>
-              <div className="sm:col-span-2">
-                <dt className="text-ink-muted">Địa chỉ nhận</dt>
-                <dd className="text-ink whitespace-pre-wrap">
-                  {shipAddressText
-                    ?? (customerAddresses.isLoading ? 'Đang tải…' : '—')}
-                </dd>
-              </div>
-            </dl>
-          )}
-          <Field label="Đáp ứng được?" required>
-            <Select
-              value={feasForm.feasible ? 'yes' : 'no'}
-              onChange={(e) =>
-                setFeasForm({
-                  ...feasForm,
-                  feasible: e.target.value === 'yes',
-                })
-              }
-            >
-              <option value="yes">Có</option>
-              <option value="no">Không</option>
-            </Select>
-          </Field>
-          {feasForm.feasible ? (
-            <>
-              <Field label="Ngày dự kiến giao" required error={expectedDateError}>
-                <DateInput
-                  min={todayISO()}
-                  value={feasForm.expectedDate}
-                  onChange={(v) => setFeasForm({ ...feasForm, expectedDate: v })}
-                />
-              </Field>
-              <Field label="Ghi chú">
-                <Textarea value={feasForm.note} onChange={(e) => setFeasForm({ ...feasForm, note: e.target.value })} />
-              </Field>
-              <p className="text-sm text-ink-muted">
-                Chọn sản phẩm, số lượng và giá khi lập báo giá gửi khách.
-              </p>
-            </>
-          ) : (
-            <>
-              <Field
-                label="Lý do từ chối"
-                required
-                error={feasTouched && !rejectReasonOk ? 'Vui lòng nhập lý do từ chối' : undefined}
-              >
-                <Textarea
-                  value={feasForm.note}
-                  onChange={(e) => setFeasForm({ ...feasForm, note: e.target.value })}
-                  placeholder="VD: Hết hàng lâu / Không sản xuất kịp…"
-                />
-              </Field>
-              <p className="text-sm text-ink-muted">
-                Yêu cầu sẽ chuyển sang Từ chối. Khách thấy trạng thái và lý do trên portal.
-              </p>
-            </>
-          )}
-        </div>
-      </Modal>
+      />
 
       <Modal
         open={viewingReject !== null}
         title={viewingReject ? `Lý do từ chối · ${viewingReject.code}` : 'Lý do từ chối'}
         onClose={() => setViewingReject(null)}
-        footer={<Button variant="primary" onClick={() => setViewingReject(null)}>Đóng</Button>}
+        footer={
+          <Button variant="primary" onClick={() => setViewingReject(null)}>
+            Đóng
+          </Button>
+        }
       >
         <p className="whitespace-pre-wrap text-body text-ink">{viewingReject?.rejectReason?.trim() || '—'}</p>
       </Modal>

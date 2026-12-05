@@ -10,6 +10,8 @@ export interface RequestQuery extends ListQuery {
   neededFrom?: string;
   neededTo?: string;
   customerId?: number;
+  /** "asc" = cũ nhất trước; bỏ trống = mới nhất trước. */
+  sort?: string;
 }
 
 export interface FeasibilityResult {

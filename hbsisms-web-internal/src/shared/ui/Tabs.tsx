@@ -16,7 +16,7 @@ export function Tabs<K extends string>({
 }) {
   return (
     <div className="flex items-stretch border-b border-line">
-      <div role="tablist" aria-label={label} className="flex min-w-0 flex-1 gap-1 overflow-x-auto px-3">
+      <div role="tablist" aria-label={label} className="-mb-px flex min-w-0 flex-1 gap-1 overflow-x-auto overflow-y-hidden px-3">
         {tabs.map((tab) => (
           <button
             key={tab.key}
@@ -24,7 +24,7 @@ export function Tabs<K extends string>({
             role="tab"
             aria-selected={tab.key === value}
             onClick={() => onChange(tab.key)}
-            className={`-mb-px h-10 whitespace-nowrap border-b-2 px-3 text-body font-medium ${tab.key === value ? 'border-primary text-primary' : 'border-transparent text-ink-muted hover:text-ink'}`}
+            className={`h-10 whitespace-nowrap border-b-2 px-3 text-body font-medium ${tab.key === value ? 'border-primary text-primary' : 'border-transparent text-ink-muted hover:text-ink'}`}
           >
             {tab.label}
           </button>
