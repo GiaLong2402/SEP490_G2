@@ -1,4 +1,5 @@
-import { useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
+import { ArrowDownWideNarrow, CalendarClock } from 'lucide-react';
 import { canWarehouseOps, useAuth } from '@/features/auth';
 import { date, daysUntil, money, num } from '@/shared/lib/format';
 import { Button, Chip, DataTable, InfoTip, Modal, type Column } from '@/shared/ui';
@@ -10,6 +11,8 @@ export const isLotExpired = (l: Pick<RawMaterialLot, 'expDate'>) => !!l.expDate 
 /** Lô trả lại từ lệnh sản xuất (đồ khu lạnh): mã lô gốc + "-TL" / "-TL2"…, ghi chú "Dư từ LSX-…". */
 const returnedFrom = (l: RawMaterialLot) => (/-TL\d*$/i.test(l.lotCode) ? l.note?.match(/LSX-[\w-]+/)?.[0] ?? 'lệnh sản xuất' : null);
 
+type LotSort = 'fefo' | 'newest';
+
 /** Lô của 1 NVL theo FEFO (HSD gần nhất trước) — nguồn cho xuất NVL sản xuất và tính tiền NVL. */
 export type LotsModalMaterial = Pick<RawMaterial, 'id' | 'name' | 'unit' | 'qtyOnHand'> & { code?: string };
 
@@ -20,7 +23,23 @@ export function RawMaterialLotsModal({ material, onClose }: { material: LotsModa
   const lots = useRawMaterialLots(material?.id ?? null);
   const unit = useUnitLabel()(material?.unit);
   const [discarding, setDiscarding] = useState<RawMaterialLot | null>(null);
+  const [sort, setSort] = useState<LotSort>('fefo');
   const expiredQty = (lots.data ?? []).filter(isLotExpired).reduce((sum, l) => sum + l.qtyRemaining, 0);
+
+  useEffect(() => {
+    setSort('fefo');
+  }, [material?.id]);
+
+  const rows = useMemo(() => {
+    const list = lots.data ?? [];
+    if (sort !== 'newest') return list;
+    return [...list].sort((a, b) => {
+      const ta = a.receivedAt ? Date.parse(a.receivedAt) : 0;
+      const tb = b.receivedAt ? Date.parse(b.receivedAt) : 0;
+      if (tb !== ta) return tb - ta;
+      return b.id - a.id;
+    });
+  }, [lots.data, sort]);
 
   const columns: Column<RawMaterialLot>[] = [
     {
@@ -55,15 +74,36 @@ export function RawMaterialLotsModal({ material, onClose }: { material: LotsModa
     <Modal open={!!material} title={material ? `Lô nguyên liệu · ${material.name}` : ''} width="xl" onClose={onClose} footer={<Button onClick={onClose}>Đóng</Button>}>
       {material && (
         <>
-          <p className="mb-3 flex flex-wrap items-center gap-1 text-small text-ink-muted">
-            Tổng còn <span className="font-semibold tabular-nums text-ink">{num(material.qtyOnHand)} {unit}</span>
-            {expiredQty > 0 && <> · dùng được <span className="font-semibold tabular-nums text-ink">{num(material.qtyOnHand - expiredQty)} {unit}</span> · {num(expiredQty)} {unit} đã hết hạn</>}
-            <InfoTip label="Ghi chú thứ tự lô">
-              <span className="block">Lô sắp hết hạn đứng trên cùng và sẽ được dùng trước, nên lô trả lại (-TL) từ mẻ trước luôn được dùng trước.</span>
-              <span className="block">Lô đã quá hạn không được xuất cho sản xuất. Nếu đã vứt thì bấm Bỏ lô để trừ khỏi tồn.</span>
-            </InfoTip>
-          </p>
-          <DataTable columns={columns} rows={lots.data} rowKey={(l) => l.id} loading={lots.isLoading} error={lots.error} onRetry={lots.refetch} emptyText="Chưa có lô nào" />
+          <div className="mb-3 flex flex-wrap items-center gap-2">
+            <p className="flex flex-wrap items-center gap-1 text-small text-ink-muted">
+              Tổng còn <span className="font-semibold tabular-nums text-ink">{num(material.qtyOnHand)} {unit}</span>
+              {expiredQty > 0 && <> · dùng được <span className="font-semibold tabular-nums text-ink">{num(material.qtyOnHand - expiredQty)} {unit}</span> · {num(expiredQty)} {unit} đã hết hạn</>}
+              <InfoTip label="Ghi chú thứ tự lô">
+                <span className="block">Mặc định sắp theo hạn dùng (FEFO) — đúng thứ tự xuất sản xuất.</span>
+                <span className="block">Bấm «Nhập gần nhất» để xem lô vừa nhập lên đầu (chỉ xem; xuất SX vẫn theo FEFO).</span>
+                <span className="block">Lô đã quá hạn không được xuất cho sản xuất. Nếu đã vứt thì bấm Bỏ lô để trừ khỏi tồn.</span>
+              </InfoTip>
+            </p>
+            <div className="ml-auto flex flex-wrap gap-1">
+              <Button
+                variant={sort === 'fefo' ? 'secondary' : 'ghost'}
+                className="!h-7 !px-2.5 text-small"
+                icon={<CalendarClock size={14} />}
+                onClick={() => setSort('fefo')}
+              >
+                Theo hạn dùng
+              </Button>
+              <Button
+                variant={sort === 'newest' ? 'secondary' : 'ghost'}
+                className="!h-7 !px-2.5 text-small"
+                icon={<ArrowDownWideNarrow size={14} />}
+                onClick={() => setSort('newest')}
+              >
+                Nhập gần nhất
+              </Button>
+            </div>
+          </div>
+          <DataTable columns={columns} rows={rows} rowKey={(l) => l.id} loading={lots.isLoading} error={lots.error} onRetry={lots.refetch} emptyText="Chưa có lô nào" />
         </>
       )}
       <DiscardLotDialog lot={discarding} materialName={material?.name ?? ''} unit={unit} qtyOnHand={material?.qtyOnHand} onClose={() => setDiscarding(null)} />

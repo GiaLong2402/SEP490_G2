@@ -31,9 +31,17 @@ public class AnalyticsSchemaRunner implements ApplicationRunner {
                 "unit_cost",
                 "alter table " + T + "lot add column if not exists unit_cost numeric(14,2)");
         alterAdd(
+                "lot",
+                "unit_cost_final",
+                "alter table " + T + "lot add column if not exists unit_cost_final numeric(14,2)");
+        alterAdd(
                 "sales_order_line",
                 "unit_cost",
                 "alter table " + T + "sales_order_line add column if not exists unit_cost numeric(14,2)");
+        alterAdd(
+                "sales_order_line",
+                "final_unit_cost",
+                "alter table " + T + "sales_order_line add column if not exists final_unit_cost numeric(14,2)");
     }
 
     private void alterAdd(String table, String column, String sql) {

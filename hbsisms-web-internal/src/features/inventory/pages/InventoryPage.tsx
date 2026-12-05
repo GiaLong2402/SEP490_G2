@@ -3,7 +3,7 @@ import { ArrowRightLeft, Factory, PackagePlus, PackageX, SlidersHorizontal, Time
 import { useNavigate, useSearchParams } from 'react-router-dom';
 import { useAction } from '@/shared/api/useAction';
 import { ledgerEntryMeta } from '@/shared/domain/enums';
-import { date, dateTime, num } from '@/shared/lib/format';
+import { date, dateTime, money, num } from '@/shared/lib/format';
 import { Button, Card, Chip, DataTable, Field, FilterBar, FilterSelect, IconButton, Input, LinkButton, Modal, PageHeader, Pagination, SearchBox, Select, StatCard, StatGrid, StatusChip, Tabs, Textarea, enumOptions, useListParams, type Column } from '@/shared/ui';
 import { inventoryApi } from '../api';
 import { useExpiredLots, useInventorySummary, useLedger, useLocations, useLots, useNearExpiry, useVariantStock } from '../hooks';
@@ -113,6 +113,24 @@ export default function InventoryPage() {
     { key: 'exp', header: 'HSD', cell: (l) => date(l.expDate) },
     { key: 'left', header: 'Thời hạn', cell: (l) => <ExpiryChip daysLeft={l.daysLeft} /> },
     { key: 'avail', header: 'Khả dụng', align: 'right', cell: (l) => <span className="num">{num(l.available)}</span> },
+    {
+      key: 'cost',
+      header: 'Vốn / khay',
+      align: 'right',
+      hideOnMobile: true,
+      cell: (l) => (
+        <span className="num" title={l.unitCostFinal != null ? `Tạm ${money(l.unitCost)}` : 'Giá vốn tạm lúc nhập'}>
+          {l.unitCostFinal != null
+            ? money(l.unitCostFinal)
+            : l.unitCost != null
+              ? money(l.unitCost)
+              : '—'}
+          {l.unitCostFinal != null ? (
+            <span className="ml-1 font-sans text-micro text-ink-faint">chốt</span>
+          ) : null}
+        </span>
+      ),
+    },
     { key: 'held', header: 'Đang giữ', align: 'right', cell: (l) => <span className="num">{num(l.held)}</span> },
     { key: 'expQty', header: 'Hết hạn', align: 'right', hideOnMobile: true, cell: (l) => <span className="num">{num(l.expired)}</span> },
     { key: 'actions', header: '', align: 'right', cell: (l) => lotActions(l) },
@@ -300,7 +318,7 @@ export default function InventoryPage() {
               ) : (
                 <table className="w-full text-small">
                   <thead>
-                    <tr className="text-left text-micro font-semibold uppercase text-ink-muted"><th className="py-1">Lô (theo FEFO)</th><th>Vị trí</th><th>Ngày SX</th><th>HSD</th><th>Thời hạn</th><th className="text-right">Khả dụng</th><th className="text-right">Giữ</th><th /></tr>
+                    <tr className="text-left text-micro font-semibold uppercase text-ink-muted"><th className="py-1">Lô (theo FEFO)</th><th>Vị trí</th><th>Ngày SX</th><th>HSD</th><th>Thời hạn</th><th className="text-right">Khả dụng</th><th className="text-right">Vốn/khay</th><th className="text-right">Giữ</th><th /></tr>
                   </thead>
                   <tbody>
                     {v.lots.map((l) => (
@@ -311,6 +329,16 @@ export default function InventoryPage() {
                         <td>{date(l.expDate)}</td>
                         <td><ExpiryChip daysLeft={l.daysLeft} /></td>
                         <td className="num text-right">{num(l.available)}</td>
+                        <td className="num text-right">
+                          {l.unitCostFinal != null
+                            ? money(l.unitCostFinal)
+                            : l.unitCost != null
+                              ? money(l.unitCost)
+                              : '—'}
+                          {l.unitCostFinal != null ? (
+                            <span className="ml-1 font-sans text-micro text-ink-faint">chốt</span>
+                          ) : null}
+                        </td>
                         <td className="num text-right">{num(l.held)}</td>
                         <td className="text-right">{lotActions(l)}</td>
                       </tr>

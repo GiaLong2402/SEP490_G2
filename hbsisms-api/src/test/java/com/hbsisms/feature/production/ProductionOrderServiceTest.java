@@ -18,6 +18,7 @@ import com.hbsisms.feature.catalog.ProductVariant;
 import com.hbsisms.feature.catalog.ProductVariantRepository;
 import com.hbsisms.feature.inventory.GoodsReceiptService;
 import com.hbsisms.feature.inventory.RawMaterialStockService;
+import com.hbsisms.feature.production.dto.FinishedPackInput;
 import com.hbsisms.feature.production.dto.ProductionOrderCreateRequest;
 import com.hbsisms.feature.production.dto.ProductionOrderResponse;
 import com.hbsisms.feature.production.dto.ProductionOrderUpdateRequest;
@@ -54,6 +55,8 @@ class ProductionOrderServiceTest {
     private ProductionOrderRepository productionOrderRepository;
     @Mock
     private ProductionOrderMaterialLineRepository materialLineRepository;
+    @Mock
+    private ProductionOrderPlannedPackRepository plannedPackRepository;
     @Mock
     private ProductionLeftoverRepository leftoverRepository;
     @Mock
@@ -92,6 +95,7 @@ class ProductionOrderServiceTest {
         service = new ProductionOrderService(
                 productionOrderRepository,
                 materialLineRepository,
+                plannedPackRepository,
                 leftoverRepository,
                 materialIssueLineRepository,
                 productRepository,
@@ -110,12 +114,22 @@ class ProductionOrderServiceTest {
         service.setStaffNotifier(staffNotifier);
         lenient().when(leftoverRepository.findByProductionOrder_IdOrderByIdAsc(anyLong())).thenReturn(List.of());
         lenient()
+                .when(plannedPackRepository.findByProductionOrder_IdOrderBySortOrderAscIdAsc(anyLong()))
+                .thenReturn(List.of());
+        lenient()
+                .when(bomExplosionService.explodePackaging(any(), any()))
+                .thenReturn(new BomExplosionService.ExplosionResult(List.of(), BigDecimal.ZERO));
+        lenient()
                 .when(costingService.resolveRawIssueUnitCost(any(), any()))
                 .thenAnswer(inv -> {
                     java.math.BigDecimal lot = inv.getArgument(1);
                     return lot == null ? java.math.BigDecimal.ZERO : lot;
                 });
         lenient().when(appConfigService.sellPriceMarkupPercent()).thenReturn(30);
+        lenient().when(productVariantRepository.findById(21L)).thenAnswer(inv -> {
+            Product p = product(10L, "TP-001", "Bánh quy");
+            return Optional.of(variant(p, 21L, 1000));
+        });
     }
 
     @Test
@@ -132,7 +146,13 @@ class ProductionOrderServiceTest {
 
         ProductionOrderResponse response = service.create(
                 new ProductionOrderCreateRequest(
-                        10L, new BigDecimal("100"), LocalDate.of(2026, 11, 28), "mẻ thử", new BigDecimal("500000"), null),
+                        10L,
+                        new BigDecimal("100"),
+                        LocalDate.of(2026, 11, 28),
+                        "mẻ thử",
+                        new BigDecimal("500000"),
+                        null,
+                        packsOneKg(new BigDecimal("100"))),
                 1L);
 
         assertThat(response.code()).isEqualTo("LSX-2026-0001");
@@ -156,7 +176,9 @@ class ProductionOrderServiceTest {
         });
 
         ProductionOrderResponse response = service.create(
-                new ProductionOrderCreateRequest(10L, new BigDecimal("100"), null, null, null, null), null);
+                new ProductionOrderCreateRequest(
+                        10L, new BigDecimal("100"), null, null, null, null, packsOneKg(new BigDecimal("100"))),
+                null);
 
         assertThat(response.status()).isEqualTo(ProductionOrderStatus.DRAFT);
         assertThat(response.allMaterialsSufficient()).isFalse();
@@ -171,7 +193,9 @@ class ProductionOrderServiceTest {
                 .thenThrow(ApiException.badRequest("BOM chứa sản phẩm cấu thành — hiện chỉ hỗ trợ nguyên liệu thô"));
 
         assertThatThrownBy(() -> service.create(
-                        new ProductionOrderCreateRequest(10L, BigDecimal.ONE, null, null, null, null), null))
+                        new ProductionOrderCreateRequest(
+                                10L, BigDecimal.ONE, null, null, null, null, packsOneKg(BigDecimal.ONE)),
+                        null))
                 .isInstanceOf(ApiException.class)
                 .satisfies(ex -> assertThat(((ApiException) ex).getStatus()).isEqualTo(HttpStatus.BAD_REQUEST));
         verify(productionOrderRepository, never()).save(any());
@@ -185,7 +209,9 @@ class ProductionOrderServiceTest {
                 .thenThrow(ApiException.badRequest("Sản phẩm chưa có định mức nguyên liệu (BOM)"));
 
         assertThatThrownBy(() -> service.create(
-                        new ProductionOrderCreateRequest(10L, BigDecimal.ONE, null, null, null, null), null))
+                        new ProductionOrderCreateRequest(
+                                10L, BigDecimal.ONE, null, null, null, null, packsOneKg(BigDecimal.ONE)),
+                        null))
                 .isInstanceOf(ApiException.class)
                 .hasMessageContaining("BOM");
     }
@@ -246,7 +272,8 @@ class ProductionOrderServiceTest {
 
         ProductionOrderResponse response = service.update(
                 100L,
-                new ProductionOrderUpdateRequest(new BigDecimal("200"), null, "sửa", null, null),
+                new ProductionOrderUpdateRequest(
+                        new BigDecimal("200"), null, "sửa", null, null, packsOneKg(new BigDecimal("200"))),
                 null);
 
         assertThat(response.plannedQty()).isEqualByComparingTo("200");
@@ -260,7 +287,15 @@ class ProductionOrderServiceTest {
         when(productRepository.findById(10L)).thenReturn(Optional.of(product));
 
         assertThatThrownBy(() -> service.create(
-                        new ProductionOrderCreateRequest(10L, new BigDecimal("1.5"), null, null, null, null), null))
+                        new ProductionOrderCreateRequest(
+                                10L,
+                                new BigDecimal("1.5"),
+                                null,
+                                null,
+                                null,
+                                null,
+                                packsOneKg(new BigDecimal("1.5"))),
+                        null))
                 .isInstanceOf(ApiException.class)
                 .hasMessageContaining("số khay nguyên")
                 .satisfies(ex -> assertThat(((ApiException) ex).getStatus()).isEqualTo(HttpStatus.BAD_REQUEST));
@@ -275,13 +310,22 @@ class ProductionOrderServiceTest {
         when(bomExplosionService.explode(eq(10L), any())).thenReturn(explosion(true, "84"));
 
         assertThatThrownBy(() -> service.update(
-                        100L, new ProductionOrderUpdateRequest(new BigDecimal("2.5"), null, null, null, null), null))
+                        100L,
+                        new ProductionOrderUpdateRequest(
+                                new BigDecimal("2.5"), null, null, null, null, packsOneKg(new BigDecimal("2.5"))),
+                        null))
                 .isInstanceOf(ApiException.class)
                 .hasMessageContaining("số khay nguyên");
         // 2.0000 (cách DB lưu numeric) vẫn là số nguyên.
         assertThat(service.update(
                                 100L,
-                                new ProductionOrderUpdateRequest(new BigDecimal("2.0000"), null, null, null, null),
+                                new ProductionOrderUpdateRequest(
+                                        new BigDecimal("2.0000"),
+                                        null,
+                                        null,
+                                        null,
+                                        null,
+                                        packsOneKg(new BigDecimal("2"))),
                                 null)
                         .plannedQty())
                 .isEqualByComparingTo("2");
@@ -294,7 +338,10 @@ class ProductionOrderServiceTest {
         when(productionOrderRepository.findWithHeaderById(100L)).thenReturn(Optional.of(order));
 
         assertThatThrownBy(() -> service.update(
-                        100L, new ProductionOrderUpdateRequest(BigDecimal.ONE, null, null, null, null), null))
+                        100L,
+                        new ProductionOrderUpdateRequest(
+                                BigDecimal.ONE, null, null, null, null, packsOneKg(BigDecimal.ONE)),
+                        null))
                 .isInstanceOf(ApiException.class)
                 .satisfies(ex -> assertThat(((ApiException) ex).getStatus()).isEqualTo(HttpStatus.CONFLICT));
     }
@@ -304,8 +351,8 @@ class ProductionOrderServiceTest {
         ProductionOrder order = draftOrder(true);
         order.setStatus(ProductionOrderStatus.COMPLETED);
         order.setActualQty(new BigDecimal("10"));
-        order.setActualMaterialCost(new BigDecimal("70000"));
-        order.setActualProductionCost(new BigDecimal("30000"));
+        order.setActualMaterialCost(new BigDecimal("100000"));
+        order.setActualProductionCost(new BigDecimal("30000")); // ignored — OH tháng lúc khóa sổ
         when(productionOrderRepository.findWithHeaderById(100L)).thenReturn(Optional.of(order));
         when(appConfigService.sellPriceMarkupPercent()).thenReturn(30);
         when(appConfigService.sellPriceFromUnitCost(any())).thenReturn(new BigDecimal("13000"));
@@ -318,7 +365,7 @@ class ProductionOrderServiceTest {
     }
 
     @Test
-    void create_ignoresVariantId_leavesFinishedVariantNull() {
+    void create_withPacks_setsFinishedVariant() {
         Product product = product(10L, "TP-001", "Chả cá");
         when(productRepository.findById(10L)).thenReturn(Optional.of(product));
         when(businessCodeService.nextProductionOrderCode()).thenReturn("LSX-2026-0003");
@@ -326,25 +373,27 @@ class ProductionOrderServiceTest {
         when(productionOrderRepository.save(any())).thenAnswer(inv -> inv.getArgument(0));
 
         ProductionOrderResponse response = service.create(
-                new ProductionOrderCreateRequest(10L, new BigDecimal("6"), null, null, null, 21L), null);
+                new ProductionOrderCreateRequest(
+                        10L, new BigDecimal("6"), null, null, null, null, packsOneKg(new BigDecimal("6"))),
+                null);
 
-        assertThat(response.finishedVariantId()).isNull();
+        assertThat(response.finishedVariantId()).isEqualTo(21L);
+        assertThat(response.plannedPacks()).hasSize(1);
         verify(bomExplosionService).explode(10L, new BigDecimal("6"));
-        verify(productVariantRepository, never()).findById(any());
+        verify(bomExplosionService).explodePackaging(eq(10L), eq(new BigDecimal("6")));
     }
 
     @Test
-    void create_withoutTray_keepsFinishedVariantNull() {
+    void create_withoutPacks_returns400() {
         Product product = product(10L, "TP-001", "Chả cá");
         when(productRepository.findById(10L)).thenReturn(Optional.of(product));
-        when(businessCodeService.nextProductionOrderCode()).thenReturn("LSX-2026-0004");
         when(bomExplosionService.explode(10L, BigDecimal.ONE)).thenReturn(explosion(true, "1"));
-        when(productionOrderRepository.save(any())).thenAnswer(inv -> inv.getArgument(0));
 
-        ProductionOrderResponse response = service.create(
-                new ProductionOrderCreateRequest(10L, BigDecimal.ONE, null, null, null, null), null);
-
-        assertThat(response.finishedVariantId()).isNull();
+        assertThatThrownBy(() -> service.create(
+                        new ProductionOrderCreateRequest(10L, BigDecimal.ONE, null, null, null, null, null), null))
+                .isInstanceOf(ApiException.class)
+                .hasMessageContaining("quy cách khay");
+        verify(productionOrderRepository, never()).save(any());
     }
 
     @Test
@@ -372,7 +421,9 @@ class ProductionOrderServiceTest {
         });
 
         service.create(
-                new ProductionOrderCreateRequest(10L, new BigDecimal("10"), null, null, null, null), 7L);
+                new ProductionOrderCreateRequest(
+                        10L, new BigDecimal("10"), null, null, null, null, packsOneKg(new BigDecimal("10"))),
+                7L);
 
         verify(ownerNotifier).notifyOwners(
                 eq("production-draft"),
@@ -465,8 +516,8 @@ class ProductionOrderServiceTest {
         when(productVariantRepository.findByProduct_IdOrderByIdAsc(10L)).thenReturn(List.of(half, oneKg, stopped));
         order.setStatus(ProductionOrderStatus.COMPLETED);
         order.setActualQty(new BigDecimal("10"));
-        order.setActualMaterialCost(new BigDecimal("70000"));
-        order.setActualProductionCost(new BigDecimal("30000"));
+        order.setActualMaterialCost(new BigDecimal("100000"));
+        order.setActualProductionCost(new BigDecimal("30000")); // ignored
         when(productionOrderRepository.findWithHeaderById(100L)).thenReturn(Optional.of(order));
         // giá vốn 10.000/khay 0,5 kg → 20.000/kg → giá 1 kg 26.000 (màn hoàn thành tự chia đôi ra khay 0,5 kg)
         when(appConfigService.sellPriceFromUnitCost(argThat(c -> c.compareTo(new BigDecimal("20000")) == 0)))
@@ -497,15 +548,26 @@ class ProductionOrderServiceTest {
         return v;
     }
 
+    private static List<FinishedPackInput> packsOneKg(BigDecimal physicalQty) {
+        return List.of(new FinishedPackInput(21L, physicalQty));
+    }
+
     private ProductionOrder draftOrder(boolean sufficient) {
         ProductionOrder order = new ProductionOrder();
         ReflectionTestUtils.setField(order, "id", 100L);
         order.setCode("LSX-2026-0001");
-        order.setProduct(product(10L, "TP-001", "Bánh quy"));
+        Product product = product(10L, "TP-001", "Bánh quy");
+        order.setProduct(product);
         order.setPlannedQty(new BigDecimal("100"));
         order.setStatus(ProductionOrderStatus.DRAFT);
         order.setEstimatedMaterialCost(new BigDecimal("1000"));
         order.replaceMaterialLines(explosion(sufficient, "42").lines());
+        ProductVariant oneKg = variant(product, 21L, 1000);
+        order.setFinishedVariant(oneKg);
+        ProductionOrderPlannedPack pack = new ProductionOrderPlannedPack();
+        pack.setVariant(oneKg);
+        pack.setQty(new BigDecimal("100"));
+        order.replacePlannedPacks(List.of(pack));
         return order;
     }
 

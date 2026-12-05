@@ -18,6 +18,7 @@ type RevenueDto = {
   overhead?: number;
   netProfit?: number;
   netProfitGrowthPct?: number | null;
+  overheadEmbeddedInCogs?: boolean;
   previousFrom?: string | null;
   previousTo?: string | null;
   previousRevenue?: number | null;
@@ -186,7 +187,13 @@ export const reportsApi = {
     const orderCount = Number(rev.orderCount ?? 0);
     const profit = Number(rev.profit ?? 0);
     const overhead = Number(rev.overhead ?? 0);
-    const netProfit = rev.netProfit == null ? profit - overhead : Number(rev.netProfit);
+    const overheadEmbeddedInCogs = Boolean(rev.overheadEmbeddedInCogs);
+    const netProfit =
+      rev.netProfit == null
+        ? overheadEmbeddedInCogs
+          ? profit
+          : profit - overhead
+        : Number(rev.netProfit);
 
     return {
       mode: range.mode,
@@ -200,6 +207,7 @@ export const reportsApi = {
       profit,
       overhead,
       netProfit,
+      overheadEmbeddedInCogs,
       orderCount,
       avgOrder: orderCount ? Math.round(revenue / orderCount) : 0,
       revenueGrowthPct: rev.revenueGrowthPct == null ? null : Number(rev.revenueGrowthPct),

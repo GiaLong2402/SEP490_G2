@@ -176,6 +176,29 @@ public class CostItemBalance {
     }
 
     /**
+     * Đánh giá lại tồn cuối kỳ mở: giữ {@code closingQty}, đặt GT cuối = {@code newClosingValue}
+     * bằng cách điều chỉnh {@code inboundValue} (không đụng kỳ đã khóa).
+     */
+    public void applyRevalueTo(BigDecimal newClosingValue) {
+        BigDecimal target = scaleMoney(newClosingValue);
+        BigDecimal nextInbound =
+                target.subtract(openingValue).add(outboundValue).setScale(MONEY_SCALE, RoundingMode.HALF_UP);
+        if (nextInbound.signum() < 0) {
+            openingValue = openingValue.add(nextInbound).setScale(MONEY_SCALE, RoundingMode.HALF_UP);
+            if (openingValue.signum() < 0) {
+                openingValue = BigDecimal.ZERO.setScale(MONEY_SCALE, RoundingMode.HALF_UP);
+            }
+            nextInbound = BigDecimal.ZERO.setScale(MONEY_SCALE, RoundingMode.HALF_UP);
+        }
+        inboundValue = nextInbound;
+        refreshDerived();
+        closingValue = target;
+        if (closingQty.signum() > 0) {
+            avgUnitCost = target.divide(closingQty, MONEY_SCALE, RoundingMode.HALF_UP);
+        }
+    }
+
+    /**
      * Task 56 — cộng xuất (giá trị tạm = SL × ĐG bình quân hiện hành).
      * Không để {@code closing_qty}/{@code closing_value} âm (chk_cost_bal_nonneg) — sổ kỳ
      * có thể lệch ĐG so với WAC liên hoàn khi xuất NVL.

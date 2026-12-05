@@ -8,10 +8,25 @@ import { date, dateTimeFull, money, num, todayISO } from '@/shared/lib/format';
 import { Button, Chip, ConfirmDialog, DateInput, Field, InfoTip, Textarea } from '@/shared/ui';
 import { useUnitLabel } from '@/features/receipts';
 import { productionApi } from '../api';
-import { useBomProducts, useMaterialPreview } from '../hooks';
-import type { ProductionOrder, ProductionTrayOption } from '../types';
+import { useBomProducts, useMaterialPreview, usePackagingPreview } from '../hooks';
+import type { FinishedPackInput, ProductionOrder, ProductionTrayOption } from '../types';
 import { ProductPicker } from './ProductPicker';
 import { ActionBar, HistoryCard, OverviewCard, Section, StepLayout, SuffixInput, orderHistory } from './OrderShell';
+
+type PackMode = 'ONE_KG' | 'HALF_KG' | 'SPLIT';
+
+function isOneKgPack(label: string | null | undefined, weightG: number | null | undefined) {
+  if (weightG === 1000) return true;
+  if (weightG === 500) return false;
+  const t = (label ?? '').toLowerCase();
+  if (/0[,.]5|500g|1\/2/.test(t)) return false;
+  return /1\s*kg|1000g/.test(t);
+}
+function isHalfKgPack(label: string | null | undefined, weightG: number | null | undefined) {
+  if (weightG === 500) return true;
+  if (weightG === 1000) return false;
+  return /0[,.]5|500g|1\/2/.test((label ?? '').toLowerCase());
+}
 
 interface PlanRow {
   key: string;
@@ -35,7 +50,7 @@ export const trayName = (v: Pick<ProductionTrayOption, 'sku' | 'packLabel' | 'un
   v.unitWeightG ? `Khay ${num(v.unitWeightG / 1000)} kg` : (v.packLabel?.trim() || v.sku);
 
 /**
- * Bước 01: thành phẩm + SL quy đổi khay 1 kg + NVL theo kg (VT đóng gói trừ lúc hoàn thành).
+ * Bước 01: thành phẩm + SL quy đổi 1 kg + khóa quy cách khay + check NVL kg và VT đóng gói.
  */
 export function PlanEditor({ order }: { order: ProductionOrder | null }) {
   const navigate = useNavigate();
@@ -71,6 +86,9 @@ export function PlanEditor({ order }: { order: ProductionOrder | null }) {
   const [note, setNote] = useState(order?.note ?? '');
   const [touched, setTouched] = useState(false);
   const [cancelling, setCancelling] = useState(false);
+  const [packMode, setPackMode] = useState<PackMode>('ONE_KG');
+  const [qtyOneKg, setQtyOneKg] = useState('');
+  const [qtyHalfKg, setQtyHalfKg] = useState('');
 
   useEffect(() => {
     if (!order) return;
@@ -78,6 +96,20 @@ export function PlanEditor({ order }: { order: ProductionOrder | null }) {
     setQty(String(order.plannedQty));
     setDue(order.plannedDueDate ?? '');
     setNote(order.note ?? '');
+    const packs = order.plannedPacks ?? [];
+    if (packs.length === 1) {
+      const p = packs[0];
+      const half = p.trayKg === 0.5 || isHalfKgPack(p.packLabel, Math.round(p.trayKg * 1000));
+      setPackMode(half ? 'HALF_KG' : 'ONE_KG');
+      setQtyOneKg(half ? '' : String(p.qty));
+      setQtyHalfKg(half ? String(p.qty) : '');
+    } else if (packs.length >= 2) {
+      setPackMode('SPLIT');
+      const one = packs.find((p) => p.trayKg === 1 || isOneKgPack(p.packLabel, Math.round(p.trayKg * 1000)));
+      const half = packs.find((p) => p.trayKg === 0.5 || isHalfKgPack(p.packLabel, Math.round(p.trayKg * 1000)));
+      setQtyOneKg(one ? String(one.qty) : '0');
+      setQtyHalfKg(half ? String(half.qty) : '0');
+    }
   }, [order]);
 
   useEffect(() => {
@@ -95,13 +127,78 @@ export function PlanEditor({ order }: { order: ProductionOrder | null }) {
   const n = packLocked && order ? Number(order.plannedQty) : qtyWhole ? Number(qtyText) : 0;
   const promised = order?.customerPromisedDate ?? null;
   const dueAfterPromised = !!promised && !!due && due > promised;
+  const product = bomProducts.items.find((p) => String(p.id) === productId);
+  const pid = Number(productId) || 0;
+  const variants = product?.variants ?? [];
+  const oneKgVariant = variants.find((v) => isOneKgPack(v.packLabel, v.unitWeightG)) ?? null;
+  const halfKgVariant = variants.find((v) => isHalfKgPack(v.packLabel, v.unitWeightG)) ?? null;
+  const canSplit = !!oneKgVariant && !!halfKgVariant;
+
+  useEffect(() => {
+    if (packLocked) return;
+    if (oneKgVariant) setPackMode((m) => (m === 'HALF_KG' && !halfKgVariant ? 'ONE_KG' : m));
+    else if (halfKgVariant) setPackMode('HALF_KG');
+  }, [packLocked, oneKgVariant?.id, halfKgVariant?.id]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  const nOne = Number(qtyOneKg);
+  const nHalf = Number(qtyHalfKg);
+  const splitOk =
+    packMode !== 'SPLIT'
+    || (Number.isInteger(nOne)
+      && nOne >= 0
+      && Number.isInteger(nHalf)
+      && nHalf >= 0
+      && nHalf % 2 === 0
+      && nOne + nHalf / 2 === n
+      && nOne + nHalf > 0);
+
+  const buildPacks = (): FinishedPackInput[] | null => {
+    if (packLocked && order?.finishedVariantId != null && lockedPhysical != null) {
+      return [{ variantId: order.finishedVariantId, qty: lockedPhysical }];
+    }
+    if (!(n > 0)) return null;
+    if (packMode === 'SPLIT' && oneKgVariant && halfKgVariant && splitOk) {
+      const packs: FinishedPackInput[] = [];
+      if (nOne > 0) packs.push({ variantId: oneKgVariant.id, qty: nOne });
+      if (nHalf > 0) packs.push({ variantId: halfKgVariant.id, qty: nHalf });
+      return packs;
+    }
+    if (packMode === 'HALF_KG' && halfKgVariant) {
+      return [{ variantId: halfKgVariant.id, qty: n * 2 }];
+    }
+    if (oneKgVariant) return [{ variantId: oneKgVariant.id, qty: n }];
+    if (halfKgVariant) return [{ variantId: halfKgVariant.id, qty: n * 2 }];
+    return null;
+  };
+  const packs = buildPacks();
+  const physicalTrays = packs?.reduce((s, p) => s + p.qty, 0) ?? 0;
+  const packsFingerprint = (list: { variantId: number; qty: number }[] | null | undefined) =>
+    (list ?? [])
+      .map((p) => `${p.variantId}:${p.qty}`)
+      .sort()
+      .join('|');
   const dirty =
     !order ||
     (!packLocked && n !== order.plannedQty) ||
     (packLocked && (due || null) !== order.plannedDueDate) ||
-    (note.trim() || null) !== (order.note ?? null);
-  const product = bomProducts.items.find((p) => String(p.id) === productId);
-  const pid = Number(productId) || 0;
+    (note.trim() || null) !== (order.note ?? null) ||
+    (!packLocked
+      && packsFingerprint(packs)
+        !== packsFingerprint(
+          (order.plannedPacks ?? []).map((p) => ({ variantId: p.variantId, qty: p.qty })),
+        ));
+  const packPreview = usePackagingPreview(pid > 0 ? pid : null, physicalTrays);
+  const shortPack = (packPreview.data?.materials ?? []).filter((m) => !m.sufficient);
+  const packStockOk =
+    physicalTrays <= 0 || !packPreview.data || packPreview.data.allMaterialsSufficient;
+  const packError =
+    !packLocked && n > 0 && !packs
+      ? 'Chọn quy cách khay (1 kg / 0,5 kg)'
+      : !packLocked && packMode === 'SPLIT' && n > 0 && !splitOk
+        ? `Chia khay chưa khớp: cần đủ ${num(n)} (quy đổi 1 kg)`
+        : physicalTrays > 0 && packPreview.data && !packPreview.data.allMaterialsSufficient
+          ? 'Tồn vật tư đóng gói không đủ — kiểm tra bảng bên dưới'
+          : undefined;
 
   const preview = useMaterialPreview(
     pid > 0 ? pid : null,
@@ -139,11 +236,14 @@ export function PlanEditor({ order }: { order: ProductionOrder | null }) {
   const live = preview.isSuccess && previewRows.length > 0;
   const rows: PlanRow[] = live || dirty ? previewRows : snapshotRows;
   const enough = rows.filter((r) => r.sufficient).length;
-  const allEnough = rows.length > 0 && enough === rows.length;
+  const allEnough = rows.length > 0 && enough === rows.length && packStockOk && !!packs;
   const materialTotal = rows.reduce((s, r) => s + (r.cost ?? 0), 0);
+  const packMaterials = packPreview.data?.materials ?? [];
+  const packTotal = packMaterials.reduce((s, m) => s + (m.lineEstimatedCost ?? 0), 0);
+  const planCostTotal = materialTotal + packTotal;
   const noBom = !!productId && bomProducts.items.length > 0 && !product;
-  /** Giá vốn tạm / khay 1 kg — chỉ theo NVL (không còn chi phí SX dự tính). */
-  const estUnit = n > 0 ? Math.round(materialTotal / n) : null;
+  /** Giá vốn tạm / khay 1 kg — NVL kg + VT đóng gói (nếu đã khóa số khay). */
+  const estUnit = n > 0 ? Math.round(planCostTotal / n) : null;
 
   const errors = {
     product: !(pid > 0) ? 'Chọn thành phẩm' : noBom ? 'Sản phẩm chưa có định mức nguyên liệu (BOM)' : undefined,
@@ -154,6 +254,7 @@ export function PlanEditor({ order }: { order: ProductionOrder | null }) {
         : qtyText === '' && !qtyBadInput
           ? 'Nhập số khay quy đổi 1 kg'
           : 'Chỉ nhập số nguyên: 1, 2, 3… (khay quy đổi 1 kg)',
+    pack: packError,
     due: !due
       ? packLocked
         ? 'Nhập ngày cần hoàn thành'
@@ -162,21 +263,40 @@ export function PlanEditor({ order }: { order: ProductionOrder | null }) {
         ? `Không sau Ngày dự kiến giao (${date(promised)})`
         : undefined,
   };
-  const valid = !errors.product && !errors.qty && !errors.due;
+  const valid = !errors.product && !errors.qty && !errors.due && !errors.pack;
+  /** Một quy cách → gửi variantId (API cũ cũng gắn finishedVariant); chia → chỉ packs. */
+  const singleVariantId =
+    packLocked
+      ? (order?.finishedVariantId ?? null)
+      : packs?.length === 1
+        ? packs[0].variantId
+        : null;
   const body = {
     plannedQty: n,
     // Lệnh tay: không gửi ngày. Lệnh đặt trước: bắt buộc ngày ≤ hẹn khách.
     plannedDueDate: packLocked ? due || null : null,
     note: note.trim() || null,
     estimatedProductionCost: null as number | null,
-    variantId: packLocked ? (order?.finishedVariantId ?? null) : null,
+    variantId: singleVariantId,
+    packs,
   };
   const persist = () =>
     order ? productionApi.update(order.id, body) : productionApi.create({ productId: pid, ...body });
 
+  const assertPackLocked = (r: { code: string; plannedPacks?: { variantId: number }[] | null; finishedVariantId?: number | null }) => {
+    const locked = (r.plannedPacks?.length ?? 0) > 0 || r.finishedVariantId != null;
+    if (!locked) {
+      throw new Error(
+        packs && packs.length > 1
+          ? `Lệnh ${r.code}: chế độ chia khay cần API mới (plannedPacks). Restart backend rồi tạo lại.`
+          : `Lệnh ${r.code} chưa gắn quy cách — mở lại lệnh, chọn khay rồi Lưu lại (hoặc restart API nếu vẫn lỗi).`,
+      );
+    }
+  };
   const save = useAction(persist, {
     success: (r) => (order ? `Đã lưu lệnh ${r.code}` : `Đã tạo lệnh ${r.code} - đang ở trạng thái Nháp`),
     onDone: (r) => {
+      assertPackLocked(r);
       bumpProductionLists();
       if (!order) navigate(`/production-orders/${r.id}`, { replace: true });
     },
@@ -184,6 +304,7 @@ export function PlanEditor({ order }: { order: ProductionOrder | null }) {
   const approve = useAction(
     async () => {
       const saved = dirty ? await persist() : order!;
+      assertPackLocked(saved);
       return productionApi.approve(saved.id);
     },
     {
@@ -194,23 +315,40 @@ export function PlanEditor({ order }: { order: ProductionOrder | null }) {
       },
     },
   );
-  const toReceipt = useAction(() => (dirty ? persist() : Promise.resolve(order!)), {
-    success: dirty ? (r) => `Đã lưu ${r.code} - mở phiếu nhập nguyên liệu` : undefined,
-    onDone: (r) => {
-      const lines = rows
-        .filter((x) => !x.sufficient)
-        .map((x) => `${x.rawId}:${Math.ceil((x.need - x.stock) * 1000) / 1000}`)
-        .join(',');
-      const q = new URLSearchParams({
-        new: 'raw',
-        lines,
-        // Nguồn hàng của phiếu nguyên liệu để người dùng tự nhập (tàu, chợ…); mã lệnh chỉ ghi vào ghi chú phiếu.
-        forOrder: r.code,
-        returnTo: `/production-orders/${r.id}`,
-      });
-      navigate(`/receipts?${q.toString()}`);
-    },
+  const shortNvl = rows.filter((x) => !x.sufficient);
+  /** Một nút → màn nhập kho, prefill cả NVL kg + VT đóng gói đang thiếu. */
+  const openShortageReceipt = async () => {
+    const nvlLines = shortNvl.map(
+      (x) => `${x.rawId}:${Math.ceil((x.need - x.stock) * 1000) / 1000}`,
+    );
+    const packLines = shortPack
+      .map((m) => {
+        const need = Math.max(0, Math.ceil(m.requiredQty - m.onHandQty));
+        return need > 0 ? `${m.rawMaterialId}:${need}` : null;
+      })
+      .filter(Boolean) as string[];
+    const lines = [...nvlLines, ...packLines].join(',');
+    let code = order?.code ?? 'LSX-moi';
+    let returnId = order?.id;
+    if (valid && (dirty || !order)) {
+      const r = await persist();
+      code = r.code;
+      returnId = r.id;
+      bumpProductionLists();
+      if (!order) navigate(`/production-orders/${r.id}`, { replace: true });
+    }
+    const q = new URLSearchParams({
+      new: 'raw',
+      forOrder: code,
+      returnTo: returnId ? `/production-orders/${returnId}` : '/production-orders/new',
+    });
+    if (lines) q.set('lines', lines);
+    navigate(`/receipts?${q.toString()}`);
+  };
+  const toReceipt = useAction(openShortageReceipt, {
+    success: valid && (dirty || !order) ? () => 'Đã lưu lệnh — mở phiếu nhập hàng thiếu' : undefined,
   });
+  const hasShortage = shortNvl.length > 0 || shortPack.length > 0;
   const cancel = useAction(() => productionApi.cancel(order!.id), {
     success: (r) => `Đã hủy lệnh ${r.code}`,
     onDone: () => {
@@ -257,9 +395,12 @@ export function PlanEditor({ order }: { order: ProductionOrder | null }) {
               ] as [string, string][])
             : []),
           ['Tiền NVL theo kg (tạm)', money(materialTotal)],
+          ...(physicalTrays > 0
+            ? ([['Tiền VT đóng gói (tạm)', money(packTotal)]] as [string, string][])
+            : []),
         ]}
         footer={[
-          'Giá vốn NVL tạm',
+          'Giá vốn tạm',
           <>
             <b className="text-h1 tabular-nums text-ink">{money(estUnit)}</b>
             <span className="text-ink-muted"> / khay 1 kg</span>
@@ -277,7 +418,7 @@ export function PlanEditor({ order }: { order: ProductionOrder | null }) {
         subtitle={
           packLocked
             ? 'Số lượng và quy cách theo đơn đặt trước — chọn ngày cần xong (≤ Ngày dự kiến giao)'
-            : 'Chọn thành phẩm và số lượng quy đổi khay 1 kg — chia 1 kg / 0,5 kg lúc báo hoàn thành'
+            : 'Chọn thành phẩm, số lượng quy đổi 1 kg và khóa quy cách khay (1 kg / 0,5 kg) ngay kế hoạch'
         }
       >
         <div className="grid items-end gap-3 sm:grid-cols-2 lg:grid-cols-4">
@@ -321,7 +462,7 @@ export function PlanEditor({ order }: { order: ProductionOrder | null }) {
               label="Số lượng kế hoạch"
               required
               error={showQtyError ? errors.qty : undefined}
-              tip="Đếm theo khay quy đổi 1 kg (vd. làm 2 kg chả → nhập 2). Chia bao nhiêu khay 1 kg / 0,5 kg chọn lúc hoàn thành."
+              tip="Đếm theo khay quy đổi 1 kg (vd. làm 2 kg chả → nhập 2). Quy cách đóng gói chọn ngay bên dưới."
             >
               <SuffixInput
                 suffix="khay"
@@ -336,6 +477,73 @@ export function PlanEditor({ order }: { order: ProductionOrder | null }) {
                 onChange={(e) => setQty(e.target.value)}
               />
             </Field>
+          )}
+          {!packLocked && n > 0 && (
+            <div className="sm:col-span-2 lg:col-span-4 space-y-2">
+              <div className="text-small font-medium text-ink-muted">
+                Quy cách khay <span className="text-red-fg">*</span>
+              </div>
+              <div role="radiogroup" aria-label="Quy cách đóng gói" className="flex flex-wrap gap-2">
+                {(
+                  [
+                    ['ONE_KG', 'Tất cả khay 1 kg', !!oneKgVariant],
+                    ['HALF_KG', 'Tất cả khay 0,5 kg', !!halfKgVariant],
+                    ['SPLIT', 'Chia 1 kg + 0,5 kg', canSplit],
+                  ] as const
+                ).map(([mode, label, enabled]) => (
+                  <button
+                    key={mode}
+                    type="button"
+                    disabled={!enabled}
+                    aria-pressed={packMode === mode}
+                    className={`rounded-md border px-3 py-1.5 text-small font-medium transition ${
+                      packMode === mode
+                        ? 'border-primary bg-primary-soft text-primary'
+                        : 'border-line bg-card text-ink-muted hover:border-primary/40'
+                    } disabled:cursor-not-allowed disabled:opacity-40`}
+                    onClick={() => setPackMode(mode)}
+                  >
+                    {label}
+                  </button>
+                ))}
+              </div>
+              {packMode === 'SPLIT' && canSplit && (
+                <div className="grid gap-3 sm:grid-cols-2">
+                  <Field label="Khay 1 kg" tip={oneKgVariant ? oneKgVariant.sku : undefined}>
+                    <SuffixInput
+                      suffix="khay"
+                      type="number"
+                      min={0}
+                      step={1}
+                      className="text-right"
+                      value={qtyOneKg}
+                      onChange={(e) => {
+                        const one = Math.max(0, Math.min(Math.floor(Number(e.target.value)) || 0, n));
+                        setQtyOneKg(String(one));
+                        setQtyHalfKg(String((n - one) * 2));
+                      }}
+                    />
+                  </Field>
+                  <Field label="Khay 0,5 kg" tip="Chỉ số chẵn (0, 2, 4…)">
+                    <SuffixInput
+                      suffix="khay"
+                      type="number"
+                      min={0}
+                      step={2}
+                      className="text-right"
+                      value={qtyHalfKg}
+                      onChange={(e) => {
+                        let half = Math.max(0, Math.min(Math.floor(Number(e.target.value)) || 0, n * 2));
+                        if (half % 2 !== 0) half -= 1;
+                        setQtyHalfKg(String(half));
+                        setQtyOneKg(String(n - half / 2));
+                      }}
+                    />
+                  </Field>
+                </div>
+              )}
+              {touched && errors.pack && <p className="text-small text-red-fg">{errors.pack}</p>}
+            </div>
           )}
           {packLocked && (
             <Field
@@ -370,7 +578,7 @@ export function PlanEditor({ order }: { order: ProductionOrder | null }) {
         title="Nguyên liệu theo kg"
         subtitle={
           n > 0
-            ? `Định mức cho ${num(n)} khay quy đổi 1 kg (đã cộng hao hụt). Khay xốp / màng trừ lúc đóng gói.`
+            ? `Định mức cho ${num(n)} khay quy đổi 1 kg (đã cộng hao hụt). VT đóng gói kiểm tra bên dưới.`
             : 'Nhập số lượng để tính nguyên liệu theo kg'
         }
         right={
@@ -457,12 +665,120 @@ export function PlanEditor({ order }: { order: ProductionOrder | null }) {
           <span className="inline-flex items-center gap-1">
             {rows.length} nguyên liệu · Tạm tính <b className="tabular-nums text-ink">{money(materialTotal)}</b>
             <InfoTip label="Ghi chú tạm tính">
-              Chỉ NVL theo kg (cá, mực…). Khay xốp / màng bọc trừ khi báo hoàn thành theo số khay vật lý.
+              NVL theo kg (cá, mực…). VT đóng gói có bảng riêng bên dưới (định mức theo khay vật lý).
               Tiền tạm theo WAC liên hoàn / giá lô; xuất kho (bước 2): FEFO chọn lô + WAC liên hoàn định giá.
             </InfoTip>
           </span>
         </div>
       </Section>
+
+      {physicalTrays > 0 && (
+        <Section
+          flush
+          title="Vật tư đóng gói"
+          subtitle={`Theo ${num(physicalTrays)} khay vật lý đã khóa. Thiếu VT thì không lưu / duyệt được.`}
+        >
+          {packPreview.isLoading && <p className="px-4 py-3 text-small text-ink-faint">Đang tính định mức đóng gói…</p>}
+          {packPreview.error && (
+            <p className="px-4 py-3 text-small text-amber-fg">Không lấy được xem trước VT đóng gói — thử lại.</p>
+          )}
+          {packPreview.data && packPreview.data.materials.length === 0 && (
+            <p className="px-4 py-3 text-small text-ink-faint">BOM không có dòng đếm (xốp, túi…) — không trừ thêm.</p>
+          )}
+          {packPreview.data && packPreview.data.materials.length > 0 && (
+            <>
+              <div className="overflow-x-auto">
+                <table className="w-full min-w-[760px] border-collapse text-body">
+                  <thead>
+                    <tr className="bg-thead text-left text-micro uppercase tracking-wide text-ink-muted">
+                      <th className="px-4 py-2.5 font-semibold">Vật tư</th>
+                      <th className="px-3 py-2.5 text-right font-semibold">Định mức / khay</th>
+                      <th className="px-3 py-2.5 text-right font-semibold">Hao hụt</th>
+                      <th className="px-3 py-2.5 text-right font-semibold">Cần dùng</th>
+                      <th className="w-[230px] px-3 py-2.5 font-semibold">Tồn kho</th>
+                      <th className="px-3 py-2.5 text-right font-semibold">Tạm tính</th>
+                      <th className="px-4 py-2.5 font-semibold">Trạng thái</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {packMaterials.map((m) => {
+                      const after = round3(m.onHandQty - m.requiredQty);
+                      const pct = m.onHandQty > 0 ? Math.min(100, (m.requiredQty / m.onHandQty) * 100) : 100;
+                      return (
+                        <tr key={m.rawMaterialId} className="border-t border-line align-middle">
+                          <td className="px-4 py-3">
+                            <div className="font-medium text-ink">{m.rawMaterialName}</div>
+                            <div className="font-mono text-small text-ink-faint">{m.rawMaterialCode}</div>
+                          </td>
+                          <td className="px-3 py-3 text-right tabular-nums">
+                            {num(m.bomQtyPerUnit)} {unitLabel(m.unit)}
+                          </td>
+                          <td className="px-3 py-3 text-right tabular-nums">{num(m.wastePercent ?? 0)}%</td>
+                          <td className="px-3 py-3 text-right font-semibold tabular-nums">
+                            {num(m.requiredQty)} {unitLabel(m.unit)}
+                          </td>
+                          <td className="px-3 py-3">
+                            <div className="tabular-nums">
+                              {num(m.onHandQty)} {unitLabel(m.unit)}
+                            </div>
+                            <div className="mt-1 h-1.5 overflow-hidden rounded-full bg-rowalt">
+                              <div
+                                className={`h-full rounded-full ${m.sufficient ? 'bg-green-fg' : 'bg-red-fg'}`}
+                                style={{ width: `${pct}%` }}
+                              />
+                            </div>
+                            <div className={`mt-1 text-small ${after < 0 ? 'text-red-fg' : 'text-ink-faint'}`}>
+                              {after < 0
+                                ? `Thiếu ${num(-after)} ${unitLabel(m.unit)}`
+                                : `Dùng xong còn ${num(after)} ${unitLabel(m.unit)}`}
+                              {(m.expiredQty ?? 0) > 0 &&
+                                ` · không tính ${num(m.expiredQty)} ${unitLabel(m.unit)} đã hết hạn`}
+                            </div>
+                          </td>
+                          <td className="px-3 py-3 text-right tabular-nums">{money(m.lineEstimatedCost)}</td>
+                          <td className="px-4 py-3">
+                            {m.sufficient ? <Chip tone="green">Đủ</Chip> : <Chip tone="red">Thiếu</Chip>}
+                          </td>
+                        </tr>
+                      );
+                    })}
+                  </tbody>
+                </table>
+              </div>
+              <div className="flex flex-wrap items-center justify-between gap-2 border-t border-line px-4 py-2.5 text-small text-ink-muted">
+                <span>Định mức theo số khay vật lý đã khóa (không theo kg quy đổi).</span>
+                <span className="inline-flex items-center gap-1">
+                  {packMaterials.length} vật tư · Tạm tính{' '}
+                  <b className="tabular-nums text-ink">{money(packTotal)}</b>
+                </span>
+              </div>
+            </>
+          )}
+        </Section>
+      )}
+
+      {hasShortage && (
+        <div className="flex flex-wrap items-center gap-2 rounded-md border border-red-fg/25 bg-red-bg/40 px-4 py-3">
+          <CircleAlert size={16} className="shrink-0 text-red-fg" aria-hidden />
+          <span className="min-w-0 flex-1 text-small font-medium text-red-fg">
+            {[
+              shortNvl.length > 0 ? `${shortNvl.length} NVL theo kg` : null,
+              shortPack.length > 0 ? `${shortPack.length} VT đóng gói` : null,
+            ]
+              .filter(Boolean)
+              .join(' · ')}{' '}
+            đang thiếu — mở nhập kho (điền sẵn số cần), nhập xong quay lại lệnh
+          </span>
+          <Button
+            className="!h-8 !px-3 text-small"
+            icon={<PackagePlus size={14} />}
+            loading={toReceipt.isPending}
+            onClick={() => toReceipt.mutate()}
+          >
+            Nhập hàng thiếu
+          </Button>
+        </div>
+      )}
 
       <ActionBar
         stacked
@@ -473,7 +789,18 @@ export function PlanEditor({ order }: { order: ProductionOrder | null }) {
                 Hủy lệnh
               </Button>
             )}
-            <Button loading={save.isPending} disabled={!!order && !dirty} onClick={() => run(() => save.mutate())}>
+            <Button
+              loading={save.isPending}
+              disabled={(!!order && !dirty) || !packStockOk || !packs}
+              title={
+                !packs
+                  ? 'Chọn quy cách khay trước'
+                  : !packStockOk
+                    ? 'Nhập đủ VT đóng gói trước khi lưu'
+                    : undefined
+              }
+              onClick={() => run(() => save.mutate())}
+            >
               Lưu lệnh
             </Button>
             {canApprove && (
@@ -481,6 +808,11 @@ export function PlanEditor({ order }: { order: ProductionOrder | null }) {
                 variant="primary"
                 icon={<Check size={15} strokeWidth={2.6} />}
                 disabled={!allEnough}
+                title={
+                  !allEnough
+                    ? 'Cần đủ NVL theo kg và VT đóng gói mới duyệt được'
+                    : undefined
+                }
                 loading={approve.isPending}
                 onClick={() => run(() => approve.mutate())}
               >
@@ -491,30 +823,22 @@ export function PlanEditor({ order }: { order: ProductionOrder | null }) {
         }
       >
         {rows.length === 0 ? (
-          <span>Chọn thành phẩm và số lượng để đối chiếu nguyên liệu.</span>
+          <span>Chọn thành phẩm, số lượng và quy cách khay để đối chiếu tồn.</span>
         ) : allEnough ? (
           <span className="inline-flex items-center gap-1.5 text-body font-semibold text-green-fg">
             <Check size={15} strokeWidth={2.6} aria-hidden />
-            {enough}/{rows.length} nguyên liệu đủ để làm
+            Đủ NVL theo kg và VT đóng gói — có thể duyệt
           </span>
         ) : (
-          <span className="inline-flex flex-wrap items-center gap-2 text-body font-semibold text-red-fg">
-            <CircleAlert size={15} aria-hidden />
-            Thiếu {rows.length - enough}/{rows.length} nguyên liệu - cần nhập thêm trước khi duyệt
-            <Button
-              className="!h-7 !px-2.5 text-small"
-              icon={<PackagePlus size={14} />}
-              loading={toReceipt.isPending}
-              onClick={() => run(() => toReceipt.mutate())}
-            >
-              Tạo phiếu nhập nguyên liệu
-            </Button>
+          <span className="text-body text-red-fg">
+            <span className="font-semibold">Chưa duyệt được</span>
+            {!packs ? ' — chưa chọn quy cách khay' : ' — dùng «Nhập hàng thiếu» phía trên rồi quay lại'}
           </span>
         )}
-        <span>
+        <span className="text-ink-muted">
           {canApprove
-            ? 'Duyệt xong tạo phiếu xuất NVL theo kg (chờ xuất). VT đóng gói trừ lúc hoàn thành.'
-            : 'Chỉ Chủ / Admin được duyệt lệnh — nhân viên kho lưu lệnh và chờ duyệt.'}
+            ? 'Duyệt xong hệ thống tạo phiếu xuất NVL theo kg. Quy cách khay đã khóa tới bước báo xong.'
+            : 'Chỉ Chủ / Admin duyệt — kho lưu lệnh và chờ duyệt.'}
         </span>
       </ActionBar>
 

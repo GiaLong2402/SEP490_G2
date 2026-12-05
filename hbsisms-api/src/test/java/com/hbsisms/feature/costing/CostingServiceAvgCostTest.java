@@ -28,7 +28,13 @@ class CostingServiceAvgCostTest {
     @Mock
     private CostRunningBalanceRepository runningBalanceRepository;
     @Mock
+    private CostMovementRepository movementRepository;
+    @Mock
     private CostRunningWacService runningWacService;
+    @Mock
+    private CostPeriodCloseChainService closeChainService;
+    @Mock
+    private com.hbsisms.feature.production.ProductionOrderRepository productionOrderRepository;
     @Mock
     private RawMaterialLotRepository rawMaterialLotRepository;
     @Mock
@@ -48,12 +54,16 @@ class CostingServiceAvgCostTest {
                 periodRepository,
                 balanceRepository,
                 runningBalanceRepository,
+                movementRepository,
                 runningWacService,
+                closeChainService,
+                productionOrderRepository,
                 rawMaterialLotRepository,
                 rawMaterialRepository,
                 stockRepository,
                 productVariantRepository,
-                auditLogService);
+                auditLogService,
+                java.time.Clock.systemUTC());
     }
 
     @Test

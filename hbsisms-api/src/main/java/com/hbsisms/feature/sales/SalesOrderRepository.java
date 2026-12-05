@@ -64,7 +64,7 @@ public interface SalesOrderRepository
                     order_cogs as (
                         select
                             ob.order_id,
-                            coalesce(sum(coalesce(l.unit_cost, 0) * l.qty_khay), 0) as cogs
+                            coalesce(sum(coalesce(l.final_unit_cost, l.unit_cost, 0) * l.qty_khay), 0) as cogs
                         from order_buckets ob
                         left join hbsisms.sales_order_line l on l.order_id = ob.order_id
                         group by ob.order_id
@@ -146,7 +146,7 @@ public interface SalesOrderRepository
                         v.pack_label as packLabel,
                         coalesce(sum(l.qty_khay * f.factor), 0) as qtyKhay,
                         coalesce(sum(l.line_total * f.factor), 0) as revenue,
-                        coalesce(sum((l.line_total - coalesce(l.unit_cost, 0) * l.qty_khay) * f.factor), 0) as profit
+                        coalesce(sum((l.line_total - coalesce(l.final_unit_cost, l.unit_cost, 0) * l.qty_khay) * f.factor), 0) as profit
                     from order_factor f
                     join hbsisms.sales_order_line l on l.order_id = f.order_id
                     join hbsisms.product_variant v on v.id = l.variant_id
@@ -210,7 +210,7 @@ public interface SalesOrderRepository
                                 else
                                     greatest(0, o.total - coalesce(op.paid_refund, 0))
                             end as revenue,
-                            coalesce(sum(l.line_total - coalesce(l.unit_cost, 0) * l.qty_khay), 0) as gross_profit
+                            coalesce(sum(l.line_total - coalesce(l.final_unit_cost, l.unit_cost, 0) * l.qty_khay), 0) as gross_profit
                         from hbsisms.sales_order o
                         left join order_pay op on op.order_id = o.id
                         left join hbsisms.sales_order_line l on l.order_id = o.id

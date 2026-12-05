@@ -1,5 +1,6 @@
 package com.hbsisms.feature.sales;
 
+import java.util.Collection;
 import java.util.List;
 import org.springframework.data.jpa.repository.JpaRepository;
 import org.springframework.data.jpa.repository.Query;
@@ -32,4 +33,20 @@ public interface SalesOrderLineRepository extends JpaRepository<SalesOrderLine, 
             where l.order.id = :orderId
             """)
     int sumOutstandingByOrderId(@Param("orderId") Long orderId);
+
+    @Query("""
+            select l from SalesOrderLine l
+            join fetch l.variant
+            where l.order.id in :orderIds
+            """)
+    List<SalesOrderLine> findByOrder_IdIn(@Param("orderIds") Collection<Long> orderIds);
+
+    @Query("""
+            select l from SalesOrderLine l
+            join fetch l.variant
+            where l.variant.id in :variantIds
+              and l.finalUnitCost is not null
+            """)
+    List<SalesOrderLine> findByVariant_IdInAndFinalUnitCostIsNotNull(
+            @Param("variantIds") Collection<Long> variantIds);
 }

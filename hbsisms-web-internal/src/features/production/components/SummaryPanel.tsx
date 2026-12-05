@@ -97,6 +97,8 @@ export function SummaryPanel({ order }: { order: ProductionOrder }) {
   const est = estimatedUnitCost(order);
   const total = actualTotalCost(order);
   const unit = order.unitCost ?? (total !== null && received > 0 ? Math.round(total / received) : null);
+  const hasClosedCost =
+    order.unitCostFinal != null || order.materialCostFinal != null || order.overheadAllocated != null;
   const markupPercent = wacSuggest.data?.markupPercent ?? order.markupPercent ?? 30;
   const wacUnit = wacSuggest.data?.unitCost ?? null;
   const suggestedSellPrice = wacSuggest.data?.suggestedListPrice
@@ -182,23 +184,74 @@ export function SummaryPanel({ order }: { order: ProductionOrder }) {
           sub={<><div>{pct}% kế hoạch</div><div>Hỏng {num(defectDisp)} khay{order.defectReason ? ` · ${order.defectReason.toLowerCase()}` : ''}</div></>}
         />
         <Kpi
-          accent
-          label={<>Giá vốn<InfoTip label="Ghi chú giá vốn">Giá vốn chia cho số khay thật nhập kho, nên khay hỏng làm giá vốn tăng; phần nguyên liệu dư trả về kho được trừ ra. Nếu lý do hỏng lặp lại nhiều lệnh, xem lại khâu đó.</InfoTip></>}
+          accent={!hasClosedCost}
+          label={
+            <>
+              Giá vốn tạm
+              <InfoTip label="Ghi chú giá vốn tạm">
+                Vốn / khay ngay sau nhập kho (chủ yếu từ NVL). Khóa sổ tháng mới ra giá vốn chốt (đã gồm chi phí
+                chung).
+              </InfoTip>
+            </>
+          }
           value={money(unit)}
           unit=" / khay"
-          sub={unitDiff === null || !est ? '—' : `${unitDiff >= 0 ? 'Cao' : 'Thấp'} hơn dự tính ${money(Math.abs(unitDiff))} (${unitDiff >= 0 ? '+' : '−'}${Math.abs((unitDiff / est) * 100).toFixed(1).replace('.', ',')}%)`}
-          subTone={unitDiff !== null && unitDiff > 0 ? 'warn' : 'muted'}
+          sub={
+            hasClosedCost
+              ? `Chốt: ${money(order.unitCostFinal)} / khay`
+              : unitDiff === null || !est
+                ? 'Chưa khóa sổ — chưa có giá chốt'
+                : `${unitDiff >= 0 ? 'Cao' : 'Thấp'} hơn dự tính ${money(Math.abs(unitDiff))}`
+          }
+          subTone={!hasClosedCost && unitDiff !== null && unitDiff > 0 ? 'warn' : 'muted'}
         />
         <Kpi
-          label="Tổng chi phí NVL"
-          value={money(total)}
+          accent={hasClosedCost}
+          label={
+            <>
+              {hasClosedCost ? 'Giá vốn chốt' : 'Tổng chi phí NVL'}
+              {hasClosedCost && (
+                <InfoTip label="Giá vốn chốt">
+                  (Tiền NVL chốt + chi phí chung) ÷ số khay — sau khóa sổ tháng. Không đổi giá bán.
+                </InfoTip>
+              )}
+            </>
+          }
+          value={hasClosedCost ? money(order.unitCostFinal) : money(total)}
+          unit={hasClosedCost ? ' / khay' : undefined}
           sub={
-            <div className="mt-1 space-y-1">
-              <CostLine k="Nguyên liệu" v={money(order.actualMaterialCost)} note={leftover ? `đã trừ ${money(leftover)} dư trả lại` : undefined} />
-            </div>
+            hasClosedCost ? (
+              <div className="mt-1 space-y-1">
+                <CostLine k="Tiền NVL chốt" v={money(order.materialCostFinal)} />
+                <CostLine k="Chi phí chung" v={money(order.overheadAllocated)} />
+              </div>
+            ) : (
+              <div className="mt-1 space-y-1">
+                <CostLine
+                  k="Nguyên liệu"
+                  v={money(order.actualMaterialCost)}
+                  note={leftover ? `đã trừ ${money(leftover)} dư trả lại` : undefined}
+                />
+              </div>
+            )
           }
         />
       </div>
+
+      {hasClosedCost && (
+        <Section flush title="Vốn chốt sau khóa sổ">
+          <dl className="grid gap-3 p-4 sm:grid-cols-2 lg:grid-cols-4">
+            <Row k="Tiền NVL chốt" v={money(order.materialCostFinal)} />
+            <Row k="Chi phí chung" v={money(order.overheadAllocated)} sub="Điện, nhân công… chia theo kg" />
+            <Row k="Số khay" v={`${num(received)} khay`} />
+            <Row
+              k="Đơn giá vốn chốt"
+              v={money(order.unitCostFinal)}
+              sub="(NVL chốt + chi phí chung) ÷ số khay"
+            />
+          </dl>
+        </Section>
+      )}
 
       <Section flush title="Kế hoạch so với thực tế">
         <div className="overflow-x-auto">
@@ -237,6 +290,17 @@ export function SummaryPanel({ order }: { order: ProductionOrder }) {
               k="Số khay"
               v={`${num(received)} khay`}
               sub={order.actualQty != null && order.actualQty !== received ? `Báo đạt ${num(order.actualQty)}, đếm lại khi nhập kho` : 'Đúng số báo đạt'}
+            />
+            <Row
+              k="Vốn / khay (lô)"
+              v={money(putAway?.unitCostFinal ?? putAway?.unitCost ?? unit)}
+              sub={
+                putAway?.unitCostFinal != null
+                  ? `Chốt ${money(putAway.unitCostFinal)}${putAway.unitCost != null ? ` · tạm ${money(putAway.unitCost)}` : ''}`
+                  : putAway?.unitCost != null
+                    ? 'Tạm lúc nhập — chưa khóa sổ'
+                    : undefined
+              }
             />
             <Row k="Vị trí" v={locationMain} sub={putAway?.warehouseName ?? undefined} />
             <Row k="Hạn sử dụng" v={putAway?.expDate ? date(putAway.expDate) : '—'} />

@@ -14,6 +14,10 @@ public record OrderLineViewResponse(
         int qty,
         int qtyKhay,
         BigDecimal unitPrice,
+        /** COGS tạm lúc OUT (WAC TP). */
+        BigDecimal unitCost,
+        /** COGS chốt sau khóa sổ. */
+        BigDecimal finalUnitCost,
         BigDecimal discountPct,
         BigDecimal lineTotal,
         PriceBasis priceBasis,
@@ -35,6 +39,8 @@ public record OrderLineViewResponse(
                 line.getQty(),
                 line.getQtyKhay(),
                 line.getUnitPrice(),
+                line.getUnitCost(),
+                line.getFinalUnitCost(),
                 line.getDiscountPct(),
                 line.getLineTotal(),
                 line.getPriceBasis(),

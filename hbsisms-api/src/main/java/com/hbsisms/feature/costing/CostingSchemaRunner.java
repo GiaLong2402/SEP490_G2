@@ -32,7 +32,59 @@ public class CostingSchemaRunner implements ApplicationRunner {
         ensureCostItemBalanceTable();
         ensureOneOpenPeriodIndex();
         ensureCostRunningBalanceTable();
+        ensureCostMovementTable();
+        patchCostMovementDirectionCheck();
         ensureProductionOverheadTables();
+    }
+
+    /** Lịch sử từng giao dịch WAC (hội đồng). */
+    private void ensureCostMovementTable() {
+        try {
+            jdbc.execute(
+                    "create table if not exists "
+                            + T
+                            + "cost_movement ("
+                            + "id bigserial primary key, "
+                            + "moved_at timestamptz not null, "
+                            + "doc_date date not null, "
+                            + "item_type varchar(20) not null, "
+                            + "item_id bigint not null, "
+                            + "direction varchar(10) not null, "
+                            + "qty numeric(14,3) not null, "
+                            + "unit_cost numeric(14,2) not null, "
+                            + "value numeric(14,2) not null, "
+                            + "avg_after numeric(14,2), "
+                            + "qty_after numeric(14,3) not null, "
+                            + "value_after numeric(14,2) not null, "
+                            + "ref_type varchar(40), "
+                            + "ref_id bigint, "
+                            + "period_id bigint)");
+            jdbc.execute(
+                    "create index if not exists idx_cost_mov_item_time on "
+                            + T
+                            + "cost_movement (item_type, item_id, moved_at)");
+            jdbc.execute(
+                    "create index if not exists idx_cost_mov_moved_at on " + T + "cost_movement (moved_at)");
+            log.info("Ensured {}.cost_movement table", SCHEMA);
+        } catch (Exception ex) {
+            log.warn("Could not ensure cost_movement: {}", ex.getMessage());
+        }
+    }
+
+    /** Hibernate tạo check IN/OUT; revalue giá mua cần thêm ADJUST. */
+    private void patchCostMovementDirectionCheck() {
+        try {
+            jdbc.execute(
+                    "alter table " + T + "cost_movement drop constraint if exists cost_movement_direction_check");
+            jdbc.execute(
+                    "alter table "
+                            + T
+                            + "cost_movement add constraint cost_movement_direction_check "
+                            + "check (direction in ('IN', 'OUT', 'ADJUST'))");
+            log.info("Patched {}.cost_movement.direction check → IN, OUT, ADJUST", SCHEMA);
+        } catch (Exception ex) {
+            log.warn("Could not patch cost_movement.direction check: {}", ex.getMessage());
+        }
     }
 
     /** WAC liên hoàn ngoài sổ kỳ — nguồn sự thật ĐG/GT/SL. */

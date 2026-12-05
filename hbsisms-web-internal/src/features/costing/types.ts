@@ -46,3 +46,43 @@ export interface CostRunningBalance {
   avgUnitCost: number | null;
   updatedAt: string;
 }
+
+export type CostMovementDirection = 'IN' | 'OUT' | 'ADJUST';
+
+/** Sổ lịch sử WAC theo mặt hàng. */
+export interface CostMovement {
+  id: number;
+  movedAt: string;
+  docDate: string | null;
+  itemType: CostItemType;
+  itemId: number;
+  direction: CostMovementDirection;
+  qty: number;
+  unitCost: number;
+  value: number;
+  avgAfter: number | null;
+  qtyAfter: number | null;
+  valueAfter: number | null;
+  refType: string | null;
+  refId: number | null;
+  periodId: number | null;
+}
+
+export interface OverheadAllocationLine {
+  productionOrderId: number;
+  productionOrderCode: string;
+  kgConsumed: number;
+  sharePercent: number;
+  overheadAllocated: number;
+  materialCostFinal: number | null;
+  unitCostFinal: number | null;
+  actualQty: number | null;
+}
+
+export interface OverheadAllocation {
+  periodId: number;
+  yearMonth: string;
+  periodStatus: string;
+  overheadTotalAllocated: number;
+  lines: OverheadAllocationLine[];
+}

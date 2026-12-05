@@ -30,16 +30,12 @@ const toBars = (rows: RankRow[]) =>
     href: r.href,
   }));
 
-function growthHint(pct: number | null | undefined, previousValue: number | null | undefined) {
+function growthHint(pct: number | null | undefined, _previousValue?: number | null) {
   if (pct != null) {
     const sign = pct > 0 ? '+' : '';
     return `${sign}${pct}% so với kỳ trước`;
   }
-  if (previousValue != null && previousValue === 0) {
-    return 'Kỳ trước: 0';
-  }
-  if (previousValue == null) return 'Không so sánh được với kỳ trước';
-  return 'Không so sánh được với kỳ trước';
+  return undefined;
 }
 
 function parseMode(raw: string | null): ReportMode {
@@ -114,10 +110,6 @@ export default function ReportsPage() {
 
   const chartTitle =
     data?.groupBy === 'month' ? 'Doanh thu theo tháng' : 'Doanh thu theo ngày';
-  const overheadHint =
-    mode === 'days'
-      ? 'Điện/nước/ga… theo chu kỳ 25→25, chia đều ngày giao với khoảng xem'
-      : 'Chi phí SX theo chu kỳ 25→25 khớp kỳ báo cáo (nhập ở Chi phí sản xuất)';
 
   const ordersHref = data
     ? completedOrdersHref({ from: data.fromDate, to: data.toDate })
@@ -255,13 +247,11 @@ export default function ReportsPage() {
             <StatCard
               label="Chi phí SX"
               value={money(data.overhead)}
-              hint={overheadHint}
               to={productionOverheadHref(overheadYm(query))}
             />
             <StatCard
               label="Lợi nhuận ròng"
               value={money(data.netProfit)}
-              hint={growthHint(data.netProfitGrowthPct, data.previousNetProfit)}
               tone={data.netProfit < 0 ? 'danger' : undefined}
             />
             <StatCard

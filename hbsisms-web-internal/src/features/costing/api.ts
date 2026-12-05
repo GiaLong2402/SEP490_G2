@@ -1,5 +1,12 @@
 import { api } from '@/shared/api/client';
-import type { CostItemBalance, CostItemType, CostPeriod, CostRunningBalance } from './types';
+import type {
+  CostItemBalance,
+  CostItemType,
+  CostMovement,
+  CostPeriod,
+  CostRunningBalance,
+  OverheadAllocation,
+} from './types';
 
 export const costingApi = {
   list: () => api.get<CostPeriod[]>('/cost-periods'),
@@ -12,6 +19,22 @@ export const costingApi = {
       '/cost-periods/running-balances',
       itemType ? { itemType } : undefined,
     ),
+  /** Sổ lịch sử WAC theo mặt hàng (mặc định 90 ngày gần nhất). */
+  movements: (params: {
+    itemType: CostItemType;
+    itemId: number;
+    fromDate?: string;
+    toDate?: string;
+  }) =>
+    api.get<CostMovement[]>('/cost-periods/movements', {
+      itemType: params.itemType,
+      itemId: params.itemId,
+      fromDate: params.fromDate,
+      toDate: params.toDate,
+    }),
+  /** Phân bổ OH theo lệnh sau khóa sổ. */
+  overheadAllocations: (periodId: number) =>
+    api.get<OverheadAllocation>(`/cost-periods/${periodId}/overhead-allocations`),
   openPeriod: (yearMonth: string) => api.post<CostPeriod>('/cost-periods', { yearMonth }),
   closePeriod: (id: number) => api.post<CostPeriod>(`/cost-periods/${id}/close`),
   /** Task 58 — mở lại kỳ đã khóa. */

@@ -3,6 +3,9 @@ package com.hbsisms.feature.analytics;
 import com.hbsisms.common.exception.ApiException;
 import com.hbsisms.feature.analytics.dto.RevenueAnalyticsResponse;
 import com.hbsisms.feature.analytics.dto.RevenueSeriesPointResponse;
+import com.hbsisms.feature.costing.CostPeriod;
+import com.hbsisms.feature.costing.CostPeriodRepository;
+import com.hbsisms.feature.costing.CostPeriodStatus;
 import com.hbsisms.feature.costing.ProductionOverheadService;
 import com.hbsisms.feature.sales.SalesOrderRepository;
 
@@ -16,9 +19,11 @@ import java.time.format.DateTimeFormatter;
 import java.time.temporal.ChronoUnit;
 import java.util.ArrayList;
 import java.util.HashMap;
+import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -32,12 +37,15 @@ public class RevenueAnalyticsService {
 
     private final SalesOrderRepository salesOrderRepository;
     private final ProductionOverheadService productionOverheadService;
+    private final CostPeriodRepository costPeriodRepository;
 
     public RevenueAnalyticsService(
             SalesOrderRepository salesOrderRepository,
-            ProductionOverheadService productionOverheadService) {
+            ProductionOverheadService productionOverheadService,
+            CostPeriodRepository costPeriodRepository) {
         this.salesOrderRepository = salesOrderRepository;
         this.productionOverheadService = productionOverheadService;
+        this.costPeriodRepository = costPeriodRepository;
     }
 
     @Transactional(readOnly = true)
@@ -80,7 +88,8 @@ public class RevenueAnalyticsService {
                 marginPct(current.revenue(), current.netProfit()),
                 previous.overhead(),
                 previous.netProfit(),
-                growthPct(current.netProfit(), previous.netProfit()));
+                growthPct(current.netProfit(), previous.netProfit()),
+                current.overheadEmbeddedInCogs());
     }
 
     private PeriodTotals loadTotals(LocalDate fromDate, LocalDate toDate, AnalyticsGroupBy bucket) {
@@ -93,6 +102,7 @@ public class RevenueAnalyticsService {
                 productionOverheadService.prorateByBucket(
                         fromDate, toDate, day -> formatLocal(day, bucket)));
         BigDecimal totalOverhead = productionOverheadService.prorateTotal(fromDate, toDate);
+        boolean embedOh = overheadEmbeddedInCogsForRange(fromDate, toDate);
 
         Map<String, OrderBucket> byPeriod = new HashMap<>();
         BigDecimal totalRevenue = BigDecimal.ZERO;
@@ -116,7 +126,7 @@ public class RevenueAnalyticsService {
             OrderBucket order = byPeriod.getOrDefault(period, OrderBucket.EMPTY);
             BigDecimal overhead = nz(overheadByBucket.remove(period));
             BigDecimal profit = order.revenue().subtract(order.cogs());
-            BigDecimal netProfit = profit.subtract(overhead);
+            BigDecimal netProfit = embedOh ? profit : profit.subtract(overhead);
             series.add(new RevenueSeriesPointResponse(
                     period,
                     order.revenue(),
@@ -130,7 +140,7 @@ public class RevenueAnalyticsService {
         }
 
         BigDecimal totalProfit = totalRevenue.subtract(totalCogs);
-        BigDecimal totalNet = totalProfit.subtract(totalOverhead);
+        BigDecimal totalNet = embedOh ? totalProfit : totalProfit.subtract(totalOverhead);
         return new PeriodTotals(
                 totalRevenue,
                 totalCogs,
@@ -138,7 +148,50 @@ public class RevenueAnalyticsService {
                 totalOrders,
                 totalOverhead,
                 totalNet,
+                embedOh,
                 List.copyOf(series));
+    }
+
+    /**
+     * Chu kỳ báo cáo 25→25 (vd. 25/10→24/11 = Tháng 11): chỉ cần kỳ giá vốn tháng nhãn
+     * (tháng của {@code toDate}) CLOSED — không đòi tháng lịch trước đó chỉ vì vài ngày đuôi chu kỳ.
+     * Quý / X ngày / tháng lịch: mọi tháng lịch trong khoảng phải CLOSED.
+     */
+    boolean overheadEmbeddedInCogsForRange(LocalDate fromDate, LocalDate toDate) {
+        List<YearMonth> required = costMonthsRequiredClosed(fromDate, toDate);
+        if (required.isEmpty()) {
+            return false;
+        }
+        LocalDate fromStart = required.get(0).atDay(1);
+        LocalDate toStart = required.get(required.size() - 1).atDay(1);
+        List<CostPeriod> periods = costPeriodRepository.findByPeriodStartBetween(fromStart, toStart);
+        Set<LocalDate> closedStarts = new HashSet<>();
+        for (CostPeriod p : periods) {
+            if (p.getStatus() == CostPeriodStatus.CLOSED && p.getPeriodStart() != null) {
+                closedStarts.add(p.getPeriodStart());
+            }
+        }
+        for (YearMonth ym : required) {
+            if (!closedStarts.contains(ym.atDay(1))) {
+                return false;
+            }
+        }
+        return true;
+    }
+
+    /** Tháng giá vốn phải CLOSED để coi OH đã nằm trong COGS chốt. */
+    static List<YearMonth> costMonthsRequiredClosed(LocalDate fromDate, LocalDate toDate) {
+        if (isFullBillingCycle(fromDate, toDate)) {
+            // Tháng nhãn = tháng chứa ngày kết thúc chu kỳ (24/11 → Tháng 11).
+            return List.of(YearMonth.from(toDate));
+        }
+        List<YearMonth> months = new ArrayList<>();
+        YearMonth start = YearMonth.from(fromDate);
+        YearMonth end = YearMonth.from(toDate);
+        for (YearMonth ym = start; !ym.isAfter(end); ym = ym.plusMonths(1)) {
+            months.add(ym);
+        }
+        return List.copyOf(months);
     }
 
     /** Danh sách period liên tục từ {@code from} → {@code to} (đã sort). */
@@ -278,5 +331,6 @@ public class RevenueAnalyticsService {
             long orderCount,
             BigDecimal overhead,
             BigDecimal netProfit,
+            boolean overheadEmbeddedInCogs,
             List<RevenueSeriesPointResponse> series) {}
 }

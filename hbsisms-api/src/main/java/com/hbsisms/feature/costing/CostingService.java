@@ -4,20 +4,25 @@ import com.hbsisms.common.exception.ApiException;
 import com.hbsisms.feature.catalog.ProductVariant;
 import com.hbsisms.feature.catalog.ProductVariantRepository;
 import com.hbsisms.feature.costing.dto.CostItemBalanceResponse;
+import com.hbsisms.feature.costing.dto.CostMovementResponse;
 import com.hbsisms.feature.costing.dto.CostPeriodResponse;
 import com.hbsisms.feature.costing.dto.CostRunningBalanceResponse;
 import com.hbsisms.feature.costing.dto.DiscardCostPeriodRequest;
 import com.hbsisms.feature.costing.dto.OpenCostPeriodRequest;
 import com.hbsisms.feature.costing.dto.ReopenCostPeriodRequest;
+import com.hbsisms.feature.costing.dto.OverheadAllocationResponse;
 import com.hbsisms.feature.inventory.RawMaterial;
 import com.hbsisms.feature.inventory.RawMaterialLot;
 import com.hbsisms.feature.inventory.RawMaterialLotRepository;
 import com.hbsisms.feature.inventory.RawMaterialRepository;
 import com.hbsisms.feature.inventory.Stock;
 import com.hbsisms.feature.inventory.StockRepository;
+import com.hbsisms.feature.production.ProductionOrder;
+import com.hbsisms.feature.production.ProductionOrderRepository;
 import com.hbsisms.feature.system.AuditLogService;
 import java.math.BigDecimal;
 import java.math.RoundingMode;
+import java.time.Clock;
 import java.time.Instant;
 import java.time.LocalDate;
 import java.time.YearMonth;
@@ -48,32 +53,65 @@ public class CostingService {
     private final CostPeriodRepository periodRepository;
     private final CostItemBalanceRepository balanceRepository;
     private final CostRunningBalanceRepository runningBalanceRepository;
+    private final CostMovementRepository movementRepository;
     private final CostRunningWacService runningWacService;
+    private final CostPeriodCloseChainService closeChainService;
+    private final ProductionOrderRepository productionOrderRepository;
     private final RawMaterialLotRepository rawMaterialLotRepository;
     private final RawMaterialRepository rawMaterialRepository;
     private final StockRepository stockRepository;
     private final ProductVariantRepository productVariantRepository;
     private final AuditLogService auditLogService;
+    private final Clock clock;
 
     public CostingService(
             CostPeriodRepository periodRepository,
             CostItemBalanceRepository balanceRepository,
             CostRunningBalanceRepository runningBalanceRepository,
+            CostMovementRepository movementRepository,
             CostRunningWacService runningWacService,
+            CostPeriodCloseChainService closeChainService,
+            ProductionOrderRepository productionOrderRepository,
             RawMaterialLotRepository rawMaterialLotRepository,
             RawMaterialRepository rawMaterialRepository,
             StockRepository stockRepository,
             ProductVariantRepository productVariantRepository,
-            AuditLogService auditLogService) {
+            AuditLogService auditLogService,
+            Clock clock) {
         this.periodRepository = periodRepository;
         this.balanceRepository = balanceRepository;
         this.runningBalanceRepository = runningBalanceRepository;
+        this.movementRepository = movementRepository;
         this.runningWacService = runningWacService;
+        this.closeChainService = closeChainService;
+        this.productionOrderRepository = productionOrderRepository;
         this.rawMaterialLotRepository = rawMaterialLotRepository;
         this.rawMaterialRepository = rawMaterialRepository;
         this.stockRepository = stockRepository;
         this.productVariantRepository = productVariantRepository;
         this.auditLogService = auditLogService;
+        this.clock = clock;
+    }
+
+    /**
+     * Lịch sử WAC theo mặt hàng + khoảng ngày (inclusive). Thiếu from/to → 90 ngày gần nhất đến hôm nay.
+     */
+    public List<CostMovementResponse> listMovements(
+            CostItemType itemType, Long itemId, LocalDate fromDate, LocalDate toDate) {
+        if (itemType == null || itemId == null) {
+            throw ApiException.badRequest("Cần itemType và itemId");
+        }
+        LocalDate today = LocalDate.now(clock);
+        LocalDate to = toDate == null ? today : toDate;
+        LocalDate from = fromDate == null ? to.minusDays(90) : fromDate;
+        if (from.isAfter(to)) {
+            throw ApiException.badRequest("fromDate không được sau toDate");
+        }
+        Instant fromInst = from.atStartOfDay(clock.getZone()).toInstant();
+        Instant toExclusive = to.plusDays(1).atStartOfDay(clock.getZone()).toInstant();
+        return movementRepository.findHistory(itemType, itemId, fromInst, toExclusive).stream()
+                .map(CostMovementResponse::from)
+                .toList();
     }
 
     public List<CostPeriodResponse> listPeriods() {
@@ -242,6 +280,8 @@ public class CostingService {
                 });
         balanceRepository.saveAll(rows);
 
+        CostPeriodCloseChainService.CloseChainStats chain = closeChainService.applyAfterFinalize(period, rows);
+
         period.setStatus(CostPeriodStatus.CLOSED);
         period.setClosedAt(Instant.now());
         period.setClosedByUserId(actorUserId);
@@ -255,7 +295,11 @@ public class CostingService {
                 period.getId(),
                 Map.of(
                         "yearMonth", ym.toString(),
-                        "balanceCount", rows.size()));
+                        "balanceCount", rows.size(),
+                        "ordersClosed", chain.orders(),
+                        "lotsFinalized", chain.lots(),
+                        "salesLinesFinalized", chain.salesLines(),
+                        "overheadTotal", chain.overheadTotal()));
 
         return CostPeriodResponse.of(period, rows.size());
     }
@@ -286,6 +330,8 @@ public class CostingService {
         }
 
         String reason = request.reason().trim();
+        closeChainService.clearForReopen(period.getId());
+
         period.setStatus(CostPeriodStatus.OPEN);
         period.setClosedAt(null);
         period.setClosedByUserId(null);
@@ -310,6 +356,38 @@ public class CostingService {
                 Map.of("yearMonth", ym.toString(), "reason", reason, "balanceCount", rows.size()));
 
         return CostPeriodResponse.of(period, rows.size());
+    }
+
+    /** Phân bổ OH + giá chốt theo lệnh gắn kỳ (sau khóa sổ). */
+    public OverheadAllocationResponse listOverheadAllocations(Long periodId) {
+        CostPeriod period = requirePeriod(periodId);
+        YearMonth ym = YearMonth.from(period.getPeriodStart());
+        List<ProductionOrder> orders =
+                productionOrderRepository.findByCostClosedPeriodIdOrderByFinishedDateDescIdDesc(periodId);
+        BigDecimal listedOh = BigDecimal.ZERO;
+        BigDecimal kgTotal = BigDecimal.ZERO;
+        Map<Long, BigDecimal> kgByOrder = new HashMap<>();
+        for (ProductionOrder order : orders) {
+            BigDecimal kg = closeChainService.consumedKgOf(order);
+            kgByOrder.put(order.getId(), kg);
+            kgTotal = kgTotal.add(kg);
+            BigDecimal oh =
+                    order.getOverheadAllocated() == null ? BigDecimal.ZERO : order.getOverheadAllocated();
+            listedOh = listedOh.add(oh);
+        }
+        List<OverheadAllocationResponse.Line> lines = new ArrayList<>();
+        for (ProductionOrder order : orders) {
+            BigDecimal kg = kgByOrder.getOrDefault(order.getId(), BigDecimal.ZERO);
+            BigDecimal oh =
+                    order.getOverheadAllocated() == null ? BigDecimal.ZERO : order.getOverheadAllocated();
+            BigDecimal pct = BigDecimal.ZERO;
+            if (kgTotal.signum() > 0 && kg.signum() > 0) {
+                pct = kg.multiply(BigDecimal.valueOf(100)).divide(kgTotal, 2, RoundingMode.HALF_UP);
+            }
+            lines.add(OverheadAllocationResponse.Line.from(order, kg, pct, oh));
+        }
+        return new OverheadAllocationResponse(
+                period.getId(), ym.toString(), period.getStatus().name(), listedOh, lines);
     }
 
     /**

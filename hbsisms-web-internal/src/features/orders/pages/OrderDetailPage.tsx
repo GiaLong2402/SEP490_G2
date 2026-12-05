@@ -127,7 +127,32 @@ export default function OrderDetailPage() {
     { key: 'qty', header: 'SL', align: 'right', cell: (l) => <span className="num whitespace-nowrap">{num(l.qty)} Khay</span> },
     { key: 'khay', header: 'Quy cách', align: 'right', cell: (l) => <span className="num whitespace-nowrap">{packWeightOnly(l.packLabel)}</span> },
     { key: 'shipped', header: 'Đã giao', align: 'right', hideOnMobile: true, cell: (l) => <span className="num">{num(l.deliveredKhay)}</span> },
-    { key: 'price', header: 'Đơn giá', align: 'right', cell: (l) => <span className="num">{money(l.unitPrice)}</span> },
+    { key: 'price', header: 'Giá bán', align: 'right', cell: (l) => <span className="num">{money(l.unitPrice)}</span> },
+    {
+      key: 'cogsTemp',
+      header: 'Vốn tạm',
+      align: 'right',
+      hideOnMobile: true,
+      cell: (l) => (
+        <span className="num text-ink-muted" title="Giá vốn / khay lúc xuất (WAC TP)">
+          {l.unitCost == null ? '—' : money(l.unitCost)}
+        </span>
+      ),
+    },
+    {
+      key: 'cogsFinal',
+      header: 'Vốn chốt',
+      align: 'right',
+      hideOnMobile: true,
+      cell: (l) => (
+        <span
+          className={`num ${l.finalUnitCost != null ? 'font-medium text-ink' : 'text-ink-faint'}`}
+          title="Giá vốn / khay sau khóa sổ tháng"
+        >
+          {l.finalUnitCost == null ? '—' : money(l.finalUnitCost)}
+        </span>
+      ),
+    },
     { key: 'basis', header: 'Nguồn giá', hideOnMobile: true, cell: (l) => <StatusChip meta={priceBasisMeta} value={l.priceBasis} /> },
     { key: 'total', header: 'Thành tiền', align: 'right', cell: (l) => <span className="num font-medium">{money(l.lineTotal)}</span> },
   ];

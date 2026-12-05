@@ -75,9 +75,25 @@ public class ProductionOrder extends AuditableEntity {
     @Column(name = "actual_production_cost", precision = 14, scale = 2)
     private BigDecimal actualProductionCost;
 
-    /** Chi phí NVL thực tế sau khi xuất (task 50). */
+    /** Chi phí NVL thực tế sau khi xuất (task 50) — giá tạm trong tháng. */
     @Column(name = "actual_material_cost", precision = 14, scale = 2)
     private BigDecimal actualMaterialCost;
+
+    /** Chi phí NVL chốt sau khóa sổ (kg × ĐG tháng). */
+    @Column(name = "material_cost_final", precision = 14, scale = 2)
+    private BigDecimal materialCostFinal;
+
+    /** OH tháng đã chia vào lệnh lúc khóa sổ. */
+    @Column(name = "overhead_allocated", precision = 14, scale = 2)
+    private BigDecimal overheadAllocated;
+
+    /** Giá vốn / khay chốt sau khóa sổ. */
+    @Column(name = "unit_cost_final", precision = 14, scale = 2)
+    private BigDecimal unitCostFinal;
+
+    /** Kỳ giá vốn đã chốt số trên lệnh (null nếu chưa khóa sổ gắn lệnh). */
+    @Column(name = "cost_closed_period_id")
+    private Long costClosedPeriodId;
 
     /** Ngày làm xong (NSX lô TP khi nhập kho). */
     @Column(name = "finished_date")
@@ -122,6 +138,11 @@ public class ProductionOrder extends AuditableEntity {
     @OrderBy("sortOrder ASC, id ASC")
     private List<ProductionOrderMaterialLine> materialLines = new ArrayList<>();
 
+    /** Quy cách khay khóa lúc kế hoạch (số khay vật lý). */
+    @OneToMany(mappedBy = "productionOrder", cascade = CascadeType.ALL, orphanRemoval = true)
+    @OrderBy("sortOrder ASC, id ASC")
+    private List<ProductionOrderPlannedPack> plannedPacks = new ArrayList<>();
+
     @OneToOne(mappedBy = "productionOrder", fetch = FetchType.LAZY)
     private MaterialIssue materialIssue;
 
@@ -135,7 +156,21 @@ public class ProductionOrder extends AuditableEntity {
         }
     }
 
+    public void replacePlannedPacks(List<ProductionOrderPlannedPack> packs) {
+        plannedPacks.clear();
+        int order = 0;
+        for (ProductionOrderPlannedPack pack : packs) {
+            pack.setProductionOrder(this);
+            pack.setSortOrder(order++);
+            plannedPacks.add(pack);
+        }
+    }
+
     public boolean allMaterialsSufficient() {
         return materialLines.stream().allMatch(ProductionOrderMaterialLine::isSufficient);
+    }
+
+    public boolean hasPlannedPacks() {
+        return plannedPacks != null && !plannedPacks.isEmpty();
     }
 }

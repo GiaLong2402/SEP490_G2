@@ -54,6 +54,43 @@ public class CostRunningWacService {
                 .filter(c -> c != null && c.signum() > 0);
     }
 
+    /** Số dư chạy hiện tại (sau apply trong cùng transaction). */
+    public Optional<CostRunningBalance> findBalance(CostItemType itemType, Long itemId) {
+        if (itemId == null) {
+            return Optional.empty();
+        }
+        return runningRepository.findByItemTypeAndItemId(itemType, itemId);
+    }
+
+    /** Đồng bộ WAC chạy = số đóng kỳ (sau khóa sổ). */
+    @Transactional
+    public void replaceSnapshot(
+            CostItemType itemType, Long itemId, BigDecimal qty, BigDecimal value, BigDecimal avgUnitCost) {
+        if (itemId == null) {
+            return;
+        }
+        CostRunningBalance row = getOrCreateForUpdate(itemType, itemId);
+        BigDecimal q = qty == null ? BigDecimal.ZERO : qty;
+        BigDecimal v = value == null ? BigDecimal.ZERO : value;
+        if (q.signum() < 0) {
+            q = BigDecimal.ZERO;
+        }
+        if (v.signum() < 0) {
+            v = BigDecimal.ZERO;
+        }
+        row.setQtyOnHand(q.setScale(3, RoundingMode.HALF_UP));
+        row.setInventoryValue(v.setScale(MONEY_SCALE, RoundingMode.HALF_UP));
+        if (q.signum() <= 0) {
+            row.setAvgUnitCost(null);
+        } else if (avgUnitCost != null) {
+            row.setAvgUnitCost(avgUnitCost.setScale(MONEY_SCALE, RoundingMode.HALF_UP));
+        } else {
+            row.setAvgUnitCost(v.divide(q, MONEY_SCALE, RoundingMode.HALF_UP));
+        }
+        row.setUpdatedAt(java.time.Instant.now());
+        runningRepository.save(row);
+    }
+
     public List<CostRunningBalance> listWithStock() {
         return runningRepository.findAllByOrderByItemTypeAscItemIdAsc().stream()
                 .filter(r -> r.getQtyOnHand().signum() > 0 || r.getInventoryValue().signum() > 0)
@@ -68,6 +105,23 @@ public class CostRunningWacService {
         CostRunningBalance row = getOrCreateForUpdate(itemType, itemId);
         row.applyInbound(qty, unitPrice);
         runningRepository.save(row);
+    }
+
+    /**
+     * Đánh giá lại WAC chạy theo ĐG mới (giữ SL). Trả về chênh lệch GT (mới − cũ); 0 nếu không còn tồn.
+     */
+    @Transactional
+    public BigDecimal revalueTo(CostItemType itemType, Long itemId, BigDecimal newAvgUnitCost) {
+        if (itemId == null || newAvgUnitCost == null || newAvgUnitCost.signum() < 0) {
+            return BigDecimal.ZERO.setScale(MONEY_SCALE, RoundingMode.HALF_UP);
+        }
+        CostRunningBalance row = getOrCreateForUpdate(itemType, itemId);
+        if (row.getQtyOnHand() == null || row.getQtyOnHand().signum() <= 0) {
+            return BigDecimal.ZERO.setScale(MONEY_SCALE, RoundingMode.HALF_UP);
+        }
+        BigDecimal delta = row.revalueTo(newAvgUnitCost);
+        runningRepository.save(row);
+        return delta;
     }
 
     /**

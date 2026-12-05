@@ -36,6 +36,13 @@ export interface ProductionOrder {
   actualQty: number | null;
   actualProductionCost: number | null;
   actualMaterialCost: number | null;
+  /** Chi phí NVL chốt sau khóa sổ. */
+  materialCostFinal?: number | null;
+  /** OH tháng đã chia vào lệnh lúc khóa sổ. */
+  overheadAllocated?: number | null;
+  /** Giá vốn / khay chốt. */
+  unitCostFinal?: number | null;
+  costClosedPeriodId?: ID | null;
   /** Loại khay chọn lúc lập lệnh (báo làm xong dùng luôn loại này). */
   finishedVariantId: ID | null;
   finishedVariantSku: string | null;
@@ -83,6 +90,17 @@ export interface ProductionOrder {
   customerPromisedDate?: ISODate | null;
   /** Khóa quy cách/SL theo đơn đặt trước. */
   packLocked?: boolean;
+  /** Quy cách khay đã khóa lúc kế hoạch (số khay vật lý). */
+  plannedPacks?: PlannedPack[] | null;
+}
+
+/** Quy cách khay khóa lúc kế hoạch. */
+export interface PlannedPack {
+  variantId: ID;
+  sku: string;
+  packLabel: string | null;
+  trayKg: number;
+  qty: number;
 }
 
 export interface FinishedPutAway {
@@ -91,6 +109,10 @@ export interface FinishedPutAway {
   locationCode: string | null;
   locationZone: string | null;
   warehouseName: string | null;
+  /** Giá vốn / khay tạm lúc nhập TP. */
+  unitCost?: number | null;
+  /** Giá vốn / khay chốt sau khóa sổ. */
+  unitCostFinal?: number | null;
 }
 
 export interface ProductionLeftover {
@@ -117,6 +139,10 @@ export interface MaterialIssueLine {
   /** Trống khi phiếu còn chờ xuất; sau khi xuất mỗi lô một dòng. */
   rawMaterialLotId: ID | null;
   lotCode: string | null;
+  /** Khu lạnh → dư tạo lô -TL, bắt buộc HSD. */
+  coldStorage?: boolean;
+  /** Hạn lô đã xuất (khu lạnh: HSD dư ≤ hạn này). */
+  lotExpDate?: ISODate | null;
 }
 
 export interface MaterialIssue {
@@ -142,8 +168,10 @@ export interface ProductionOrderInput {
   plannedDueDate: ISODate | null;
   note: string | null;
   estimatedProductionCost: number | null;
-  /** Loại khay làm ra (0,5 kg / 1 kg). Trống → khay 1 kg. */
+  /** @deprecated Dùng packs. */
   variantId: ID | null;
+  /** Quy cách khay khóa lúc kế hoạch (số khay vật lý). Tổng kg quy đổi = plannedQty. */
+  packs: FinishedPackInput[] | null;
 }
 
 export type ProductionOrderUpdateInput = Omit<ProductionOrderInput, 'productId'>;

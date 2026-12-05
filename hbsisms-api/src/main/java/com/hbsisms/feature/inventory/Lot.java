@@ -45,10 +45,14 @@ public class Lot {
     private Instant receivedAt;
 
     /**
-     * Giá vốn / khay — snapshot lúc nhập thành phẩm. Dùng khi xuất bán để ghi COGS lên dòng đơn.
+     * Giá vốn / khay tạm — snapshot lúc nhập thành phẩm.
      */
     @Column(name = "unit_cost", precision = 14, scale = 2)
     private BigDecimal unitCost;
+
+    /** Giá vốn / khay chốt sau khóa sổ kỳ. */
+    @Column(name = "unit_cost_final", precision = 14, scale = 2)
+    private BigDecimal unitCostFinal;
 
     @Column(length = 200)
     private String note;

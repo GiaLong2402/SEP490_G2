@@ -187,7 +187,12 @@ export interface SalesOrder {
 }
 
 export interface SalesOrderLine {
-  id: ID; orderId: ID; variantId: ID; unit: E.SellUnit; qty: number; qtyKhay: number; unitPrice: number; discountPct: number;
+  id: ID; orderId: ID; variantId: ID; unit: E.SellUnit; qty: number; qtyKhay: number; unitPrice: number;
+  /** COGS tạm lúc OUT. */
+  unitCost?: number | null;
+  /** COGS chốt sau khóa sổ. */
+  finalUnitCost?: number | null;
+  discountPct: number;
   lineTotal: number; priceBasis: E.PriceBasis; outstandingQty: number; note: string | null;
 }
 

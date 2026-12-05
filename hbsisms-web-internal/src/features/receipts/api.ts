@@ -1,6 +1,19 @@
 import { api, type ListQuery, type Page, type Query } from '@/shared/api/client';
 import type { ID } from '@/shared/domain/entities';
-import type { DiscardLotInput, FinishedReceiptCompleteInput, RawMaterial, RawMaterialInput, RawMaterialLot, RawReceiptCompleteInput, ReceiptInput, ReceiptListItem } from './types';
+import type {
+  DiscardLotInput,
+  FinishedReceiptCompleteInput,
+  PurchasePriceApplyInput,
+  PurchasePriceApplyResult,
+  PurchasePriceAsOf,
+  PurchasePriceHistoryRow,
+  RawMaterial,
+  RawMaterialInput,
+  RawMaterialLot,
+  RawReceiptCompleteInput,
+  ReceiptInput,
+  ReceiptListItem,
+} from './types';
 
 export interface ReceiptQuery extends ListQuery {
   receiptType?: string;
@@ -40,6 +53,12 @@ export const receiptsApi = {
       undefined,
       signal,
     ),
+  purchasePriceHistory: (id: ID, signal?: AbortSignal) =>
+    api.get<PurchasePriceHistoryRow[]>(`/raw-materials/${id}/purchase-price-history`, undefined, signal),
+  purchasePriceAsOf: (id: ID, date?: string, signal?: AbortSignal) =>
+    api.get<PurchasePriceAsOf>(`/raw-materials/${id}/purchase-price`, date ? { date } : undefined, signal),
+  applyPurchasePrice: (id: ID, body: PurchasePriceApplyInput) =>
+    api.post<PurchasePriceApplyResult>(`/raw-materials/${id}/purchase-price`, body),
   /** Bỏ phần còn lại của lô NVL (hết hạn / hư) — đã chốt, backend chưa có. Thủ kho / Chủ, không cần duyệt. */
   discardRawLot: (lotId: ID, body: DiscardLotInput) => api.post<RawMaterialLot>(`/raw-material-lots/${lotId}/discard`, body),
   rawMaterials: (query: RawMaterialQuery = {}, signal?: AbortSignal) => api.get<RawMaterial[]>('/raw-materials', query, signal),

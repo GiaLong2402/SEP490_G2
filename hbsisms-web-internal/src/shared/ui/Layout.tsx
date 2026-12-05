@@ -70,11 +70,15 @@ export function StatCard({
   const body = (
     <>
       <div className="text-small text-ink-muted">{label}</div>
-      <div className={`mt-1 text-display tabular-nums ${valueClass}`}>{value}</div>
+      <div
+        className={`mt-1 min-w-0 break-words text-h2 font-semibold tabular-nums leading-snug ${valueClass}`}
+      >
+        {value}
+      </div>
       {hint && <div className="mt-0.5 text-small text-ink-faint">{hint}</div>}
     </>
   );
-  const cls = 'rounded-md border border-line bg-card p-4 shadow-card';
+  const cls = 'min-w-0 rounded-md border border-line bg-card p-3 shadow-card sm:p-4';
   if (to) {
     return (
       <Link to={to} className={`${cls} block transition hover:border-primary/40 hover:bg-rowalt`}>
@@ -85,9 +89,14 @@ export function StatCard({
   return <div className={cls}>{body}</div>;
 }
 
-export function StatGrid({ children, cols = 4 }: { children: ReactNode; cols?: 3 | 4 | 5 }) {
-  const c = { 3: 'lg:grid-cols-3', 4: 'lg:grid-cols-4', 5: 'lg:grid-cols-5' }[cols];
-  return <div className={`mb-4 grid grid-cols-2 gap-3 ${c}`}>{children}</div>;
+export function StatGrid({ children, cols = 4 }: { children: ReactNode; cols?: 2 | 3 | 4 | 5 }) {
+  const c = {
+    2: 'sm:grid-cols-2',
+    3: 'lg:grid-cols-3',
+    4: 'lg:grid-cols-4',
+    5: 'lg:grid-cols-5',
+  }[cols];
+  return <div className={`mb-4 grid grid-cols-1 gap-3 min-[420px]:grid-cols-2 ${c}`}>{children}</div>;
 }
 
 /** Cặp nhãn - giá trị trong các thẻ chi tiết. */
