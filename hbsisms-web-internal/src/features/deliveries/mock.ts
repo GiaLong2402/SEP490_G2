@@ -7,7 +7,12 @@ function toItem(d: (typeof db.deliveries)[number]) {
   const order = db.orders.find((o) => o.id === d.orderId);
   const address = db.addresses.find((a) => a.id === d.addressId);
   return {
-    ...d, orderCode: order?.code ?? '—', customerName: customerName(order?.customerId) ?? 'Khách lẻ', addressText: address ? [address.line1, address.ward, address.province || address.district].filter(Boolean).join(', ') : null,
+    ...d,
+    orderCode: order?.code ?? '—',
+    customerName: customerName(order?.customerId) ?? 'Khách lẻ',
+    recipientName: d.recipientName ?? address?.recipientName ?? null,
+    recipientPhone: d.recipientPhone ?? address?.phone ?? null,
+    addressText: d.addressText ?? (address ? [address.line1, address.ward, address.province || address.district].filter(Boolean).join(', ') : null),
     totalKhay: (d.items ?? []).reduce((sum, i) => sum + i.qtyKhay, 0),
   };
 }
@@ -36,7 +41,7 @@ mock('GET', '/deliveries', ({ query }) => {
     .filter((d) => !query.state || d.state === query.state)
     .filter((d) => !query.fulfillmentMethod || d.fulfillmentMethod === query.fulfillmentMethod)
     .filter((d) => !query.date || d.scheduledDate === query.date)
-    .sort((a, b) => (b.scheduledDate ?? '').localeCompare(a.scheduledDate ?? '') || b.id - a.id);
+    .sort((a, b) => (query.sort === 'asc' ? a.id - b.id : b.id - a.id));
   return paginate(rows, query);
 });
 
@@ -70,8 +75,19 @@ mock('POST', '/deliveries', ({ body, userId }) => {
 mock('PATCH', '/deliveries/:id', ({ params, body, userId }) => {
   const row = db.deliveries.find((d) => d.id === Number(params.id));
   if (!row) fail(404, 'Không tìm thấy đợt giao');
-  if (row.state === 'delivered') fail(409, 'Đợt giao đã hoàn tất');
+  const delivered = row.state === 'delivered';
+  if (delivered && body.state) fail(409, 'Đợt giao đã hoàn tất');
   if (body.note) row.note = body.note;
+  if (body.shipperType) (row as { shipperType?: string }).shipperType = body.shipperType;
+  if (typeof body.shipperName === 'string' && body.shipperName.trim()) {
+    const name = body.shipperName.trim();
+    (row as { shipperName?: string; carrier?: string | null }).shipperName = name;
+    (row as { carrier?: string | null }).carrier = name;
+  }
+  if (body.actualCost != null && Number.isFinite(Number(body.actualCost))) {
+    (row as { actualCost?: number | null }).actualCost = Math.max(0, Number(body.actualCost));
+  }
+  if (body.failureReason) (row as { failureReason?: string }).failureReason = body.failureReason;
   if (body.state) {
     const order = db.orders.find((o) => o.id === row.orderId);
     if (order && order.state !== 'to_ship' && order.state !== 'partial') {
@@ -81,6 +97,12 @@ mock('PATCH', '/deliveries/:id', ({ params, body, userId }) => {
       const cod = order.paymentMethod === 'cod' && order.fulfillmentMethod !== 'pickup';
       if (cod && order.paymentStatus !== 'paid') {
         fail(409, 'Đơn COD — cần ghi nhận thanh toán đủ trước khi xác nhận đã giao');
+      }
+    }
+    if (body.state === 'going') {
+      const name = String((row as { shipperName?: string }).shipperName ?? '').trim();
+      if (row.fulfillmentMethod !== 'pickup' && !name) {
+        fail(400, 'Giao tận nơi cần chọn người giao (nhân viên hoặc đơn vị vận chuyển)');
       }
     }
     row.state = body.state;
@@ -102,8 +124,24 @@ mock('PATCH', '/deliveries/:id', ({ params, body, userId }) => {
         fail(409, `Chưa đến ngày giao (${scheduled}) — chưa thể bắt đầu giao`);
       }
       row.startedAt = new Date().toISOString();
-      addOrderEvent(row.orderId, 'delivery', `Bắt đầu giao ${row.legLabel} · ${fulfillmentLabels[row.fulfillmentMethod]}`, userId);
+      const shipperType = (row as { shipperType?: string }).shipperType;
+      const shipperName = (row as { shipperName?: string }).shipperName;
+      const who =
+        shipperName
+          ? ` · ${shipperType === 'carrier' ? 'Đơn vị vận chuyển' : 'Nhân viên'} · ${shipperName}`
+          : '';
+      addOrderEvent(
+        row.orderId,
+        'delivery',
+        `Bắt đầu giao ${row.legLabel} · ${fulfillmentLabels[row.fulfillmentMethod]}${who}`,
+        userId,
+      );
     }
     audit(userId, 'update', 'delivery', row.id, { state: body.state });
+  } else {
+    audit(userId, 'update', 'delivery', row.id, {
+      shipperName: (row as { shipperName?: string }).shipperName,
+      actualCost: (row as { actualCost?: number | null }).actualCost,
+    });
   }
 });

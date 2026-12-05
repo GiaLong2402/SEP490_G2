@@ -29,9 +29,10 @@ import org.springframework.transaction.annotation.Transactional;
 public class UserService {
 
     private static final Sort DEFAULT_SORT = Sort.by(Sort.Direction.ASC, "id");
-    private static final Pattern VN_MOBILE = Pattern.compile("^0\\d{9}$");
+    /** Di động VN: 0 + đầu 3–9 + 8 số — khớp FE / PhoneNumbers (OTP). */
+    private static final Pattern VN_MOBILE = Pattern.compile("^0[3-9]\\d{8}$");
     static final String PHONE_REQUIRED = "Số điện thoại là bắt buộc với tài khoản nội bộ";
-    static final String PHONE_INVALID = "Số điện thoại không hợp lệ";
+    static final String PHONE_INVALID = "Số điện thoại phải là di động Việt Nam (đầu 03–09, 10 số)";
 
     private final UserRepository userRepository;
     private final RoleService roleService;

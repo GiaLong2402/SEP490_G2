@@ -39,6 +39,19 @@ public interface DeliveryRepository extends JpaRepository<Delivery, Long>, JpaSp
     @EntityGraph(attributePaths = {"order", "order.customer"})
     List<Delivery> findByScheduledDateOrderByIdAsc(java.time.LocalDate scheduledDate);
 
+    /** Báo cáo lãi — tổng chi phí giao thực tế trong kỳ (đã giao). */
+    @Query(
+            """
+            select coalesce(sum(d.actualCost), 0)
+            from Delivery d
+            where d.state = com.hbsisms.feature.sales.DeliveryState.DELIVERED
+              and d.deliveredAt >= :from
+              and d.deliveredAt < :toExclusive
+              and d.actualCost is not null
+            """)
+    java.math.BigDecimal sumActualCostDeliveredBetween(
+            @Param("from") java.time.Instant from, @Param("toExclusive") java.time.Instant toExclusive);
+
     /**
      * Job nhắc ngày giao: READY + lịch đúng ngày + đơn còn chờ/giao dở (kèm placedBy).
      */

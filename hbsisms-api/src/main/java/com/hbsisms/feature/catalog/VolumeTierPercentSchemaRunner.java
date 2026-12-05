@@ -10,7 +10,9 @@ import org.springframework.stereotype.Component;
 
 /**
  * Migrate {@code volume_tier} from absolute {@code unit_price} to {@code discount_percent}.
- * Existing absolute-price rows cannot be converted safely — reset once, then seeders / admin reconfigure.
+ *
+ * <p>Chỉ xóa hàng legacy (chưa có {@code discount_percent}). Không wipe bậc % đã cấu hình
+ * khi cột {@code unit_price} còn sót / Hibernate tạo lại.
  */
 @Component
 @Order(48)
@@ -35,17 +37,27 @@ public class VolumeTierPercentSchemaRunner implements ApplicationRunner {
                 jdbc.execute(
                         "alter table " + T + "volume_tier add column discount_percent numeric(5,2)");
                 log.info("Added {}.volume_tier.discount_percent", "hbsisms");
+                hasDiscount = true;
             }
 
             if (hasUnitPrice) {
-                jdbc.execute("delete from " + T + "volume_tier");
-                jdbc.execute("alter table " + T + "volume_tier drop column unit_price");
-                log.info("Dropped {}.volume_tier.unit_price and reset rows", "hbsisms");
+                // Chỉ bỏ hàng cũ theo giá tuyệt đối (chưa migrate %); giữ bậc đã nhập %.
+                int removed = jdbc.update(
+                        "delete from " + T + "volume_tier where discount_percent is null");
+                jdbc.execute("alter table " + T + "volume_tier drop column if exists unit_price");
+                log.info(
+                        "Dropped {}.volume_tier.unit_price; removed {} legacy rows without discount_percent",
+                        "hbsisms",
+                        removed);
             }
 
-            if (!hasDiscount || hasUnitPrice) {
-                jdbc.execute(
-                        "alter table " + T + "volume_tier alter column discount_percent set not null");
+            if (hasDiscount) {
+                try {
+                    jdbc.execute(
+                            "alter table " + T + "volume_tier alter column discount_percent set not null");
+                } catch (Exception ignored) {
+                    // còn null legacy hoặc đã NOT NULL
+                }
             }
         } catch (Exception ex) {
             log.warn("Could not migrate {}.volume_tier to discount_percent: {}", "hbsisms", ex.getMessage());

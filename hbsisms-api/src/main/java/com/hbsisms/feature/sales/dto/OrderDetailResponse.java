@@ -9,6 +9,7 @@ import com.hbsisms.feature.sales.FulfillmentMethod;
 import com.hbsisms.feature.sales.OrderState;
 import com.hbsisms.feature.sales.OrderType;
 import com.hbsisms.feature.sales.SaleChannel;
+import com.hbsisms.feature.sales.ShippingFeePayer;
 import java.math.BigDecimal;
 import java.time.Instant;
 import java.util.List;
@@ -62,5 +63,13 @@ public record OrderDetailResponse(
         String placedByName,
         String approvedByName,
         List<OrderState> nextStates,
-        boolean canCancel) {
+        boolean canCancel,
+        String recipientName,
+        String recipientPhone,
+        String shipAddressText,
+        BigDecimal distanceKm,
+        boolean distanceEstimated,
+        ShippingFeePayer shippingFeePayer,
+        BigDecimal shippingFeeWaived,
+        String shippingFeeOverrideReason) {
 }

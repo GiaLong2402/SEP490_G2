@@ -27,6 +27,7 @@ import com.hbsisms.feature.payment.CustomerDebtLedgerRepository;
 import com.hbsisms.feature.payment.PaymentMethod;
 import com.hbsisms.feature.payment.PaymentRepository;
 import com.hbsisms.feature.sales.dto.OrderInputRequest;
+import com.hbsisms.feature.sales.ShippingFeeService;
 import com.hbsisms.feature.system.AppConfigService;
 import com.hbsisms.feature.system.AuditLogService;
 import com.hbsisms.feature.system.BusinessCodeService;
@@ -107,6 +108,7 @@ class SalesOrderStockGuardTest {
                 customerDebtLedgerRepository,
                 quoteRepository,
                 pricingService,
+                org.mockito.Mockito.mock(ShippingFeeService.class),
                 auditLogService,
                 orderAllocationService,
                 payosLinkCanceller,
@@ -164,6 +166,7 @@ class SalesOrderStockGuardTest {
                 null,
                 null,
                 BigDecimal.ZERO,
+                null,
                 BigDecimal.ZERO,
                 null,
                 null,

@@ -6,7 +6,6 @@ import { CheckIcon, InfoIcon } from '@/components/icons/Icons'
 import { salesRequestsApi } from '@/api/salesRequests'
 import { requestDetailPath } from '@/constants/routes'
 import { formatTrayLabel } from '@/utils/formatPrice'
-import { formatDate, toIsoDate } from '@/utils/date'
 
 /**
  * Hộp thoại khi POST /checkout trả 409 thiếu hàng.
@@ -14,11 +13,10 @@ import { formatDate, toIsoDate } from '@/utils/date'
  * props:
  * - shortages: [{ variantId, requestedQty, availableQty }] (ApiError.payload.shortages)
  * - items: dòng giỏ hàng (CartContext) để lấy tên, ảnh, quy cách
- * - neededDate: ngày khách muốn nhận (Date) — dùng khi gửi yêu cầu
  * - onReduce(rows): giảm giỏ về số còn hàng (rows: [{ item, availableQty }])
  * - onClose
  */
-export default function StockShortageDialog({ shortages, items, neededDate, onReduce, onClose }) {
+export default function StockShortageDialog({ shortages, items, onReduce, onClose }) {
   const [sending, setSending] = useState(false)
   const [sent, setSent] = useState(null)
   const [error, setError] = useState('')
@@ -36,7 +34,7 @@ export default function StockShortageDialog({ shortages, items, neededDate, onRe
         .join('; ')
       const created = await salesRequestsApi.create({
         summary,
-        neededDate: toIsoDate(neededDate),
+        neededDate: null,
         requestedQty: rows.reduce((s, r) => s + r.requestedQty, 0),
         availableQty: rows.reduce((s, r) => s + r.availableQty, 0),
         lines: rows.map((r) => ({
@@ -121,10 +119,7 @@ export default function StockShortageDialog({ shortages, items, neededDate, onRe
           </li>
         ))}
       </ul>
-      <p className="shortage-note">
-        Yêu cầu sẽ ghi ngày bạn cần nhận là <strong>{formatDate(toIsoDate(neededDate))}</strong>. Giỏ hàng của bạn
-        được giữ nguyên.
-      </p>
+      <p className="shortage-note">Giỏ hàng của bạn được giữ nguyên khi gửi yêu cầu.</p>
       {error && (
         <p className="modal-error" role="alert">
           {error}

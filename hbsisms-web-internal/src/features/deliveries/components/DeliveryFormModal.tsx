@@ -87,7 +87,6 @@ export function DeliveryFormModal({ open, order, onClose }: { open: boolean; ord
             <p className="flex h-[34px] items-center"><StatusChip meta={fulfillmentMeta} value={method} /></p>
           </Field>
           <h3 className="mb-2 mt-4 text-h2">Số khay giao (trọn đơn)</h3>
-          <p className="mb-2 text-small text-ink-muted">Giao đủ toàn bộ khay còn lại trong một lần — không tách đợt. Lịch giao = hôm nay.</p>
           <ul className="space-y-2">
             {order.lines.map((line) => {
               const left = remaining(line.id, line.qtyKhay);

@@ -7,6 +7,7 @@ import com.hbsisms.feature.costing.CostPeriod;
 import com.hbsisms.feature.costing.CostPeriodRepository;
 import com.hbsisms.feature.costing.CostPeriodStatus;
 import com.hbsisms.feature.costing.ProductionOverheadService;
+import com.hbsisms.feature.sales.DeliveryRepository;
 import com.hbsisms.feature.sales.SalesOrderRepository;
 
 import com.hbsisms.feature.sales.SalesOrderRepository.RevenueBucketRow;
@@ -37,15 +38,26 @@ public class RevenueAnalyticsService {
 
     private final SalesOrderRepository salesOrderRepository;
     private final ProductionOverheadService productionOverheadService;
+<<<<<<< HEAD
     private final CostPeriodRepository costPeriodRepository;
+=======
+    private final DeliveryRepository deliveryRepository;
+>>>>>>> origin/main
 
     public RevenueAnalyticsService(
             SalesOrderRepository salesOrderRepository,
             ProductionOverheadService productionOverheadService,
+<<<<<<< HEAD
             CostPeriodRepository costPeriodRepository) {
         this.salesOrderRepository = salesOrderRepository;
         this.productionOverheadService = productionOverheadService;
         this.costPeriodRepository = costPeriodRepository;
+=======
+            DeliveryRepository deliveryRepository) {
+        this.salesOrderRepository = salesOrderRepository;
+        this.productionOverheadService = productionOverheadService;
+        this.deliveryRepository = deliveryRepository;
+>>>>>>> origin/main
     }
 
     @Transactional(readOnly = true)
@@ -102,7 +114,11 @@ public class RevenueAnalyticsService {
                 productionOverheadService.prorateByBucket(
                         fromDate, toDate, day -> formatLocal(day, bucket)));
         BigDecimal totalOverhead = productionOverheadService.prorateTotal(fromDate, toDate);
+<<<<<<< HEAD
         boolean embedOh = overheadEmbeddedInCogsForRange(fromDate, toDate);
+=======
+        BigDecimal deliveryCost = nz(deliveryRepository.sumActualCostDeliveredBetween(from, toExclusive));
+>>>>>>> origin/main
 
         Map<String, OrderBucket> byPeriod = new HashMap<>();
         BigDecimal totalRevenue = BigDecimal.ZERO;
@@ -140,7 +156,12 @@ public class RevenueAnalyticsService {
         }
 
         BigDecimal totalProfit = totalRevenue.subtract(totalCogs);
+<<<<<<< HEAD
         BigDecimal totalNet = embedOh ? totalProfit : totalProfit.subtract(totalOverhead);
+=======
+        // Chi phí giao thực tế (xăng / đơn vị vận chuyển) trừ vào lãi ròng kỳ.
+        BigDecimal totalNet = totalProfit.subtract(totalOverhead).subtract(deliveryCost);
+>>>>>>> origin/main
         return new PeriodTotals(
                 totalRevenue,
                 totalCogs,

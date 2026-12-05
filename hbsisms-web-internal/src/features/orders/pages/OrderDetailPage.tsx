@@ -1,10 +1,11 @@
-import { useState } from 'react';
+import { useState, type ReactNode } from 'react';
 import { useQuery } from '@tanstack/react-query';
-import { CheckCircle2, ClipboardList, CreditCard, Pencil, Printer, RotateCcw, Truck, XCircle } from 'lucide-react';
+import { CheckCircle2, ClipboardList, CreditCard, Pencil, Printer, QrCode, RotateCcw, Truck, XCircle } from 'lucide-react';
 import { Link, useNavigate, useParams } from 'react-router-dom';
 import { approvalsApi } from '@/features/approvals/api';
 import { useAuth } from '@/features/auth';
 import { DeliveryFormModal, DeliveryStateActions } from '@/features/deliveries';
+import { failureReasonLabels } from '@/features/deliveries/types';
 import { PaymentFormModal } from '@/features/payments';
 import { PickingSlipDialog, pickingApi } from '@/features/picking';
 import type { OrderPickingSlip } from '@/features/picking';
@@ -17,6 +18,7 @@ import { Alert, Button, Card, Chip, ConfirmDialog, DataTable, ErrorState, InfoLi
 import { ordersApi } from '../api';
 import { isCollectOnDelivery } from '../cod';
 import { OrderProgress } from '../components/OrderProgress';
+import { PaymentQrDialog, pendingPayosFromOrder, type PayosQrInfo } from '../components/PaymentQrDialog';
 import { useOrder } from '../hooks';
 import type { OrderDeliveryView, OrderLineView } from '../types';
 
@@ -47,6 +49,8 @@ export default function OrderDetailPage() {
   const [pickingOpen, setPickingOpen] = useState(false);
   const [pickingSlip, setPickingSlip] = useState<OrderPickingSlip | null>(null);
   const [deciding, setDeciding] = useState<'approved' | 'rejected' | null>(null);
+  const [payosOpen, setPayosOpen] = useState(false);
+  const [payosOverride, setPayosOverride] = useState<PayosQrInfo | null>(null);
 
   const needsOrderApproval = !!order && order.isOverLimit && !order.approvedBy && order.state !== 'cancelled' && order.state !== 'expired';
   const pendingApproval = useQuery({
@@ -71,6 +75,28 @@ export default function OrderDetailPage() {
       onDone: () => setDeciding(null),
     },
   );
+  const refreshPayos = useAction(() => ordersApi.payosLink(id), {
+    success: 'Đã lấy QR PayOS',
+    onDone: (link) => {
+      setPayosOverride({
+        payosOrderCode: link.payosOrderCode,
+        amount: link.amount,
+        checkoutUrl: link.checkoutUrl,
+        qrCode: link.qrCode,
+        expiresAt: link.expiresAt,
+      });
+      setPayosOpen(true);
+      void refetch();
+    },
+  });
+  const simulatePayos = useAction(() => ordersApi.simulatePayosPaid(id), {
+    success: 'Đã giả lập thanh toán — đơn được coi như khách đã trả',
+    onDone: () => {
+      setPayosOpen(false);
+      setPayosOverride(null);
+      void refetch();
+    },
+  });
 
   if (isLoading) return <PageLoading />;
   if (error || !order) return <ErrorState error={error} onRetry={refetch} />;
@@ -86,6 +112,13 @@ export default function OrderDetailPage() {
   const hasPendingPayos =
     order.payments.some((p) => p.method === 'payos' && p.status === 'pending')
     || (order.paymentMethod === 'payos' && order.paymentStatus === 'waiting');
+  const payosInfo = pendingPayosFromOrder(order);
+  const canShowPayosQr =
+    hasPendingPayos
+    && order.state !== 'cancelled'
+    && order.state !== 'expired'
+    && !!order.holdExpiresAt
+    && Date.parse(order.holdExpiresAt) > Date.now();
   const canPay =
     (can('orders') || can('debt'))
     && order.state !== 'cancelled'
@@ -158,6 +191,35 @@ export default function OrderDetailPage() {
   ];
   const deliveryColumns: Column<OrderDeliveryView>[] = [
     { key: 'leg', header: 'Giao hàng', cell: (d) => <div><div className="font-medium">{d.legLabel ?? 'Trọn đơn'}</div><div className="num text-ink-faint">{d.code}</div></div> },
+    {
+      key: 'recipient',
+      header: 'Người nhận',
+      cell: (d) => (
+        <div className="min-w-[120px]">
+          <div>{d.recipientName ?? order.recipientName ?? '—'}</div>
+          {(d.recipientPhone ?? order.recipientPhone) && (
+            <a href={`tel:${d.recipientPhone ?? order.recipientPhone}`} className="text-primary hover:underline">
+              {d.recipientPhone ?? order.recipientPhone}
+            </a>
+          )}
+        </div>
+      ),
+    },
+    {
+      key: 'shipper',
+      header: 'Người giao',
+      cell: (d) =>
+        d.shipperName ? (
+          <div>
+            <div>{d.shipperName}</div>
+            <div className="text-micro text-ink-faint">
+              {d.shipperType === 'carrier' ? 'Đơn vị vận chuyển' : d.shipperType === 'staff' ? 'Nhân viên' : null}
+            </div>
+          </div>
+        ) : (
+          '—'
+        ),
+    },
     { key: 'when', header: 'Lịch giao', cell: (d) => <span className="whitespace-nowrap">{date(d.scheduledDate)}{d.timeWindow ? ` · ${d.timeWindow}` : ''}</span> },
     { key: 'who', header: 'Cách giao', cell: (d) => <StatusChip meta={fulfillmentMeta} value={d.fulfillmentMethod} /> },
     // Đợt "Trọn đơn" checkout web không có danh sách hàng → giao cả đơn.
@@ -184,7 +246,20 @@ export default function OrderDetailPage() {
       key: 'note',
       header: 'Ghi chú / lý do',
       hideOnMobile: true,
-      cell: (d) => (d.note ? <span className={d.state === 'failed' ? 'text-coral' : 'text-ink-muted'}>{d.note}</span> : '—'),
+      cell: (d) => {
+        const reason = d.failureReason ? failureReasonLabels[d.failureReason] : null;
+        const text = [reason, d.note].filter(Boolean).join(' — ');
+        if (!text && d.actualCost == null) return '—';
+        return (
+          <div className={d.state === 'failed' ? 'text-coral' : 'text-ink-muted'}>
+            {text || null}
+            {d.actualCost != null && <div className="text-micro">Chi phí thật: {money(d.actualCost)}</div>}
+            {d.redeliveryFee != null && d.redeliveryFee > 0 && (
+              <div className="text-micro">Phí giao lại: {money(d.redeliveryFee)}</div>
+            )}
+          </div>
+        );
+      },
     },
     {
       key: 'actions',
@@ -224,6 +299,23 @@ export default function OrderDetailPage() {
         actions={
           <>
             {canEdit && <LinkButton to={`/orders/${order.id}/edit`} icon={<Pencil size={14} />}>Sửa</LinkButton>}
+            {canShowPayosQr && (
+              <Button
+                variant="primary"
+                icon={<QrCode size={14} />}
+                loading={refreshPayos.isPending}
+                onClick={() => {
+                  if (payosInfo?.checkoutUrl || payosInfo?.qrCode) {
+                    setPayosOverride(null);
+                    setPayosOpen(true);
+                  } else {
+                    refreshPayos.mutate();
+                  }
+                }}
+              >
+                Hiện QR thanh toán
+              </Button>
+            )}
             {canPrintReceipt && (
               <Button icon={<Printer size={14} />} loading={printReceipt.isPending} onClick={() => printReceipt.mutate()}>
                 In biên lai
@@ -286,11 +378,27 @@ export default function OrderDetailPage() {
           </Alert>
         </div>
       )}
+      {canShowPayosQr && (
+        <div className="mb-4">
+          <Alert tone="info" title="Đang chờ khách thanh toán PayOS">
+            Gửi QR / link cho khách qua Zalo hoặc Facebook. Hạn giữ hàng:{' '}
+            <span className="font-semibold">{order.holdExpiresAt ? dateTime(order.holdExpiresAt) : '—'}</span>.
+            {!(payosInfo?.checkoutUrl || payosInfo?.qrCode) ? (
+              <>
+                {' '}
+                <button type="button" className="font-semibold underline" onClick={() => refreshPayos.mutate()}>
+                  Lấy lại QR
+                </button>
+              </>
+            ) : null}
+          </Alert>
+        </div>
+      )}
       <OrderProgress state={order.state} />
 
       <div className="grid items-start gap-4 lg:grid-cols-[1fr_320px]">
         <div className="min-w-0 space-y-4">
-          <Card title="Dòng hàng" flush>
+          <Card title="Chi tiết đơn hàng" flush>
             <DataTable
               columns={lineColumns}
               rows={order.lines}
@@ -334,7 +442,26 @@ export default function OrderDetailPage() {
 
         <aside className="space-y-4">
           <Card title="Khách hàng" actions={order.customer && <button type="button" className="text-small text-primary hover:underline" onClick={() => navigate(`/customers/${order.customer!.id}`)}>Xem hồ sơ</button>}>
-            <InfoList items={[['Tên', order.customerName], ['Điện thoại', order.customer?.phone], ['Kênh', order.channel ? saleChannelLabels[order.channel] : null], ['Thanh toán', paymentMethodLabels[order.paymentMethod]], ...(order.paymentTermDays ? ([['Kỳ hạn', `NET ${order.paymentTermDays} ngày`]] as [string, string][]) : [])]} />
+            <InfoList items={[
+              ['Tên', order.customerName],
+              ['Điện thoại', order.customer?.phone],
+              ...(order.recipientName || order.recipientPhone
+                ? ([
+                    ['Người nhận', order.recipientName],
+                    [
+                      'SĐT nhận',
+                      order.recipientPhone ? (
+                        <a href={`tel:${order.recipientPhone}`} className="text-primary hover:underline">
+                          {order.recipientPhone}
+                        </a>
+                      ) : null,
+                    ],
+                  ] as [string, ReactNode][])
+                : []),
+              ['Kênh', order.channel ? saleChannelLabels[order.channel] : null],
+              ['Thanh toán', paymentMethodLabels[order.paymentMethod]],
+              ...(order.paymentTermDays ? ([['Kỳ hạn', `NET ${order.paymentTermDays} ngày`]] as [string, ReactNode][]) : []),
+            ]} />
             {order.customer?.customerType === 'b2b' && (
               <div className="mt-3 border-t border-line pt-3">
                 <div className="mb-1.5 flex justify-between text-small"><span className="text-ink-muted">Nợ / hạn mức</span><span className="num">{money(order.customer.currentDebt)} / {money(order.customer.creditLimit)}</span></div>
@@ -343,8 +470,21 @@ export default function OrderDetailPage() {
             )}
           </Card>
           <Card title="Giao nhận">
-            <InfoList items={[['Hình thức', fulfillmentLabels[order.fulfillmentMethod]], ['Khoảng cách', order.address?.distanceKm != null ? `${order.address.distanceKm} km` : null]]} />
-            {order.address && <p className="mt-2 border-t border-line pt-2 text-ink-muted">{[order.address.line1, order.address.ward, order.address.province || order.address.district].filter(Boolean).join(', ')}</p>}
+            <InfoList items={[
+              ['Hình thức', fulfillmentLabels[order.fulfillmentMethod]],
+              ['Khoảng cách', (order.distanceKm ?? order.address?.distanceKm) != null
+                ? `${order.distanceKm ?? order.address?.distanceKm} km${order.distanceEstimated ? ' (ước tính)' : ''}`
+                : null],
+              ...(order.shippingFeeWaived
+                ? ([['Miễn phí (cửa hàng chịu)', money(order.shippingFeeWaived)]] as [string, string][])
+                : []),
+            ]} />
+            {(order.shipAddressText || order.address) && (
+              <p className="mt-2 border-t border-line pt-2 text-ink-muted">
+                {order.shipAddressText
+                  ?? [order.address?.line1, order.address?.ward, order.address?.province || order.address?.district].filter(Boolean).join(', ')}
+              </p>
+            )}
           </Card>
           {order.note && <Card title="Ghi chú"><p className="text-ink-muted">{order.note}</p></Card>}
           <Card title="Dòng thời gian">
@@ -422,6 +562,17 @@ export default function OrderDetailPage() {
           setPickingSlip(null);
         }}
         onRetry={() => printPicking.mutate()}
+      />
+      <PaymentQrDialog
+        open={payosOpen}
+        orderCode={order.code}
+        payos={payosOverride ?? payosInfo}
+        simulating={simulatePayos.isPending}
+        onSimulatePaid={() => simulatePayos.mutate()}
+        onClose={() => {
+          setPayosOpen(false);
+          setPayosOverride(null);
+        }}
       />
     </>
   );

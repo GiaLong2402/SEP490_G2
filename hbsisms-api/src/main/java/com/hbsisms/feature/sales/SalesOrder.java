@@ -102,6 +102,40 @@ public class SalesOrder extends AuditableEntity {
     @JoinColumn(name = "ship_address_id")
     private CustomerAddress shipAddress;
 
+    /** Snapshot người nhận lúc đặt — không đổi khi khách sửa sổ địa chỉ. */
+    @Column(name = "recipient_name", length = 160)
+    private String recipientName;
+
+    @Column(name = "recipient_phone", length = 20)
+    private String recipientPhone;
+
+    @Column(name = "ship_address_text", length = 500)
+    private String shipAddressText;
+
+    @Column(name = "ship_lat", precision = 9, scale = 6)
+    private BigDecimal shipLat;
+
+    @Column(name = "ship_lng", precision = 9, scale = 6)
+    private BigDecimal shipLng;
+
+    @Column(name = "distance_km", precision = 6, scale = 2)
+    private BigDecimal distanceKm;
+
+    /** true = đo tạm (chim bay) khi Goong Directions lỗi / chưa có. */
+    @Column(name = "distance_estimated", nullable = false)
+    private boolean distanceEstimated;
+
+    @Enumerated(EnumType.STRING)
+    @Column(name = "shipping_fee_payer", nullable = false, length = 20)
+    private ShippingFeePayer shippingFeePayer = ShippingFeePayer.CUSTOMER;
+
+    /** Số phí cửa hàng chịu khi miễn phí ship (snapshot). */
+    @Column(name = "shipping_fee_waived", nullable = false, precision = 14, scale = 2)
+    private BigDecimal shippingFeeWaived = BigDecimal.ZERO;
+
+    @Column(name = "shipping_fee_override_reason", length = 500)
+    private String shippingFeeOverrideReason;
+
     @Enumerated(EnumType.STRING)
     @Column(nullable = false, length = 20)
     private OrderState state = OrderState.PENDING;

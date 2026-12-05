@@ -382,7 +382,9 @@ public class MeOrderService {
                         p.getPayosOrderCode()))
                 .toList();
 
-        List<MeEvent> events = orderEventRepository.findByOrder_IdOrderByCreatedAtAscIdAsc(order.getId()).stream()
+        // Không dùng findByOrder… EntityGraph(createdBy): sau cancel (save OrderEvent @Immutable
+        // + release hold ghi StockLedger @Immutable) proxy AppUser có thể mất session → 500.
+        List<MeEvent> events = orderEventRepository.findTimelineByOrderId(order.getId()).stream()
                 .sorted(Comparator.comparing(OrderEvent::getCreatedAt)
                         .reversed()
                         .thenComparing(OrderEvent::getId, Comparator.reverseOrder()))

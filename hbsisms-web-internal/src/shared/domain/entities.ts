@@ -184,6 +184,14 @@ export interface SalesOrder {
   storedPaidAmount?: number;
   note: string | null;
   createdAt: ISODateTime; updatedAt: ISODateTime;
+  recipientName?: string | null;
+  recipientPhone?: string | null;
+  shipAddressText?: string | null;
+  distanceKm?: number | null;
+  distanceEstimated?: boolean;
+  shippingFeePayer?: 'customer' | 'shop' | null;
+  shippingFeeWaived?: number | null;
+  shippingFeeOverrideReason?: string | null;
 }
 
 export interface SalesOrderLine {
@@ -198,10 +206,26 @@ export interface SalesOrderLine {
 
 export interface DeliveryItem { orderLineId: ID; qtyKhay: number }
 
+export type ShipperType = 'staff' | 'carrier';
+export type DeliveryFailureReason =
+  | 'shop_fault'
+  | 'customer_unavailable'
+  | 'wrong_address'
+  | 'customer_refused'
+  | 'other';
+
 export interface Delivery {
   id: ID; code: string | null; orderId: ID; legLabel: string | null; scheduledDate: ISODate | null; timeWindow: string | null;
   fulfillmentMethod: E.FulfillmentMethod; addressId: ID | null; inRadius: boolean; distanceKm: number | null;
   items: DeliveryItem[] | null; state: E.DeliveryState; startedAt: ISODateTime | null; deliveredAt: ISODateTime | null; note: string | null;
+  recipientName?: string | null;
+  recipientPhone?: string | null;
+  addressText?: string | null;
+  shipperType?: ShipperType | null;
+  shipperName?: string | null;
+  actualCost?: number | null;
+  failureReason?: DeliveryFailureReason | null;
+  redeliveryFee?: number | null;
 }
 
 export interface ReturnItem { variantId: ID; lotId: ID | null; qty: number; amount: number }
@@ -216,6 +240,7 @@ export interface OrderEvent { id: ID; orderId: ID; eventType: string; descriptio
 export interface Payment {
   id: ID; code: string | null; orderId: ID | null; customerId: ID | null; method: E.PaymentMethod; direction: E.PayDirection; amount: number;
   status: E.PayTxnStatus; reference: string | null; gateway: string | null; payosOrderCode: number | null; checkoutUrl: string | null;
+  qrCode?: string | null;
   paidAt: ISODateTime; receivedBy: ID | null; note: string | null;
   channel?: E.SaleChannel | null;
   reconcileFlag?: E.PaymentReconcileFlag;

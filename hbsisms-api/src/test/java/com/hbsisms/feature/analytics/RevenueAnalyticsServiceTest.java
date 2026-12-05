@@ -13,6 +13,7 @@ import com.hbsisms.feature.costing.CostPeriod;
 import com.hbsisms.feature.costing.CostPeriodRepository;
 import com.hbsisms.feature.costing.CostPeriodStatus;
 import com.hbsisms.feature.costing.ProductionOverheadService;
+import com.hbsisms.feature.sales.DeliveryRepository;
 import com.hbsisms.feature.sales.SalesOrderRepository;
 import com.hbsisms.feature.sales.SalesOrderRepository.RevenueBucketRow;
 import java.math.BigDecimal;
@@ -36,15 +37,26 @@ class RevenueAnalyticsServiceTest {
     private ProductionOverheadService productionOverheadService;
 
     @Mock
+<<<<<<< HEAD
     private CostPeriodRepository costPeriodRepository;
+=======
+    private DeliveryRepository deliveryRepository;
+>>>>>>> origin/main
 
     private RevenueAnalyticsService service;
 
     @BeforeEach
     void setUp() {
+<<<<<<< HEAD
         service = new RevenueAnalyticsService(
                 salesOrderRepository, productionOverheadService, costPeriodRepository);
         lenient().when(costPeriodRepository.findByPeriodStartBetween(any(), any())).thenReturn(List.of());
+=======
+        service = new RevenueAnalyticsService(salesOrderRepository, productionOverheadService, deliveryRepository);
+        lenient()
+                .when(deliveryRepository.sumActualCostDeliveredBetween(any(), any()))
+                .thenReturn(BigDecimal.ZERO);
+>>>>>>> origin/main
     }
 
     @Test

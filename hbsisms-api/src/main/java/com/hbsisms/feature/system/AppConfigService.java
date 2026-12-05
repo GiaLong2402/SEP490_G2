@@ -23,6 +23,12 @@ public class AppConfigService {
     public static final String EXPIRY_WARNING_DAYS = "expiry_warning_days";
     public static final String PAYMENT_HOLD_MINUTES = "payment_hold_minutes";
     public static final String SHIPPING_FEE_DELIVERY = "shipping_fee_delivery";
+    /** Miễn phí ship khi khoảng cách ≤ mức này (km). */
+    public static final String FREE_SHIP_MAX_KM = "free_ship_max_km";
+    /** Miễn phí ship khi tạm tính ≥ mức này (VND), trong bán kính free_ship_max_km. */
+    public static final String FREE_SHIP_THRESHOLD = "free_ship_threshold";
+    /** Km tối đa cho giao tận nơi; trống = không giới hạn. */
+    public static final String MAX_DELIVERY_KM = "max_delivery_km";
     public static final String ORDER_DISCOUNT_APPROVE_PCT = "order_discount_approve_pct";
     public static final String SALES_UNPAID_HOLD_HOURS = "sales_unpaid_hold_hours";
     public static final String SALES_HOLD_WARN_MINUTES = "sales_hold_warn_minutes";
@@ -41,6 +47,8 @@ public class AppConfigService {
     public static final int DEFAULT_EXPIRY_WARNING_DAYS = 5;
     public static final int DEFAULT_PAYMENT_HOLD_MINUTES = 15;
     public static final int DEFAULT_SHIPPING_FEE_DELIVERY = 20000;
+    public static final int DEFAULT_FREE_SHIP_MAX_KM = 8;
+    public static final int DEFAULT_FREE_SHIP_THRESHOLD = 500_000;
     public static final String PAYMENT_GRACE_MINUTES = "payment_grace_minutes";
     public static final int DEFAULT_PAYMENT_GRACE_MINUTES = 2;
     public static final int DEFAULT_ORDER_DISCOUNT_APPROVE_PCT = 5;
@@ -165,9 +173,41 @@ public class AppConfigService {
         return Math.max(0, getInt(PAYMENT_GRACE_MINUTES, DEFAULT_PAYMENT_GRACE_MINUTES));
     }
 
-    /** Phí giao tận nơi (VND) cho đơn online B2C, mặc định 20.000. Nhận tại cửa hàng = 0. */
+    /**
+     * Phí giao flat cũ (fallback khi chưa có {@code delivery_fee_rule}).
+     * Ưu tiên bảng bậc km qua {@code ShippingFeeService}.
+     */
     public int shippingFeeDelivery() {
         return Math.max(0, getInt(SHIPPING_FEE_DELIVERY, DEFAULT_SHIPPING_FEE_DELIVERY));
+    }
+
+    /** Km tối đa để xét miễn phí ship (mặc định 8). */
+    public int freeShipMaxKm() {
+        return Math.max(0, getInt(FREE_SHIP_MAX_KM, DEFAULT_FREE_SHIP_MAX_KM));
+    }
+
+    /** Ngưỡng tạm tính (VND) để miễn phí ship trong free_ship_max_km (mặc định 500.000). */
+    public int freeShipThreshold() {
+        return Math.max(0, getInt(FREE_SHIP_THRESHOLD, DEFAULT_FREE_SHIP_THRESHOLD));
+    }
+
+    /**
+     * Km tối đa cho giao tận nơi. Empty / không parse được → không giới hạn.
+     */
+    public Integer maxDeliveryKmOrNull() {
+        return appConfigRepository
+                .findById(MAX_DELIVERY_KM)
+                .map(AppConfig::getValue)
+                .map(Strings::trimToNull)
+                .map(v -> {
+                    try {
+                        int n = Integer.parseInt(v);
+                        return n > 0 ? n : null;
+                    } catch (NumberFormatException ex) {
+                        return null;
+                    }
+                })
+                .orElse(null);
     }
 
     /** % giảm giá trên tạm tính vượt ngưỡng → cần Chủ duyệt (mặc định 5). */
@@ -175,7 +215,10 @@ public class AppConfigService {
         return Math.max(0, getInt(ORDER_DISCOUNT_APPROVE_PCT, DEFAULT_ORDER_DISCOUNT_APPROVE_PCT));
     }
 
-    /** Số giờ giữ hàng đơn Sales (quầy/điện thoại/Zalo) chưa thanh toán (mặc định 24). */
+    /**
+     * Số giờ giữ hàng đơn Sales chưa thanh toán (mặc định 24) — chỉ đơn không dùng PayOS QR
+     * (vd. quầy tiền mặt / CK tay). Đơn PayOS dùng {@link #paymentHoldMinutes()}.
+     */
     public int salesUnpaidHoldHours() {
         return Math.max(1, getInt(SALES_UNPAID_HOLD_HOURS, DEFAULT_SALES_UNPAID_HOLD_HOURS));
     }

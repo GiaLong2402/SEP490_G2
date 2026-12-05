@@ -484,12 +484,53 @@ mock('GET', '/orders/:id/receipt', ({ params, userId }) => {
   };
 });
 
+const REMOTE_CHANNELS = new Set(['phone', 'zalo', 'facebook']);
+
+function shouldUsePayosQr(channel: string | undefined, method: string) {
+  return (method === 'bank_transfer' || method === 'payos') && !!channel && REMOTE_CHANNELS.has(channel);
+}
+
+function attachMockPayos(order: (typeof db.orders)[number], userId: number | null) {
+  const holdMin = configInt('payment_hold_minutes', 15);
+  const expires = new Date(Date.now() + holdMin * 60_000).toISOString();
+  order.paymentMethod = 'payos';
+  order.paymentStatus = 'waiting';
+  order.state = 'pending';
+  order.holdExpiresAt = expires;
+  allocateOrder(order, userId);
+  order.holdExpiresAt = expires;
+  const payId = nextId(db.payments);
+  const payosOrderCode = 900000 + payId;
+  const checkoutUrl = `https://pay.payos.vn/web/mock-${payosOrderCode}`;
+  db.payments.push({
+    id: payId,
+    code: nextCode('TT', db.payments),
+    orderId: order.id,
+    customerId: order.customerId,
+    method: 'payos',
+    direction: 'in',
+    amount: order.total,
+    status: 'pending',
+    reference: null,
+    gateway: 'payos',
+    payosOrderCode,
+    checkoutUrl,
+    qrCode: `00020101021238570010A000000727MOCK${payosOrderCode}`,
+    paidAt: null as unknown as string,
+    receivedBy: null,
+    note: 'PayOS QR — mock Sales',
+  });
+  addOrderEvent(order.id, 'held', `Giữ hàng — chờ PayOS QR (${holdMin} phút)`, userId);
+}
+
 mock('POST', '/orders', ({ body, userId }) => {
   if (body.paymentMethod === 'credit_net') fail(409, 'Không bán nợ — mọi đơn phải thanh toán đủ trước khi chuẩn bị');
   if (body.paymentMethod === 'cod') fail(400, 'Không hỗ trợ COD — thu đủ trước khi soạn/giao (tiền mặt hoặc chuyển khoản)');
   if (Number(body.discountTotal ?? 0) > 0) fail(400, 'Không hỗ trợ chiết khấu trên đơn sale');
   if (!body.lines?.length) fail(400, 'Đơn phải có ít nhất một dòng hàng');
-  const paymentMethod = normalizePaymentForFulfillment(body.paymentMethod, body.fulfillmentMethod);
+  const requested = normalizePaymentForFulfillment(body.paymentMethod, body.fulfillmentMethod);
+  const usePayos = shouldUsePayosQr(body.channel, requested);
+  const paymentMethod = usePayos ? 'payos' : requested;
   const customer = resolveCustomerForOrder(body);
   const customerName = customer.name;
   const shipAddressId = resolveShipAddressId(customer, body);
@@ -502,16 +543,69 @@ mock('POST', '/orders', ({ body, userId }) => {
   const id = nextId(db.orders);
   const order = {
     id, code: nextCode('SO-2026', db.orders), customerId: customer.id, customerName, orderType: body.orderType, channel: body.channel, sourceQuoteId: body.sourceQuoteId ?? null, paymentMethod,
-    paymentTermDays: 0, paymentStatus: 'unpaid' as const, allocationStatus: 'none' as const, fulfillmentMethod: body.fulfillmentMethod,
+    paymentTermDays: 0, paymentStatus: (usePayos ? 'waiting' : 'unpaid') as 'waiting' | 'unpaid', allocationStatus: 'none' as const, fulfillmentMethod: body.fulfillmentMethod,
     shipAddressId, state: 'pending' as const, subtotal, discountTotal: 0, shippingFee: Number(body.shippingFee ?? 0), total, voucherCode: body.voucherCode,
-    isOverLimit: false, overLimitAmount: 0, approvedBy: null, placedBy: userId, placedAt: now, holdExpiresAt: null, note: body.note, createdAt: now, updatedAt: now,
+    isOverLimit: false, overLimitAmount: 0, approvedBy: null, placedBy: userId, placedAt: now, holdExpiresAt: null as string | null, note: body.note, createdAt: now, updatedAt: now,
   };
   db.orders.push(order);
   priced.forEach(({ available: _available, shortfall: _shortfall, ...line }) => db.orderLines.push({ ...line, id: nextId(db.orderLines), orderId: id, outstandingQty: 0, note: null }));
-  addOrderEvent(id, 'created', 'Tạo đơn', userId);
-  audit(userId, 'create', 'sales_order', id, { total });
-  confirmOrder(db.orders[db.orders.length - 1], userId);
+  addOrderEvent(id, 'created', usePayos ? 'Tạo đơn — chờ thanh toán PayOS QR' : 'Tạo đơn', userId);
+  audit(userId, 'create', 'sales_order', id, { total, payosQr: usePayos });
+  const saved = db.orders[db.orders.length - 1];
+  if (usePayos) attachMockPayos(saved, userId);
+  else confirmOrder(saved, userId);
   return toDetail(id);
+});
+
+mock('POST', '/orders/:id/payos-link', ({ params }) => {
+  const order = db.orders.find((o) => o.id === Number(params.id));
+  if (!order) fail(404, 'Không tìm thấy đơn hàng');
+  if (order.state === 'cancelled' || order.state === 'expired') fail(409, 'Đơn không thể thanh toán ở trạng thái hiện tại');
+  if (order.paymentStatus === 'paid') fail(409, 'Đơn đã thanh toán đủ');
+  if (!order.holdExpiresAt || Date.parse(order.holdExpiresAt) <= Date.now()) {
+    fail(409, 'Hết hạn giữ hàng — không tạo được link thanh toán');
+  }
+  let pay = db.payments.find((p) => p.orderId === order.id && p.method === 'payos' && p.status === 'pending' && p.checkoutUrl);
+  if (!pay) {
+    attachMockPayos(order, null);
+    pay = db.payments.find((p) => p.orderId === order.id && p.method === 'payos' && p.status === 'pending')!;
+  }
+  return {
+    payosOrderCode: pay.payosOrderCode,
+    amount: pay.amount,
+    checkoutUrl: pay.checkoutUrl,
+    qrCode: (pay as { qrCode?: string | null }).qrCode ?? null,
+    expiresAt: order.holdExpiresAt,
+    order: toDetail(order.id),
+  };
+});
+
+mock('POST', '/orders/:id/simulate-payos-paid', ({ params, userId }) => {
+  const order = db.orders.find((o) => o.id === Number(params.id));
+  if (!order) fail(404, 'Không tìm thấy đơn hàng');
+  const pay = db.payments.find((p) => p.orderId === order.id && p.method === 'payos' && p.status === 'pending');
+  if (!pay) fail(409, 'Đơn không có giao dịch PayOS đang chờ thanh toán');
+  const paidAt = new Date().toISOString();
+  pay.status = 'success';
+  pay.paidAt = paidAt;
+  pay.reference = `SIMULATE-${pay.payosOrderCode ?? pay.id}`;
+  pay.note = 'Giả lập thanh toán PayOS (Sale)';
+  pay.checkoutUrl = null;
+  order.paymentStatus = 'paid';
+  order.holdExpiresAt = null;
+  if (order.state === 'pending') {
+    order.state = 'confirmed';
+    addOrderEvent(order.id, 'confirmed', 'Xác nhận đơn sau giả lập thanh toán PayOS', userId);
+  }
+  order.updatedAt = paidAt;
+  addOrderEvent(order.id, 'paid', 'Giả lập thanh toán PayOS thành công', userId);
+  return {
+    payosOrderCode: pay.payosOrderCode,
+    status: 'PAID',
+    amount: pay.amount,
+    paidAt,
+    order: toDetail(order.id),
+  };
 });
 
 const stateLabels: Partial<Record<OrderState, string>> = { confirmed: 'Xác nhận đơn', preparing: 'Bắt đầu chuẩn bị hàng', to_ship: 'Hàng sẵn sàng, chờ giao', completed: 'Hoàn tất đơn' };

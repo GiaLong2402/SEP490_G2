@@ -83,7 +83,7 @@ class MeOrderServiceCancelTest {
         when(paymentRepository.save(any(Payment.class))).thenAnswer(inv -> inv.getArgument(0));
         when(orderEventRepository.save(any(OrderEvent.class))).thenAnswer(inv -> inv.getArgument(0));
         when(deliveryRepository.findByOrder_IdOrderByIdAsc(9L)).thenReturn(List.of());
-        when(orderEventRepository.findByOrder_IdOrderByCreatedAtAscIdAsc(9L)).thenReturn(List.of());
+        when(orderEventRepository.findTimelineByOrderId(9L)).thenReturn(List.of());
 
         service.cancelMine(customer, "SO-1");
 
@@ -110,7 +110,7 @@ class MeOrderServiceCancelTest {
         when(paymentRepository.save(any(Payment.class))).thenAnswer(inv -> inv.getArgument(0));
         when(orderEventRepository.save(any(OrderEvent.class))).thenAnswer(inv -> inv.getArgument(0));
         when(deliveryRepository.findByOrder_IdOrderByIdAsc(9L)).thenReturn(List.of());
-        when(orderEventRepository.findByOrder_IdOrderByCreatedAtAscIdAsc(9L)).thenReturn(List.of());
+        when(orderEventRepository.findTimelineByOrderId(9L)).thenReturn(List.of());
 
         service.cancelMine(customer, "SO-1");
 
@@ -133,7 +133,7 @@ class MeOrderServiceCancelTest {
         when(salesOrderRepository.save(any(SalesOrder.class))).thenAnswer(inv -> inv.getArgument(0));
         when(orderEventRepository.save(any(OrderEvent.class))).thenAnswer(inv -> inv.getArgument(0));
         when(deliveryRepository.findByOrder_IdOrderByIdAsc(9L)).thenReturn(List.of());
-        when(orderEventRepository.findByOrder_IdOrderByCreatedAtAscIdAsc(9L)).thenReturn(List.of());
+        when(orderEventRepository.findTimelineByOrderId(9L)).thenReturn(List.of());
 
         service.cancelMine(customer, "SO-1");
 
@@ -155,7 +155,7 @@ class MeOrderServiceCancelTest {
         when(paymentRepository.save(any(Payment.class))).thenAnswer(inv -> inv.getArgument(0));
         when(orderEventRepository.save(any(OrderEvent.class))).thenAnswer(inv -> inv.getArgument(0));
         when(deliveryRepository.findByOrder_IdOrderByIdAsc(9L)).thenReturn(List.of());
-        when(orderEventRepository.findByOrder_IdOrderByCreatedAtAscIdAsc(9L)).thenReturn(List.of());
+        when(orderEventRepository.findTimelineByOrderId(9L)).thenReturn(List.of());
 
         service.cancelMine(customer, "SO-160");
 

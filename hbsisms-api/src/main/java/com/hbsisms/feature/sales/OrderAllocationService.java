@@ -11,6 +11,7 @@ import com.hbsisms.feature.inventory.StockLedgerRepository;
 import com.hbsisms.feature.inventory.StockMutation;
 import com.hbsisms.feature.inventory.StockRepository;
 import com.hbsisms.feature.inventory.StockService;
+import com.hbsisms.feature.payment.PaymentMethod;
 import com.hbsisms.feature.payment.PaymentStatus;
 import com.hbsisms.feature.system.AppConfigService;
 import java.math.BigDecimal;
@@ -673,13 +674,16 @@ public class OrderAllocationService {
             order.setHoldExpiresAt(null);
             return;
         }
-        boolean online = order.getChannel() == SaleChannel.WEB || order.getChannel() == SaleChannel.APP;
-        if (online) {
+        // Online hoặc đơn Sales thu QR PayOS → cửa sổ ngắn (mặc định 15 phút).
+        boolean shortHold = order.getChannel() == SaleChannel.WEB
+                || order.getChannel() == SaleChannel.APP
+                || order.getPaymentMethod() == PaymentMethod.PAYOS;
+        if (shortHold) {
             int minutes = appConfigService.paymentHoldMinutes();
             order.setHoldExpiresAt(Instant.now(clock).plusSeconds(minutes * 60L));
             return;
         }
-        // Sales: quầy / điện thoại / Zalo / Facebook — giữ theo giờ Chủ chốt.
+        // Sales chưa PayOS (quầy TM/CK tay): giữ theo giờ Chủ chốt.
         int hours = appConfigService.salesUnpaidHoldHours();
         order.setHoldExpiresAt(Instant.now(clock).plusSeconds(hours * 3600L));
     }

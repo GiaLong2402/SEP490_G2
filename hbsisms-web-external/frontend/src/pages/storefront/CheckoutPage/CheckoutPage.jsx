@@ -1,4 +1,4 @@
-import { useRef, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { Link, useNavigate } from 'react-router-dom'
 import PageBanner from '@/components/storefront/PageBanner/PageBanner'
 import AddressFormDialog from '@/components/storefront/AddressFormDialog/AddressFormDialog'
@@ -18,38 +18,18 @@ import {
 } from '@/components/icons/Icons'
 import { addressesApi } from '@/api/addresses'
 import { checkoutApi, newIdempotencyKey } from '@/api/checkout'
+import { shippingApi } from '@/api/shipping'
 import { ROUTES } from '@/constants/routes'
 import { useAuth } from '@/context/AuthContext'
 import { useCart } from '@/context/CartContext'
 import { useAsync } from '@/hooks/useAsync'
 import { formatPrice, formatTrayLabel } from '@/utils/formatPrice'
-import { toIsoDate } from '@/utils/date'
 import PaymentStep from './PaymentStep'
 import StockShortageDialog from './StockShortageDialog'
 import './CheckoutPage.css'
 
-// Phí giao ước tính để hiển thị — backend tính lại khi tạo đơn (theo khoảng cách)
-const SHIPPING_FEE = 20000
 // TODO: thay bằng địa chỉ thật của cửa hàng
 const STORE_ADDRESS = 'Cửa hàng Hải sản Hòa Bình, Hải Phòng'
-
-/** Khung giờ hợp lệ phía API — FE tự chọn khung gần nhất (không hiện UI). */
-const SLOTS = [
-  { id: '08:00-10:00', start: 8 },
-  { id: '10:00-12:00', start: 10 },
-  { id: '14:00-16:00', start: 14 },
-  { id: '16:00-18:00', start: 16 },
-]
-
-/** Ngày + khung giờ mặc định: hôm nay nếu còn slot, không thì ngày mai slot đầu. */
-function defaultSchedule(now = new Date()) {
-  const today = new Date(now.getFullYear(), now.getMonth(), now.getDate())
-  const open = SLOTS.filter((s) => s.start > now.getHours() + 1)
-  if (open.length) return { date: today, timeWindow: open[0].id }
-  const tomorrow = new Date(today)
-  tomorrow.setDate(tomorrow.getDate() + 1)
-  return { date: tomorrow, timeWindow: SLOTS[0].id }
-}
 
 export default function CheckoutPage() {
   const navigate = useNavigate()
@@ -60,7 +40,6 @@ export default function CheckoutPage() {
   const [selectedAddressId, setSelectedAddressId] = useState(null)
   const [addrDialog, setAddrDialog] = useState(null) // null | { address? }
   const [note, setNote] = useState('')
-  const [schedule] = useState(() => defaultSchedule())
 
   const [placing, setPlacing] = useState(false)
   const [placeError, setPlaceError] = useState('')
@@ -79,27 +58,47 @@ export default function CheckoutPage() {
     addresses.find((a) => a.id === selectedAddressId) || addresses.find((a) => a.isDefault) || addresses[0] || null
 
   const isDelivery = method === 'delivery'
-  const shipping = isDelivery ? SHIPPING_FEE : 0
-  const total = totalAmount + shipping
+  const [shippingQuote, setShippingQuote] = useState(null)
 
-  const canPlace = (!isDelivery || Boolean(selectedAddress)) && !placing
-  const blockHint =
-    !canPlace && isDelivery && !selectedAddress ? 'Thêm địa chỉ nhận hàng để đặt hàng.' : ''
+  useEffect(() => {
+    if (!isDelivery || !selectedAddress?.id) {
+      setShippingQuote(null)
+      return
+    }
+    const ac = new AbortController()
+    shippingApi
+      .quote({ addressId: selectedAddress.id, subtotal: totalAmount }, ac.signal)
+      .then(setShippingQuote)
+      .catch(() => setShippingQuote(null))
+    return () => ac.abort()
+  }, [isDelivery, selectedAddress?.id, totalAmount])
+
+  const shipping = isDelivery ? Number(shippingQuote?.fee ?? 0) : 0
+  const total = totalAmount + shipping
+  const shippingBlocked = isDelivery && shippingQuote && shippingQuote.allowed === false
+
+  const canPlace = (!isDelivery || Boolean(selectedAddress)) && !placing && !shippingBlocked
+  const blockHint = !canPlace
+    ? shippingBlocked
+      ? shippingQuote?.blockReason || 'Không thể giao tới địa chỉ này.'
+      : isDelivery && !selectedAddress
+        ? 'Thêm địa chỉ nhận hàng để đặt hàng.'
+        : ''
+    : ''
 
   async function placeOrder() {
     if (!canPlace) return
     setPlacing(true)
     setPlaceError('')
     if (!idemKey.current) idemKey.current = newIdempotencyKey()
-    const { date, timeWindow } = defaultSchedule()
     try {
       const result = await checkoutApi.create(
         items,
         {
           fulfillmentMethod: isDelivery ? 'SHOP_DELIVERY' : 'PICKUP',
           shipAddressId: isDelivery ? selectedAddress.id : null,
-          requestedDate: toIsoDate(date),
-          timeWindow,
+          requestedDate: null,
+          timeWindow: null,
           note: note.trim() || null,
         },
         idemKey.current,
@@ -372,8 +371,24 @@ export default function CheckoutPage() {
             </p>
             <p>
               <span>Phí giao hàng</span>
-              <strong>{shipping ? formatPrice(shipping) : 'Miễn phí'}</strong>
+              <strong>
+                {isDelivery
+                  ? shippingQuote?.waived
+                    ? 'Miễn phí'
+                    : shipping
+                      ? formatPrice(shipping)
+                      : shippingQuote
+                        ? 'Miễn phí'
+                        : 'Đang tính…'
+                  : 'Miễn phí'}
+              </strong>
             </p>
+            {isDelivery && shippingQuote?.waived && (
+              <p className="checkout-sum__hint">Cửa hàng chịu {formatPrice(shippingQuote.waivedAmount)}</p>
+            )}
+            {isDelivery && shippingQuote?.notice && (
+              <p className="checkout-sum__hint">{shippingQuote.notice}</p>
+            )}
           </div>
 
           <div className="cart-summary__total">
@@ -423,7 +438,6 @@ export default function CheckoutPage() {
         <StockShortageDialog
           shortages={shortages}
           items={items}
-          neededDate={schedule.date}
           onReduce={reduceToAvailable}
           onClose={() => setShortages(null)}
         />

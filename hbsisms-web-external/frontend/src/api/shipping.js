@@ -1,0 +1,16 @@
+import { api } from './client'
+
+/** GET /shipping/quote — phí theo bậc km + miễn phí. */
+export const shippingApi = {
+  quote({ addressId, distanceKm, subtotal }, signal) {
+    return api.get(
+      '/shipping/quote',
+      {
+        addressId,
+        distanceKm,
+        subtotal: subtotal ?? 0,
+      },
+      signal,
+    )
+  },
+}

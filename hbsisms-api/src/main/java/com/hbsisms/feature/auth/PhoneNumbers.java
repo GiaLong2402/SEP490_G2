@@ -7,7 +7,8 @@ import java.util.regex.Pattern;
 /** Normalize VN mobile numbers the same way customer/staff phones are stored (0xxxxxxxxx). */
 final class PhoneNumbers {
 
-    private static final Pattern VN_MOBILE = Pattern.compile("^0\\d{9}$");
+    /** Di động VN: 0 + đầu 3–9 + 8 số (không nhận 01/02 cố định / đầu cũ). */
+    private static final Pattern VN_MOBILE = Pattern.compile("^0[3-9]\\d{8}$");
 
     private PhoneNumbers() {
     }

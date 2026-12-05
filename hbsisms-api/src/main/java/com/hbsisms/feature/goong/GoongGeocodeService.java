@@ -3,6 +3,7 @@ package com.hbsisms.feature.goong;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.hbsisms.feature.goong.dto.GeoReverseResponse;
 import java.math.BigDecimal;
+import java.math.RoundingMode;
 import java.util.Optional;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -49,6 +50,81 @@ public class GoongGeocodeService {
         return properties.deliveryRadiusKm() != null
                 ? properties.deliveryRadiusKm()
                 : BigDecimal.valueOf(8);
+    }
+
+    /**
+     * Quãng đường thật shop → điểm (Goong Direction). Lỗi / tắt API → chim bay + {@code estimated}.
+     *
+     * @see <a href="https://docs.goong.io/rest/direction/">Goong Direction</a>
+     */
+    public DistanceResult distanceTo(GeoPoint destination) {
+        if (destination == null || destination.latitude() == null || destination.longitude() == null) {
+            return null;
+        }
+        GeoPoint shop = shopLocation();
+        Optional<BigDecimal> road = roadDistanceKm(shop, destination);
+        if (road.isPresent()) {
+            return new DistanceResult(road.get(), false);
+        }
+        BigDecimal air = GeoDistance.kmBetween(shop, destination);
+        return air == null ? null : new DistanceResult(air, true);
+    }
+
+    /** Best-effort Direction API; empty khi tắt / lỗi. */
+    public Optional<BigDecimal> roadDistanceKm(GeoPoint origin, GeoPoint destination) {
+        if (!enabled() || origin == null || destination == null) {
+            return Optional.empty();
+        }
+        if (origin.latitude() == null
+                || origin.longitude() == null
+                || destination.latitude() == null
+                || destination.longitude() == null) {
+            return Optional.empty();
+        }
+        String originStr = origin.latitude().toPlainString() + "," + origin.longitude().toPlainString();
+        String destStr =
+                destination.latitude().toPlainString() + "," + destination.longitude().toPlainString();
+        try {
+            JsonNode root = goongRestClient
+                    .get()
+                    .uri(uriBuilder -> uriBuilder
+                            .path("/Direction")
+                            .queryParam("origin", originStr)
+                            .queryParam("destination", destStr)
+                            .queryParam("vehicle", "car")
+                            .queryParam("api_key", properties.apiKey().trim())
+                            .build())
+                    .retrieve()
+                    .body(JsonNode.class);
+            if (root == null) {
+                return Optional.empty();
+            }
+            // Goong có thể trả routes[] hoặc geocoded_waypoints + routes
+            JsonNode routes = root.get("routes");
+            if (routes == null || !routes.isArray() || routes.isEmpty()) {
+                log.warn("Goong Direction empty routes for {} → {}", originStr, destStr);
+                return Optional.empty();
+            }
+            JsonNode leg = routes.get(0).path("legs");
+            if (!leg.isArray() || leg.isEmpty()) {
+                return Optional.empty();
+            }
+            JsonNode distance = leg.get(0).path("distance");
+            // meters in .value, or plain number
+            BigDecimal meters = null;
+            if (distance.isObject()) {
+                meters = decimal(distance, "value");
+            } else if (distance.isNumber()) {
+                meters = distance.decimalValue();
+            }
+            if (meters == null || meters.signum() < 0) {
+                return Optional.empty();
+            }
+            return Optional.of(meters.divide(BigDecimal.valueOf(1000), 2, RoundingMode.HALF_UP));
+        } catch (RestClientException ex) {
+            log.warn("Goong Direction failed {} → {}: {}", originStr, destStr, ex.getMessage());
+            return Optional.empty();
+        }
     }
 
     /** Best-effort geocode; empty when disabled, no hit, or HTTP error. */
@@ -114,7 +190,8 @@ public class GoongGeocodeService {
             String line1 = firstNonBlank(name, streetFromFormatted(formatted, ward, district, province));
 
             GeoPoint point = new GeoPoint(latitude, longitude);
-            BigDecimal km = GeoDistance.kmBetween(shopLocation(), point);
+            DistanceResult dist = distanceTo(point);
+            BigDecimal km = dist != null ? dist.distanceKm() : GeoDistance.kmBetween(shopLocation(), point);
             BigDecimal radius = deliveryRadiusKm();
             boolean inRadius = km != null && radius != null && km.compareTo(radius) <= 0;
 

@@ -132,6 +132,23 @@ class OrderAllocationServiceTest {
     }
 
     @Test
+    void holdForOrder_salesPayos_usesPaymentHoldMinutes() {
+        when(stockLedgerRepository.findByRefTypeAndRefIdForAllocation("sales_order", 7L))
+                .thenReturn(List.of());
+        when(stockRepository.findFefoCandidates(eq(1L), any(LocalDate.class)))
+                .thenReturn(List.of(stockRow));
+        when(stockRepository.findById(50L)).thenReturn(Optional.of(stockRow));
+        when(appConfigService.paymentHoldMinutes()).thenReturn(15);
+
+        SalesOrder order = order(7L, SaleChannel.PHONE, PaymentStatus.WAITING, 3);
+        order.setPaymentMethod(com.hbsisms.feature.payment.PaymentMethod.PAYOS);
+        int held = service.holdForOrder(order, 1L, true);
+
+        assertThat(held).isEqualTo(3);
+        assertThat(order.getHoldExpiresAt()).isEqualTo(Instant.parse("2026-11-09T10:15:00Z"));
+    }
+
+    @Test
     void holdForOrder_disallowOutstanding_whenShort_throws409() {
         when(stockLedgerRepository.findByRefTypeAndRefIdForAllocation("sales_order", 7L))
                 .thenReturn(List.of())
