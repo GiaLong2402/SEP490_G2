@@ -38,6 +38,7 @@ import org.springframework.transaction.annotation.Transactional;
 public class SalesRequestService {
 
     private static final Sort LIST_SORT = Sort.by(Sort.Direction.DESC, "receivedAt", "id");
+    private static final Sort LIST_SORT_OLDEST = Sort.by(Sort.Direction.ASC, "receivedAt", "id");
     private static final ZoneId VN = ZoneId.of("Asia/Ho_Chi_Minh");
 
     private final SalesRequestRepository salesRequestRepository;
@@ -83,6 +84,22 @@ public class SalesRequestService {
             Long customerId,
             int page,
             int pageSize) {
+        return search(q, status, channel, neededFrom, neededTo, customerId, null, page, pageSize);
+    }
+
+    /** @param sort "asc" = cũ nhất trước; còn lại (mặc định) = mới nhất trước */
+    @Transactional(readOnly = true)
+    public PageResponse<SalesRequestResponse> search(
+            String q,
+            String status,
+            String channel,
+            String neededFrom,
+            String neededTo,
+            Long customerId,
+            String sort,
+            int page,
+            int pageSize) {
+        Sort listSort = "asc".equalsIgnoreCase(sort == null ? "" : sort.trim()) ? LIST_SORT_OLDEST : LIST_SORT;
         return PageResponse.from(salesRequestRepository
                 .findAll(
                         RequestSpecifications.search(
@@ -92,7 +109,7 @@ public class SalesRequestService {
                                 parseDate(neededFrom),
                                 parseDate(neededTo),
                                 customerId),
-                        PageRequests.of(page, pageSize, LIST_SORT))
+                        PageRequests.of(page, pageSize, listSort))
                 .map(row -> SalesRequestResponse.from(row, List.of())));
     }
 
