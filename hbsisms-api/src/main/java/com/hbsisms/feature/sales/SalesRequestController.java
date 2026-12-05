@@ -42,10 +42,11 @@ public class SalesRequestController {
             @RequestParam(required = false) String neededFrom,
             @RequestParam(required = false) String neededTo,
             @RequestParam(required = false) Long customerId,
+            @RequestParam(required = false) String sort,
             @RequestParam(defaultValue = "1") int page,
             @RequestParam(defaultValue = "" + PageRequests.DEFAULT_PAGE_SIZE) int pageSize) {
         return salesRequestService.search(
-                q, status, channel, neededFrom, neededTo, customerId, page, pageSize);
+                q, status, channel, neededFrom, neededTo, customerId, sort, page, pageSize);
     }
 
     @GetMapping("/{id}")

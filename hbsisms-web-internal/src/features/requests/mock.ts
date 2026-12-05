@@ -32,7 +32,7 @@ mock('GET', '/sales-requests', ({ query }) => {
     .filter((r) => matches(query.q, r.code, r.customerName, r.summary))
     .filter((r) => !query.status || r.status === query.status)
     .filter((r) => !query.channel || r.channel === query.channel)
-    .sort((a, b) => b.receivedAt.localeCompare(a.receivedAt));
+    .sort((a, b) => (query.sort === 'asc' ? a.receivedAt.localeCompare(b.receivedAt) : b.receivedAt.localeCompare(a.receivedAt)));
   return paginate(rows.map(toItem), query);
 });
 
