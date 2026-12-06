@@ -37,26 +37,21 @@ class RevenueAnalyticsServiceTest {
     private ProductionOverheadService productionOverheadService;
 
     @Mock
-<<<<<<< HEAD
     private CostPeriodRepository costPeriodRepository;
-=======
+
+    @Mock
     private DeliveryRepository deliveryRepository;
->>>>>>> origin/main
 
     private RevenueAnalyticsService service;
 
     @BeforeEach
     void setUp() {
-<<<<<<< HEAD
         service = new RevenueAnalyticsService(
-                salesOrderRepository, productionOverheadService, costPeriodRepository);
+                salesOrderRepository, productionOverheadService, costPeriodRepository, deliveryRepository);
         lenient().when(costPeriodRepository.findByPeriodStartBetween(any(), any())).thenReturn(List.of());
-=======
-        service = new RevenueAnalyticsService(salesOrderRepository, productionOverheadService, deliveryRepository);
         lenient()
                 .when(deliveryRepository.sumActualCostDeliveredBetween(any(), any()))
                 .thenReturn(BigDecimal.ZERO);
->>>>>>> origin/main
     }
 
     @Test
