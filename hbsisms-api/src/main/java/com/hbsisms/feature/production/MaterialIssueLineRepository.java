@@ -6,6 +6,6 @@ import org.springframework.data.jpa.repository.JpaRepository;
 
 public interface MaterialIssueLineRepository extends JpaRepository<MaterialIssueLine, Long> {
 
-    @EntityGraph(attributePaths = {"rawMaterial", "rawMaterialLot"})
+    @EntityGraph(attributePaths = {"rawMaterial", "rawMaterial.storageLocation", "rawMaterialLot"})
     List<MaterialIssueLine> findByMaterialIssue_IdOrderBySortOrderAscIdAsc(Long materialIssueId);
 }

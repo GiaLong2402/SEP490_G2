@@ -285,7 +285,9 @@ public class InventoryQueryService {
                 s.getQtyAvailable(),
                 s.getQtyHeld(),
                 s.getQtyQuarantine(),
-                s.getQtyExpired());
+                s.getQtyExpired(),
+                lot.getUnitCost(),
+                lot.getUnitCostFinal());
     }
 
     private LedgerRowResponse toLedgerRow(StockLedger e) {

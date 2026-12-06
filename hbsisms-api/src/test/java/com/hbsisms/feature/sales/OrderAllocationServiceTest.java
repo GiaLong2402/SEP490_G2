@@ -3,7 +3,9 @@ package com.hbsisms.feature.sales;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.anyLong;
 import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.Mockito.lenient;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
@@ -12,6 +14,7 @@ import static org.mockito.Mockito.when;
 import com.hbsisms.common.exception.ApiException;
 import com.hbsisms.feature.catalog.Product;
 import com.hbsisms.feature.catalog.ProductVariant;
+import com.hbsisms.feature.costing.CostingService;
 import com.hbsisms.feature.inventory.LedgerEntryType;
 import com.hbsisms.feature.inventory.Location;
 import com.hbsisms.feature.inventory.Lot;
@@ -56,6 +59,8 @@ class OrderAllocationServiceTest {
     private SalesOrderLineRepository salesOrderLineRepository;
     @Mock
     private AppConfigService appConfigService;
+    @Mock
+    private CostingService costingService;
 
     private OrderAllocationService service;
     private final Clock clock = Clock.fixed(Instant.parse("2026-11-09T10:00:00Z"), ZoneOffset.UTC);
@@ -75,7 +80,10 @@ class OrderAllocationServiceTest {
                 salesOrderRepository,
                 salesOrderLineRepository,
                 appConfigService,
+                costingService,
                 clock);
+        // Mặc định chưa có WAC TP → fallback giá lô (giữ assert cũ).
+        lenient().when(costingService.currentFinishedAvgUnitCost(anyLong())).thenReturn(Optional.empty());
         Product product = new Product();
         product.setName("Tôm");
         variant = new ProductVariant();

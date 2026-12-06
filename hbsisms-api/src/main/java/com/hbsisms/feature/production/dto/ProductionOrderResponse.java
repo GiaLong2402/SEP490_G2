@@ -29,6 +29,14 @@ public record ProductionOrderResponse(
         BigDecimal actualQty,
         BigDecimal actualProductionCost,
         BigDecimal actualMaterialCost,
+        /** Chi phí NVL chốt sau khóa sổ (null nếu chưa chốt). */
+        BigDecimal materialCostFinal,
+        /** OH tháng đã chia vào lệnh lúc khóa sổ. */
+        BigDecimal overheadAllocated,
+        /** Giá vốn / khay chốt. */
+        BigDecimal unitCostFinal,
+        /** Kỳ đã gắn số chốt. */
+        Long costClosedPeriodId,
         LocalDate finishedDate,
         BigDecimal defectQty,
         String defectReason,
@@ -69,13 +77,15 @@ public record ProductionOrderResponse(
         /** Ngày dự kiến giao khách từ yêu cầu (SalesRequest.expectedDate). */
         LocalDate customerPromisedDate,
         /** Khóa quy cách/SL theo đơn đặt trước — không chọn lại lúc plan/complete. */
-        boolean packLocked) {
+        boolean packLocked,
+        /** Quy cách khay đã khóa lúc kế hoạch (số khay vật lý). */
+        List<PlannedPackResponse> plannedPacks) {
 
     public static ProductionOrderResponse from(
             ProductionOrder order,
             List<ProductionOrderMaterialLineResponse> materials,
             List<ProductionLeftoverResponse> leftovers) {
-        return from(order, materials, leftovers, null, null, null, null, null, List.of());
+        return from(order, materials, leftovers, null, null, null, null, null, List.of(), List.of());
     }
 
     public static ProductionOrderResponse from(
@@ -88,6 +98,30 @@ public record ProductionOrderResponse(
             BigDecimal currentListPrice,
             FinishedPutAwayResponse finishedPutAway,
             List<TrayPriceResponse> trayPrices) {
+        return from(
+                order,
+                materials,
+                leftovers,
+                unitCost,
+                markupPercent,
+                suggestedSellPrice,
+                currentListPrice,
+                finishedPutAway,
+                trayPrices,
+                List.of());
+    }
+
+    public static ProductionOrderResponse from(
+            ProductionOrder order,
+            List<ProductionOrderMaterialLineResponse> materials,
+            List<ProductionLeftoverResponse> leftovers,
+            BigDecimal unitCost,
+            Integer markupPercent,
+            BigDecimal suggestedSellPrice,
+            BigDecimal currentListPrice,
+            FinishedPutAwayResponse finishedPutAway,
+            List<TrayPriceResponse> trayPrices,
+            List<PlannedPackResponse> plannedPacks) {
         MaterialIssue issue = order.getMaterialIssue();
         GoodsReceipt finished = order.getFinishedReceipt();
         var variant = order.getFinishedVariant();
@@ -97,6 +131,8 @@ public record ProductionOrderResponse(
         SalesOrder salesOrder = order.getSalesOrder();
         LocalDate promised = resolveCustomerPromisedDate(salesOrder);
         boolean packLocked = salesOrder != null && variant != null;
+        List<PlannedPackResponse> packs =
+                plannedPacks == null ? List.of() : plannedPacks;
         return new ProductionOrderResponse(
                 order.getId(),
                 order.getCode(),
@@ -112,6 +148,10 @@ public record ProductionOrderResponse(
                 order.getActualQty(),
                 order.getActualProductionCost(),
                 order.getActualMaterialCost(),
+                order.getMaterialCostFinal(),
+                order.getOverheadAllocated(),
+                order.getUnitCostFinal(),
+                order.getCostClosedPeriodId(),
                 order.getFinishedDate(),
                 order.getDefectQty(),
                 order.getDefectReason(),
@@ -143,7 +183,8 @@ public record ProductionOrderResponse(
                 salesOrder == null ? null : salesOrder.getId(),
                 salesOrder == null ? null : salesOrder.getCode(),
                 promised,
-                packLocked);
+                packLocked,
+                packs);
     }
 
     private static LocalDate resolveCustomerPromisedDate(SalesOrder salesOrder) {

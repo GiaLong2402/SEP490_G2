@@ -21,4 +21,7 @@ public interface CostPeriodRepository extends JpaRepository<CostPeriod, Long> {
     boolean existsByPeriodStartAfter(LocalDate periodStart);
 
     Optional<CostPeriod> findFirstByOrderByPeriodStartDesc();
+
+    /** Kỳ có periodStart trong [from, to] inclusive (thường from/to = ngày 1 các tháng). */
+    List<CostPeriod> findByPeriodStartBetween(LocalDate fromInclusive, LocalDate toInclusive);
 }

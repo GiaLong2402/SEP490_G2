@@ -443,12 +443,17 @@ public class GoodsReceiptService {
                 .map(StockLedger::getLocation)
                 .findFirst()
                 .orElse(null);
+        Lot lot = line.getLotCode() == null || line.getLotCode().isBlank()
+                ? null
+                : lotRepository.findByLotCodeIgnoreCase(line.getLotCode()).orElse(null);
         return new FinishedPutAwayResponse(
                 line.getLotCode(),
                 line.getExpDate(),
                 location == null ? null : location.getCode(),
                 location == null ? null : location.getZone(),
-                location == null || location.getWarehouse() == null ? null : location.getWarehouse().getName());
+                location == null || location.getWarehouse() == null ? null : location.getWarehouse().getName(),
+                lot == null ? null : lot.getUnitCost(),
+                lot == null ? null : lot.getUnitCostFinal());
     }
 
     /**
@@ -550,10 +555,9 @@ public class GoodsReceiptService {
             }
         }
 
+        // Giá tạm TP = NVL; OH tháng vào giá chốt lúc khóa sổ (không cộng actual_production_cost).
         BigDecimal material = order.getActualMaterialCost() == null ? BigDecimal.ZERO : order.getActualMaterialCost();
-        BigDecimal production =
-                order.getActualProductionCost() == null ? BigDecimal.ZERO : order.getActualProductionCost();
-        BigDecimal totalCost = material.add(production);
+        BigDecimal totalCost = material;
 
         BigDecimal totalWeightKg = BigDecimal.ZERO;
         List<ProductVariant> variants = new ArrayList<>();

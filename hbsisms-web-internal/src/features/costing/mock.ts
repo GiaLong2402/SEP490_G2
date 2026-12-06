@@ -1,6 +1,12 @@
 import { ApiError } from '@/shared/api/client';
 import { mock } from '@/shared/api/mockServer';
-import type { CostItemBalance, CostPeriod, CostRunningBalance } from './types';
+import type {
+  CostItemBalance,
+  CostMovement,
+  CostPeriod,
+  CostRunningBalance,
+  OverheadAllocation,
+} from './types';
 
 const periods: CostPeriod[] = [];
 const balances = new Map<number, CostItemBalance[]>();
@@ -45,6 +51,106 @@ mock('GET', '/cost-periods/open', () => {
 mock('GET', '/cost-periods/running-balances', ({ query }) => {
   if (!query.itemType) return [...runningBalances];
   return runningBalances.filter((r) => r.itemType === query.itemType);
+});
+
+const demoMovements: CostMovement[] = [
+  {
+    id: 1,
+    movedAt: new Date(Date.now() - 3 * 86400000).toISOString(),
+    docDate: new Date(Date.now() - 3 * 86400000).toISOString().slice(0, 10),
+    itemType: 'RAW_MATERIAL',
+    itemId: 1,
+    direction: 'IN',
+    qty: 50,
+    unitCost: 48_000,
+    value: 2_400_000,
+    avgAfter: 49_000,
+    qtyAfter: 150,
+    valueAfter: 7_350_000,
+    refType: 'GOODS_RECEIPT',
+    refId: 101,
+    periodId: 1,
+  },
+  {
+    id: 2,
+    movedAt: new Date(Date.now() - 1 * 86400000).toISOString(),
+    docDate: new Date(Date.now() - 1 * 86400000).toISOString().slice(0, 10),
+    itemType: 'RAW_MATERIAL',
+    itemId: 1,
+    direction: 'OUT',
+    qty: 20,
+    unitCost: 49_000,
+    value: 980_000,
+    avgAfter: 49_000,
+    qtyAfter: 130,
+    valueAfter: 6_370_000,
+    refType: 'MATERIAL_ISSUE',
+    refId: 55,
+    periodId: 1,
+  },
+  {
+    id: 3,
+    movedAt: new Date(Date.now() - 2 * 86400000).toISOString(),
+    docDate: new Date(Date.now() - 2 * 86400000).toISOString().slice(0, 10),
+    itemType: 'FINISHED',
+    itemId: 1,
+    direction: 'IN',
+    qty: 10,
+    unitCost: 100_000,
+    value: 1_000_000,
+    avgAfter: 100_000,
+    qtyAfter: 50,
+    valueAfter: 5_000_000,
+    refType: 'FINISHED_RECEIPT',
+    refId: 22,
+    periodId: 1,
+  },
+];
+
+mock('GET', '/cost-periods/movements', ({ query }) => {
+  const itemType = String(query.itemType ?? '');
+  const itemId = Number(query.itemId);
+  if (!itemType || !Number.isFinite(itemId)) {
+    throw new ApiError(400, 'Cần itemType và itemId');
+  }
+  return demoMovements.filter((m) => m.itemType === itemType && m.itemId === itemId);
+});
+
+mock('GET', '/cost-periods/:id/overhead-allocations', ({ params }) => {
+  const period = periods.find((p) => p.id === Number(params.id));
+  if (!period) throw new ApiError(404, 'Không tìm thấy kỳ giá vốn');
+  const payload: OverheadAllocation = {
+    periodId: period.id,
+    yearMonth: period.yearMonth,
+    periodStatus: period.status,
+    overheadTotalAllocated: period.status === 'CLOSED' ? 1_500_000 : 0,
+    lines:
+      period.status === 'CLOSED'
+        ? [
+            {
+              productionOrderId: 2,
+              productionOrderCode: 'LSX-DEMO-02',
+              kgConsumed: 40,
+              sharePercent: 33.33,
+              overheadAllocated: 500_000,
+              materialCostFinal: 2_000_000,
+              unitCostFinal: 125_000,
+              actualQty: 20,
+            },
+            {
+              productionOrderId: 1,
+              productionOrderCode: 'LSX-DEMO-01',
+              kgConsumed: 80,
+              sharePercent: 66.67,
+              overheadAllocated: 1_000_000,
+              materialCostFinal: 4_000_000,
+              unitCostFinal: 125_000,
+              actualQty: 40,
+            },
+          ]
+        : [],
+  };
+  return payload;
 });
 
 mock('GET', '/cost-periods/:id', ({ params }) => {

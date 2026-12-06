@@ -15,6 +15,8 @@ interface Row {
   mfgDate: string;
   expDate: string;
   unitPrice: string;
+  /** Đã điền sẵn từ giá mua hiệu lực (vẫn sửa được). */
+  priceSuggested: boolean;
 }
 type RowErrors = Partial<Record<'qtyReceived' | 'unitPrice' | 'expDate', string>>;
 
@@ -55,10 +57,48 @@ export function RawReceiptCompleteModal({ receipt, onClose }: { receipt: Receipt
 
   useEffect(() => {
     if (!receipt) return;
-    setRows(receipt.lines.map((l) => ({ lineId: l.id, qtyReceived: String(l.qtyExpected), lotCode: '', mfgDate: '', expDate: '', unitPrice: '' })));
+    setRows(
+      receipt.lines.map((l) => ({
+        lineId: l.id,
+        qtyReceived: String(l.qtyExpected),
+        lotCode: '',
+        mfgDate: '',
+        expDate: '',
+        unitPrice: '',
+        priceSuggested: false,
+      })),
+    );
     setNote('');
     setTouched(false);
     setSeen(new Set());
+    const asOf = todayISO();
+    let cancelled = false;
+    void (async () => {
+      const suggested = await Promise.all(
+        receipt.lines.map(async (l) => {
+          try {
+            const r = await receiptsApi.purchasePriceAsOf(l.rawMaterialId, asOf);
+            if (r.found && r.unitPrice != null && r.unitPrice > 0) {
+              return { price: formatThousands(String(Math.round(r.unitPrice))), suggested: true };
+            }
+          } catch {
+            /* ignore */
+          }
+          return { price: '', suggested: false };
+        }),
+      );
+      if (cancelled) return;
+      setRows((prev) =>
+        prev.map((row, i) =>
+          row.unitPrice === '' && suggested[i].suggested
+            ? { ...row, unitPrice: suggested[i].price, priceSuggested: true }
+            : row,
+        ),
+      );
+    })();
+    return () => {
+      cancelled = true;
+    };
   }, [receipt]);
 
   const today = todayISO();
@@ -183,7 +223,16 @@ export function RawReceiptCompleteModal({ receipt, onClose }: { receipt: Receipt
                         onBlur={() => see(`qty-${r.lineId}`)}
                       />
                     </Field>
-                    <Field label="Đơn giá (₫)" required={!skipped} error={errors.unitPrice}>
+                    <Field
+                      label="Đơn giá (₫)"
+                      required={!skipped}
+                      error={errors.unitPrice}
+                      tip={
+                        r.priceSuggested ? (
+                          <span className="block">Gợi ý theo giá mua hiệu lực — sửa được nếu giá hóa đơn khác.</span>
+                        ) : undefined
+                      }
+                    >
                       <Input
                         inputMode="numeric"
                         className="text-right"
@@ -191,7 +240,7 @@ export function RawReceiptCompleteModal({ receipt, onClose }: { receipt: Receipt
                         disabled={skipped}
                         value={r.unitPrice}
                         onChange={(e) => {
-                          patch({ unitPrice: formatThousands(e.target.value.replace(/\D/g, '')) });
+                          patch({ unitPrice: formatThousands(e.target.value.replace(/\D/g, '')), priceSuggested: false });
                           see(`price-${r.lineId}`);
                         }}
                         onBlur={() => see(`price-${r.lineId}`)}

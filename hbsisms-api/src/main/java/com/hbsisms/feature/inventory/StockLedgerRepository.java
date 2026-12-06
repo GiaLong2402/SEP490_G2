@@ -1,5 +1,6 @@
 package com.hbsisms.feature.inventory;
 
+import java.time.Instant;
 import java.util.List;
 import org.springframework.data.jpa.repository.JpaRepository;
 import org.springframework.data.jpa.repository.Query;
@@ -67,4 +68,14 @@ public interface StockLedgerRepository extends JpaRepository<StockLedger, Long> 
             order by e.id asc
             """)
     List<StockLedger> findSalesOrderEntriesForLots(@Param("lotIds") List<Long> lotIds);
+
+    @Query("""
+            select e from StockLedger e
+            where e.refType = 'sales_order'
+              and e.entryType = com.hbsisms.feature.inventory.LedgerEntryType.OUT
+              and e.createdAt >= :fromInclusive
+              and e.createdAt < :toExclusive
+            """)
+    List<StockLedger> findSalesOutBetween(
+            @Param("fromInclusive") Instant fromInclusive, @Param("toExclusive") Instant toExclusive);
 }

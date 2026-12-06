@@ -90,6 +90,22 @@ public class ProductionSchemaRunner implements ApplicationRunner {
                 "alter table " + T + "production_order add column if not exists actual_material_cost numeric(14,2)");
         alterAdd(
                 "production_order",
+                "material_cost_final",
+                "alter table " + T + "production_order add column if not exists material_cost_final numeric(14,2)");
+        alterAdd(
+                "production_order",
+                "overhead_allocated",
+                "alter table " + T + "production_order add column if not exists overhead_allocated numeric(14,2)");
+        alterAdd(
+                "production_order",
+                "unit_cost_final",
+                "alter table " + T + "production_order add column if not exists unit_cost_final numeric(14,2)");
+        alterAdd(
+                "production_order",
+                "cost_closed_period_id",
+                "alter table " + T + "production_order add column if not exists cost_closed_period_id bigint");
+        alterAdd(
+                "production_order",
                 "finished_variant_id",
                 "alter table " + T + "production_order add column if not exists finished_variant_id bigint");
         alterAdd(
@@ -130,6 +146,15 @@ public class ProductionSchemaRunner implements ApplicationRunner {
         exec(
                 "goods_receipt_line.raw_material_id nullable",
                 "alter table " + T + "goods_receipt_line alter column raw_material_id drop not null");
+        // Khóa quy cách khay ngay kế hoạch (1 kg / 0,5 kg / chia) — số khay vật lý.
+        exec(
+                "production_order_planned_pack table",
+                "create table if not exists " + T + "production_order_planned_pack ("
+                        + "id bigserial primary key, "
+                        + "production_order_id bigint not null references " + T + "production_order (id) on delete cascade, "
+                        + "product_variant_id bigint not null references " + T + "product_variant (id), "
+                        + "qty numeric(14,4) not null, "
+                        + "sort_order int not null default 0)");
     }
 
     private void alterAdd(String table, String column, String sql) {

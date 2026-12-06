@@ -61,10 +61,14 @@ public class SalesOrderLine {
     private BigDecimal unitPrice;
 
     /**
-     * Giá vốn / khay — snapshot lúc xuất kho (weighted avg theo lô FEFO). Null đến khi OUT.
+     * Giá vốn / khay tạm — snapshot lúc xuất kho (WAC TP). Null đến khi OUT.
      */
     @Column(name = "unit_cost", precision = 14, scale = 2)
     private BigDecimal unitCost;
+
+    /** Giá vốn / khay chốt sau khóa sổ kỳ. */
+    @Column(name = "final_unit_cost", precision = 14, scale = 2)
+    private BigDecimal finalUnitCost;
 
     @Column(nullable = false, precision = 5, scale = 2)
     private BigDecimal discountPct = BigDecimal.ZERO;

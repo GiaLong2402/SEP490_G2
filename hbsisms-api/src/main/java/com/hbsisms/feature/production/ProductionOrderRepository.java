@@ -1,6 +1,7 @@
 package com.hbsisms.feature.production;
 
 import jakarta.persistence.LockModeType;
+import java.time.LocalDate;
 import java.util.List;
 import java.util.Optional;
 import org.springframework.data.domain.Page;
@@ -21,6 +22,8 @@ public interface ProductionOrderRepository extends JpaRepository<ProductionOrder
         "materialIssue",
         "finishedVariant",
         "finishedReceipt",
+        "plannedPacks",
+        "plannedPacks.variant",
         "salesOrder",
         "salesOrder.sourceQuote",
         "salesOrder.sourceQuote.request"
@@ -70,4 +73,23 @@ public interface ProductionOrderRepository extends JpaRepository<ProductionOrder
     /** Task 59 — lệnh SX hoàn thành mới nhất gắn quy cách TP. */
     Optional<ProductionOrder> findFirstByFinishedVariant_IdAndStatusOrderByIdDesc(
             Long finishedVariantId, ProductionOrderStatus status);
+
+    @EntityGraph(attributePaths = {"materialIssue", "finishedVariant", "finishedReceipt"})
+    @Query("""
+            select o from ProductionOrder o
+            where o.status = com.hbsisms.feature.production.ProductionOrderStatus.COMPLETED
+              and o.finishedDate is not null
+              and o.finishedDate >= :fromDate
+              and o.finishedDate <= :toDate
+            order by o.id asc
+            """)
+    List<ProductionOrder> findCompletedWithFinishedDateBetween(
+            @Param("fromDate") LocalDate fromDate, @Param("toDate") LocalDate toDate);
+
+    @EntityGraph(attributePaths = {"finishedVariant", "finishedReceipt"})
+    List<ProductionOrder> findByCostClosedPeriodId(Long costClosedPeriodId);
+
+    /** Màn phân bổ OH: lệnh mới hoàn thành trước. */
+    @EntityGraph(attributePaths = {"finishedVariant", "finishedReceipt"})
+    List<ProductionOrder> findByCostClosedPeriodIdOrderByFinishedDateDescIdDesc(Long costClosedPeriodId);
 }

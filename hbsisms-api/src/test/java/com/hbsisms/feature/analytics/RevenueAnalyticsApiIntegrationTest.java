@@ -83,7 +83,8 @@ class RevenueAnalyticsApiIntegrationTest {
                 .andExpect(jsonPath("$.previousTo").exists())
                 .andExpect(jsonPath("$.previousRevenue").exists())
                 .andExpect(jsonPath("$.previousProfit").exists())
-                .andExpect(jsonPath("$.previousOrderCount").exists());
+                .andExpect(jsonPath("$.previousOrderCount").exists())
+                .andExpect(jsonPath("$.overheadEmbeddedInCogs").exists());
     }
 
     @Test

@@ -2,13 +2,16 @@ package com.hbsisms.feature.costing;
 
 import com.hbsisms.common.exception.ApiException;
 import com.hbsisms.feature.costing.dto.CostItemBalanceResponse;
+import com.hbsisms.feature.costing.dto.CostMovementResponse;
 import com.hbsisms.feature.costing.dto.CostPeriodResponse;
 import com.hbsisms.feature.costing.dto.CostRunningBalanceResponse;
+import com.hbsisms.feature.costing.dto.OverheadAllocationResponse;
 import com.hbsisms.feature.costing.dto.DiscardCostPeriodRequest;
 import com.hbsisms.feature.costing.dto.OpenCostPeriodRequest;
 import com.hbsisms.feature.costing.dto.ReopenCostPeriodRequest;
 import com.hbsisms.security.AuthUser;
 import jakarta.validation.Valid;
+import java.time.LocalDate;
 import java.util.List;
 import org.springframework.http.HttpStatus;
 import org.springframework.security.access.prepost.PreAuthorize;
@@ -53,6 +56,19 @@ public class CostingController {
         return costingService.listRunningBalances(itemType);
     }
 
+    /**
+     * Lịch sử giao dịch WAC theo mặt hàng (hội đồng). {@code fromDate}/{@code toDate} inclusive;
+     * mặc định 90 ngày gần nhất.
+     */
+    @GetMapping("/movements")
+    public List<CostMovementResponse> movements(
+            @RequestParam CostItemType itemType,
+            @RequestParam Long itemId,
+            @RequestParam(required = false) LocalDate fromDate,
+            @RequestParam(required = false) LocalDate toDate) {
+        return costingService.listMovements(itemType, itemId, fromDate, toDate);
+    }
+
     @GetMapping("/{id}")
     public CostPeriodResponse get(@PathVariable Long id) {
         return costingService.getPeriod(id);
@@ -62,6 +78,12 @@ public class CostingController {
     public List<CostItemBalanceResponse> balances(
             @PathVariable Long id, @RequestParam(required = false) CostItemType itemType) {
         return costingService.listBalances(id, itemType);
+    }
+
+    /** Phân bổ OH tháng vào lệnh sau khóa sổ (hội đồng). */
+    @GetMapping("/{id}/overhead-allocations")
+    public OverheadAllocationResponse overheadAllocations(@PathVariable Long id) {
+        return costingService.listOverheadAllocations(id);
     }
 
     @PostMapping

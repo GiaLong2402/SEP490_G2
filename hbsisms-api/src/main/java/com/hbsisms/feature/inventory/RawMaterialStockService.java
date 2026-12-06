@@ -162,10 +162,29 @@ public class RawMaterialStockService {
     }
 
     /**
-     * Cộng lại phần dư vào chính lô đã xuất (đồ khu khô): giữ mã lô, HSD, đơn giá; ghi sổ IN gắn {@code refType/refId}.
+     * Cộng lại phần dư vào chính lô đã xuất (đồ khu khô): giữ mã lô, HSD, đơn giá vật lý;
+     * WAC inbound dùng giá lô (fallback). Prefer
+     * {@link #returnToLot(Long, BigDecimal, BigDecimal, String, Long, AppUser, String)} khi trả dư SX
+     * để khớp ĐG xuất (WAC).
      */
     @Transactional
     public RawMaterialLot returnToLot(Long lotId, BigDecimal qty, String refType, Long refId, AppUser actor, String note) {
+        return returnToLot(lotId, qty, null, refType, refId, actor, note);
+    }
+
+    /**
+     * Như {@link #returnToLot(Long, BigDecimal, String, Long, AppUser, String)} nhưng WAC inbound theo
+     * {@code inboundUnitCost} (null → giá lô). Dùng khi trả NVL dư lệnh SX đúng ĐG lúc xuất.
+     */
+    @Transactional
+    public RawMaterialLot returnToLot(
+            Long lotId,
+            BigDecimal qty,
+            BigDecimal inboundUnitCost,
+            String refType,
+            Long refId,
+            AppUser actor,
+            String note) {
         if (qty == null || qty.signum() <= 0) {
             throw ApiException.badRequest("Số lượng trả lại phải lớn hơn 0");
         }
@@ -185,8 +204,12 @@ public class RawMaterialStockService {
         rawMaterialRepository.save(material);
 
         writeLedger(material, lot, RawLedgerEntryType.IN, qty, balance, refType, refId, actor, note, now);
+        BigDecimal wacUnit =
+                inboundUnitCost != null
+                        ? inboundUnitCost
+                        : (lot.getUnitPrice() == null ? BigDecimal.ZERO : lot.getUnitPrice());
         costingMovementService.recordInbound(
-                CostItemType.RAW_MATERIAL, material.getId(), qty, lot.getUnitPrice(), refType, refId);
+                CostItemType.RAW_MATERIAL, material.getId(), qty, wacUnit, refType, refId);
         return lot;
     }
 

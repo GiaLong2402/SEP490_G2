@@ -167,18 +167,22 @@ class GoodsReceiptServiceTest {
 
     @Test
     void createFinished_callsReceiveInPerLineWithReceiptRef_andIsCompleted() {
-        when(goodsReceiptRepository.findMaxPnCode()).thenReturn(Optional.empty());
-        stubSaveAndFlush(5L);
-        when(productVariantRepository.findWithProductById(1L)).thenReturn(Optional.of(variant));
-        when(locationRepository.findById(10L)).thenReturn(Optional.of(location));
-        when(lotRepository.findByLotCodeIgnoreCase("LOT-A")).thenReturn(Optional.empty());
-        when(lotRepository.saveAndFlush(any(Lot.class))).thenAnswer(inv -> {
+        lenient().when(goodsReceiptRepository.findMaxPnCode()).thenReturn(Optional.empty());
+        lenient().when(goodsReceiptRepository.saveAndFlush(any(GoodsReceipt.class))).thenAnswer(inv -> {
+            GoodsReceipt g = inv.getArgument(0);
+            setId(g, 5L);
+            return g;
+        });
+        lenient().when(productVariantRepository.findWithProductById(1L)).thenReturn(Optional.of(variant));
+        lenient().when(locationRepository.findById(10L)).thenReturn(Optional.of(location));
+        lenient().when(lotRepository.findByLotCodeIgnoreCase("LOT-A")).thenReturn(Optional.empty());
+        lenient().when(lotRepository.saveAndFlush(any(Lot.class))).thenAnswer(inv -> {
             Lot lot = inv.getArgument(0);
             setId(lot, 7L);
             return lot;
         });
-        when(stockService.receiveIn(any())).thenReturn(new Stock());
-        when(userRepository.findById(1L)).thenReturn(Optional.of(actor));
+        lenient().when(stockService.receiveIn(any())).thenReturn(new Stock());
+        lenient().when(userRepository.findById(1L)).thenReturn(Optional.of(actor));
 
         assertStatus(
                 () -> service.create(
@@ -544,8 +548,8 @@ class GoodsReceiptServiceTest {
         setId(order, 70L);
         order.setCode("LSX-2026-0070");
         order.setStatus(com.hbsisms.feature.production.ProductionOrderStatus.AWAITING_RECEIPT);
-        order.setActualMaterialCost(new BigDecimal("70000"));
-        order.setActualProductionCost(new BigDecimal("30000"));
+        order.setActualMaterialCost(new BigDecimal("100000"));
+        order.setActualProductionCost(new BigDecimal("30000")); // ignored — OH tháng lúc khóa sổ
 
         when(goodsReceiptRepository.findByIdForUpdate(50L)).thenReturn(Optional.of(receipt));
         when(locationRepository.findById(10L)).thenReturn(Optional.of(location));
@@ -565,8 +569,9 @@ class GoodsReceiptServiceTest {
     }
 
     private static com.hbsisms.feature.inventory.dto.FinishedReceiptCompleteRequest finishedRequest() {
+        // NSX mặc định = clock test 2026-11-23 → HSD khóa = +6 tháng.
         return new com.hbsisms.feature.inventory.dto.FinishedReceiptCompleteRequest(
-                "LO-TP-1", null, LocalDate.of(2026, 11, 30), 10L, 10, null);
+                "LO-TP-1", null, LocalDate.of(2027, 5, 23), 10L, 10, null);
     }
 
     private static ProductVariant tray(Product product, long id, int grams) {

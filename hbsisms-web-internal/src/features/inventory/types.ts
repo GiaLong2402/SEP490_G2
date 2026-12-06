@@ -31,6 +31,10 @@ export interface LotStockRow {
   held: number;
   quarantine: number;
   expired: number;
+  /** Giá vốn / khay tạm lúc nhập. */
+  unitCost?: number | null;
+  /** Giá vốn / khay chốt sau khóa sổ. */
+  unitCostFinal?: number | null;
 }
 
 export interface InventorySummary {

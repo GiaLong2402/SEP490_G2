@@ -1,6 +1,7 @@
 package com.hbsisms.feature.sales;
 
 import com.hbsisms.common.exception.ApiException;
+import com.hbsisms.feature.costing.CostingService;
 import com.hbsisms.feature.inventory.LedgerEntryType;
 import com.hbsisms.feature.inventory.Lot;
 import com.hbsisms.feature.inventory.LotRepository;
@@ -41,6 +42,7 @@ public class OrderAllocationService {
     private final SalesOrderRepository salesOrderRepository;
     private final SalesOrderLineRepository salesOrderLineRepository;
     private final AppConfigService appConfigService;
+    private final CostingService costingService;
     private final Clock clock;
 
     public OrderAllocationService(
@@ -51,6 +53,7 @@ public class OrderAllocationService {
             SalesOrderRepository salesOrderRepository,
             SalesOrderLineRepository salesOrderLineRepository,
             AppConfigService appConfigService,
+            CostingService costingService,
             Clock clock) {
         this.stockRepository = stockRepository;
         this.stockLedgerRepository = stockLedgerRepository;
@@ -59,6 +62,7 @@ public class OrderAllocationService {
         this.salesOrderRepository = salesOrderRepository;
         this.salesOrderLineRepository = salesOrderLineRepository;
         this.appConfigService = appConfigService;
+        this.costingService = costingService;
         this.clock = clock;
     }
 
@@ -301,11 +305,15 @@ public class OrderAllocationService {
                     "Xuất kho đơn quầy " + order.getCode(),
                     actorId));
             issued += qty;
-            BigDecimal unitCost = lotRepository
-                    .findById(key.lotId())
-                    .map(Lot::getUnitCost)
-                    .filter(c -> c != null && c.signum() >= 0)
-                    .orElse(BigDecimal.ZERO);
+            // COGS tạm: WAC TP chạy; fallback giá lô nếu chưa có WAC.
+            BigDecimal unitCost = costingService
+                    .currentFinishedAvgUnitCost(key.variantId())
+                    .filter(c -> c.signum() >= 0)
+                    .orElseGet(() -> lotRepository
+                            .findById(key.lotId())
+                            .map(Lot::getUnitCost)
+                            .filter(c -> c != null && c.signum() >= 0)
+                            .orElse(BigDecimal.ZERO));
             BigDecimal[] agg = costByVariant.computeIfAbsent(
                     key.variantId(), id -> new BigDecimal[] {BigDecimal.ZERO, BigDecimal.ZERO});
             agg[0] = agg[0].add(unitCost.multiply(BigDecimal.valueOf(qty)));
@@ -325,7 +333,7 @@ public class OrderAllocationService {
         return issued;
     }
 
-    /** Ghi giá vốn / khay (weighted avg theo lô vừa OUT) lên từng dòng đơn cùng variant. */
+    /** Ghi giá vốn / khay tạm (weighted avg WAC TP lúc OUT, fallback lô) lên dòng đơn cùng variant. */
     private void snapshotLineUnitCosts(SalesOrder order, Map<Long, BigDecimal[]> costByVariant) {
         SalesOrder detailed = salesOrderRepository.findWithDetailsById(order.getId()).orElse(order);
         for (SalesOrderLine line : detailed.getLines()) {

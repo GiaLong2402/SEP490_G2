@@ -87,9 +87,16 @@ class ProductionOrderCompleteServiceTest {
 
     @BeforeEach
     void setUp() {
+        ProductionOrderPlannedPackRepository plannedPackRepository =
+                org.mockito.Mockito.mock(ProductionOrderPlannedPackRepository.class);
+        org.mockito.Mockito.lenient()
+                .when(plannedPackRepository.findByProductionOrder_IdOrderBySortOrderAscIdAsc(
+                        org.mockito.ArgumentMatchers.anyLong()))
+                .thenReturn(java.util.List.of());
         service = new ProductionOrderService(
                 productionOrderRepository,
                 materialLineRepository,
+                plannedPackRepository,
                 leftoverRepository,
                 materialIssueLineRepository,
                 productRepository,
@@ -149,7 +156,8 @@ class ProductionOrderCompleteServiceTest {
 
         assertThat(order.getStatus()).isEqualTo(ProductionOrderStatus.AWAITING_RECEIPT);
         assertThat(order.getActualQty()).isEqualByComparingTo("10");
-        assertThat(order.getActualProductionCost()).isEqualByComparingTo("90000");
+        // Soft-deprecate: body actualProductionCost bị bỏ qua (OH tháng lúc khóa sổ).
+        assertThat(order.getActualProductionCost()).isEqualByComparingTo("0");
         assertThat(order.getFinishedDate()).isEqualTo(LocalDate.of(2026, 11, 22));
         assertThat(order.getFinishedReceipt()).isSameAs(receipt);
         assertThat(response.finishedReceiptCode()).isEqualTo("PN-2026-0088");
@@ -243,8 +251,8 @@ class ProductionOrderCompleteServiceTest {
         when(productVariantRepository.findByProduct_IdOrderByIdAsc(10L)).thenReturn(List.of(variant));
         when(materialIssueLineRepository.findByMaterialIssue_IdOrderBySortOrderAscIdAsc(5L))
                 .thenReturn(List.of(first, second));
-        when(rawMaterialStockService.returnToLot(eq(21L), any(), any(), eq(7L), any(), any())).thenReturn(newer);
-        when(rawMaterialStockService.returnToLot(eq(20L), any(), any(), eq(7L), any(), any())).thenReturn(older);
+        when(rawMaterialStockService.returnToLot(eq(21L), any(), any(), any(), eq(7L), any(), any())).thenReturn(newer);
+        when(rawMaterialStockService.returnToLot(eq(20L), any(), any(), any(), eq(7L), any(), any())).thenReturn(older);
         when(leftoverRepository.saveAll(any())).thenAnswer(inv -> inv.getArgument(0));
         GoodsReceipt receipt = new GoodsReceipt();
         ReflectionTestUtils.setField(receipt, "id", 88L);
@@ -265,9 +273,21 @@ class ProductionOrderCompleteServiceTest {
                 null);
 
         verify(rawMaterialStockService).returnToLot(
-                eq(21L), eq(new BigDecimal("0.55")), eq(RawMaterialStockService.REF_PRODUCTION_ORDER), eq(7L), any(), any());
+                eq(21L),
+                eq(new BigDecimal("0.55")),
+                eq(new BigDecimal("1500")),
+                eq(RawMaterialStockService.REF_PRODUCTION_ORDER),
+                eq(7L),
+                any(),
+                any());
         verify(rawMaterialStockService).returnToLot(
-                eq(20L), eq(new BigDecimal("0.25")), eq(RawMaterialStockService.REF_PRODUCTION_ORDER), eq(7L), any(), any());
+                eq(20L),
+                eq(new BigDecimal("0.25")),
+                eq(new BigDecimal("1000")),
+                eq(RawMaterialStockService.REF_PRODUCTION_ORDER),
+                eq(7L),
+                any(),
+                any());
         verify(rawMaterialStockService, never()).receive(any(), any(), any(), any(), any(), any(), any(), any(), any());
         verify(rawMaterialStockService, never()).nextLeftoverLotCode(any(), any());
         // 0,55 × 1.500 + 0,25 × 1.000 = 825 + 250 = 1.075 → 10.000 − 1.075
@@ -300,7 +320,7 @@ class ProductionOrderCompleteServiceTest {
                         null))
                 .isInstanceOf(ApiException.class)
                 .hasMessageContaining("hạn dùng lô dư");
-        verify(rawMaterialStockService, never()).returnToLot(any(), any(), any(), any(), any(), any());
+        verify(rawMaterialStockService, never()).returnToLot(any(), any(), any(), any(), any(), any(), any());
     }
 
     @Test

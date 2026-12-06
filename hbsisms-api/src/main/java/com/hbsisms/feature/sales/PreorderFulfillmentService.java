@@ -8,6 +8,7 @@ import com.hbsisms.feature.customer.Customer;
 import com.hbsisms.feature.payment.PaymentStatus;
 import com.hbsisms.feature.production.BomExplosionService;
 import com.hbsisms.feature.production.ProductionOrder;
+import com.hbsisms.feature.production.ProductionOrderPlannedPack;
 import com.hbsisms.feature.production.ProductionOrderRepository;
 import com.hbsisms.feature.production.ProductionOrderStatus;
 import com.hbsisms.feature.realtime.RealtimeEventService;
@@ -506,6 +507,14 @@ public class PreorderFulfillmentService {
                 po.setCreatedBy(actor);
                 po.setSalesOrder(order);
                 po.replaceMaterialLines(explosion.lines());
+                BigDecimal physical =
+                        plannedOneKg.divide(trayKg, 0, RoundingMode.HALF_UP);
+                if (physical.signum() > 0) {
+                    ProductionOrderPlannedPack pack = new ProductionOrderPlannedPack();
+                    pack.setVariant(variant);
+                    pack.setQty(physical);
+                    po.replacePlannedPacks(List.of(pack));
+                }
                 productionOrderRepository.save(po);
                 existing.add(po);
                 created++;

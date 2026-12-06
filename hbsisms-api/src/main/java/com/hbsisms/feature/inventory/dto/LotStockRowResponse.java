@@ -1,5 +1,6 @@
 package com.hbsisms.feature.inventory.dto;
 
+import java.math.BigDecimal;
 import java.time.LocalDate;
 
 /** Matches FE {@code LotStockRow}. */
@@ -18,5 +19,9 @@ public record LotStockRowResponse(
         int available,
         int held,
         int quarantine,
-        int expired) {
+        int expired,
+        /** Giá vốn / khay tạm lúc nhập. */
+        BigDecimal unitCost,
+        /** Giá vốn / khay chốt sau khóa sổ. */
+        BigDecimal unitCostFinal) {
 }

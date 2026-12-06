@@ -123,4 +123,43 @@ export interface RawMaterialInput {
   storageLocationId: ID | null;
 }
 
+/** Giá mua NVL theo giai đoạn hiệu lực. */
+export interface PurchasePriceHistoryRow {
+  id: ID;
+  rawMaterialId: ID;
+  rawMaterialCode: string;
+  rawMaterialName: string;
+  unitPrice: number;
+  effectiveFrom: ISODate;
+  effectiveTo: ISODate | null;
+  current: boolean;
+  note: string | null;
+  createdByUserId: number | null;
+  createdByName: string | null;
+  createdAt: ISODateTime;
+}
+
+export interface PurchasePriceAsOf {
+  rawMaterialId: ID;
+  asOf: ISODate;
+  unitPrice: number | null;
+  historyId: ID | null;
+  found: boolean;
+}
+
+export interface PurchasePriceApplyInput {
+  unitPrice: number;
+  effectiveFrom: ISODate;
+  note: string | null;
+}
+
+export interface PurchasePriceApplyResult {
+  price: PurchasePriceHistoryRow;
+  revalued: boolean;
+  qtyOnHand: number;
+  previousAvgUnitCost: number | null;
+  newAvgUnitCost: number | null;
+  valueDelta: number;
+}
+
 export type { RawMaterial };

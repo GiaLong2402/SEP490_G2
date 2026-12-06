@@ -7,7 +7,8 @@ import java.util.List;
 
 /**
  * Totals + time series for COMPLETED-order revenue / COGS / profit, plus comparison vs previous
- * equal-length period. {@code profit} = lãi gộp; {@code netProfit} = lãi gộp − chi phí SX (prorate).
+ * equal-length period. {@code profit} = lãi gộp. {@code netProfit}: kỳ OPEN = gộp − OH; kỳ CLOSED =
+ * bằng gộp (OH đã gồm trong COGS chốt) — xem {@code overheadEmbeddedInCogs}.
  */
 public record RevenueAnalyticsResponse(
         LocalDate fromDate,
@@ -32,4 +33,6 @@ public record RevenueAnalyticsResponse(
         BigDecimal netMarginPct,
         BigDecimal previousOverhead,
         BigDecimal previousNetProfit,
-        BigDecimal netProfitGrowthPct) {}
+        BigDecimal netProfitGrowthPct,
+        /** true = khoảng hiện tại nằm trọn kỳ giá vốn CLOSED — không trừ OH lần 2. */
+        boolean overheadEmbeddedInCogs) {}

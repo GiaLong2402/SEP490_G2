@@ -1,6 +1,7 @@
 import { useMemo, useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
-import { CalendarPlus, Lock, RotateCcw, Trash2 } from 'lucide-react';
+import { Link } from 'react-router-dom';
+import { CalendarPlus, ChevronDown, ChevronUp, Lock, RotateCcw, Trash2 } from 'lucide-react';
 import { useAuth } from '@/features/auth';
 import { useAction } from '@/shared/api/useAction';
 import { dateTime, money, num } from '@/shared/lib/format';
@@ -11,19 +12,28 @@ import {
   ConfirmDialog,
   DataTable,
   Drawer,
+  ErrorState,
   Field,
   FilterBar,
   FilterSelect,
   Input,
   Modal,
   PageHeader,
+  Pagination,
+  SearchBox,
   StatCard,
   StatGrid,
   Textarea,
   type Column,
 } from '@/shared/ui';
 import { costingApi } from '../api';
-import type { CostItemBalance, CostItemType, CostPeriod, CostPeriodStatus } from '../types';
+import type {
+  CostItemBalance,
+  CostItemType,
+  CostPeriod,
+  CostPeriodStatus,
+  OverheadAllocationLine,
+} from '../types';
 
 const statusMeta: Record<CostPeriodStatus, { label: string; tone: 'green' | 'amber' }> = {
   OPEN: { label: 'Đang mở', tone: 'amber' },
@@ -35,9 +45,43 @@ const itemTypeLabel: Record<CostItemType, string> = {
   FINISHED: 'Thành phẩm',
 };
 
+const BALANCE_PAGE = 8;
+const OH_PAGE = 8;
+
 function currentYearMonth() {
   const d = new Date();
   return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}`;
+}
+
+type FlowTone = 'open' | 'in' | 'out' | 'close';
+
+const flowToneClass: Record<FlowTone, { box: string; label: string }> = {
+  open: { box: 'border-line bg-neutral-bg', label: 'text-ink-muted' },
+  in: { box: 'border-blue-fg/20 bg-blue-bg', label: 'text-blue-fg' },
+  out: { box: 'border-amber-fg/20 bg-amber-bg', label: 'text-amber-fg' },
+  close: { box: 'border-green-fg/20 bg-green-bg', label: 'text-green-fg' },
+};
+
+/** Ô SL + giá trị, màu theo dòng chảy tồn. */
+function QtyValueCell({
+  label,
+  qty,
+  value,
+  tone,
+}: {
+  label: string;
+  qty: number;
+  value: number;
+  tone: FlowTone;
+}) {
+  const t = flowToneClass[tone];
+  return (
+    <div className={`min-w-0 rounded-md border px-2 py-1.5 ${t.box}`}>
+      <div className={`text-micro font-semibold uppercase tracking-wide ${t.label}`}>{label}</div>
+      <div className="num mt-0.5 text-small font-semibold text-ink">{num(qty)}</div>
+      <div className="num text-micro text-ink-muted">{money(value)}</div>
+    </div>
+  );
 }
 
 export default function CostingPage() {
@@ -52,17 +96,36 @@ export default function CostingPage() {
   const [openModal, setOpenModal] = useState(false);
   const [yearMonth, setYearMonth] = useState(currentYearMonth);
   const [closingId, setClosingId] = useState<number | null>(null);
+  const closingPeriod = periodsQ.data?.find((p) => p.id === closingId) ?? null;
   const [reopening, setReopening] = useState<CostPeriod | null>(null);
   const [reopenReason, setReopenReason] = useState('');
   const [discarding, setDiscarding] = useState<CostPeriod | null>(null);
   const [discardReason, setDiscardReason] = useState('');
+  const [ohExpanded, setOhExpanded] = useState(true);
+  const [balancePage, setBalancePage] = useState(1);
+  const [ohPage, setOhPage] = useState(1);
+  const [ohSearch, setOhSearch] = useState('');
 
   const selected = periodsQ.data?.find((p) => p.id === selectedId) ?? null;
-  const closingPeriod = periodsQ.data?.find((p) => p.id === closingId) ?? null;
+
+  const selectPeriod = (id: number | null) => {
+    setSelectedId(id);
+    setBalancePage(1);
+    setOhPage(1);
+    setOhSearch('');
+    setItemType('');
+    setOhExpanded(true);
+  };
   const balancesQ = useQuery({
     queryKey: ['cost-period-balances', selectedId, itemType || null],
     queryFn: () => costingApi.balances(selectedId!, itemType || undefined),
     enabled: selectedId != null,
+  });
+
+  const ohQ = useQuery({
+    queryKey: ['cost-period-overhead', selectedId],
+    queryFn: () => costingApi.overheadAllocations(selectedId!),
+    enabled: selectedId != null && selected?.status === 'CLOSED',
   });
 
   const open = useAction((ym: string) => costingApi.openPeriod(ym), {
@@ -70,6 +133,7 @@ export default function CostingPage() {
     onDone: (p) => {
       setOpenModal(false);
       setSelectedId(p.id);
+      selectPeriod(p.id);
     },
   });
 
@@ -85,7 +149,7 @@ export default function CostingPage() {
       onDone: (p) => {
         setReopening(null);
         setReopenReason('');
-        setSelectedId(p.id);
+        selectPeriod(p.id);
       },
     },
   );
@@ -98,7 +162,7 @@ export default function CostingPage() {
         const discardedId = discarding?.id;
         setDiscarding(null);
         setDiscardReason('');
-        if (selectedId === discardedId) setSelectedId(null);
+        if (selectedId === discardedId) selectPeriod(null);
       },
     },
   );
@@ -113,6 +177,24 @@ export default function CostingPage() {
     };
   }, [balancesQ.data]);
 
+  const balanceRows = balancesQ.data ?? [];
+  const balancePageRows = useMemo(() => {
+    const start = (balancePage - 1) * BALANCE_PAGE;
+    return balanceRows.slice(start, start + BALANCE_PAGE);
+  }, [balanceRows, balancePage]);
+
+  const ohFiltered = useMemo(() => {
+    const lines = ohQ.data?.lines ?? [];
+    const q = ohSearch.trim().toLowerCase();
+    if (!q) return lines;
+    return lines.filter((l) => l.productionOrderCode.toLowerCase().includes(q));
+  }, [ohQ.data?.lines, ohSearch]);
+
+  const ohPageRows = useMemo(() => {
+    const start = (ohPage - 1) * OH_PAGE;
+    return ohFiltered.slice(start, start + OH_PAGE);
+  }, [ohFiltered, ohPage]);
+
   const canReopenSelected =
     canOpen && selected?.status === 'CLOSED' && !openPeriod && selected.yearMonth === latestYm;
   const canDiscardSelected =
@@ -123,7 +205,7 @@ export default function CostingPage() {
       key: 'ym',
       header: 'Kỳ',
       cell: (p) => (
-        <button type="button" className="font-medium text-primary hover:underline" onClick={() => setSelectedId(p.id)}>
+        <button type="button" className="font-medium text-primary hover:underline" onClick={() => selectPeriod(p.id)}>
           {p.yearMonth}
         </button>
       ),
@@ -143,33 +225,66 @@ export default function CostingPage() {
     { key: 'closed', header: 'Khóa lúc', hideOnMobile: true, cell: (p) => dateTime(p.closedAt) },
   ];
 
-  const balanceColumns: Column<CostItemBalance>[] = [
+  const ohColumns: Column<OverheadAllocationLine>[] = [
     {
-      key: 'type',
-      header: 'Loại',
-      cell: (r) => <Chip tone={r.itemType === 'RAW_MATERIAL' ? 'blue' : 'neutral'}>{itemTypeLabel[r.itemType]}</Chip>,
-    },
-    {
-      key: 'item',
-      header: 'Mặt hàng',
+      key: 'code',
+      header: 'Lệnh SX',
       cell: (r) => (
-        <div>
-          <div className="font-medium">{r.itemName}</div>
-          <div className="num text-small text-ink-faint">{r.itemCode}</div>
-        </div>
+        <Link
+          to={`/production-orders/${r.productionOrderId}`}
+          className="font-medium text-primary hover:underline"
+          title="Xem giá vốn tạm / chốt trên lệnh"
+        >
+          {r.productionOrderCode}
+        </Link>
       ),
     },
-    { key: 'oq', header: 'Tồn đầu', align: 'right', cell: (r) => <span className="num">{num(r.openingQty)}</span> },
-    { key: 'ov', header: 'Giá trị đầu', align: 'right', hideOnMobile: true, cell: (r) => <span className="num">{money(r.openingValue)}</span> },
-    { key: 'iq', header: 'Nhập', align: 'right', hideOnMobile: true, cell: (r) => <span className="num">{num(r.inboundQty)}</span> },
-    { key: 'xq', header: 'Xuất', align: 'right', hideOnMobile: true, cell: (r) => <span className="num">{num(r.outboundQty)}</span> },
-    { key: 'cq', header: 'Tồn cuối', align: 'right', cell: (r) => <span className="num">{num(r.closingQty)}</span> },
-    { key: 'cv', header: 'Giá trị cuối', align: 'right', cell: (r) => <span className="num">{money(r.closingValue)}</span> },
     {
-      key: 'avg',
-      header: 'ĐG bình quân',
+      key: 'kg',
+      header: 'Kg NVL',
       align: 'right',
-      cell: (r) => <span className="num">{r.avgUnitCost == null ? '—' : money(r.avgUnitCost)}</span>,
+      cell: (r) => (
+        <span className="num text-ink-muted">
+          {num(r.kgConsumed)}
+          <span className="ml-0.5 font-sans text-micro text-ink-faint">kg</span>
+        </span>
+      ),
+    },
+    {
+      key: 'share',
+      header: 'Tỷ trọng',
+      align: 'right',
+      cell: (r) => <span className="num text-ink-muted">{num(r.sharePercent)}%</span>,
+    },
+    {
+      key: 'oh',
+      header: 'Chi phí SX chia',
+      align: 'right',
+      cell: (r) => <span className="num">{money(r.overheadAllocated)}</span>,
+    },
+    {
+      key: 'material',
+      header: 'NVL chốt',
+      align: 'right',
+      cell: (r) => (
+        <span className="num">{r.materialCostFinal == null ? '—' : money(r.materialCostFinal)}</span>
+      ),
+    },
+    {
+      key: 'trays',
+      header: 'Số khay',
+      align: 'right',
+      cell: (r) => <span className="num">{r.actualQty == null ? '—' : num(r.actualQty)}</span>,
+    },
+    {
+      key: 'unit',
+      header: 'Vốn/khay chốt',
+      align: 'right',
+      cell: (r) => (
+        <span className="num font-semibold text-ink">
+          {r.unitCostFinal == null ? '—' : money(r.unitCostFinal)}
+        </span>
+      ),
     },
   ];
 
@@ -177,7 +292,7 @@ export default function CostingPage() {
     <>
       <PageHeader
         title="Giá vốn theo kỳ"
-        subtitle="Báo cáo giá vốn theo tháng. Đơn giá vốn tồn kho cập nhật mỗi nhập/xuất (xem mục Giá vốn tồn kho)."
+        subtitle="Khóa sổ theo tháng lịch: chốt ĐG mặt hàng, rồi phân bổ chi phí SX vào từng lệnh. Giá đang chạy xem mục Giá vốn tồn kho."
         actions={
           canOpen ? (
             <div className="flex flex-wrap gap-2">
@@ -237,12 +352,12 @@ export default function CostingPage() {
 
       <Drawer
         open={selectedId != null}
-        title={selected ? `Số dư kỳ ${selected.yearMonth}` : 'Số dư kỳ'}
-        onClose={() => setSelectedId(null)}
-        width={920}
+        title={selected ? `Kỳ ${selected.yearMonth}` : 'Chi tiết kỳ'}
+        onClose={() => selectPeriod(null)}
+        width={720}
       >
         {selected && (
-          <div className="space-y-4">
+          <div className="space-y-5">
             <div className="flex flex-wrap items-center justify-between gap-2">
               <div className="flex flex-wrap items-center gap-2">
                 <Chip tone={statusMeta[selected.status].tone}>{statusMeta[selected.status].label}</Chip>
@@ -285,30 +400,170 @@ export default function CostingPage() {
                 )}
               </div>
             </div>
-            <StatGrid cols={4}>
-              <StatCard label="Giá trị đầu" value={money(totals.openingValue)} />
-              <StatCard label="Nhập trong kỳ" value={money(totals.inboundValue)} />
-              <StatCard label="Xuất trong kỳ" value={money(totals.outboundValue)} />
-              <StatCard label="Giá trị cuối" value={money(totals.closingValue)} />
-            </StatGrid>
-            <Card flush>
+            <div className="mb-4 grid grid-cols-2 gap-2.5">
+              {(
+                [
+                  ['Giá trị đầu', totals.openingValue],
+                  ['Nhập trong kỳ', totals.inboundValue],
+                  ['Xuất trong kỳ', totals.outboundValue],
+                  ['Giá trị cuối', totals.closingValue],
+                ] as const
+              ).map(([label, value]) => {
+                const display = money(value);
+                return (
+                  <div key={label} className="min-w-0 rounded-md border border-line bg-card p-3 shadow-card">
+                    <div className="text-small text-ink-muted">{label}</div>
+                    <div className="mt-1 truncate text-body font-semibold tabular-nums text-ink" title={display}>
+                      {display}
+                    </div>
+                  </div>
+                );
+              })}
+            </div>
+
+            <section className="space-y-2">
+              <div>
+                <p className="text-micro font-medium uppercase tracking-wide text-ink-faint">Bước 1 · Mặt hàng</p>
+                <h3 className="text-body font-medium text-ink">Sổ ĐG bình quân trong kỳ</h3>
+                <p className="mt-0.5 text-small text-ink-muted">
+                  ĐG chốt = (GT đầu + GT nhập) ÷ (SL đầu + SL nhập).
+                </p>
+              </div>
               <FilterBar>
-                <FilterSelect label="Loại" value={itemType} onChange={(v) => setItemType((v as CostItemType) || '')}>
+                <FilterSelect
+                  label="Loại"
+                  value={itemType}
+                  onChange={(v) => {
+                    setItemType((v as CostItemType) || '');
+                    setBalancePage(1);
+                  }}
+                >
                   <option value="">Tất cả</option>
                   <option value="RAW_MATERIAL">Nguyên liệu</option>
                   <option value="FINISHED">Thành phẩm</option>
                 </FilterSelect>
               </FilterBar>
-              <DataTable
-                columns={balanceColumns}
-                rows={balancesQ.data}
-                rowKey={(r) => r.id}
-                loading={balancesQ.isLoading}
-                error={balancesQ.error}
-                onRetry={balancesQ.refetch}
-                emptyText="Kỳ này chưa có số dư mặt hàng"
-              />
-            </Card>
+              {balancesQ.isLoading && (
+                <div className="space-y-2">
+                  {Array.from({ length: 3 }).map((_, i) => (
+                    <div key={i} className="h-24 animate-pulse rounded-md border border-line bg-rowalt/80" />
+                  ))}
+                </div>
+              )}
+              {!!balancesQ.error && <ErrorState error={balancesQ.error} onRetry={balancesQ.refetch} />}
+              {!balancesQ.isLoading && !balancesQ.error && balanceRows.length === 0 && (
+                <p className="rounded-md border border-dashed border-line px-3 py-8 text-center text-small text-ink-muted">
+                  Kỳ này chưa có số dư mặt hàng
+                </p>
+              )}
+              {!balancesQ.isLoading && !balancesQ.error && balancePageRows.length > 0 && (
+                <div className="space-y-2">
+                  {balancePageRows.map((r) => {
+                    const isRaw = r.itemType === 'RAW_MATERIAL';
+                    return (
+                      <article
+                        key={r.id}
+                        className={`rounded-md border border-line bg-card p-2.5 shadow-card ${
+                          isRaw ? 'border-l-[3px] border-l-blue-fg' : 'border-l-[3px] border-l-green-fg'
+                        }`}
+                      >
+                        <div className="mb-2 flex flex-wrap items-center justify-between gap-2">
+                          <div className="min-w-0">
+                            <div className="flex flex-wrap items-center gap-2">
+                              <Chip tone={isRaw ? 'blue' : 'green'}>{itemTypeLabel[r.itemType]}</Chip>
+                              <span className="font-medium text-ink">{r.itemName}</span>
+                              <span className="num text-micro text-ink-faint">{r.itemCode}</span>
+                            </div>
+                          </div>
+                          <div className="rounded-md bg-primary-soft px-2.5 py-1 text-right">
+                            <div className="text-micro font-semibold uppercase tracking-wide text-primary">
+                              ĐG chốt kỳ
+                            </div>
+                            <div className="num text-small font-bold text-primary">
+                              {r.avgUnitCost == null ? '—' : money(r.avgUnitCost)}
+                            </div>
+                          </div>
+                        </div>
+                        <div className="grid grid-cols-2 gap-1.5 sm:grid-cols-4">
+                          <QtyValueCell label="Đầu" qty={r.openingQty} value={r.openingValue} tone="open" />
+                          <QtyValueCell label="Nhập" qty={r.inboundQty} value={r.inboundValue} tone="in" />
+                          <QtyValueCell label="Xuất" qty={r.outboundQty} value={r.outboundValue} tone="out" />
+                          <QtyValueCell label="Cuối" qty={r.closingQty} value={r.closingValue} tone="close" />
+                        </div>
+                      </article>
+                    );
+                  })}
+                  <Pagination
+                    page={balancePage}
+                    pageSize={BALANCE_PAGE}
+                    total={balanceRows.length}
+                    onChange={setBalancePage}
+                  />
+                </div>
+              )}
+            </section>
+
+            {selected.status === 'CLOSED' && (
+              <section className="space-y-2 rounded-md border border-line bg-line/30 p-3">
+                <div className="flex flex-wrap items-start justify-between gap-3">
+                  <div className="min-w-0 flex-1">
+                    <button
+                      type="button"
+                      className="flex w-full items-start gap-2 text-left"
+                      aria-expanded={ohExpanded}
+                      onClick={() => setOhExpanded((v) => !v)}
+                    >
+                      <span className="mt-0.5 text-ink-muted" aria-hidden>
+                        {ohExpanded ? <ChevronUp size={16} /> : <ChevronDown size={16} />}
+                      </span>
+                      <span className="min-w-0">
+                        <p className="text-micro font-medium uppercase tracking-wide text-ink-faint">
+                          Bước 2 · Sau khóa sổ
+                        </p>
+                        <h3 className="text-body font-medium text-ink">Phân bổ chi phí SX theo lệnh</h3>
+                        <p className="mt-0.5 text-small text-ink-muted">
+                          Chi phí SX tháng chia theo kg NVL. Vốn/khay chốt = (NVL chốt + chi phí SX chia) ÷ số
+                          khay.
+                        </p>
+                      </span>
+                    </button>
+                  </div>
+                  <StatCard
+                    label="Tổng chi phí SX tháng"
+                    value={money(ohQ.data?.overheadTotalAllocated ?? 0)}
+                  />
+                </div>
+                {ohExpanded && (
+                  <Card flush>
+                    <FilterBar>
+                      <SearchBox
+                        value={ohSearch}
+                        onChange={(v) => {
+                          setOhSearch(v);
+                          setOhPage(1);
+                        }}
+                        placeholder="Tìm mã lệnh SX…"
+                      />
+                    </FilterBar>
+                    <DataTable
+                      columns={ohColumns}
+                      rows={ohPageRows}
+                      rowKey={(r) => r.productionOrderId}
+                      loading={ohQ.isLoading}
+                      error={ohQ.error}
+                      onRetry={ohQ.refetch}
+                      emptyText="Kỳ này chưa có lệnh SX được chia chi phí sản xuất"
+                    />
+                    <Pagination
+                      page={ohPage}
+                      pageSize={OH_PAGE}
+                      total={ohFiltered.length}
+                      onChange={setOhPage}
+                    />
+                  </Card>
+                )}
+              </section>
+            )}
           </div>
         )}
       </Drawer>
@@ -401,8 +656,8 @@ export default function CostingPage() {
         title="Khóa sổ cuối kỳ"
         message={
           closingPeriod
-            ? `Khóa kỳ ${closingPeriod.yearMonth}? Hệ thống tính đơn giá bình quân chính thức (NVL trước, rồi thành phẩm), chốt giá trị xuất / tồn cuối. Sau khi khóa không sửa phiếu của kỳ này.`
-            : 'Khóa kỳ đang mở?'
+            ? `Khóa kỳ ${closingPeriod.yearMonth}? Hệ thống chốt ĐG bình quân (NVL → TP), tính lại vốn lệnh (NVL + chi phí SX chia theo kg), chốt lô/đơn bán, đồng bộ giá vốn tồn. Không đổi giá bán. Sau khi khóa không sửa phiếu của kỳ này.`
+            : undefined
         }
         confirmLabel="Khóa sổ"
         loading={close.isPending}

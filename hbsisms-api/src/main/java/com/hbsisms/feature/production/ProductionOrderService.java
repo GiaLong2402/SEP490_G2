@@ -17,6 +17,7 @@ import com.hbsisms.feature.inventory.RawMaterialLot;
 import com.hbsisms.feature.inventory.RawMaterialStockService;
 import com.hbsisms.feature.inventory.dto.FinishedPutAwayResponse;
 import com.hbsisms.feature.production.dto.FinishedPackInput;
+import com.hbsisms.feature.production.dto.PlannedPackResponse;
 import com.hbsisms.feature.production.dto.ProductionLeftoverInput;
 import com.hbsisms.feature.production.dto.ProductionLeftoverResponse;
 import com.hbsisms.feature.production.dto.ProductionOrderCompleteRequest;
@@ -66,6 +67,7 @@ public class ProductionOrderService {
 
     private final ProductionOrderRepository productionOrderRepository;
     private final ProductionOrderMaterialLineRepository materialLineRepository;
+    private final ProductionOrderPlannedPackRepository plannedPackRepository;
     private final ProductionLeftoverRepository leftoverRepository;
     private final MaterialIssueLineRepository materialIssueLineRepository;
     private final ProductRepository productRepository;
@@ -114,6 +116,7 @@ public class ProductionOrderService {
     public ProductionOrderService(
             ProductionOrderRepository productionOrderRepository,
             ProductionOrderMaterialLineRepository materialLineRepository,
+            ProductionOrderPlannedPackRepository plannedPackRepository,
             ProductionLeftoverRepository leftoverRepository,
             MaterialIssueLineRepository materialIssueLineRepository,
             ProductRepository productRepository,
@@ -130,6 +133,7 @@ public class ProductionOrderService {
             Clock clock) {
         this.productionOrderRepository = productionOrderRepository;
         this.materialLineRepository = materialLineRepository;
+        this.plannedPackRepository = plannedPackRepository;
         this.leftoverRepository = leftoverRepository;
         this.materialIssueLineRepository = materialIssueLineRepository;
         this.productRepository = productRepository;
@@ -174,7 +178,6 @@ public class ProductionOrderService {
             throw ApiException.badRequest("Sản phẩm đã ngừng kinh doanh");
         }
         requireWholeTrays(request.plannedQty());
-        // Kế hoạch theo khay quy đổi 1 kg — chưa chọn loại khay; VT đóng gói trừ lúc hoàn thành.
         BomExplosionService.ExplosionResult explosion =
                 bomExplosionService.explode(product.getId(), request.plannedQty());
         AppUser actor = actorId == null ? null : userRepository.findById(actorId).orElse(null);
@@ -183,7 +186,6 @@ public class ProductionOrderService {
         order.setCode(businessCodeService.nextProductionOrderCode());
         order.setProduct(product);
         order.setPlannedQty(request.plannedQty());
-        order.setFinishedVariant(null);
         order.setPlannedDueDate(request.plannedDueDate());
         order.setNote(blankToNull(request.note()));
         order.setEstimatedProductionCost(request.estimatedProductionCost());
@@ -191,6 +193,8 @@ public class ProductionOrderService {
         order.setStatus(ProductionOrderStatus.DRAFT);
         order.setCreatedBy(actor);
         order.replaceMaterialLines(explosion.lines());
+        applyPlannedPacks(order, request.packs(), request.variantId(), false);
+        requirePackagingStock(order);
 
         ProductionOrder saved = productionOrderRepository.save(order);
         Map<String, Object> detail = new HashMap<>();
@@ -198,6 +202,7 @@ public class ProductionOrderService {
         detail.put("status", ProductionOrderStatus.DRAFT.code());
         detail.put("plannedQty", saved.getPlannedQty());
         detail.put("productId", product.getId());
+        detail.put("plannedPackCount", saved.getPlannedPacks().size());
         auditLogService.record(actorId, "create", REF_TYPE, saved.getId(), detail);
         emitProduction(saved.getId());
         notifyDraftAwaitingApproval(saved, actor, false);
@@ -225,10 +230,11 @@ public class ProductionOrderService {
                 throw ApiException.badRequest(
                         "Lệnh từ đơn đặt trước — không đổi quy cách đã khóa");
             }
+            ensurePlannedPacksForLockedOrder(order);
         } else {
             requireWholeTrays(plannedQty);
             order.setPlannedQty(plannedQty);
-            order.setFinishedVariant(null);
+            applyPlannedPacks(order, request.packs(), request.variantId(), false);
         }
         validatePlannedDueForPreorder(order, request.plannedDueDate());
         BomExplosionService.ExplosionResult explosion =
@@ -238,6 +244,7 @@ public class ProductionOrderService {
         order.setEstimatedProductionCost(request.estimatedProductionCost());
         order.setEstimatedMaterialCost(explosion.estimatedMaterialCost());
         order.replaceMaterialLines(explosion.lines());
+        requirePackagingStock(order);
         Map<String, Object> detail = new HashMap<>();
         detail.put("code", order.getCode());
         detail.put("status", order.getStatus().code());
@@ -257,6 +264,11 @@ public class ProductionOrderService {
             throw ApiException.conflict("Chỉ duyệt được lệnh đang ở trạng thái bản nháp");
         }
         validatePlannedDueForPreorder(order, order.getPlannedDueDate());
+        ensurePlannedPacksForLockedOrder(order);
+        if (!order.hasPlannedPacks()) {
+            throw ApiException.badRequest(
+                    "Chưa khóa quy cách khay (1 kg / 0,5 kg) — chọn ở bước kế hoạch trước khi duyệt");
+        }
         BomExplosionService.ExplosionResult explosion =
                 bomExplosionService.explode(order.getProduct().getId(), order.getPlannedQty());
         order.setEstimatedMaterialCost(explosion.estimatedMaterialCost());
@@ -269,6 +281,7 @@ public class ProductionOrderService {
         if (!order.allMaterialsSufficient()) {
             throw ApiException.conflict("Không đủ nguyên liệu (theo kg) để duyệt lệnh sản xuất");
         }
+        requirePackagingStock(order);
 
         AppUser actor = actorId == null ? null : userRepository.findById(actorId).orElse(null);
         order.setStatus(ProductionOrderStatus.APPROVED);
@@ -385,8 +398,8 @@ public class ProductionOrderService {
                 .findFirst()
                 .orElse(packs.get(0).variant());
         order.setActualQty(request.actualQty());
-        order.setActualProductionCost(
-                request.actualProductionCost() == null ? BigDecimal.ZERO : request.actualProductionCost());
+        // Mentor: chi phí SX chung = OH tháng lúc khóa sổ — không dùng ô tay trên lệnh.
+        order.setActualProductionCost(BigDecimal.ZERO);
         order.setFinishedVariant(primary);
 
         AppUser actor = actorId == null ? null : userRepository.findById(actorId).orElse(null);
@@ -417,40 +430,15 @@ public class ProductionOrderService {
     /**
      * Đóng gói sau SX: nhiều quy cách (1 kg / 0,5 kg) hoặc một dòng theo {@code variantId}.
      * Mỗi dòng = số khay vật lý nguyên; tổng khối lượng quy đổi phải = {@code actualQty}.
-     * Lệnh đặt trước (packLocked): chỉ đúng {@code finishedVariant} đã khóa.
+     * Đã khóa pack lúc kế hoạch / đơn đặt trước: chỉ đúng các quy cách đã khóa.
      */
     private List<GoodsReceiptService.FinishedPackLine> resolveFinishedPacks(
             ProductionOrder order, ProductionOrderCompleteRequest request) {
-        if (isPackLocked(order)) {
-            ProductVariant locked = order.getFinishedVariant();
-            List<FinishedPackInput> inputs = request.packs();
-            if (inputs != null && !inputs.isEmpty()) {
-                if (inputs.size() != 1) {
-                    throw ApiException.badRequest(
-                            "Lệnh từ đơn đặt trước — chỉ đóng gói đúng một quy cách đã khóa");
-                }
-                FinishedPackInput input = inputs.get(0);
-                if (input == null
-                        || input.variantId() == null
-                        || !input.variantId().equals(locked.getId())) {
-                    throw ApiException.badRequest(
-                            "Lệnh từ đơn đặt trước — quy cách đóng gói phải khớp khay đã khóa");
-                }
-                if (input.qty() == null || input.qty().signum() <= 0) {
-                    throw ApiException.badRequest("Chưa chọn quy cách đóng gói");
-                }
-                requireWholeTrays(input.qty());
-                return List.of(new GoodsReceiptService.FinishedPackLine(locked, input.qty()));
-            }
-            requireWholeTrays(request.actualQty());
-            BigDecimal trayKg = PackSizes.trayWeightKg(locked);
-            if (trayKg.signum() <= 0) {
-                throw ApiException.badRequest("Quy cách thành phẩm chưa có khối lượng khay hợp lệ");
-            }
-            BigDecimal physical = request.actualQty().divide(trayKg, 0, RoundingMode.UNNECESSARY);
-            requireWholeTrays(physical);
-            return List.of(new GoodsReceiptService.FinishedPackLine(locked, physical));
+        ensurePlannedPacksForLockedOrder(order);
+        if (order.hasPlannedPacks()) {
+            return resolvePacksFromPlan(order, request);
         }
+        // Legacy: lệnh cũ chưa khóa pack lúc kế hoạch.
         List<FinishedPackInput> inputs = request.packs();
         if (inputs != null && !inputs.isEmpty()) {
             Set<Long> seen = new HashSet<>();
@@ -473,7 +461,6 @@ public class ProductionOrderService {
         }
         requireWholeTrays(request.actualQty());
         ProductVariant variant = resolveFinishedVariant(order, request.variantId());
-        // actualQty = khay quy đổi 1 kg → quy đổi ra số khay vật lý (vd. 3 đạt × khay 0,5 kg = 6 khay).
         BigDecimal trayKg = PackSizes.trayWeightKg(variant);
         if (trayKg.signum() <= 0) {
             throw ApiException.badRequest("Quy cách thành phẩm chưa có khối lượng khay hợp lệ");
@@ -483,8 +470,164 @@ public class ProductionOrderService {
         return List.of(new GoodsReceiptService.FinishedPackLine(variant, physical));
     }
 
+    private List<GoodsReceiptService.FinishedPackLine> resolvePacksFromPlan(
+            ProductionOrder order, ProductionOrderCompleteRequest request) {
+        Map<Long, ProductVariant> allowed = new HashMap<>();
+        for (ProductionOrderPlannedPack planned : order.getPlannedPacks()) {
+            allowed.put(planned.getVariant().getId(), planned.getVariant());
+        }
+        List<FinishedPackInput> inputs = request.packs();
+        if (inputs != null && !inputs.isEmpty()) {
+            Set<Long> seen = new HashSet<>();
+            List<GoodsReceiptService.FinishedPackLine> packs = new ArrayList<>();
+            for (FinishedPackInput input : inputs) {
+                if (input == null || input.qty() == null || input.qty().signum() <= 0) {
+                    continue;
+                }
+                requireWholeTrays(input.qty());
+                ProductVariant variant = allowed.get(input.variantId());
+                if (variant == null) {
+                    throw ApiException.badRequest(
+                            "Quy cách đóng gói phải khớp khay đã khóa lúc kế hoạch");
+                }
+                if (!seen.add(input.variantId())) {
+                    throw ApiException.badRequest("Mỗi quy cách chỉ được khai báo một lần khi đóng gói");
+                }
+                packs.add(new GoodsReceiptService.FinishedPackLine(variant, input.qty()));
+            }
+            if (packs.isEmpty()) {
+                throw ApiException.badRequest("Chưa chọn quy cách đóng gói");
+            }
+            return packs;
+        }
+        if (allowed.size() == 1) {
+            ProductVariant locked = allowed.values().iterator().next();
+            requireWholeTrays(request.actualQty());
+            BigDecimal trayKg = PackSizes.trayWeightKg(locked);
+            if (trayKg.signum() <= 0) {
+                throw ApiException.badRequest("Quy cách thành phẩm chưa có khối lượng khay hợp lệ");
+            }
+            BigDecimal physical = request.actualQty().divide(trayKg, 0, RoundingMode.UNNECESSARY);
+            requireWholeTrays(physical);
+            return List.of(new GoodsReceiptService.FinishedPackLine(locked, physical));
+        }
+        throw ApiException.badRequest(
+                "Lệnh đã khóa chia quy cách lúc kế hoạch — gửi packs khớp khay đã chọn");
+    }
+
     private static boolean isPackLocked(ProductionOrder order) {
         return order.getSalesOrder() != null && order.getFinishedVariant() != null;
+    }
+
+    /**
+     * Gắn / thay quy cách khay kế hoạch. Tổng (qty × trayKg) phải = plannedQty (quy đổi 1 kg).
+     * Một pack → set finishedVariant; nhiều pack (chia) → finishedVariant = null.
+     */
+    private void applyPlannedPacks(
+            ProductionOrder order,
+            List<FinishedPackInput> packs,
+            Long legacyVariantId,
+            boolean allowEmpty) {
+        List<FinishedPackInput> inputs =
+                packs == null ? new ArrayList<>() : new ArrayList<>(packs);
+        if (inputs.isEmpty() && legacyVariantId != null && order.getPlannedQty() != null) {
+            ProductVariant legacy = resolveFinishedVariant(order, legacyVariantId);
+            BigDecimal trayKg = PackSizes.trayWeightKg(legacy);
+            if (trayKg.signum() <= 0) {
+                throw ApiException.badRequest("Quy cách thành phẩm chưa có khối lượng khay hợp lệ");
+            }
+            BigDecimal physical = order.getPlannedQty().divide(trayKg, 0, RoundingMode.UNNECESSARY);
+            inputs = List.of(new FinishedPackInput(legacyVariantId, physical));
+        }
+        if (inputs.isEmpty()) {
+            if (allowEmpty) {
+                return;
+            }
+            throw ApiException.badRequest(
+                    "Chọn quy cách khay lúc kế hoạch (1 kg / 0,5 kg hoặc chia)");
+        }
+        Set<Long> seen = new HashSet<>();
+        List<ProductionOrderPlannedPack> rows = new ArrayList<>();
+        BigDecimal weightKg = BigDecimal.ZERO;
+        for (FinishedPackInput input : inputs) {
+            if (input == null || input.variantId() == null || input.qty() == null || input.qty().signum() <= 0) {
+                continue;
+            }
+            requireWholeTrays(input.qty());
+            if (!seen.add(input.variantId())) {
+                throw ApiException.badRequest("Mỗi quy cách chỉ được khai báo một lần");
+            }
+            ProductVariant variant = resolveFinishedVariant(order, input.variantId());
+            ProductionOrderPlannedPack row = new ProductionOrderPlannedPack();
+            row.setVariant(variant);
+            row.setQty(input.qty());
+            rows.add(row);
+            weightKg = weightKg.add(PackSizes.trayWeightKg(variant).multiply(input.qty()));
+        }
+        if (rows.isEmpty()) {
+            throw ApiException.badRequest(
+                    "Chọn quy cách khay lúc kế hoạch (1 kg / 0,5 kg hoặc chia)");
+        }
+        if (weightKg.compareTo(order.getPlannedQty()) != 0) {
+            throw ApiException.badRequest(
+                    "Tổng khối lượng quy cách ("
+                            + weightKg.stripTrailingZeros().toPlainString()
+                            + " kg quy đổi) phải bằng số lượng kế hoạch ("
+                            + order.getPlannedQty().stripTrailingZeros().toPlainString()
+                            + ")");
+        }
+        order.replacePlannedPacks(rows);
+        if (rows.size() == 1) {
+            order.setFinishedVariant(rows.get(0).getVariant());
+        } else {
+            order.setFinishedVariant(null);
+        }
+    }
+
+    /** Lệnh từ đơn đặt trước: nếu chưa có planned pack thì suy từ finishedVariant + plannedQty. */
+    private void ensurePlannedPacksForLockedOrder(ProductionOrder order) {
+        if (order.hasPlannedPacks()) {
+            return;
+        }
+        if (!isPackLocked(order)) {
+            return;
+        }
+        ProductVariant locked = order.getFinishedVariant();
+        BigDecimal trayKg = PackSizes.trayWeightKg(locked);
+        if (trayKg.signum() <= 0 || order.getPlannedQty() == null) {
+            return;
+        }
+        BigDecimal physical = order.getPlannedQty().divide(trayKg, 0, RoundingMode.HALF_UP);
+        if (physical.signum() <= 0) {
+            return;
+        }
+        ProductionOrderPlannedPack row = new ProductionOrderPlannedPack();
+        row.setVariant(locked);
+        row.setQty(physical);
+        order.replacePlannedPacks(List.of(row));
+    }
+
+    private void requirePackagingStock(ProductionOrder order) {
+        BigDecimal physical = plannedPhysicalTrays(order);
+        if (physical == null || physical.signum() <= 0) {
+            throw ApiException.badRequest("Chưa khóa số khay vật lý để kiểm tra VT đóng gói");
+        }
+        BomExplosionService.ExplosionResult packaging =
+                bomExplosionService.explodePackaging(order.getProduct().getId(), physical);
+        boolean ok = packaging.lines().stream().allMatch(ProductionOrderMaterialLine::isSufficient);
+        if (!ok) {
+            throw ApiException.conflict(
+                    "Không đủ vật tư đóng gói (xốp, màng…) để lưu / duyệt lệnh — nhập kho rồi thử lại");
+        }
+    }
+
+    private static BigDecimal plannedPhysicalTrays(ProductionOrder order) {
+        if (order.hasPlannedPacks()) {
+            return order.getPlannedPacks().stream()
+                    .map(ProductionOrderPlannedPack::getQty)
+                    .reduce(BigDecimal.ZERO, BigDecimal::add);
+        }
+        return null;
     }
 
     /**
@@ -604,12 +747,12 @@ public class ProductionOrderService {
                     "Hạn dùng lô dư không được muộn hơn hạn lô đã xuất (" + agg.minExpDate + ")");
         }
         RawMaterialLot sourceLot = agg.lastLot;
-        // Lô -TL giữ giá nhập vật lý của lô gốc; trừ giá vốn mẻ theo WAC (khớp lúc xuất SX).
+        // Trả dư / nhập WAC cùng ĐG lúc xuất (WAC); lô -TL cũng ghi unitPrice = ĐG đó.
         BigDecimal lotPrice = sourceLot.getUnitPrice() == null ? BigDecimal.ZERO : sourceLot.getUnitPrice();
         BigDecimal creditPrice = costingService.resolveRawIssueUnitCost(agg.material.getId(), lotPrice);
         String lotCode = rawMaterialStockService.nextLeftoverLotCode(agg.material, sourceLot.getLotCode());
         RawMaterialLot returned = rawMaterialStockService.receive(
-                agg.material, lotCode, null, input.expDate(), lotPrice, input.qty(), null, actor, note);
+                agg.material, lotCode, null, input.expDate(), creditPrice, input.qty(), null, actor, note);
         return leftoverRow(order, agg.material, returned, input.qty(), input.expDate(), creditPrice);
     }
 
@@ -633,16 +776,20 @@ public class ProductionOrderService {
             if (back.signum() <= 0) {
                 continue;
             }
+            BigDecimal lotPrice =
+                    line.getRawMaterialLot().getUnitPrice() == null
+                            ? BigDecimal.ZERO
+                            : line.getRawMaterialLot().getUnitPrice();
+            BigDecimal creditPrice = costingService.resolveRawIssueUnitCost(agg.material.getId(), lotPrice);
             RawMaterialLot lot = rawMaterialStockService.returnToLot(
                     line.getRawMaterialLot().getId(),
                     back,
+                    creditPrice,
                     RawMaterialStockService.REF_PRODUCTION_ORDER,
                     order.getId(),
                     actor,
                     note);
             returnedByLine.merge(line.getId(), back, BigDecimal::add);
-            BigDecimal lotPrice = lot.getUnitPrice() == null ? BigDecimal.ZERO : lot.getUnitPrice();
-            BigDecimal creditPrice = costingService.resolveRawIssueUnitCost(agg.material.getId(), lotPrice);
             rows.add(leftoverRow(order, agg.material, lot, back, lot.getExpDate(), creditPrice));
             left = left.subtract(back);
         }
@@ -957,6 +1104,12 @@ public class ProductionOrderService {
                 .stream()
                 .map(ProductionLeftoverResponse::from)
                 .toList();
+        List<ProductionOrderPlannedPack> packRows = order.getPlannedPacks();
+        if (packRows == null || packRows.isEmpty()) {
+            packRows = plannedPackRepository.findByProductionOrder_IdOrderBySortOrderAscIdAsc(order.getId());
+        }
+        List<PlannedPackResponse> plannedPacks =
+                packRows.stream().map(PlannedPackResponse::from).toList();
         BigDecimal unitCost = null;
         Integer markupPercent = null;
         BigDecimal suggestedSellPrice = null;
@@ -968,17 +1121,25 @@ public class ProductionOrderService {
             BigDecimal qty = order.getActualQty();
             BigDecimal material =
                     order.getActualMaterialCost() == null ? BigDecimal.ZERO : order.getActualMaterialCost();
-            BigDecimal production =
-                    order.getActualProductionCost() == null ? BigDecimal.ZERO : order.getActualProductionCost();
             if (qty != null && qty.signum() > 0) {
-                unitCost = material.add(production).divide(qty, 0, RoundingMode.HALF_UP);
+                // Giá tạm = NVL thôi; OH tháng vào giá chốt lúc khóa sổ (không cộng actual_production_cost).
+                unitCost = material.divide(qty, 0, RoundingMode.HALF_UP);
                 markupPercent = appConfigService.sellPriceMarkupPercent();
                 suggestedSellPrice = sellPriceOneKg(unitCost, order.getFinishedVariant());
                 trayPrices = trayPrices(order, suggestedSellPrice);
             }
         }
         return ProductionOrderResponse.from(
-                order, materials, leftovers, unitCost, markupPercent, suggestedSellPrice, null, putAway, trayPrices);
+                order,
+                materials,
+                leftovers,
+                unitCost,
+                markupPercent,
+                suggestedSellPrice,
+                null,
+                putAway,
+                trayPrices,
+                plannedPacks);
     }
 
     /**
