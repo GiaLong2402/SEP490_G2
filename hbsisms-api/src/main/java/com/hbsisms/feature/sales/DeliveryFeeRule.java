@@ -2,6 +2,8 @@ package com.hbsisms.feature.sales;
 
 import jakarta.persistence.Column;
 import jakarta.persistence.Entity;
+import jakarta.persistence.EnumType;
+import jakarta.persistence.Enumerated;
 import jakarta.persistence.GeneratedValue;
 import jakarta.persistence.GenerationType;
 import jakarta.persistence.Id;
@@ -31,12 +33,26 @@ public class DeliveryFeeRule {
     @Column(name = "to_km", precision = 8, scale = 2)
     private BigDecimal toKm;
 
+    /** Phí cửa hàng thu (VND). Bậc nhà xe thường = 0. */
     @Column(nullable = false, precision = 14, scale = 2)
     private BigDecimal fee = BigDecimal.ZERO;
 
-    /** Phí cộng thêm mỗi km vượt {@code toKm} của bậc trước / ngưỡng bậc mở. */
+    /** Phí cộng thêm mỗi km vượt ngưỡng bậc mở (toKm null). Không dùng cho bậc nhà xe. */
     @Column(name = "per_km_over", nullable = false, precision = 14, scale = 2)
     private BigDecimal perKmOver = BigDecimal.ZERO;
+
+    @Enumerated(EnumType.STRING)
+    @Column(nullable = false, length = 20)
+    private DeliveryFeeHandler handler = DeliveryFeeHandler.SHOP;
+
+    /**
+     * true = khách trả cước thẳng nhà xe / đơn vị ngoài; cửa hàng không thu phí giao trên đơn.
+     */
+    @Column(name = "customer_pays_carrier", nullable = false)
+    private boolean customerPaysCarrier = false;
+
+    @Column(length = 500)
+    private String note;
 
     @Column(nullable = false)
     private boolean active = true;

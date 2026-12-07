@@ -4,7 +4,7 @@ import type * as T from '@/shared/domain/entities';
 import type { OrderState, PaymentMethod, SaleChannel } from '@/shared/domain/enums';
 
 // Tăng phiên bản khi đổi cấu trúc để không đọc nhầm dữ liệu cũ đã lưu trong trình duyệt.
-const STORAGE_KEY = 'hbsisms.mockdb.v4';
+const STORAGE_KEY = 'hbsisms.mockdb.v6';
 const pad = (n: number, width = 2) => String(n).padStart(width, '0');
 
 function isoDate(offsetDays: number) {
@@ -58,6 +58,27 @@ export interface MockDb {
   notifications: T.Notification[];
   config: T.AppConfig[];
   auditLog: T.AuditLog[];
+  deliveryFeeRules: {
+    id: number;
+    fromKm: number;
+    toKm: number | null;
+    fee: number;
+    perKmOver: number;
+    handler: 'shop' | 'bus';
+    customerPaysCarrier: boolean;
+    note: string | null;
+    active: boolean;
+    sortOrder: number;
+  }[];
+  shippingCarriers: {
+    id: number;
+    name: string;
+    route: string | null;
+    phone: string | null;
+    note: string | null;
+    active: boolean;
+    sortOrder: number;
+  }[];
 }
 
 function seed(): MockDb {
@@ -450,8 +471,26 @@ function seed(): MockDb {
   const config = [
     cfg('net_default', '15', 'int', 'Công nợ NET mặc định'), cfg('low_stock_threshold', '50', 'int', 'Cảnh báo tồn thấp'),
     cfg('expiry_warning_days', '5', 'int', 'Cảnh báo sắp hết hạn'), cfg('delivery_radius_km', '8', 'int', 'Bán kính shop tự giao'),
+    cfg('always_free_ship_max_km', '3', 'int', 'Miễn phí ship luôn trong bán kính (km)'),
+    cfg('free_ship_max_km', '8', 'int', 'Miễn phí ship trong bán kính (km)'),
+    cfg('free_ship_threshold', '500000', 'int', 'Ngưỡng tạm tính miễn phí ship (VND)'),
+    cfg('bus_handoff_km', '30', 'int', 'Ngưỡng km gửi nhà xe'),
+    cfg('bus_fee_notice', 'Thường khoảng 40.000 – 70.000đ, bạn trả trực tiếp cho nhà xe khi nhận hàng.', 'string', 'Câu báo cước nhà xe cho khách'),
+    cfg('max_delivery_km', '150', 'string', 'Km tối đa giao tận nơi'),
     cfg('currency', 'VND', 'string', 'Đơn vị tiền tệ'), cfg('integration.payos', '{"status":"connected","name":"PayOS — QR/chuyển khoản"}', 'json', 'Cổng thanh toán PayOS'),
     cfg('integration.einvoice', '{"status":"coming","name":"Kế toán / Hóa đơn điện tử"}', 'json', 'Hóa đơn điện tử'),
+  ];
+
+  const deliveryFeeRules: MockDb['deliveryFeeRules'] = [
+    { id: 1, fromKm: 0, toKm: 8, fee: 20000, perKmOver: 0, handler: 'shop', customerPaysCarrier: false, note: null, active: true, sortOrder: 10 },
+    { id: 2, fromKm: 8, toKm: 15, fee: 35000, perKmOver: 0, handler: 'shop', customerPaysCarrier: false, note: null, active: true, sortOrder: 20 },
+    { id: 3, fromKm: 15, toKm: 30, fee: 50000, perKmOver: 0, handler: 'shop', customerPaysCarrier: false, note: null, active: true, sortOrder: 30 },
+    { id: 4, fromKm: 30, toKm: 150, fee: 0, perKmOver: 0, handler: 'bus', customerPaysCarrier: true, note: 'Người nhận trả cước thẳng cho nhà xe khi nhận hàng.', active: true, sortOrder: 40 },
+  ];
+
+  const shippingCarriers: MockDb['shippingCarriers'] = [
+    { id: 1, name: 'Nhà xe Hải Âu', route: 'HN - HP', phone: '0912345678', note: null, active: true, sortOrder: 10 },
+    { id: 2, name: 'Nhà xe Hoàng Long', route: 'HN - NB', phone: null, note: null, active: true, sortOrder: 20 },
   ];
 
   const auditLog: T.AuditLog[] = [
@@ -462,7 +501,7 @@ function seed(): MockDb {
 
   return {
     roles, users, customers, addresses, categories, products, variants, tiers, customerPrices, warehouses, locations, units, rawMaterials, productBomLines, suppliers, lots, stock, ledger, receipts, stocktakes, stocktakeLines,
-    damageReports, requests, quotes, quoteLines, orders, orderLines, deliveries, returns, orderEvents, payments, debtLedger, reviews, vouchers, approvals, notifications, config, auditLog,
+    damageReports, requests, quotes, quoteLines, orders, orderLines, deliveries, returns, orderEvents, payments, debtLedger, reviews, vouchers, approvals, notifications, config, auditLog, deliveryFeeRules, shippingCarriers,
   };
 }
 

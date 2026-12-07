@@ -46,9 +46,21 @@ public class AppConfigInventorySeeder implements ApplicationRunner {
                 AppConfigService.FREE_SHIP_THRESHOLD,
                 String.valueOf(AppConfigService.DEFAULT_FREE_SHIP_THRESHOLD),
                 "Ngưỡng tạm tính miễn phí ship (VND)");
+        ensure(
+                AppConfigService.ALWAYS_FREE_SHIP_MAX_KM,
+                String.valueOf(AppConfigService.DEFAULT_ALWAYS_FREE_SHIP_MAX_KM),
+                "Miễn phí ship luôn trong bán kính (km), không cần ngưỡng tạm tính (0 = tắt)");
+        ensure(
+                AppConfigService.BUS_HANDOFF_KM,
+                String.valueOf(AppConfigService.DEFAULT_BUS_HANDOFF_KM),
+                "Ngưỡng km gửi nhà xe");
+        ensureString(
+                AppConfigService.BUS_FEE_NOTICE,
+                AppConfigService.DEFAULT_BUS_FEE_NOTICE,
+                "Câu báo cước nhà xe cho khách");
         ensureString(
                 AppConfigService.MAX_DELIVERY_KM,
-                "",
+                AppConfigService.DEFAULT_MAX_DELIVERY_KM,
                 "Km tối đa giao tận nơi (trống = không giới hạn)");
         ensure(
                 AppConfigService.PAYMENT_GRACE_MINUTES,
@@ -124,6 +136,15 @@ public class AppConfigInventorySeeder implements ApplicationRunner {
             row.setValue(value);
             dirty = true;
             log.info("Updated app_config {} {}→{}", key, previous, value);
+        }
+        // max_delivery_km trống (không giới hạn) → 150 theo chính sách giao.
+        if (AppConfigService.MAX_DELIVERY_KM.equals(key)
+                && (row.getValue() == null || row.getValue().isBlank())
+                && value != null
+                && !value.isBlank()) {
+            row.setValue(value);
+            dirty = true;
+            log.info("Updated app_config {} blank→{}", key, value);
         }
         if (description != null && !description.equals(row.getDescription())) {
             row.setDescription(description);

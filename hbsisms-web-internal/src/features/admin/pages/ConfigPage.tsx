@@ -27,13 +27,16 @@ const GROUPS: { id: GroupId; title: string; blurb: string; keys: string[] }[] = 
   {
     id: 'payment',
     title: 'Thanh toán & giao hàng',
-    blurb: 'Giữ đơn PayOS, ân hạn, miễn phí ship, giới hạn km. Phí theo bậc km chỉnh ở bảng delivery_fee_rule (API).',
+    blurb: 'Giữ đơn PayOS, ân hạn, miễn phí ship, nhà xe. Bảng phí theo km: Quản trị → Cài đặt giao hàng.',
     keys: [
       'payment_hold_minutes',
       'payment_grace_minutes',
       'shipping_fee_delivery',
+      'always_free_ship_max_km',
       'free_ship_max_km',
       'free_ship_threshold',
+      'bus_handoff_km',
+      'bus_fee_notice',
       'max_delivery_km',
     ],
   },
@@ -90,6 +93,10 @@ const COPY: Record<string, { title: string; hint: string }> = {
     title: 'Phí giao flat (fallback)',
     hint: 'Chỉ dùng khi chưa có bảng bậc km. Ưu tiên delivery_fee_rule.',
   },
+  always_free_ship_max_km: {
+    title: 'Miễn phí gần (luôn) — vd. 0–3 km',
+    hint: 'Trong số km này → free mọi đơn, không cần đủ 500k. Không cần dòng bảng phí 0đ. 0 = tắt. Mặc định 3.',
+  },
   free_ship_max_km: {
     title: 'Miễn phí ship trong bán kính',
     hint: 'Đơn trong số km này và đủ ngưỡng tạm tính → miễn phí (cửa hàng chịu).',
@@ -98,9 +105,17 @@ const COPY: Record<string, { title: string; hint: string }> = {
     title: 'Ngưỡng tạm tính miễn phí ship',
     hint: 'Tạm tính ≥ mức này (VND) trong bán kính free_ship_max_km → miễn phí.',
   },
+  bus_handoff_km: {
+    title: 'Ngưỡng gửi nhà xe',
+    hint: 'Trên mức này thường gửi nhà xe (khách trả cước thẳng). Chi tiết từng bậc ở Cài đặt giao hàng.',
+  },
+  bus_fee_notice: {
+    title: 'Câu báo cước nhà xe',
+    hint: 'Hiện cho khách / sales khi đơn thuộc bậc nhà xe.',
+  },
   max_delivery_km: {
     title: 'Km tối đa giao tận nơi',
-    hint: 'Trống = không giới hạn. Có số → ngoài mức chỉ nhận tại cửa hàng.',
+    hint: 'Trống = không giới hạn. Có số → ngoài mức chỉ nhận tại cửa hàng. Mặc định 150.',
   },
   large_order_qty_threshold: {
     title: 'Ngưỡng SL lớn (khay/dòng)',
@@ -141,6 +156,7 @@ function unitFor(key: string): string | null {
   if (key.endsWith('_hours')) return 'giờ';
   if (key.endsWith('_minutes')) return 'phút';
   if (key.endsWith('_pct') || key.endsWith('_percent')) return '%';
+  if (key === 'bus_fee_notice') return null;
   if (key.includes('fee') || key.includes('shipping') || key === 'free_ship_threshold') return '₫';
   if (key.endsWith('_km')) return 'km';
   if (key === 'low_stock_threshold' || key === 'large_order_qty_threshold') return 'khay';

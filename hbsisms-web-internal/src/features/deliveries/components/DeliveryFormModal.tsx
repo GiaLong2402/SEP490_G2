@@ -86,24 +86,30 @@ export function DeliveryFormModal({ open, order, onClose }: { open: boolean; ord
           <Field label="Cách giao">
             <p className="flex h-[34px] items-center"><StatusChip meta={fulfillmentMeta} value={method} /></p>
           </Field>
-          <h3 className="mb-2 mt-4 text-h2">Số khay giao (trọn đơn)</h3>
-          <ul className="space-y-2">
-            {order.lines.map((line) => {
-              const left = remaining(line.id, line.qtyKhay);
-              return (
-                <li key={line.id} className="flex items-center gap-3">
-                  <span className="min-w-0 flex-1">
-                    {line.label}{' '}
-                    <span className="text-small text-ink-faint">{num(left)} / {num(line.qtyKhay)} khay</span>
-                  </span>
-                  <span className="num w-24 text-right font-medium">{num(left)}</span>
+          <Field
+            className="mt-4"
+            label="Hàng giao"
+            tip="Mỗi đơn giao một lần, đủ toàn bộ số khay đã đặt (trọn đơn)."
+            error={touched && !qtyValid ? 'Không còn khay để giao hoặc đơn đã có chuyến giao.' : undefined}
+          >
+            <ul className="rounded-md border border-line bg-rowalt/40 px-3 py-2 space-y-1.5">
+              {order.lines.map((line) => {
+                const qty = remaining(line.id, line.qtyKhay);
+                return (
+                  <li key={line.id} className="flex items-baseline justify-between gap-3 text-body">
+                    <span className="min-w-0 text-ink">{line.label}</span>
+                    <span className="num shrink-0 tabular-nums text-ink-muted">{num(qty)} khay</span>
+                  </li>
+                );
+              })}
+              {order.lines.length > 1 && (
+                <li className="flex items-center justify-between gap-3 border-t border-line pt-1.5 text-body">
+                  <span className="font-medium text-ink-muted">Tổng</span>
+                  <span className="num shrink-0 font-medium tabular-nums text-ink">{num(totalQty)} khay</span>
                 </li>
-              );
-            })}
-          </ul>
-          {touched && !qtyValid && (
-            <p className="mt-2 text-small text-red-fg">Không còn khay để giao hoặc đơn đã có chuyến giao.</p>
-          )}
+              )}
+            </ul>
+          </Field>
         </>
       )}
     </Modal>

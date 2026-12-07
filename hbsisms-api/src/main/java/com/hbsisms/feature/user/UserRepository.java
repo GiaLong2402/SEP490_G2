@@ -37,6 +37,9 @@ public interface UserRepository extends JpaRepository<AppUser, Long>, JpaSpecifi
 
     List<AppUser> findByUserTypeAndEmployeeCodeIsNullOrderByIdAsc(UserType userType);
 
+    /** Nhân viên đang hoạt động — chọn người giao khi «Bắt đầu giao». */
+    List<AppUser> findByUserTypeAndActiveTrueOrderByFullNameAsc(UserType userType);
+
     /** Tài khoản đang hoạt động theo mã vai trò (vd. {@code owner}) — dùng để gửi thông báo. */
     List<AppUser> findByRole_CodeAndActiveTrue(String roleCode);
 

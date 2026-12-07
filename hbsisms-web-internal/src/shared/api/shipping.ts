@@ -1,5 +1,7 @@
 import { api } from './client';
 
+export type DeliveryFeeHandler = 'shop' | 'bus';
+
 export interface ShippingQuote {
   distanceKm: number | null;
   distanceEstimated: boolean;
@@ -12,6 +14,8 @@ export interface ShippingQuote {
   waivedAmount: number;
   payer: 'customer' | 'shop';
   notice: string | null;
+  handler: DeliveryFeeHandler | null;
+  customerPaysCarrier: boolean;
 }
 
 export interface DeliveryFeeRule {
@@ -20,17 +24,69 @@ export interface DeliveryFeeRule {
   toKm: number | null;
   fee: number;
   perKmOver: number;
+  handler: DeliveryFeeHandler;
+  customerPaysCarrier: boolean;
+  note: string | null;
   active: boolean;
   sortOrder: number;
 }
 
+export type DeliveryFeeRuleInput = {
+  fromKm: number;
+  toKm: number | null;
+  fee: number;
+  perKmOver: number;
+  handler: DeliveryFeeHandler;
+  customerPaysCarrier: boolean;
+  note: string | null;
+  active: boolean;
+  sortOrder: number;
+};
+
+export interface ShippingCarrier {
+  id: number;
+  name: string;
+  route: string | null;
+  phone: string | null;
+  note: string | null;
+  active: boolean;
+  sortOrder: number;
+  displayName: string;
+}
+
+export type ShippingCarrierInput = {
+  name: string;
+  route: string | null;
+  phone: string | null;
+  note: string | null;
+  active: boolean;
+  sortOrder: number;
+};
+
+export interface StaffShipperOption {
+  id: number;
+  fullName: string;
+  employeeCode: string | null;
+}
+
 export const shippingApi = {
-  quote(params: { addressId?: number; distanceKm?: number; subtotal?: number }, signal?: AbortSignal) {
+  quote(
+    params: {
+      addressId?: number;
+      distanceKm?: number;
+      latitude?: number;
+      longitude?: number;
+      subtotal?: number;
+    },
+    signal?: AbortSignal,
+  ) {
     return api.get<ShippingQuote>(
       '/shipping/quote',
       {
         addressId: params.addressId,
         distanceKm: params.distanceKm,
+        latitude: params.latitude,
+        longitude: params.longitude,
         subtotal: params.subtotal ?? 0,
       },
       signal,
@@ -38,5 +94,29 @@ export const shippingApi = {
   },
   feeRules(signal?: AbortSignal) {
     return api.get<DeliveryFeeRule[]>('/shipping/fee-rules', undefined, signal);
+  },
+  createFeeRule(body: DeliveryFeeRuleInput) {
+    return api.post<DeliveryFeeRule>('/shipping/fee-rules', body);
+  },
+  updateFeeRule(id: number, body: DeliveryFeeRuleInput) {
+    return api.put<DeliveryFeeRule>(`/shipping/fee-rules/${id}`, body);
+  },
+  deleteFeeRule(id: number) {
+    return api.delete<void>(`/shipping/fee-rules/${id}`);
+  },
+  carriers(activeOnly = true, signal?: AbortSignal) {
+    return api.get<ShippingCarrier[]>('/shipping/carriers', { activeOnly }, signal);
+  },
+  createCarrier(body: ShippingCarrierInput) {
+    return api.post<ShippingCarrier>('/shipping/carriers', body);
+  },
+  updateCarrier(id: number, body: ShippingCarrierInput) {
+    return api.put<ShippingCarrier>(`/shipping/carriers/${id}`, body);
+  },
+  deleteCarrier(id: number) {
+    return api.delete<void>(`/shipping/carriers/${id}`);
+  },
+  staffOptions(signal?: AbortSignal) {
+    return api.get<StaffShipperOption[]>('/shipping/staff-options', undefined, signal);
   },
 };
