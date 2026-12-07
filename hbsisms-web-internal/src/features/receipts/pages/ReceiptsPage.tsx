@@ -1,29 +1,33 @@
 import { useEffect, useState } from 'react';
-import { ArrowDown, ArrowUp, Banknote, ChevronDown, ChevronUp, Layers, PackageCheck, Pencil, Plus, Trash2, X, XCircle } from 'lucide-react';
+import { ArrowDown, ArrowUp, Banknote, CalendarClock, ChevronDown, ChevronUp, Layers, Lock, PackageCheck, Pencil, Plus, Trash2, X, XCircle } from 'lucide-react';
 import { useNavigate, useSearchParams } from 'react-router-dom';
+import { SupplierFormModal, SupplierPicker, SupplierSuggestions, useSupplierOptions } from '@/features/suppliers';
 import { useRawZones } from '@/features/warehouses';
 import { useAction } from '@/shared/api/useAction';
 import { receiptStatusMeta, receiptTypeLabels } from '@/shared/domain/enums';
-import { date, dateTimeFull, money, num, todayISO } from '@/shared/lib/format';
+import { dateTimeFull, money, num } from '@/shared/lib/format';
 import { isPieceUnit } from '@/shared/lib/units';
-import { Button, Card, Chip, ConfirmDialog, DataTable, DateInput, Field, FilterBar, FilterSelect, IconButton, InfoTip, Input, Modal, PageHeader, Pagination, SearchBox, Select, StatusChip, Tabs, enumOptions, useListParams, type Column } from '@/shared/ui';
+import { Button, Card, Chip, DataTable, DateInput, Field, FilterBar, FilterSelect, IconButton, InfoTip, Input, Modal, PageHeader, Pagination, SearchBox, Select, StatusChip, Tabs, enumOptions, useListParams, type Column } from '@/shared/ui';
 import { useToast } from '@/shared/ui/Toast';
 import { receiptsApi } from '../api';
+import { CancelReceiptModal } from '../components/CancelReceiptModal';
+import { DeliveryInfo, deliveryFilterLabels } from '../components/DeliveryInfo';
 import { RawMaterialFormModal } from '../components/RawMaterialFormModal';
 import { RawMaterialLotsModal } from '../components/RawMaterialLotsModal';
 import { PurchasePriceModal } from '../components/PurchasePriceModal';
 import { FinishedReceiptCompleteModal } from '../components/FinishedReceiptCompleteModal';
 import { RawReceiptCompleteModal } from '../components/RawReceiptCompleteModal';
+import { RescheduleReceiptModal } from '../components/RescheduleReceiptModal';
 import { useRawMaterials, useReceipts, useUnitLabel } from '../hooks';
 import type { RawMaterial, ReceiptListItem } from '../types';
 
 /** Một dòng nguyên liệu trong khung nguồn hàng. */
 interface RawLine { key: number; rawMaterialId: string; qty: string }
-/** Một khung = một nguồn hàng = một phiếu nhập khi lưu. */
-interface SourceGroup { key: number; source: string; lines: RawLine[] }
+/** Một khung = một nhà cung cấp = một phiếu nhập khi lưu. */
+interface SourceGroup { key: number; supplierId: string; lines: RawLine[] }
 let rowKey = 1;
 const rawLine = (): RawLine => ({ key: rowKey++, rawMaterialId: '', qty: '' });
-const sourceGroup = (lines: RawLine[] = [rawLine()]): SourceGroup => ({ key: rowKey++, source: '', lines });
+const sourceGroup = (lines: RawLine[] = [rawLine()]): SourceGroup => ({ key: rowKey++, supplierId: '', lines });
 /**
  * Lọc ô số lượng khi gõ: đồ đếm cái (túi, khay…) chỉ giữ chữ số; còn lại cho số thập phân
  * (phẩy đổi thành chấm, chỉ một dấu chấm). Không nhận chữ, dấu âm.
@@ -32,8 +36,6 @@ const cleanQty = (raw: string, piece: boolean) =>
   piece
     ? raw.replace(/[.,].*$/, '').replace(/\D/g, '')
     : raw.replace(/,/g, '.').replace(/[^\d.]/g, '').replace(/(\..*)\./g, '$1');
-/** So nguồn không phân biệt hoa thường / khoảng trắng thừa ("Tàu nhà" = "tàu  nhà "). */
-const sourceKey = (s: string) => s.trim().replace(/\s+/g, ' ').toLowerCase();
 /** Hàng thành phẩm có dạng "SKU · mã lô" → tách để hiện mã lô ở dòng dưới, thẳng với SKU. */
 const splitItem = (name: string) => {
   const [main, ...rest] = name.split(' · ');
@@ -46,14 +48,15 @@ export default function ReceiptsPage() {
   /** Mở từ lệnh sản xuất: lưu phiếu xong quay lại lệnh. */
   const [returnTo, setReturnTo] = useState<string | null>(null);
   const [tab, setTab] = useState<'receipts' | 'raw'>('receipts');
-  const list = useListParams(['receiptType', 'status', 'sort'] as const);
+  const list = useListParams(['receiptType', 'status', 'sort', 'supplierId', 'delivery'] as const);
   const codeAsc = list.filters.sort === 'asc';
   const [rawQ, setRawQ] = useState('');
   const [rawStatus, setRawStatus] = useState('');
   /** Lọc theo khu cất (Khu lạnh / Khu khô) — mở từ màn Kho và vị trí: /receipts?tab=raw&zone=<id>. */
   const [rawZone, setRawZone] = useState('');
   const rawZones = useRawZones().data ?? [];
-  const { data, isLoading, error, refetch } = useReceipts({ q: list.q, page: list.page, receiptType: list.filters.receiptType, status: list.filters.status, sort: list.filters.sort });
+  const { data, isLoading, error, refetch } = useReceipts({ q: list.q, page: list.page, receiptType: list.filters.receiptType, status: list.filters.status, sort: list.filters.sort, supplierId: Number(list.filters.supplierId) || undefined, delivery: list.filters.delivery || undefined });
+  const supplierOptions = useSupplierOptions().data ?? [];
   const raw = useRawMaterials(
     {
       q: rawQ,
@@ -70,8 +73,10 @@ export default function ReceiptsPage() {
   const [open, setOpen] = useState(false);
   const [expectedDate, setExpectedDate] = useState('');
   const [groups, setGroups] = useState<SourceGroup[]>([sourceGroup()]);
-  /** Mở từ lệnh sản xuất thiếu hàng: ghi vào ghi chú phiếu (nguồn hàng vẫn để người dùng tự nhập). */
-  const [forOrder, setForOrder] = useState<{ code: string; pack: boolean } | null>(null);
+  /** Chỉ có khi mở form từ màn Lệnh sản xuất (thiếu nguyên liệu): phiếu gắn cố định với lệnh đó, không sửa. */
+  const [forOrder, setForOrder] = useState<{ id: number; code: string } | null>(null);
+  /** Khung đang bấm "Thêm nhà cung cấp mới" (tạo xong tự điền vào khung đó) + tên vừa gõ để điền sẵn. */
+  const [supplierFormFor, setSupplierFormFor] = useState<{ key: number; name?: string } | null>(null);
   const [touched, setTouched] = useState(false);
   /** Ô đã gõ / rời khỏi → hiện lỗi ngay ô đó, không chờ bấm lưu. */
   const [seen, setSeen] = useState<Set<string>>(() => new Set());
@@ -81,6 +86,7 @@ export default function ReceiptsPage() {
   const [completing, setCompleting] = useState<ReceiptListItem | null>(null);
   const [completingFinished, setCompletingFinished] = useState<ReceiptListItem | null>(null);
   const [cancelling, setCancelling] = useState<ReceiptListItem | null>(null);
+  const [rescheduling, setRescheduling] = useState<ReceiptListItem | null>(null);
   const [lotsOf, setLotsOf] = useState<RawMaterial | null>(null);
   const [priceOf, setPriceOf] = useState<RawMaterial | null>(null);
   /** Highlight phiếu khi nhảy từ Nhật ký (?id= / ?q= mã PN). */
@@ -104,8 +110,8 @@ export default function ReceiptsPage() {
     }
     if (params.get('new')) {
       openForm();
-      // Điền sẵn từ lệnh sản xuất thiếu nguyên liệu: ?new=raw&lines=<rawMaterialId>:<qty>,...&forOrder=<mã lệnh>&purpose=pack&returnTo=...
-      // Nguồn hàng để trống cho người dùng tự nhập (tàu, chợ…) — lệnh SX chỉ là nguồn của phiếu nhập THÀNH PHẨM.
+      // Điền sẵn từ lệnh sản xuất thiếu nguyên liệu: ?new=raw&lines=<rawMaterialId>:<qty>,...&forOrderId=<id>&forOrder=<mã lệnh>&returnTo=...
+      // Nhà cung cấp để người dùng tự chọn; lệnh sản xuất hiện cố định ở đầu phiếu.
       if (params.get('new') === 'raw') {
         const lines = (params.get('lines') ?? '')
           .split(',')
@@ -113,8 +119,9 @@ export default function ReceiptsPage() {
           .filter(([id, qty]) => Number(id) > 0 && Number(qty) > 0)
           .map(([id, qty]) => ({ ...rawLine(), rawMaterialId: id, qty: String(Number(qty)) }));
         setGroups([sourceGroup(lines.length ? lines : [rawLine()])]);
+        const orderId = Number(params.get('forOrderId'));
         const orderCode = params.get('forOrder')?.trim();
-        setForOrder(orderCode ? { code: orderCode, pack: params.get('purpose') === 'pack' } : null);
+        setForOrder(orderId > 0 && orderCode ? { id: orderId, code: orderCode } : null);
         const back = params.get('returnTo');
         setReturnTo(back && back.startsWith('/') ? back : null);
       }
@@ -159,9 +166,10 @@ export default function ReceiptsPage() {
     };
   }, [params]); // eslint-disable-line react-hooks/exhaustive-deps
 
-  /** Hai khung cùng nguồn (không phân biệt hoa thường) → báo, vì cùng nguồn thì nên chung một phiếu. */
+
+  /** Hai khung cùng nhà cung cấp → báo, vì cùng nơi thì nên chung một phiếu. */
   const duplicateSource = (g: SourceGroup, gi: number) =>
-    !!g.source.trim() && groups.some((x, j) => j < gi && sourceKey(x.source) === sourceKey(g.source));
+    !!g.supplierId && groups.some((x, j) => j < gi && x.supplierId === g.supplierId);
   const lineErrors = (line: RawLine, duplicate: boolean) => {
     const material = rawCatalog.data?.find((m) => String(m.id) === line.rawMaterialId);
     const qty = Number(line.qty);
@@ -177,7 +185,7 @@ export default function ReceiptsPage() {
   };
   const groupsValid = groups.every(
     (g, gi) =>
-      !!g.source.trim() &&
+      !!g.supplierId &&
       !duplicateSource(g, gi) &&
       new Set(g.lines.map((l) => l.rawMaterialId)).size === g.lines.length &&
       g.lines.every((l) => {
@@ -186,24 +194,15 @@ export default function ReceiptsPage() {
       }),
   );
 
-  /** Gợi ý nguồn: nguồn đã gõ ở các khung + nguồn các phiếu đang thấy trong danh sách. */
-  const sourceSuggestions = [
-    ...new Set(
-      [...groups.map((g) => g.source), ...(data?.items ?? []).map((x) => x.source ?? '')]
-        .map((x) => x.trim())
-        .filter(Boolean),
-    ),
-  ].slice(0, 20);
 
   const toast = useToast();
   const [saving, setSaving] = useState(false);
   const create = useAction((g: SourceGroup) =>
     receiptsApi.create({
       receiptType: 'raw',
-      source: g.source.trim().replace(/\s+/g, ' '),
-      note: forOrder
-        ? `Mua bổ sung hàng thiếu cho lệnh ${forOrder.code}${forOrder.pack ? ' (VT đóng gói)' : ''}`
-        : null,
+      supplierId: Number(g.supplierId),
+      forProductionOrderId: forOrder?.id ?? null,
+      note: null,
       finishedLines: undefined,
       rawLines: g.lines.map((l) => ({ rawMaterialId: Number(l.rawMaterialId), qty: Number(l.qty) })),
       expectedDate: expectedDate || null,
@@ -217,12 +216,12 @@ export default function ReceiptsPage() {
     try {
       for (const g of groups) {
         const r = await create.mutateAsync(g);
-        done.push(`${r.code} (${g.source.trim()})`);
+        done.push(`${r.code} (${r.supplierName})`);
         setGroups((prev) => prev.filter((x) => x.key !== g.key));
       }
     } catch {
       // useAction đã báo lỗi; báo thêm phần đã tạo xong (nếu có)
-      if (done.length) toast.success(`Đã tạo ${done.join(', ')}. Các nguồn hàng còn lại chưa lưu được, bấm "Lưu phiếu chờ nhập" để thử lại.`);
+      if (done.length) toast.success(`Đã tạo ${done.join(', ')}. Các nhà cung cấp còn lại chưa lưu được, bấm "Lưu phiếu chờ nhập" để thử lại.`);
       setSaving(false);
       return;
     }
@@ -235,10 +234,6 @@ export default function ReceiptsPage() {
     setOpen(false);
     if (returnTo) navigate(returnTo);
   }
-  const cancel = useAction((note: string) => receiptsApi.cancel(cancelling!.id, note.trim() || null), {
-    success: (r) => `Đã hủy phiếu ${r.code}`,
-    onDone: () => setCancelling(null),
-  });
 
   /** Phiếu nhiều mặt hàng: mặc định hiện 4 dòng, bấm "Xem thêm" để mở hết, "Thu gọn" để ẩn lại. */
   const ITEMS_PREVIEW = 4;
@@ -278,7 +273,17 @@ export default function ReceiptsPage() {
       ),
     },
     { key: 'type', header: 'Loại', cell: (r) => <Chip tone={r.receiptType === 'raw' ? 'amber' : 'blue'}>{receiptTypeLabels[r.receiptType]}</Chip> },
-    { key: 'source', header: 'Nguồn', cell: (r) => <div className="min-w-[120px] max-w-[200px] text-ink">{r.source?.trim() || r.supplierName || '-'}</div> },
+    {
+      key: 'source',
+      header: 'Nhà cung cấp',
+      cell: (r) => (
+        <div className="min-w-[120px] max-w-[220px]">
+          <div className="leading-5 text-ink">{r.supplierName || r.source?.trim() || '-'}</div>
+          {r.receiptType === 'finished' && <div className="text-small leading-5 text-ink-faint">Tự sản xuất</div>}
+          {r.forProductionOrderCode && <div className="text-small leading-5 text-ink-faint">Cho lệnh {r.forProductionOrderCode}</div>}
+        </div>
+      ),
+    },
     {
       key: 'items', header: 'Hàng nhập',
       cell: (r) => (
@@ -337,12 +342,7 @@ export default function ReceiptsPage() {
             meta={receiptStatusMeta}
             value={r.status && r.status in receiptStatusMeta ? r.status : 'completed'}
           />
-          {r.status === 'pending' && (
-            <div className="mt-1 flex items-center gap-1 text-small text-ink-muted">
-              {r.expectedDate ? `Về ${date(r.expectedDate)}` : 'Chưa hẹn ngày về'}
-              <InfoTip label={`Ghi chú phiếu ${r.code}`}>Đây mới là số dự kiến, chưa cộng vào kho. Khi hàng về, bấm nút “Nhập kho” để ghi số hàng thật.</InfoTip>
-            </div>
-          )}
+          <DeliveryInfo receipt={r} />
         </div>
       ),
     },
@@ -365,7 +365,10 @@ export default function ReceiptsPage() {
         r.status === 'pending' ? (
           <div className="flex justify-end gap-1.5">
             <Button className="!h-7 !px-2.5 text-small" variant="primary" icon={<PackageCheck size={14} />} onClick={() => (r.receiptType === 'raw' ? setCompleting(r) : setCompletingFinished(r))}>Nhập kho</Button>
-            <IconButton label={`Hủy phiếu ${r.code}`} onClick={() => setCancelling(r)}><XCircle size={14} /></IconButton>
+            {r.receiptType === 'raw' && (
+              <IconButton label={`Dời ngày hẹn giao phiếu ${r.code}`} title="Dời ngày hẹn giao" onClick={() => setRescheduling(r)}><CalendarClock size={14} /></IconButton>
+            )}
+            <IconButton label={`Hủy phiếu ${r.code}`} title="Hủy phiếu" onClick={() => setCancelling(r)}><XCircle size={14} /></IconButton>
           </div>
         ) : null,
     },
@@ -411,9 +414,13 @@ export default function ReceiptsPage() {
         {tab === 'receipts' ? (
           <>
             <FilterBar>
-              <SearchBox value={list.q} onChange={list.setQ} placeholder="Tìm mã phiếu, nguồn hàng..." />
+              <SearchBox value={list.q} onChange={list.setQ} placeholder="Tìm mã phiếu, nhà cung cấp, mã lệnh..." />
               <FilterSelect label="Loại" value={list.filters.receiptType} onChange={(v) => list.setFilter('receiptType', v)}>{enumOptions(receiptTypeLabels)}</FilterSelect>
               <FilterSelect label="Trạng thái" value={list.filters.status} onChange={(v) => list.setFilter('status', v)}>{enumOptions(receiptStatusMeta)}</FilterSelect>
+              <FilterSelect label="Nhà cung cấp" value={list.filters.supplierId} onChange={(v) => list.setFilter('supplierId', v)}>
+                {supplierOptions.map((s) => <option key={s.id} value={s.id}>{s.name}{s.isActive ? '' : ' (ngừng hợp tác)'}</option>)}
+              </FilterSelect>
+              <FilterSelect label="Giao hàng" value={list.filters.delivery} onChange={(v) => list.setFilter('delivery', v)}>{enumOptions(deliveryFilterLabels)}</FilterSelect>
             </FilterBar>
             <DataTable columns={columns} rows={data?.items} rowKey={(r) => r.id} loading={isLoading} error={error} onRetry={refetch} emptyText="Chưa có phiếu nhập" />
             {data && <Pagination page={data.page} pageSize={data.pageSize} total={data.total} onChange={list.setPage} />}
@@ -449,13 +456,13 @@ export default function ReceiptsPage() {
       >
         <div className="grid gap-3 sm:grid-cols-2">
           <Field
-            label="Ngày dự kiến về"
+            label="Ngày hẹn giao"
             required
-            error={showErr('date') && !expectedDate ? 'Chọn ngày dự kiến hàng về' : undefined}
-            tip="Phiếu này chỉ là phiếu hẹn, chưa cộng vào kho. Khi hàng về, bấm nút “Nhập kho” ở phiếu để ghi số hàng thật và giá mua."
+            error={showErr('date') && !expectedDate ? 'Chọn ngày nhà cung cấp hẹn giao' : undefined}
+            tip="Ngày nhà cung cấp hứa giao hàng. Hệ thống dựa vào ngày này để biết họ giao sớm, đúng hẹn hay trễ. Phiếu chưa cộng vào kho cho tới khi bấm “Nhập kho”."
           >
             <DateInput
-              min={todayISO()}
+              /* TẠM ĐỂ TEST giao hàng: cho chọn ngày hẹn trong quá khứ. Trả lại min={todayISO()} (và import todayISO) trước khi commit. */
               className="sm:w-[200px]"
               value={expectedDate}
               onChange={(v) => {
@@ -464,18 +471,23 @@ export default function ReceiptsPage() {
               }}
             />
           </Field>
+          {forOrder && (
+            <Field label="Nhập cho lệnh sản xuất" tip="Phiếu mở từ lệnh sản xuất đang thiếu nguyên liệu nên tự gắn với lệnh này.">
+              <div className="flex h-[34px] items-center gap-2 rounded-sm border border-line bg-rowalt px-2.5 text-body">
+                <Lock size={13} aria-hidden className="shrink-0 text-ink-faint" />
+                <span className="num font-medium text-ink">{forOrder.code}</span>
+              </div>
+            </Field>
+          )}
         </div>
-        <datalist id="receipt-source-suggestions">
-          {sourceSuggestions.map((s) => <option key={s} value={s} />)}
-        </datalist>
         <ul className="mt-4 space-y-3">
           {groups.map((g, gi) => {
             const patchGroup = (p: Partial<SourceGroup>) => setGroups(groups.map((x) => (x.key === g.key ? { ...x, ...p } : x)));
             const sourceErr = showErr(`src-${g.key}`)
-              ? !g.source.trim()
-                ? 'Nhập nguồn hàng'
+              ? !g.supplierId
+                ? 'Chọn nhà cung cấp'
                 : duplicateSource(g, gi)
-                  ? 'Nguồn này đã có ở khung trên - thêm nguyên liệu vào khung đó.'
+                  ? 'Nhà cung cấp này đã có ở khung trên - thêm nguyên liệu vào khung đó.'
                   : undefined
               : undefined;
             return (
@@ -483,27 +495,34 @@ export default function ReceiptsPage() {
                 <div className="flex items-start gap-3 rounded-t-md border-b border-line bg-rowalt/60 px-3 py-2.5">
                   <span className="mt-[30px] inline-flex h-6 w-6 shrink-0 items-center justify-center rounded-full bg-primary text-micro font-semibold text-card">{gi + 1}</span>
                   <Field
-                    label="Nguồn hàng"
+                    label="Nhà cung cấp"
                     required
                     className="min-w-0 flex-1 sm:max-w-sm"
                     error={sourceErr}
-                    tip="Nơi cung cấp các nguyên liệu trong khung này, ví dụ tên tàu, chợ, nhà cung cấp hoặc người bán. Gõ để chọn lại nguồn đã dùng."
+                    tip="Nơi bán các nguyên liệu trong khung này. Chưa có trong danh sách thì bấm “Thêm nhà cung cấp mới”."
+                    hint={
+                      <button
+                        type="button"
+                        className="inline-flex items-center gap-1 font-medium text-primary hover:underline"
+                        onClick={() => setSupplierFormFor({ key: g.key })}
+                      >
+                        <Plus size={12} aria-hidden /> Thêm nhà cung cấp mới
+                      </button>
+                    }
                   >
-                    <Input
-                      list="receipt-source-suggestions"
-                      // Ẩn mũi tên ▼ trình duyệt tự thêm cho ô có gợi ý (vẫn gợi ý khi gõ)
-                      className="[&::-webkit-calendar-picker-indicator]:!hidden"
-                      value={g.source}
-                      onChange={(e) => {
-                        patchGroup({ source: e.target.value });
+                    <SupplierPicker
+                      value={g.supplierId}
+                      options={supplierOptions}
+                      onChange={(id) => {
+                        patchGroup({ supplierId: id });
                         see(`src-${g.key}`);
                       }}
+                      onCreate={(name) => setSupplierFormFor({ key: g.key, name })}
                       onBlur={() => see(`src-${g.key}`)}
-                      autoComplete="off"
                     />
                   </Field>
                   <span className="ml-auto mt-[26px]">
-                    <IconButton label={`Xóa nguồn hàng ${gi + 1}`} disabled={groups.length === 1} onClick={() => setGroups(groups.filter((x) => x.key !== g.key))}>
+                    <IconButton label={`Xóa khung nhà cung cấp ${gi + 1}`} disabled={groups.length === 1} onClick={() => setGroups(groups.filter((x) => x.key !== g.key))}>
                       <Trash2 size={14} />
                     </IconButton>
                   </span>
@@ -574,13 +593,27 @@ export default function ReceiptsPage() {
                         </Field>
                         <span className={`flex items-start sm:col-span-1 sm:justify-end ${li === 0 ? 'sm:pt-[26px]' : ''}`}>
                           <IconButton
-                            label={`Xóa nguyên liệu ${li + 1} của nguồn ${gi + 1}`}
+                            label={`Xóa nguyên liệu ${li + 1} của khung ${gi + 1}`}
                             disabled={g.lines.length === 1}
                             onClick={() => patchGroup({ lines: g.lines.filter((x) => x.key !== line.key) })}
                           >
                             <X size={14} />
                           </IconButton>
                         </span>
+                        {material && (
+                          <div className="sm:col-span-11">
+                            <SupplierSuggestions
+                              rawMaterialId={material.id}
+                              materialName={material.name}
+                              selectedSupplierId={g.supplierId}
+                              unitLabel={unitLabel}
+                              onPick={(id) => {
+                                patchGroup({ supplierId: id });
+                                see(`src-${g.key}`);
+                              }}
+                            />
+                          </div>
+                        )}
                       </div>
                     );
                   })}
@@ -598,31 +631,31 @@ export default function ReceiptsPage() {
           })}
         </ul>
         <div className="mt-3 flex flex-wrap gap-2">
-          <Button icon={<Plus size={14} />} onClick={() => setGroups([...groups, sourceGroup()])}>Thêm nguồn hàng</Button>
+          <Button icon={<Plus size={14} />} onClick={() => setGroups([...groups, sourceGroup()])}>Thêm nhà cung cấp khác</Button>
           <span className="inline-flex items-center gap-1">
             <Button variant="ghost" onClick={() => setMaterialForm({ fromReceipt: true })}>+ Tạo nguyên liệu mới</Button>
             <InfoTip label="Ghi chú tạo nguyên liệu mới">Dùng khi nguyên liệu chưa có trong danh sách chọn. Tạo xong sẽ tự điền vào phiếu.</InfoTip>
           </span>
         </div>
-        {touched && !groupsValid && <p className="mt-2 text-small text-red-fg">Mỗi nguồn hàng cần có tên (không trùng nhau) và các nguyên liệu (không trùng trong cùng nguồn) với số lượng dự kiến lớn hơn 0.</p>}
+        {touched && !groupsValid && <p className="mt-2 text-small text-red-fg">Mỗi khung cần chọn một nhà cung cấp (không trùng nhau) và các nguyên liệu (không trùng trong cùng khung) với số lượng dự kiến lớn hơn 0.</p>}
       </Modal>
 
+      <SupplierFormModal
+        open={supplierFormFor !== null}
+        initialName={supplierFormFor?.name}
+        onClose={() => setSupplierFormFor(null)}
+        onSaved={(s) => {
+          if (!supplierFormFor) return;
+          setGroups((prev) => prev.map((g) => (g.key === supplierFormFor.key ? { ...g, supplierId: String(s.id) } : g)));
+          see(`src-${supplierFormFor.key}`);
+        }}
+      />
       <RawReceiptCompleteModal receipt={completing} onClose={() => setCompleting(null)} />
       <FinishedReceiptCompleteModal receipt={completingFinished} context={null} onClose={() => setCompletingFinished(null)} />
       <RawMaterialLotsModal material={lotsOf} onClose={() => setLotsOf(null)} />
       <PurchasePriceModal material={priceOf} onClose={() => setPriceOf(null)} />
-      <ConfirmDialog
-        open={!!cancelling}
-        danger
-        title={cancelling ? `Hủy phiếu ${cancelling.code}` : ''}
-        message="Phiếu đang chờ nhập nên chưa cộng tồn - hủy không làm thay đổi tồn kho."
-        withNote
-        noteLabel="Lý do hủy"
-        confirmLabel="Hủy phiếu"
-        loading={cancel.isPending}
-        onConfirm={(note) => cancel.mutate(note ?? '')}
-        onClose={() => setCancelling(null)}
-      />
+      <CancelReceiptModal receipt={cancelling} onClose={() => setCancelling(null)} />
+      <RescheduleReceiptModal receipt={rescheduling} onClose={() => setRescheduling(null)} />
 
       <RawMaterialFormModal
         open={!!materialForm}

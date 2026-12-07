@@ -44,6 +44,7 @@ const ACTION_LABEL: Record<string, string> = {
   apply_sell_price: 'Áp dụng giá bán',
   open: 'Mở kỳ',
   close: 'Khóa sổ',
+  reschedule: 'Dời hẹn giao',
 };
 
 /** Chỉ các hành động nghiệp vụ thường gặp — dùng cho dropdown lọc. */
@@ -53,6 +54,7 @@ const FILTER_ACTIONS: { value: string; label: string }[] = [
   { value: 'approve', label: 'Duyệt' },
   { value: 'complete', label: 'Hoàn thành' },
   { value: 'cancel', label: 'Hủy' },
+  { value: 'reschedule', label: 'Dời hẹn giao' },
   { value: 'apply_sell_price', label: 'Áp dụng giá bán' },
   { value: 'open', label: 'Mở kỳ giá vốn' },
   { value: 'close', label: 'Khóa sổ giá vốn' },
@@ -84,6 +86,7 @@ const ACTION_VERB: Record<string, string> = {
   apply_sell_price: 'đã áp dụng giá bán cho',
   open: 'đã mở',
   close: 'đã khóa sổ',
+  reschedule: 'đã dời hẹn giao',
 };
 
 const ENTITY_LABEL: Record<string, string> = {
@@ -97,6 +100,7 @@ const ENTITY_LABEL: Record<string, string> = {
   stocktake: 'Kiểm kê',
   customer_price: 'Giá riêng',
   goods_receipt: 'Phiếu nhập',
+  supplier: 'Nhà cung cấp',
   production_order: 'Lệnh sản xuất',
   payment: 'Thanh toán',
   delivery: 'Giao hàng',
@@ -110,6 +114,7 @@ const ENTITY_LABEL: Record<string, string> = {
 /** Khớp entityType thật mà API ghi audit — tránh chọn mục không bao giờ có dữ liệu. */
 const FILTER_ENTITIES: { value: string; label: string }[] = [
   { value: 'goods_receipt', label: 'Phiếu nhập' },
+  { value: 'supplier', label: 'Nhà cung cấp' },
   { value: 'sales_order', label: 'Đơn hàng' },
   { value: 'quote', label: 'Báo giá' },
   { value: 'production_order', label: 'Lệnh sản xuất' },
@@ -134,6 +139,7 @@ const ACTION_TONE: Record<string, 'green' | 'amber' | 'red' | 'blue' | 'neutral'
   convert: 'blue',
   complete: 'green',
   cancel: 'red',
+  reschedule: 'amber',
   refund: 'amber',
   reconcile: 'blue',
   print_receipt: 'neutral',
@@ -159,6 +165,14 @@ const FIELD_LABEL: Record<string, string> = {
   yearMonth: 'Kỳ',
   WAC: 'WAC (bình quân kỳ)',
   PRODUCTION: 'Giá thành lệnh SX',
+  expectedDate: 'Ngày hẹn giao',
+  deliveredOn: 'Ngày hàng về',
+  deliveryStatus: 'Giao hàng',
+  deliveryDays: 'Số ngày sớm / trễ',
+  from: 'Hẹn cũ',
+  to: 'Hẹn mới',
+  reason: 'Lý do',
+  rescheduleCount: 'Số lần dời hẹn',
 };
 
 const DOT_CLASS: Record<'green' | 'amber' | 'red' | 'blue' | 'neutral', string> = {
@@ -189,6 +203,10 @@ const VALUE_LABEL: Record<string, string> = {
   refund: 'hoàn tiền',
   sent: 'đã gửi',
   accepted: 'đã chấp nhận',
+  early: 'giao sớm',
+  on_time: 'đúng hẹn',
+  late: 'giao trễ',
+  not_delivered: 'không giao',
   true: 'có',
   false: 'không',
 };
@@ -238,6 +256,8 @@ function entityHref(row: AuditRow): string | null {
     case 'goods_receipt':
       if (code) return `/receipts?q=${encodeURIComponent(code)}`;
       return id != null ? `/receipts?id=${id}` : '/receipts';
+    case 'supplier':
+      return code ? `/suppliers?q=${encodeURIComponent(code)}` : '/suppliers';
     case 'payment':
       return code ? `/payments?q=${encodeURIComponent(code)}` : '/payments';
     case 'delivery':

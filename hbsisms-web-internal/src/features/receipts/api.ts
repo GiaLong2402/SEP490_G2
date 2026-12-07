@@ -13,6 +13,8 @@ import type {
   RawReceiptCompleteInput,
   ReceiptInput,
   ReceiptListItem,
+  ReceiptRescheduleInput,
+  ReceiptTotal,
 } from './types';
 
 export interface ReceiptQuery extends ListQuery {
@@ -21,6 +23,12 @@ export interface ReceiptQuery extends ListQuery {
   status?: string;
   /** asc = mã phiếu tăng dần; mặc định giảm dần */
   sort?: string;
+  supplierId?: number;
+  /** Tình trạng giao hàng (DeliveryStatus) hoặc short = giao thiếu. */
+  delivery?: string;
+  /** yyyy-mm-dd: ngày hàng về (đã nhập) / ngày hủy / ngày lập phiếu (đang chờ), tính cả hai đầu. */
+  from?: string;
+  to?: string;
 }
 
 export interface RawMaterialQuery extends Query {
@@ -34,6 +42,9 @@ export interface RawMaterialQuery extends Query {
 
 export const receiptsApi = {
   list: (query: ReceiptQuery, signal?: AbortSignal) => api.get<Page<ReceiptListItem>>('/goods-receipts', query, signal),
+  /** Cộng tiền các phiếu đã nhập kho khớp cùng bộ lọc với danh sách (bỏ qua trang). */
+  total: (query: Omit<ReceiptQuery, 'page' | 'pageSize' | 'sort'>, signal?: AbortSignal) =>
+    api.get<ReceiptTotal>('/goods-receipts/total', query, signal),
   create: (body: ReceiptInput) => api.post<ReceiptListItem>('/goods-receipts', body),
   get: (id: ID, signal?: AbortSignal) => api.get<ReceiptListItem>(`/goods-receipts/${id}`, undefined, signal),
   /** Xác nhận nhập kho phiếu NVL chờ nhập → cộng tồn theo lô. */
@@ -43,7 +54,11 @@ export const receiptsApi = {
    * Xong thì lệnh tự chuyển Hoàn thành; giá vốn / khay lưu vào đơn giá dòng phiếu.
    */
   completeFinished: (id: ID, body: FinishedReceiptCompleteInput) => api.post<ReceiptListItem>(`/goods-receipts/${id}/complete`, body),
-  cancel: (id: ID, reason: string | null) => api.post<ReceiptListItem>(`/goods-receipts/${id}/cancel`, { reason }),
+  /** supplierNoShow: phiếu nguyên liệu hủy vì nhà cung cấp không giao (ghi vào lịch sử giao hàng). */
+  cancel: (id: ID, reason: string | null, supplierNoShow = false) =>
+    api.post<ReceiptListItem>(`/goods-receipts/${id}/cancel`, { reason, supplierNoShow }),
+  /** Nhà cung cấp hẹn lại ngày giao (giữ ngày hẹn ban đầu để tính trễ). */
+  reschedule: (id: ID, body: ReceiptRescheduleInput) => api.patch<ReceiptListItem>(`/goods-receipts/${id}/expected-date`, body),
   rawMaterialLots: (id: ID, availableOnly = false, signal?: AbortSignal) =>
     api.get<RawMaterialLot[]>(`/raw-materials/${id}/lots`, { availableOnly }, signal),
   /** ĐG bình quân NVL hiện hành (WAC) — dùng định giá xuất SX; chọn lô vẫn FEFO. */
