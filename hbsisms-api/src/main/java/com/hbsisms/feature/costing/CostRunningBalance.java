@@ -91,22 +91,6 @@ public class CostRunningBalance {
     }
 
     /**
-     * Đánh giá lại tồn: giữ SL, GT = SL × ĐG mới. Trả về chênh lệch giá trị (mới − cũ).
-     */
-    public BigDecimal revalueTo(BigDecimal newAvgUnitCost) {
-        if (qtyOnHand == null || qtyOnHand.signum() <= 0) {
-            return BigDecimal.ZERO.setScale(MONEY_SCALE, RoundingMode.HALF_UP);
-        }
-        BigDecimal oldValue = inventoryValue == null
-                ? BigDecimal.ZERO.setScale(MONEY_SCALE, RoundingMode.HALF_UP)
-                : inventoryValue;
-        BigDecimal price = newAvgUnitCost == null ? BigDecimal.ZERO : newAvgUnitCost;
-        inventoryValue = qtyOnHand.multiply(price).setScale(MONEY_SCALE, RoundingMode.HALF_UP);
-        refreshAvg();
-        return inventoryValue.subtract(oldValue).setScale(MONEY_SCALE, RoundingMode.HALF_UP);
-    }
-
-    /**
      * Xuất theo ĐG WAC hiện hành. Trả về đơn giá dùng để trừ GT.
      * SL/GT không âm.
      */

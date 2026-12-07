@@ -11,7 +11,6 @@ import {
   Chip,
   ConfirmDialog,
   DataTable,
-  Drawer,
   ErrorState,
   Field,
   FilterBar,
@@ -258,13 +257,17 @@ export default function CostingPage() {
     },
     {
       key: 'oh',
-      header: 'Chi phí SX chia',
+      header: (
+        <span title="Tổng chi phí SX tháng × (kg NVL lệnh ÷ tổng kg mọi lệnh)">Chi phí SX chia</span>
+      ),
       align: 'right',
       cell: (r) => <span className="num">{money(r.overheadAllocated)}</span>,
     },
     {
       key: 'material',
-      header: 'NVL chốt',
+      header: (
+        <span title="kg NVL lệnh × đơn giá NVL bình quân cả tháng">NVL chốt</span>
+      ),
       align: 'right',
       cell: (r) => (
         <span className="num">{r.materialCostFinal == null ? '—' : money(r.materialCostFinal)}</span>
@@ -278,7 +281,9 @@ export default function CostingPage() {
     },
     {
       key: 'unit',
-      header: 'Vốn/khay chốt',
+      header: (
+        <span title="(NVL chốt + Chi phí SX chia) ÷ số khay">Vốn/khay chốt</span>
+      ),
       align: 'right',
       cell: (r) => (
         <span className="num font-semibold text-ink">
@@ -350,11 +355,11 @@ export default function CostingPage() {
         />
       </Card>
 
-      <Drawer
+      <Modal
         open={selectedId != null}
         title={selected ? `Kỳ ${selected.yearMonth}` : 'Chi tiết kỳ'}
         onClose={() => selectPeriod(null)}
-        width={720}
+        width="xl"
       >
         {selected && (
           <div className="space-y-5">
@@ -522,8 +527,7 @@ export default function CostingPage() {
                         </p>
                         <h3 className="text-body font-medium text-ink">Phân bổ chi phí SX theo lệnh</h3>
                         <p className="mt-0.5 text-small text-ink-muted">
-                          Chi phí SX tháng chia theo kg NVL. Vốn/khay chốt = (NVL chốt + chi phí SX chia) ÷ số
-                          khay.
+                          Chi phí chung tháng (điện, nước…) chia vào từng lệnh theo kg NVL đã dùng.
                         </p>
                       </span>
                     </button>
@@ -534,6 +538,27 @@ export default function CostingPage() {
                   />
                 </div>
                 {ohExpanded && (
+                  <>
+                    <div className="rounded-md border border-line bg-card px-3 py-2 text-small text-ink">
+                      <p className="font-medium text-ink">Công thức</p>
+                      <ul className="mt-1 list-disc space-y-0.5 pl-4 text-ink-muted">
+                        <li>
+                          <span className="text-ink">Chi phí SX chia</span>
+                          {' = '}
+                          Tổng chi phí SX tháng × (kg NVL lệnh ÷ tổng kg mọi lệnh)
+                        </li>
+                        <li>
+                          <span className="text-ink">NVL chốt</span>
+                          {' = '}
+                          kg NVL lệnh × đơn giá NVL bình quân cả tháng
+                        </li>
+                        <li>
+                          <span className="text-ink">Vốn/khay chốt</span>
+                          {' = '}
+                          (NVL chốt + Chi phí SX chia) ÷ số khay
+                        </li>
+                      </ul>
+                    </div>
                   <Card flush>
                     <FilterBar>
                       <SearchBox
@@ -561,12 +586,13 @@ export default function CostingPage() {
                       onChange={setOhPage}
                     />
                   </Card>
+                  </>
                 )}
               </section>
             )}
           </div>
         )}
-      </Drawer>
+      </Modal>
 
       <Modal
         open={openModal}
