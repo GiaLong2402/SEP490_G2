@@ -1,5 +1,6 @@
 package com.hbsisms.feature.inventory;
 
+import com.hbsisms.feature.supplier.Supplier;
 import com.hbsisms.feature.user.AppUser;
 import jakarta.persistence.Column;
 import jakarta.persistence.Entity;
@@ -45,6 +46,11 @@ public class GoodsReceipt {
     @Column(length = 200)
     private String source;
 
+    /** Nhà cung cấp của phiếu nhập nguyên liệu. Trống ở phiếu thành phẩm và phiếu cũ (chỉ có {@link #source}). */
+    @ManyToOne(fetch = FetchType.LAZY)
+    @JoinColumn(name = "supplier_id")
+    private Supplier supplier;
+
     @ManyToOne(fetch = FetchType.LAZY)
     @JoinColumn(name = "received_by")
     private AppUser receivedBy;
@@ -77,6 +83,47 @@ public class GoodsReceipt {
      */
     @Column(name = "production_order_id", unique = true)
     private Long productionOrderId;
+
+    /**
+     * Phiếu NVL mua để phục vụ lệnh sản xuất nào (không bắt buộc, một lệnh có thể nhiều phiếu). Khác
+     * {@link #productionOrderId} — cột đó chỉ dành cho phiếu thành phẩm do lệnh sinh ra.
+     */
+    @Column(name = "for_production_order_id")
+    private Long forProductionOrderId;
+
+    /** Mã lệnh ở thời điểm tạo phiếu, để hiển thị không phải tra lại. */
+    @Column(name = "for_production_order_code", length = 30)
+    private String forProductionOrderCode;
+
+    /** Ngày nhà cung cấp hẹn giao lúc lập phiếu (giữ nguyên khi dời hẹn) — mốc tính sớm / trễ. */
+    @Column(name = "original_expected_date")
+    private LocalDate originalExpectedDate;
+
+    /** Ngày hàng thực tế về (thủ kho chọn khi nhập kho, mặc định hôm đó). */
+    @Column(name = "delivered_on")
+    private LocalDate deliveredOn;
+
+    /** Số lần dời ngày hẹn (trống = 0). */
+    @Column(name = "reschedule_count")
+    private Integer rescheduleCount;
+
+    /** Lý do lần dời hẹn gần nhất. */
+    @Column(name = "reschedule_note", columnDefinition = "text")
+    private String rescheduleNote;
+
+    /** Kết quả giao hàng chốt lúc nhập kho / hủy: sớm, đúng hẹn, trễ, không giao. Trống = chưa chốt. */
+    @Enumerated(EnumType.STRING)
+    @Column(name = "delivery_status", length = 20)
+    private DeliveryStatus deliveryStatus;
+
+    /** Số ngày sớm / trễ so với ngày hẹn ban đầu (0 khi đúng hẹn). */
+    @Column(name = "delivery_days")
+    private Integer deliveryDays;
+
+    /** Ngày hẹn dùng để tính sớm / trễ: ngày hẹn ban đầu, phiếu cũ thì lấy ngày hẹn hiện tại. */
+    public LocalDate getDueDate() {
+        return originalExpectedDate != null ? originalExpectedDate : expectedDate;
+    }
 
     public ReceiptStatus getStatus() {
         return status == null ? ReceiptStatus.COMPLETED : status;

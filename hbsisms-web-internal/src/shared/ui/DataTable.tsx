@@ -26,10 +26,16 @@ interface DataTableProps<T> {
   emptyText?: string;
   emptyAction?: ReactNode;
   expandable?: (row: T) => ReactNode;
+  /** Bấm vào dòng (trừ nút / liên kết trong dòng) cũng mở / thu gọn phần mở rộng. */
+  expandOnRowClick?: boolean;
   footer?: ReactNode;
+  /** Bấm vào dòng (trừ nút / liên kết / ô nhập trong dòng) — vd. mở trang chi tiết. */
+  onRowClick?: (row: T) => void;
+  /** Lớp thêm cho từng dòng — vd. tô màu nhấp nháy các dòng vừa được chỉ tới. */
+  rowClassName?: (row: T) => string;
 }
 
-export function DataTable<T>({ columns, rows, rowKey, loading, error, onRetry, emptyText = 'Chưa có dữ liệu', emptyAction, expandable, footer }: DataTableProps<T>) {
+export function DataTable<T>({ columns, rows, rowKey, loading, error, onRetry, emptyText = 'Chưa có dữ liệu', emptyAction, expandable, expandOnRowClick, footer, onRowClick, rowClassName }: DataTableProps<T>) {
   const [expanded, setExpanded] = useState<Set<string | number>>(new Set());
   const colCount = columns.length + (expandable ? 1 : 0);
   const alignClass = (align?: Column<T>['align']) => (align === 'right' ? 'text-right' : align === 'center' ? 'text-center' : 'text-left');
@@ -99,7 +105,18 @@ export function DataTable<T>({ columns, rows, rowKey, loading, error, onRetry, e
               const isOpen = expanded.has(key);
               return (
                 <Fragment key={key}>
-                  <tr className="group border-t border-line hover:bg-rowalt/60">
+                  <tr
+                    className={`group border-t border-line hover:bg-rowalt/60 ${onRowClick || (expandable && expandOnRowClick) ? 'cursor-pointer' : ''} ${rowClassName?.(row) ?? ''}`}
+                    onClick={
+                      onRowClick || (expandable && expandOnRowClick)
+                        ? (e) => {
+                            if ((e.target as HTMLElement).closest('a, button, input, select, textarea, label')) return;
+                            if (onRowClick) onRowClick(row);
+                            else toggle(key);
+                          }
+                        : undefined
+                    }
+                  >
                     {expandable && (
                       <td className="pl-1.5">
                         <IconButton label={isOpen ? 'Thu gọn' : 'Mở rộng'} aria-expanded={isOpen} onClick={() => toggle(key)}>

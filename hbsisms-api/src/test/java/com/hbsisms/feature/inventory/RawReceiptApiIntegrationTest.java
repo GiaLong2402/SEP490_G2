@@ -10,6 +10,10 @@ import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.hbsisms.feature.role.DefaultRoles;
 import com.hbsisms.feature.role.RoleRepository;
+import com.hbsisms.feature.supplier.Supplier;
+import com.hbsisms.feature.supplier.SupplierRepository;
+import com.hbsisms.feature.supplier.SupplierService;
+import com.hbsisms.feature.supplier.SupplierType;
 import com.hbsisms.feature.user.AppUser;
 import com.hbsisms.feature.user.UserRepository;
 import com.hbsisms.feature.user.UserType;
@@ -76,16 +80,20 @@ class RawReceiptApiIntegrationTest {
     private PasswordEncoder passwordEncoder;
     @Autowired
     private TokenService tokenService;
+    @Autowired
+    private SupplierRepository supplierRepository;
 
     private String warehouseToken;
     private RawMaterial ice;
     private RawMaterial salt;
+    private Supplier supplier;
 
     @BeforeEach
     void setUp() {
         warehouseToken = tokenFor(DefaultRoles.WAREHOUSE);
         ice = createMaterial("Đá lạnh IT", "kg", BigDecimal.ZERO);
         salt = createMaterial("Muối IT", "bao", BigDecimal.ZERO);
+        supplier = createSupplier();
     }
 
     @Test
@@ -94,6 +102,8 @@ class RawReceiptApiIntegrationTest {
 
         assertThat(created.path("status").asText()).isEqualTo("pending");
         assertThat(created.path("code").asText()).startsWith("PN-");
+        assertThat(created.path("supplierId").asLong()).isEqualTo(supplier.getId());
+        assertThat(created.path("supplierName").asText()).isEqualTo(supplier.getName());
         assertThat(created.path("expectedDate").asText()).isEqualTo(TODAY.plusDays(2).toString());
         assertThat(created.path("lines")).hasSize(2);
         assertThat(created.path("lines").get(0).path("qtyExpected").decimalValue()).isEqualByComparingTo("10");
@@ -240,7 +250,7 @@ class RawReceiptApiIntegrationTest {
     private JsonNode createPending(Map<Long, String> qtyByMaterial) throws Exception {
         Map<String, Object> body = new LinkedHashMap<>();
         body.put("receiptType", "raw");
-        body.put("source", "Chợ đầu mối IT");
+        body.put("supplierId", supplier.getId());
         body.put("note", "IT nhập NVL");
         body.put("expectedDate", TODAY.plusDays(2).toString());
         body.put("rawLines", qtyByMaterial.entrySet().stream()
@@ -250,6 +260,16 @@ class RawReceiptApiIntegrationTest {
                         .contentType(MediaType.APPLICATION_JSON)
                         .content(objectMapper.writeValueAsString(body)))
                 .andExpect(status().isCreated()));
+    }
+
+    private Supplier createSupplier() {
+        int n = SEQ.getAndIncrement();
+        Supplier s = new Supplier();
+        s.setCode("NCC-IT" + System.nanoTime() % 1_000_000 + n);
+        s.setName("Chợ đầu mối IT " + n + " " + System.nanoTime());
+        s.setNameKey(SupplierService.nameKey(s.getName()));
+        s.setSupplierType(SupplierType.MARKET);
+        return supplierRepository.saveAndFlush(s);
     }
 
     private static Map<String, Object> completeBody(List<Map<String, Object>> lines) {

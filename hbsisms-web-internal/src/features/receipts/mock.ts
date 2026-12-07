@@ -39,20 +39,57 @@ const lineView = (line: MockLine) => {
   };
 };
 
+/** Mock: nhà cung cấp / lệnh sản xuất gắn với phiếu nguyên liệu (bảng chung chưa có cột này). */
+const links = new Map<number, { supplierId: number; forProductionOrderId: number | null }>();
+
+/** Mock: theo dõi giao hàng của phiếu nguyên liệu (ngày hẹn ban đầu, ngày hàng về, dời hẹn, kết quả đã chốt). */
+type MockDeliveryStatus = 'waiting' | 'overdue' | 'early' | 'on_time' | 'late' | 'not_delivered';
+const deliveries = new Map<number, { original: string | null; deliveredOn: string | null; count: number; note: string | null; status: MockDeliveryStatus | null; days: number | null }>();
+const vnToday = () => new Date().toLocaleDateString('en-CA', { timeZone: 'Asia/Ho_Chi_Minh' });
+const dayDiff = (from: string, to: string) => Math.round((Date.parse(to) - Date.parse(from)) / 86_400_000);
+
+function deliveryOf(r: ReceiptRow, status: ReceiptStatus, expectedDate: string | null, lines: MockLine[]) {
+  if (r.receiptType !== 'raw') return null;
+  const d = deliveries.get(r.id);
+  let result = d?.status ?? null;
+  let days = d?.days ?? null;
+  if (!result && status === 'pending' && expectedDate) {
+    const diff = dayDiff(vnToday(), expectedDate);
+    result = diff < 0 ? 'overdue' : 'waiting';
+    days = Math.abs(diff);
+  }
+  return {
+    status: result,
+    days,
+    dueDate: d?.original ?? expectedDate,
+    deliveredOn: d?.deliveredOn ?? null,
+    rescheduleCount: d?.count ?? 0,
+    rescheduleNote: d?.note ?? null,
+    shortDelivered: status === 'completed' && lines.some((l) => l.qtyReceived !== null && l.qtyReceived < l.qtyExpected),
+  };
+}
+
 const toItem = (r: ReceiptRow) => {
   const extra = extras.get(r.id);
+  const link = links.get(r.id);
+  const supplier = link ? db.suppliers.find((s) => s.id === link.supplierId) : undefined;
   const lines = (extra?.lines ?? []).map(lineView);
   const amounts = lines.map((l) => l.amount).filter((a): a is number => a !== null);
   return {
     ...r,
     receiverName: userName(r.receivedBy),
-    supplierName: r.source?.trim() || '-',
+    supplierName: supplier?.name ?? (r.source?.trim() || '-'),
+    supplierId: supplier?.id ?? null,
+    supplierCode: supplier?.code ?? null,
+    forProductionOrderId: link?.forProductionOrderId ?? null,
+    forProductionOrderCode: null as string | null,
     status: extra?.status ?? ('completed' as ReceiptStatus),
     expectedDate: extra?.expectedDate ?? null,
     completedAt: extra?.completedAt ?? null,
     completerName: extra?.completedBy ? userName(extra.completedBy) : null,
     totalAmount: amounts.length ? amounts.reduce((a, b) => a + b, 0) : null,
     lines,
+    delivery: deliveryOf(r, extra?.status ?? 'completed', extra?.expectedDate ?? null, extra?.lines ?? []),
   };
 };
 
@@ -143,12 +180,32 @@ mock('GET', '/raw-materials/:id/avg-unit-cost', ({ params }) => {
 
 mock('GET', '/goods-receipts', ({ query }) => {
   const rows = db.receipts
-    .filter((r) => matches(query.q, r.code, r.source))
     .filter((r) => !query.receiptType || r.receiptType === query.receiptType)
     .map(toItem)
+    .filter((r) => matches(query.q, r.code, r.source, r.supplierName, r.supplierCode))
+    .filter((r) => !query.supplierId || r.supplierId === Number(query.supplierId))
     .filter((r) => !query.status || r.status === query.status)
+    .filter((r) => !query.delivery || (query.delivery === 'short' ? !!r.delivery?.shortDelivered : r.delivery?.status === query.delivery))
+    .filter((r) => (!query.from || receiptDay(r) >= String(query.from)) && (!query.to || receiptDay(r) <= String(query.to)))
     .sort((a, b) => (query.sort === 'asc' ? a.id - b.id : b.id - a.id));
   return paginate(rows, query);
+});
+
+/** Ngày hiện ở cột "Ngày": đã nhập → hàng về, đã hủy → ngày hủy, đang chờ → ngày lập phiếu. */
+const receiptDay = (r: ReturnType<typeof toItem>) =>
+  (r.status === 'completed' ? r.delivery?.deliveredOn ?? r.completedAt : r.status === 'cancelled' ? r.completedAt : r.receivedAt)?.slice(0, 10) ?? '';
+
+mock('GET', '/goods-receipts/total', ({ query }) => {
+  const rows = db.receipts
+    .filter((r) => r.receiptType === 'raw')
+    .map(toItem)
+    .filter((r) => r.status === 'completed' && r.totalAmount !== null)
+    .filter((r) => matches(query.q, r.code, r.source, r.supplierName, r.supplierCode))
+    .filter((r) => !query.supplierId || r.supplierId === Number(query.supplierId))
+    .filter((r) => !query.status || r.status === query.status)
+    .filter((r) => !query.delivery || (query.delivery === 'short' ? !!r.delivery?.shortDelivered : r.delivery?.status === query.delivery))
+    .filter((r) => (!query.from || receiptDay(r) >= String(query.from)) && (!query.to || receiptDay(r) <= String(query.to)));
+  return { amount: rows.reduce((sum, r) => sum + (r.totalAmount ?? 0), 0), count: rows.length };
 });
 
 mock('GET', '/goods-receipts/:id', ({ params }) => {
@@ -158,8 +215,14 @@ mock('GET', '/goods-receipts/:id', ({ params }) => {
 });
 
 mock('POST', '/goods-receipts', ({ body, userId }) => {
-  const source = String(body.source ?? '').trim();
-  if (!source) fail(400, 'Vui lòng nhập nguồn hàng');
+  if (body.receiptType === 'finished') {
+    fail(400, 'Không tạo phiếu nhập thành phẩm tại đây. Thành phẩm nhập qua lệnh sản xuất.');
+  }
+  const supplier = db.suppliers.find((s) => s.id === Number(body.supplierId));
+  if (!supplier) fail(400, 'Vui lòng chọn nhà cung cấp');
+  if (!supplier.isActive) fail(400, `Nhà cung cấp ${supplier.name} đã ngừng hợp tác, vui lòng chọn nơi khác`);
+  if (!body.expectedDate) fail(400, 'Vui lòng chọn ngày nhà cung cấp hẹn giao');
+  const source = supplier.name;
   const id = nextId(db.receipts);
   const now = new Date().toISOString();
   let items: ReceiptRow['items'] = [];
@@ -186,7 +249,9 @@ mock('POST', '/goods-receipts', ({ body, userId }) => {
   items = lines.map((l) => ({ name: lineView(l).rawMaterialName, qty: l.qtyExpected, unit: lineView(l).unit }));
   const row = { id, code: nextCode('PN', db.receipts), receiptType: body.receiptType, source, receivedBy: userId, receivedAt: now, note: body.note ?? null, items };
   db.receipts.push(row);
+  links.set(id, { supplierId: supplier.id, forProductionOrderId: body.forProductionOrderId ?? null });
   extras.set(id, { status: 'pending', expectedDate: body.expectedDate ?? null, completedAt: null, completedBy: null, lines });
+  deliveries.set(id, { original: body.expectedDate, deliveredOn: null, count: 0, note: null, status: null, days: null });
   audit(userId, 'create', 'goods_receipt', id);
   return toItem(row);
 });
@@ -274,6 +339,10 @@ mock('POST', '/goods-receipts/:id/complete', ({ params, body, userId }) => {
     total += qty;
   });
   if (!(total > 0)) fail(400, 'Phải có ít nhất một dòng thực nhận lớn hơn 0 - nếu hàng không về, hãy hủy phiếu');
+  const deliveredOn: string = body.deliveredOn || vnToday();
+  if (deliveredOn > vnToday()) fail(400, 'Ngày hàng về không được sau hôm nay');
+  const createdOn = new Date(row.receivedAt).toLocaleDateString('en-CA', { timeZone: 'Asia/Ho_Chi_Minh' });
+  if (deliveredOn < createdOn) fail(400, 'Ngày hàng về không được trước ngày lập phiếu');
   ensureOpeningLots();
   const now = new Date().toISOString();
   extra.lines.forEach((line) => {
@@ -302,6 +371,15 @@ mock('POST', '/goods-receipts/:id/complete', ({ params, body, userId }) => {
   extra.status = 'completed';
   extra.completedAt = now;
   extra.completedBy = userId;
+  const track = deliveries.get(row.id) ?? { original: extra.expectedDate, deliveredOn: null, count: 0, note: null, status: null, days: null };
+  const due = track.original ?? extra.expectedDate;
+  track.deliveredOn = deliveredOn;
+  if (due) {
+    const diff = dayDiff(due, deliveredOn);
+    track.status = diff < 0 ? 'early' : diff === 0 ? 'on_time' : 'late';
+    track.days = Math.abs(diff);
+  }
+  deliveries.set(row.id, track);
   row.receivedAt = now;
   row.items = extra.lines.map((l) => ({ name: lineView(l).rawMaterialName, qty: l.qtyReceived ?? 0, unit: lineView(l).unit }));
   if (body.note) row.note = row.note ? `${row.note} - ${body.note}` : body.note;
@@ -315,7 +393,33 @@ mock('POST', '/goods-receipts/:id/cancel', ({ params, body, userId }) => {
   extra.completedAt = new Date().toISOString();
   extra.completedBy = userId;
   const reason = String(body?.reason ?? '').trim();
-  if (reason) row.note = row.note ? `${row.note} - Hủy: ${reason}` : `Hủy: ${reason}`;
+  const noShow = !!body?.supplierNoShow && row.receiptType === 'raw';
+  if (noShow) {
+    const track = deliveries.get(row.id) ?? { original: extra.expectedDate, deliveredOn: null, count: 0, note: null, status: null, days: null };
+    deliveries.set(row.id, { ...track, status: 'not_delivered', days: null });
+  }
+  const cancelNote = noShow ? `Hủy (nhà cung cấp không giao)${reason ? `: ${reason}` : ''}` : reason ? `Hủy: ${reason}` : '';
+  if (cancelNote) row.note = row.note ? `${row.note} - ${cancelNote}` : cancelNote;
   audit(userId, 'cancel', 'goods_receipt', row.id);
   return toItem(row);
 });
+
+mock('PATCH', '/goods-receipts/:id/expected-date', ({ params, body, userId }) => {
+  const { row, extra } = pendingRow(Number(params.id));
+  if (row.receiptType !== 'raw') fail(409, 'Chỉ phiếu nhập nguyên liệu mới dời được ngày hẹn giao');
+  const next = String(body?.expectedDate ?? '');
+  const reason = String(body?.reason ?? '').trim();
+  if (!next) fail(400, 'Vui lòng chọn ngày hẹn mới');
+  if (next < vnToday()) fail(400, 'Ngày hẹn mới không được trước hôm nay');
+  if (next === extra.expectedDate) fail(400, 'Ngày hẹn mới trùng ngày hẹn hiện tại');
+  if (!reason) fail(400, 'Vui lòng nhập lý do dời hẹn');
+  const track = deliveries.get(row.id) ?? { original: null, deliveredOn: null, count: 0, note: null, status: null, days: null };
+  deliveries.set(row.id, { ...track, original: track.original ?? extra.expectedDate, count: track.count + 1, note: reason });
+  extra.expectedDate = next;
+  audit(userId, 'reschedule', 'goods_receipt', row.id);
+  return toItem(row);
+});
+
+/** Cho mock trang chi tiết nhà cung cấp: các phiếu đã gắn nhà cung cấp này. */
+export const receiptsOfSupplier = (supplierId: number) =>
+  db.receipts.filter((r) => links.get(r.id)?.supplierId === supplierId).map(toItem);

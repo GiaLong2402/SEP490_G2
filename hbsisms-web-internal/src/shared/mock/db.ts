@@ -203,14 +203,14 @@ function seed(): MockDb {
     { id: 2, productId: 1, rawMaterialId: 3, componentProductId: null, qty: 1, unitId: 2, wastePercent: null, sortOrder: 1 },
   ];
 
-  const supplier = (id: number, name: string, taxCode: string | null, contactName: string, phone: string, address: string, isActive = true): T.Supplier => ({
-    id, code: `NCC-${pad(id, 4)}`, name, taxCode, contactName, phone, email: null, address, note: null, isActive, createdAt: isoTime(-300), updatedAt: now,
+  const supplier = (id: number, name: string, supplierType: T.Supplier['supplierType'], taxCode: string | null, contactName: string, phone: string, address: string, isActive = true): T.Supplier => ({
+    id, code: `NCC-${pad(id, 3)}`, name, supplierType, taxCode, contactName, phone, email: null, address, note: null, isActive, createdAt: isoTime(-300), updatedAt: now,
   });
   const suppliers = [
-    supplier(1, 'Xưởng chế biến Hòa Bình', null, 'Anh Hải', '0912 000 111', 'TP Hạ Long, Quảng Ninh'),
-    supplier(2, 'Cảng cá Cái Rồng', '5700111222', 'Chị Nga', '0934 222 333', 'Cái Rồng, Vân Đồn, Quảng Ninh'),
-    supplier(3, 'Công ty Bao bì Hạ Long', '5700333444', 'Anh Bình', '0966 444 555', 'KCN Cái Lân, Hạ Long'),
-    supplier(4, 'Vựa hải sản Cẩm Phả', null, 'Chị Hoa', '0987 666 777', 'Cẩm Phả, Quảng Ninh', false),
+    supplier(1, 'Đội tàu Hòa Bình', 'vessel', null, 'Anh Hải', '0912 000 111', 'TP Hạ Long, Quảng Ninh'),
+    supplier(2, 'Cảng cá Cái Rồng', 'market', '5700111222', 'Chị Nga', '0934 222 333', 'Cái Rồng, Vân Đồn, Quảng Ninh'),
+    supplier(3, 'Công ty Bao bì Hạ Long', 'company', '5700333444', 'Anh Bình', '0966 444 555', 'KCN Cái Lân, Hạ Long'),
+    supplier(4, 'Vựa hải sản Cẩm Phả', 'market', null, 'Chị Hoa', '0987 666 777', 'Cẩm Phả, Quảng Ninh', false),
   ];
 
   // Lô & tồn: tạo đủ tình huống FEFO, sắp hết hạn, đã hết hạn, tồn thấp.

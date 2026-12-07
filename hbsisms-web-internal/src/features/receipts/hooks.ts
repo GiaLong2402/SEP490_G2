@@ -16,6 +16,9 @@ export function useUnitLabel() {
 
 export const useReceipts = (query: ReceiptQuery) =>
   useQuery({ queryKey: ['receipts', query], queryFn: ({ signal }) => receiptsApi.list(query, signal), placeholderData: keepPreviousData });
+/** Dòng cộng tiền cuối bảng phiếu nhập (cùng bộ lọc, không theo trang). */
+export const useReceiptTotal = (query: Omit<ReceiptQuery, 'page' | 'pageSize' | 'sort'>, enabled = true) =>
+  useQuery({ queryKey: ['receipts', 'total', query], queryFn: ({ signal }) => receiptsApi.total(query, signal), placeholderData: keepPreviousData, enabled });
 export const useRawMaterials = (query: RawMaterialQuery = {}, enabled = true) =>
   useQuery({
     queryKey: ['raw-materials', query],

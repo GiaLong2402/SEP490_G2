@@ -24,10 +24,46 @@ export interface ReceiptLineView {
   amount: number | null;
 }
 
+/**
+ * Tình trạng giao hàng của nhà cung cấp (tính theo ngày, so với ngày hẹn ban đầu).
+ * waiting / overdue: phiếu còn chờ; early / on_time / late: chốt lúc nhập kho; not_delivered: hủy vì không giao.
+ */
+export type DeliveryStatus = 'waiting' | 'overdue' | 'early' | 'on_time' | 'late' | 'not_delivered';
+
+export interface ReceiptDelivery {
+  /** null: phiếu không có ngày hẹn, hoặc cửa hàng tự hủy. */
+  status: DeliveryStatus | null;
+  /** Số ngày sớm / trễ / quá hẹn; với waiting là số ngày còn lại tới hẹn. */
+  days: number | null;
+  /** Ngày hẹn ban đầu (mốc tính sớm / trễ). */
+  dueDate: ISODate | null;
+  /** Ngày hàng thực tế về. */
+  deliveredOn: ISODate | null;
+  rescheduleCount: number;
+  /** Lý do lần dời hẹn gần nhất. */
+  rescheduleNote: string | null;
+  /** Đã nhập kho nhưng có món nhận ít hơn dự kiến. */
+  shortDelivered: boolean;
+}
+
+/** GET /goods-receipts/total — cộng tiền các phiếu đã nhập kho khớp bộ lọc. */
+export interface ReceiptTotal {
+  /** Thực nhận × đơn giá. */
+  amount: number;
+  /** Số phiếu đã nhập kho được cộng. */
+  count: number;
+}
+
 export interface ReceiptListItem extends GoodsReceipt {
   receiverName: string | null;
-  /** Alias of source until Supplier module exists — API mirrors source here. */
+  /** Tên nhà cung cấp; phiếu cũ (gõ tay) / phiếu thành phẩm = nguồn hàng. */
   supplierName: string;
+  /** Phiếu nguyên liệu mới: nhà cung cấp đã chọn. Phiếu cũ / thành phẩm: null. */
+  supplierId: ID | null;
+  supplierCode: string | null;
+  /** Phiếu nguyên liệu mua cho lệnh sản xuất nào (không bắt buộc). */
+  forProductionOrderId: ID | null;
+  forProductionOrderCode: string | null;
   items: ReceiptItemView[];
   status: ReceiptStatus;
   expectedDate: ISODate | null;
@@ -38,6 +74,8 @@ export interface ReceiptListItem extends GoodsReceipt {
   totalAmount: number | null;
   /** Phiếu NVL: các dòng; phiếu thành phẩm / phiếu NVL cũ: rỗng. */
   lines: ReceiptLineView[];
+  /** Phiếu nguyên liệu: tình trạng giao hàng; phiếu thành phẩm: null. */
+  delivery: ReceiptDelivery | null;
 }
 
 export interface FinishedLineInput {
@@ -57,8 +95,12 @@ export interface RawLineInput {
 
 export interface ReceiptInput {
   receiptType: ReceiptType;
-  /** Free-text nguồn hàng (chưa có bảng Supplier). */
-  source: string;
+  /** Không dùng cho phiếu nguyên liệu (API lấy tên nhà cung cấp). */
+  source?: string | null;
+  /** Phiếu nguyên liệu: bắt buộc. */
+  supplierId?: ID | null;
+  /** Phiếu nguyên liệu: mua cho lệnh sản xuất (không bắt buộc). */
+  forProductionOrderId?: ID | null;
   note: string | null;
   finishedLines?: FinishedLineInput[];
   rawLines?: RawLineInput[];
@@ -78,6 +120,14 @@ export interface RawReceiptCompleteLineInput {
 export interface RawReceiptCompleteInput {
   lines: RawReceiptCompleteLineInput[];
   note: string | null;
+  /** Ngày hàng thực tế về; null = hôm nay. */
+  deliveredOn?: ISODate | null;
+}
+
+/** Nhà cung cấp hẹn lại ngày giao. */
+export interface ReceiptRescheduleInput {
+  expectedDate: ISODate;
+  reason: string;
 }
 
 /** Nhập kho phiếu thành phẩm chờ (từ lệnh sản xuất). Số khay điền sẵn = số báo đạt, sửa được. */

@@ -269,7 +269,8 @@ export function CompletePanel({ order }: { order: ProductionOrder }) {
       .join(',');
     const q = new URLSearchParams({
       new: 'raw',
-      // Nguồn hàng để người dùng tự nhập (chợ…); mã lệnh chỉ ghi vào ghi chú phiếu.
+      // Nhà cung cấp để người dùng tự chọn; lệnh điền sẵn vào ô "Nhập cho lệnh sản xuất".
+      forOrderId: String(order.id),
       forOrder: order.code,
       purpose: 'pack',
       returnTo: `/production-orders/${order.id}`,
