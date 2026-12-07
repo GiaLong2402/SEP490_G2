@@ -343,6 +343,8 @@ export function PlanEditor({ order }: { order: ProductionOrder | null }) {
       returnTo: returnId ? `/production-orders/${returnId}` : '/production-orders/new',
     });
     if (lines) q.set('lines', lines);
+    // Nhà cung cấp để người dùng tự chọn; lệnh điền sẵn vào ô "Nhập cho lệnh sản xuất".
+    if (returnId) q.set('forOrderId', String(returnId));
     navigate(`/receipts?${q.toString()}`);
   };
   const toReceipt = useAction(openShortageReceipt, {
