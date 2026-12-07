@@ -37,7 +37,8 @@ export function SupplierPicker({ value, options, onChange, onCreate, onBlur, pla
 
   const selected = options.find((s) => String(s.id) === value);
   const choices = useMemo(() => {
-    const pool = options.filter((s) => s.isActive || String(s.id) === value);
+    // BE đôi khi serialize boolean isActive → active; thiếu field thì coi như đang hợp tác.
+    const pool = options.filter((s) => (s.isActive ?? (s as { active?: boolean }).active ?? true) || String(s.id) === value);
     const q = fold(query ?? '').trim();
     return q ? pool.filter((s) => fold(`${s.name} ${s.code}`).includes(q)) : pool;
   }, [options, value, query]);

@@ -1,5 +1,6 @@
 package com.hbsisms.feature.supplier.dto;
 
+import com.fasterxml.jackson.annotation.JsonProperty;
 import com.hbsisms.feature.supplier.Supplier;
 import com.hbsisms.feature.supplier.SupplierType;
 import java.time.Instant;
@@ -16,7 +17,7 @@ public record SupplierResponse(
         String taxCode,
         String address,
         String note,
-        boolean isActive,
+        @JsonProperty("isActive") boolean isActive,
         long receiptCount,
         Instant lastReceiptAt,
         Instant createdAt,
