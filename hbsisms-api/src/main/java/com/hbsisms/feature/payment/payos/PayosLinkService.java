@@ -82,7 +82,8 @@ public class PayosLinkService {
                 payosClient.createPaymentRequest(orderCode, amount, description, expiredAtEpoch);
 
         Payment payment = new Payment();
-        payment.setCode("PAY-" + order.getCode());
+        // Unique mỗi lần tạo — sửa đơn hủy QR cũ rồi tạo lại không được tái dùng PAY-{orderCode}.
+        payment.setCode(businessCodeService.nextPaymentCode());
         payment.setOrder(order);
         payment.setCustomer(customer);
         payment.setMethod(PaymentMethod.PAYOS);
@@ -131,7 +132,8 @@ public class PayosLinkService {
                 payosClient.createPaymentRequest(orderCode, amount, description, expiredAtEpoch);
 
         Payment payment = new Payment();
-        payment.setCode("PAY-DEP-" + order.getCode());
+        // Unique mỗi lần tạo — tránh trùng khi hủy/tạo lại link cọc.
+        payment.setCode(businessCodeService.nextPaymentCode());
         payment.setOrder(order);
         payment.setCustomer(order.getCustomer());
         payment.setMethod(PaymentMethod.PAYOS);
