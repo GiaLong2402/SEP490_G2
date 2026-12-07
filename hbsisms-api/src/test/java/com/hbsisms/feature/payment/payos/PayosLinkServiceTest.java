@@ -83,6 +83,7 @@ class PayosLinkServiceTest {
         SalesOrder order = orderWithTotal("SO-2026-0001", new BigDecimal("150000"));
         Customer customer = new Customer();
         when(businessCodeService.nextPayosOrderCode()).thenReturn(130001L);
+        when(businessCodeService.nextPaymentCode()).thenReturn("TT-0042");
         when(payosClient.createPaymentRequest(eq(130001L), eq(150000), anyString(), eq(HOLD_EXPIRES.plusSeconds(120).getEpochSecond())))
                 .thenReturn(new PayosPaymentLinkResult(
                         130001L,
@@ -97,11 +98,35 @@ class PayosLinkServiceTest {
 
         assertThat(saved.getStatus()).isEqualTo(PayTxnStatus.PENDING);
         assertThat(saved.getPaidAt()).isNull();
+        assertThat(saved.getCode()).isEqualTo("TT-0042");
         assertThat(saved.getCheckoutUrl()).isEqualTo("https://pay.payos.vn/web/abc");
         assertThat(saved.getPayosOrderCode()).isEqualTo(130001L);
         assertThat(saved.getRawPayload()).containsEntry("qrCode", "000201QR");
         // SO-2026-0001 → SO20260001 (10) → first 9 = SO2026000
         verify(payosClient).createPaymentRequest(130001L, 150000, "SO2026000", HOLD_EXPIRES.plusSeconds(120).getEpochSecond());
+        verify(businessCodeService).nextPaymentCode();
+    }
+
+    @Test
+    void createForCheckout_secondLinkForSameOrder_usesFreshPaymentCode() {
+        // Sửa đơn hủy QR cũ rồi tạo lại: không tái dùng PAY-{orderCode} (unique constraint).
+        when(appConfigService.paymentGraceMinutes()).thenReturn(2);
+        SalesOrder order = orderWithTotal("SO-2026-0230", new BigDecimal("365000"));
+        when(businessCodeService.nextPayosOrderCode()).thenReturn(130010L, 130011L);
+        when(businessCodeService.nextPaymentCode()).thenReturn("TT-0100", "TT-0101");
+        when(payosClient.createPaymentRequest(anyLong(), anyInt(), anyString(), anyLong()))
+                .thenReturn(new PayosPaymentLinkResult(
+                        130010L, 365000, "https://pay.payos.vn/web/a", "QR-A", "id-a", "PENDING"))
+                .thenReturn(new PayosPaymentLinkResult(
+                        130011L, 365000, "https://pay.payos.vn/web/b", "QR-B", "id-b", "PENDING"));
+        when(paymentRepository.save(any(Payment.class))).thenAnswer(inv -> inv.getArgument(0));
+
+        Payment first = service.createForCheckout(order, new Customer(), HOLD_EXPIRES);
+        Payment second = service.createForCheckout(order, new Customer(), HOLD_EXPIRES);
+
+        assertThat(first.getCode()).isEqualTo("TT-0100");
+        assertThat(second.getCode()).isEqualTo("TT-0101");
+        assertThat(first.getCode()).isNotEqualTo(second.getCode());
     }
 
     @Test

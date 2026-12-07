@@ -145,9 +145,8 @@ public class RevenueAnalyticsService {
         }
 
         BigDecimal totalProfit = totalRevenue.subtract(totalCogs);
-        // Chi phí giao thực tế (xăng / đơn vị vận chuyển) trừ vào lãi ròng kỳ.
-        BigDecimal totalNet = (embedOh ? totalProfit : totalProfit.subtract(totalOverhead))
-                .subtract(deliveryCost);
+        // Kỳ CLOSED: OH đã trong COGS → không trừ lại; luôn trừ chi phí giao thực tế.
+        BigDecimal totalNet = (embedOh ? totalProfit : totalProfit.subtract(totalOverhead)).subtract(deliveryCost);
         return new PeriodTotals(
                 totalRevenue,
                 totalCogs,

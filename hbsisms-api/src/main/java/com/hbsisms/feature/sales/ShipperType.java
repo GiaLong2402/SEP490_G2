@@ -29,7 +29,7 @@ public enum ShipperType {
     public String label() {
         return switch (this) {
             case STAFF -> "Nhân viên";
-            case CARRIER -> "Đơn vị vận chuyển";
+            case CARRIER -> "Nhà xe";
         };
     }
 }

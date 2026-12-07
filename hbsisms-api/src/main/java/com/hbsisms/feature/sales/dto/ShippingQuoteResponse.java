@@ -1,5 +1,6 @@
 package com.hbsisms.feature.sales.dto;
 
+import com.hbsisms.feature.sales.DeliveryFeeHandler;
 import com.hbsisms.feature.sales.ShippingFeePayer;
 import java.math.BigDecimal;
 
@@ -15,4 +16,6 @@ public record ShippingQuoteResponse(
         boolean waived,
         BigDecimal waivedAmount,
         ShippingFeePayer payer,
-        String notice) {}
+        String notice,
+        DeliveryFeeHandler handler,
+        boolean customerPaysCarrier) {}

@@ -54,11 +54,21 @@ function returnableLinesForDelivery(deliveryId: number) {
   });
 }
 
+function canReceiveBackFromFailedDelivery(deliveryId: number) {
+  const delivery = db.deliveries.find((d) => d.id === deliveryId);
+  if (!delivery || delivery.state !== 'failed') return false;
+  const siblings = db.deliveries.filter((d) => d.orderId === delivery.orderId).sort((a, b) => a.id - b.id);
+  if (siblings.some((d) => d.state === 'ready' || d.state === 'going')) return false;
+  const latestFailed = [...siblings].reverse().find((d) => d.state === 'failed');
+  return latestFailed?.id === deliveryId;
+}
+
 mock('GET', '/returns/returnable-orders', ({ query }) => {
   const deliveryId = query.deliveryId != null && query.deliveryId !== '' ? Number(query.deliveryId) : null;
   if (deliveryId != null) {
     const delivery = db.deliveries.find((d) => d.id === deliveryId);
     if (!delivery) fail(404, 'Không tìm thấy đợt giao');
+    if (!canReceiveBackFromFailedDelivery(deliveryId)) return [];
     const order = db.orders.find((o) => o.id === delivery.orderId);
     if (!order) return [];
     const lines = returnableLinesForDelivery(deliveryId);
@@ -89,6 +99,15 @@ mock('POST', '/returns', ({ body, userId }) => {
     const delivery = db.deliveries.find((d) => d.id === deliveryId);
     if (!delivery) fail(400, 'Không tìm thấy đợt giao');
     if (delivery.orderId !== order.id) fail(400, 'Đợt giao không thuộc đơn đã chọn');
+    if (delivery.state !== 'failed') fail(409, 'Chỉ nhận hàng về từ đợt giao thất bại');
+    const siblings = db.deliveries.filter((d) => d.orderId === order.id).sort((a, b) => a.id - b.id);
+    if (siblings.some((d) => d.state === 'ready' || d.state === 'going')) {
+      fail(409, 'Đơn đang có chuyến giao lại — không nhận về từ chuyến cũ');
+    }
+    const latestFailed = [...siblings].reverse().find((d) => d.state === 'failed');
+    if (!latestFailed || latestFailed.id !== deliveryId) {
+      fail(409, 'Chỉ nhận về từ chuyến giao thất bại gần nhất');
+    }
   } else if (!['delivered', 'completed', 'partial'].includes(order.state)) {
     fail(409, 'Chỉ trả hàng khi đơn đã giao / giao một phần / hoàn tất');
   }

@@ -12,9 +12,24 @@ export interface DeliveryListItem extends Delivery {
   totalKhay: number;
 }
 
+/** Ngưỡng gửi nhà xe — khớp `bus_handoff_km` mặc định backend. */
+export const DEFAULT_BUS_HANDOFF_KM = 30;
+
+/**
+ * ≤ ngưỡng → tối đa 2 chuyến (1 + 1 giao lại); &gt; ngưỡng → 1 chuyến.
+ * Thiếu km → cho phép 2 (vd. lấy tại quầy).
+ */
+export function maxDeliveryAttempts(
+  distanceKm: number | null | undefined,
+  handoffKm: number = DEFAULT_BUS_HANDOFF_KM,
+): number {
+  if (distanceKm != null && handoffKm > 0 && distanceKm > handoffKm) return 1;
+  return 2;
+}
+
 export const shipperTypeLabels: Record<'staff' | 'carrier', string> = {
   staff: 'Nhân viên',
-  carrier: 'Đơn vị vận chuyển',
+  carrier: 'Nhà xe',
 };
 
 export const failureReasonLabels: Record<

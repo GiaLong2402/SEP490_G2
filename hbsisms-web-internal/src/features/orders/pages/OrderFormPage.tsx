@@ -14,7 +14,7 @@ import { AdminUnitFields } from '@/shared/geo/AdminUnitFields';
 import { formatThousands, money, parseThousands } from '@/shared/lib/format';
 import { Alert, Button, Card, Chip, Field, Input, PageHeader, Select, Textarea, enumOptions } from '@/shared/ui';
 import { ordersApi } from '../api';
-import { PaymentQrDialog, pendingPayosFromOrder } from '../components/PaymentQrDialog';
+import { PaymentQrDialog, orderInfoFromDetail, pendingPayosFromOrder } from '../components/PaymentQrDialog';
 import { useOrder } from '../hooks';
 import type { OrderDetail, ShipAddressInput } from '../types';
 
@@ -71,6 +71,10 @@ export default function OrderFormPage() {
   const [shippingOverrideReason, setShippingOverrideReason] = useState('');
   const [shippingNotice, setShippingNotice] = useState<string | null>(null);
   const [shippingBlock, setShippingBlock] = useState<string | null>(null);
+  /** Km từ /shipping/quote (ưu tiên đường Goong) — khớp kiểm tra giới hạn giao. */
+  const [quoteDistanceKm, setQuoteDistanceKm] = useState<number | null>(null);
+  const [quoteDistanceEstimated, setQuoteDistanceEstimated] = useState(false);
+  const [quoteInFreeZone, setQuoteInFreeZone] = useState<boolean | null>(null);
   const [note, setNote] = useState('');
   const [lines, setLines] = useState<EditableLine[]>([newLine()]);
   const [touched, setTouched] = useState(false);
@@ -206,7 +210,13 @@ export default function OrderFormPage() {
   }, [walkIn, fulfillment, walkInAddressQuery, walkInAddress.line1, walkInAddress.province]);
 
   const selectedAddress = addresses?.find((a) => a.id === addressId);
-  const walkInInRadius = walkInAddress.distanceKm != null && walkInAddress.distanceKm <= radiusKm;
+  const fallbackDistanceKm = walkIn ? walkInAddress.distanceKm : selectedAddress?.distanceKm ?? null;
+  const displayDistanceKm = quoteDistanceKm ?? fallbackDistanceKm;
+  const displayInFreeZone =
+    quoteInFreeZone ??
+    (walkIn
+      ? walkInAddress.distanceKm != null && walkInAddress.distanceKm <= radiusKm
+      : selectedAddress?.inDeliveryRadius ?? false);
   const pricingLines = useMemo(() => toPricingLines(lines), [lines]);
   const subtotalForQuote = pricingLines.reduce((sum, l) => sum + (Number(l.qty) || 0) * (Number(l.manualPrice) || 0), 0);
   const pricedSubtotal = usePricing({
@@ -222,21 +232,49 @@ export default function OrderFormPage() {
       if (!shippingOverride) setShippingFee('0');
       setShippingNotice(null);
       setShippingBlock(null);
+      setQuoteDistanceKm(null);
+      setQuoteDistanceEstimated(false);
+      setQuoteInFreeZone(null);
       return;
     }
     const addressIdParam = !walkIn && addressId ? addressId : undefined;
+    const walkInLat = walkInAddress.latitude ?? undefined;
+    const walkInLng = walkInAddress.longitude ?? undefined;
     const distanceParam = walkIn ? walkInAddress.distanceKm ?? undefined : selectedAddress?.distanceKm ?? undefined;
-    if (addressIdParam == null && distanceParam == null) {
+    const canQuote =
+      addressIdParam != null
+      || (walkInLat != null && walkInLng != null)
+      || distanceParam != null;
+    if (!canQuote) {
       if (!shippingOverride) setShippingFee('0');
       setShippingNotice(null);
       setShippingBlock(null);
+      setQuoteDistanceKm(null);
+      setQuoteDistanceEstimated(false);
+      setQuoteInFreeZone(null);
       return;
     }
+    // Tránh hiện km cũ trong lúc chờ quote mới.
+    setQuoteDistanceKm(null);
+    setQuoteDistanceEstimated(false);
+    setQuoteInFreeZone(null);
     const subtotal = pricedSubtotal.data?.subtotal ?? subtotalForQuote;
     const ac = new AbortController();
     shippingApi
-      .quote({ addressId: addressIdParam, distanceKm: addressIdParam == null ? distanceParam : undefined, subtotal }, ac.signal)
+      .quote(
+        {
+          addressId: addressIdParam,
+          latitude: addressIdParam == null ? walkInLat : undefined,
+          longitude: addressIdParam == null ? walkInLng : undefined,
+          distanceKm: addressIdParam == null ? distanceParam : undefined,
+          subtotal,
+        },
+        ac.signal,
+      )
       .then((q) => {
+        setQuoteDistanceKm(q.distanceKm != null ? Number(q.distanceKm) : null);
+        setQuoteDistanceEstimated(Boolean(q.distanceEstimated));
+        setQuoteInFreeZone(q.inFreeShipZone);
         if (!q.allowed) {
           setShippingBlock(q.blockReason);
           if (!shippingOverride) setShippingFee('0');
@@ -244,7 +282,9 @@ export default function OrderFormPage() {
           return;
         }
         setShippingBlock(null);
-        setShippingNotice(q.waived ? `Miễn phí — cửa hàng chịu ${money(q.waivedAmount)}` : q.notice);
+        setShippingNotice(
+          q.waived ? `Miễn phí — cửa hàng chịu ${money(q.waivedAmount)}` : q.notice,
+        );
         if (!shippingOverride) setShippingFee(String(q.fee ?? 0));
       })
       .catch(() => {
@@ -256,6 +296,8 @@ export default function OrderFormPage() {
     walkIn,
     addressId,
     walkInAddress.distanceKm,
+    walkInAddress.latitude,
+    walkInAddress.longitude,
     selectedAddress?.distanceKm,
     pricedSubtotal.data?.subtotal,
     subtotalForQuote,
@@ -481,22 +523,31 @@ export default function OrderFormPage() {
             </div>
             {needsAddress && !walkIn && selectedAddress && (
               <div className="mt-2 flex items-center gap-2">
-                <Chip tone={selectedAddress.inDeliveryRadius ? 'green' : 'amber'}>
-                  {selectedAddress.inDeliveryRadius ? 'Trong vùng miễn phí (nếu đủ ngưỡng)' : 'Ngoài vùng miễn phí — phí theo km'}
+                <Chip tone={displayInFreeZone ? 'green' : 'amber'}>
+                  {displayInFreeZone ? 'Trong vùng miễn phí (nếu đủ ngưỡng)' : 'Ngoài vùng miễn phí — phí theo km'}
                 </Chip>
-                {selectedAddress.distanceKm !== null && <span className="text-small text-ink-muted">{selectedAddress.distanceKm} km</span>}
+                {displayDistanceKm != null && (
+                  <span className="text-small text-ink-muted">
+                    {displayDistanceKm} km
+                    {quoteDistanceEstimated ? ' (ước tính)' : quoteDistanceKm != null ? ' (đường đi)' : ''}
+                  </span>
+                )}
               </div>
             )}
             {needsAddress && walkIn && (
               <div className="mt-2 space-y-1">
                 {locating && <p className="text-small text-ink-muted">Đang định vị…</p>}
                 {locateError && <p className="text-small text-red-600">{locateError}</p>}
-                {walkInAddress.distanceKm != null && (
+                {displayDistanceKm != null && (
                   <div className="flex items-center gap-2">
-                    <Chip tone={walkInInRadius ? 'green' : 'amber'}>
-                      {walkInInRadius ? 'Trong vùng miễn phí (nếu đủ ngưỡng)' : 'Ngoài vùng miễn phí — phí theo km'}
+                    <Chip tone={displayInFreeZone ? 'green' : 'amber'}>
+                      {displayInFreeZone ? 'Trong vùng miễn phí (nếu đủ ngưỡng)' : 'Ngoài vùng miễn phí — phí theo km'}
                     </Chip>
-                    <span className="text-small text-ink-muted">{walkInAddress.distanceKm} km · vùng miễn phí ≤ {radiusKm} km</span>
+                    <span className="text-small text-ink-muted">
+                      {displayDistanceKm} km
+                      {quoteDistanceEstimated ? ' (ước tính)' : quoteDistanceKm != null ? ' (đường đi)' : ''}
+                      {' · '}vùng miễn phí ≤ {radiusKm} km
+                    </span>
                   </div>
                 )}
               </div>
@@ -606,6 +657,7 @@ export default function OrderFormPage() {
       <PaymentQrDialog
         open={!!payosOrder}
         orderCode={payosOrder?.code ?? ''}
+        orderInfo={orderInfoFromDetail(payosOrder)}
         payos={pendingPayosFromOrder(payosOrder)}
         simulating={simulatePayos.isPending}
         onSimulatePaid={payosOrder ? () => simulatePayos.mutate(payosOrder.id) : undefined}

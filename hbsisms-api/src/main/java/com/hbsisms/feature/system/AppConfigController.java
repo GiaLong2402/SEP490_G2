@@ -1,5 +1,6 @@
 package com.hbsisms.feature.system;
 
+import com.hbsisms.feature.sales.DeliveryFeeRuleAdminService;
 import com.hbsisms.feature.system.dto.AppConfigResponse;
 import com.hbsisms.feature.system.dto.UpdateAppConfigRequest;
 import com.hbsisms.security.AuthUser;
@@ -23,9 +24,12 @@ import org.springframework.web.bind.annotation.RestController;
 public class AppConfigController {
 
     private final AppConfigService appConfigService;
+    private final DeliveryFeeRuleAdminService feeRuleAdminService;
 
-    public AppConfigController(AppConfigService appConfigService) {
+    public AppConfigController(
+            AppConfigService appConfigService, DeliveryFeeRuleAdminService feeRuleAdminService) {
         this.appConfigService = appConfigService;
+        this.feeRuleAdminService = feeRuleAdminService;
     }
 
     @GetMapping
@@ -40,5 +44,8 @@ public class AppConfigController {
             @Valid @RequestBody UpdateAppConfigRequest request,
             @AuthenticationPrincipal AuthUser actor) {
         appConfigService.update(key, request.value(), actor == null ? null : actor.id());
+        if (AppConfigService.MAX_DELIVERY_KM.equals(key)) {
+            feeRuleAdminService.syncBusTiersToMaxDeliveryKm();
+        }
     }
 }

@@ -44,6 +44,13 @@ class AppConfigServiceTest {
     }
 
     @Test
+    void alwaysFreeShipMaxKm_usesDefaultWhenMissing() {
+        when(appConfigRepository.findById(AppConfigService.ALWAYS_FREE_SHIP_MAX_KM)).thenReturn(Optional.empty());
+
+        assertThat(service.alwaysFreeShipMaxKm()).isEqualTo(AppConfigService.DEFAULT_ALWAYS_FREE_SHIP_MAX_KM);
+    }
+
+    @Test
     void expiryWarningDays_readsConfiguredInt() {
         AppConfig row = new AppConfig();
         row.setKey(AppConfigService.EXPIRY_WARNING_DAYS);
