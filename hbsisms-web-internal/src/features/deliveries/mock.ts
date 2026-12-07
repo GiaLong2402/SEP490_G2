@@ -48,12 +48,28 @@ mock('GET', '/deliveries', ({ query }) => {
 mock('POST', '/deliveries', ({ body, userId }) => {
   const order = db.orders.find((o) => o.id === body.orderId);
   if (!order) fail(404, 'Không tìm thấy đơn hàng');
-  const active = db.deliveries.filter((d) => d.orderId === order.id && d.state !== 'failed');
+  const existing = db.deliveries.filter((d) => d.orderId === order.id);
+  const active = existing.filter((d) => d.state !== 'failed');
   if (active.length > 0) fail(409, 'Đơn chỉ được giao một lần — đã có chuyến giao');
   const receiveBack = db.returns.some(
     (r) => r.orderId === order.id && r.deliveryId != null && r.status !== 'rejected',
   );
   if (receiveBack) fail(409, 'Đơn đã nhận hàng về kho sau giao thất bại — không tạo giao lại');
+  const address = db.addresses.find((a) => a.id === (body.addressId ?? order.shipAddressId));
+  const distanceKm = order.distanceKm ?? address?.distanceKm ?? null;
+  const handoffRaw = db.config.find((c) => c.key === 'bus_handoff_km')?.value?.trim();
+  const handoffKm = Number(handoffRaw);
+  const handoff = Number.isFinite(handoffKm) && handoffKm > 0 ? handoffKm : 30;
+  const maxAttempts = distanceKm != null && distanceKm > handoff ? 1 : 2;
+  const attempt = existing.length + 1;
+  if (attempt > maxAttempts) {
+    fail(
+      409,
+      distanceKm != null && distanceKm > handoff
+        ? `Đơn gửi nhà xe (> ${handoff} km) chỉ giao một lần — không tạo giao lại`
+        : `Đơn trong ${handoff} km chỉ giao tối đa ${maxAttempts} lần`,
+    );
+  }
   const items = body.items.filter((i: any) => i.qtyKhay > 0);
   if (!items.length) fail(400, 'Giao hàng phải có ít nhất một khay');
   // Một lần giao = đủ toàn bộ khay từng dòng.
@@ -128,7 +144,7 @@ mock('PATCH', '/deliveries/:id', ({ params, body, userId }) => {
       const shipperName = (row as { shipperName?: string }).shipperName;
       const who =
         shipperName
-          ? ` · ${shipperType === 'carrier' ? 'Đơn vị vận chuyển' : 'Nhân viên'} · ${shipperName}`
+          ? ` · ${shipperType === 'carrier' ? 'Nhà xe' : 'Nhân viên'} · ${shipperName}`
           : '';
       addOrderEvent(
         row.orderId,

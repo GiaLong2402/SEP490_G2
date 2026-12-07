@@ -5,6 +5,7 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.atLeastOnce;
+import static org.mockito.Mockito.lenient;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
@@ -17,6 +18,7 @@ import com.hbsisms.feature.payment.PaymentMethod;
 import com.hbsisms.feature.payment.PaymentStatus;
 import com.hbsisms.feature.sales.dto.DeliveryCreateRequest;
 import com.hbsisms.feature.sales.dto.DeliveryUpdateRequest;
+import com.hbsisms.feature.system.AppConfigService;
 import com.hbsisms.feature.system.AuditLogService;
 import com.hbsisms.feature.system.BusinessCodeService;
 import com.hbsisms.feature.user.AppUser;
@@ -60,6 +62,8 @@ class DeliveryServiceTest {
     private AuditLogService auditLogService;
     @Mock
     private ShippingFeeService shippingFeeService;
+    @Mock
+    private AppConfigService appConfigService;
 
     private DeliveryService service;
     private final Clock clock = Clock.fixed(Instant.parse("2026-11-15T10:00:00Z"), ZoneOffset.UTC);
@@ -79,7 +83,9 @@ class DeliveryServiceTest {
                 businessCodeService,
                 auditLogService,
                 shippingFeeService,
+                appConfigService,
                 clock);
+        lenient().when(appConfigService.busHandoffKm()).thenReturn(30);
         actor = new AppUser();
         setId(actor, 9L);
         actor.setFullName("Shipper");
@@ -207,7 +213,7 @@ class DeliveryServiceTest {
 
         assertThat(delivery.getState()).isEqualTo(DeliveryState.GOING);
         assertThat(savedEvent().getDescription())
-                .isEqualTo("Bắt đầu giao Đợt 1 · Giao tận nơi · Đơn vị vận chuyển · Grab Express");
+                .isEqualTo("Bắt đầu giao Đợt 1 · Giao tận nơi · Nhà xe · Grab Express");
     }
 
     @Test
@@ -469,6 +475,101 @@ class DeliveryServiceTest {
     }
 
     @Test
+    void create_farOrder_afterOneFailed_rejectsSecondAttempt() {
+        SalesOrder order = order(110L, PaymentMethod.CASH, PaymentStatus.PAID, OrderState.TO_SHIP);
+        order.setDistanceKm(new java.math.BigDecimal("149.10"));
+        CustomerAddress address = attachAddress(order, 111L);
+        address.setDistanceKm(new java.math.BigDecimal("149.10"));
+        address.setInDeliveryRadius(false);
+        when(customerAddressRepository.findById(111L)).thenReturn(Optional.of(address));
+        Delivery failed = delivery(112L, order, DeliveryState.FAILED);
+
+        when(salesOrderRepository.findByIdForUpdate(110L)).thenReturn(Optional.of(order));
+        when(deliveryRepository.findByOrder_IdOrderByIdAsc(110L)).thenReturn(List.of(failed));
+        when(salesReturnRepository.findByDelivery_IdAndStatusNot(112L, ReturnStatus.REJECTED))
+                .thenReturn(List.of());
+
+        assertConflict(
+                () -> service.create(
+                        new DeliveryCreateRequest(
+                                110L,
+                                "2026-11-20",
+                                "10:00-12:00",
+                                FulfillmentMethod.SHOP_DELIVERY,
+                                111L,
+                                List.of(),
+                                null),
+                        9L),
+                "chỉ giao một lần");
+    }
+
+    @Test
+    void create_nearOrder_afterOneFailed_allowsSecondAttempt() {
+        SalesOrder order = order(120L, PaymentMethod.CASH, PaymentStatus.PAID, OrderState.TO_SHIP);
+        order.setDistanceKm(new java.math.BigDecimal("5.00"));
+        CustomerAddress address = attachAddress(order, 121L);
+        when(customerAddressRepository.findById(121L)).thenReturn(Optional.of(address));
+        Delivery failed = delivery(122L, order, DeliveryState.FAILED);
+        SalesOrderLine orderLine = line(123L, 1);
+
+        when(salesOrderRepository.findByIdForUpdate(120L)).thenReturn(Optional.of(order));
+        when(deliveryRepository.findByOrder_IdOrderByIdAsc(120L)).thenReturn(List.of(failed));
+        when(salesReturnRepository.findByDelivery_IdAndStatusNot(122L, ReturnStatus.REJECTED))
+                .thenReturn(List.of());
+        when(salesOrderLineRepository.findByOrder_IdOrderByIdAsc(120L)).thenReturn(List.of(orderLine));
+        when(businessCodeService.nextDeliveryCode()).thenReturn("DL-2026-0120");
+        when(deliveryRepository.save(any(Delivery.class))).thenAnswer(inv -> {
+            Delivery d = inv.getArgument(0);
+            setId(d, 124L);
+            return d;
+        });
+
+        var result = service.create(
+                new DeliveryCreateRequest(
+                        120L,
+                        "2026-11-20",
+                        "10:00-12:00",
+                        FulfillmentMethod.SHOP_DELIVERY,
+                        121L,
+                        List.of(),
+                        null),
+                9L);
+
+        assertThat(result.code()).isEqualTo("DL-2026-0120");
+        verify(deliveryRepository).save(any(Delivery.class));
+    }
+
+    @Test
+    void create_nearOrder_afterTwoFailed_rejectsThirdAttempt() {
+        SalesOrder order = order(130L, PaymentMethod.CASH, PaymentStatus.PAID, OrderState.TO_SHIP);
+        order.setDistanceKm(new java.math.BigDecimal("8.00"));
+        CustomerAddress address = attachAddress(order, 131L);
+        when(customerAddressRepository.findById(131L)).thenReturn(Optional.of(address));
+        Delivery failed1 = delivery(132L, order, DeliveryState.FAILED);
+        Delivery failed2 = delivery(133L, order, DeliveryState.FAILED);
+
+        when(salesOrderRepository.findByIdForUpdate(130L)).thenReturn(Optional.of(order));
+        when(deliveryRepository.findByOrder_IdOrderByIdAsc(130L)).thenReturn(List.of(failed1, failed2));
+        when(salesReturnRepository.findByDelivery_IdAndStatusNot(132L, ReturnStatus.REJECTED))
+                .thenReturn(List.of());
+        when(salesReturnRepository.findByDelivery_IdAndStatusNot(133L, ReturnStatus.REJECTED))
+                .thenReturn(List.of());
+
+        assertConflict(
+                () -> service.create(
+                        new DeliveryCreateRequest(
+                                130L,
+                                "2026-11-20",
+                                "10:00-12:00",
+                                FulfillmentMethod.SHOP_DELIVERY,
+                                131L,
+                                List.of(),
+                                null),
+                        9L),
+                "tối đa 2 lần");
+    }
+
+    @Test
     void fail_shopDelivery_withoutReason_rejects() {
         SalesOrder order = order(100L, PaymentMethod.CASH, PaymentStatus.PAID, OrderState.TO_SHIP);
         Delivery delivery = delivery(101L, order, DeliveryState.GOING);
@@ -560,7 +661,9 @@ class DeliveryServiceTest {
                         false,
                         java.math.BigDecimal.ZERO,
                         ShippingFeePayer.CUSTOMER,
-                        null));
+                        null,
+                        DeliveryFeeHandler.SHOP,
+                        false));
         when(deliveryRepository.save(any(Delivery.class))).thenAnswer(inv -> {
             Delivery d = inv.getArgument(0);
             setId(d, 113L);

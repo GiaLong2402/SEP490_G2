@@ -3,6 +3,7 @@ import { useQuery } from '@tanstack/react-query';
 import { PaymentFormModal } from '@/features/payments';
 import { returnsApi } from '@/features/returns/api';
 import { useAction } from '@/shared/api/useAction';
+import { shippingApi } from '@/shared/api/shipping';
 import type { Delivery, DeliveryFailureReason, ID, ShipperType } from '@/shared/domain/entities';
 import type { DeliveryState, FulfillmentMethod, OrderState, PaymentMethod, PaymentStatus } from '@/shared/domain/enums';
 import { date, todayISO } from '@/shared/lib/format';
@@ -31,10 +32,13 @@ export function DeliveryStateActions({
   delivery,
   orderState,
   codCollect,
+  receiveBackSuperseded = false,
 }: {
   delivery: Pick<Delivery, 'id' | 'orderId' | 'state' | 'legLabel' | 'fulfillmentMethod' | 'scheduledDate' | 'shipperName' | 'shipperType'>;
   orderState?: OrderState | null;
   codCollect?: CodCollectContext | null;
+  /** Đã có chuyến giao lại / không phải fail mới nhất → ẩn «Nhận về». */
+  receiveBackSuperseded?: boolean;
 }) {
   const [starting, setStarting] = useState(false);
   const [delivering, setDelivering] = useState(false);
@@ -95,25 +99,45 @@ export function DeliveryStateActions({
   const { data: returnable, isLoading: returnableLoading } = useQuery({
     queryKey: ['returnable-delivery', delivery.id],
     queryFn: () => returnsApi.returnableOrders(undefined, delivery.id),
-    enabled: failed,
+    enabled: failed && !receiveBackSuperseded,
     staleTime: 15_000,
   });
-  const canCreateReceiveBack = (returnable?.length ?? 0) > 0;
+  const canCreateReceiveBack = !receiveBackSuperseded && (returnable?.length ?? 0) > 0;
 
-  const { data: pendingReceive, isLoading: pendingLoading } = useQuery({
-    queryKey: ['pending-receive-delivery', delivery.id],
+  const { data: existingReceive, isLoading: pendingLoading } = useQuery({
+    queryKey: ['existing-receive-delivery', delivery.id],
     queryFn: async () => {
-      const page = await returnsApi.list({ page: 1, pageSize: 50, status: 'pending' });
-      return page.items.find((r) => r.deliveryId === delivery.id) ?? null;
+      const pending = await returnsApi.list({ page: 1, pageSize: 50, status: 'pending' });
+      const pendingHit = pending.items.find((r) => r.deliveryId === delivery.id);
+      if (pendingHit) return pendingHit;
+      const received = await returnsApi.list({ page: 1, pageSize: 50, status: 'received' });
+      return received.items.find((r) => r.deliveryId === delivery.id) ?? null;
     },
-    enabled: failed && !returnableLoading && !canCreateReceiveBack,
+    enabled: failed && !receiveBackSuperseded && !returnableLoading && !canCreateReceiveBack,
     staleTime: 15_000,
+  });
+
+  const { data: staffOptions = [], isLoading: staffLoading } = useQuery({
+    queryKey: ['shipping-staff-options'],
+    queryFn: ({ signal }) => shippingApi.staffOptions(signal),
+    enabled: starting && shipperType === 'staff',
+    staleTime: 60_000,
+  });
+
+  const { data: carrierOptions = [], isLoading: carriersLoading } = useQuery({
+    queryKey: ['shipping-carriers-active'],
+    queryFn: ({ signal }) => shippingApi.carriers(true, signal),
+    enabled: starting && shipperType === 'carrier',
+    staleTime: 60_000,
   });
 
   // Đã giao: người giao đã nhập lúc «Bắt đầu giao» — không còn hành động trên dòng.
   if (delivery.state === 'delivered') return null;
 
   if (failed) {
+    if (receiveBackSuperseded) {
+      return <span className="whitespace-nowrap text-small text-ink-faint">Đã giao lại</span>;
+    }
     const loading = returnableLoading || (!canCreateReceiveBack && pendingLoading);
     if (loading) {
       return <span className="whitespace-nowrap text-small text-ink-faint">…</span>;
@@ -127,21 +151,24 @@ export function DeliveryStateActions({
         </div>
       );
     }
-    if (pendingReceive) {
+    if (existingReceive?.status === 'pending') {
       return (
         <div className="flex justify-end gap-1.5">
           <LinkButton
             className={ROW_BTN}
             to={receiveHref}
             variant="primary"
-            title={`Kiểm / nhận hàng phiếu ${pendingReceive.code}`}
+            title={`Kiểm / nhận hàng phiếu ${existingReceive.code}`}
           >
             Kiểm nhận về
           </LinkButton>
         </div>
       );
     }
-    return <span className="whitespace-nowrap text-small text-ink-faint">Đã nhận về</span>;
+    if (existingReceive) {
+      return <span className="whitespace-nowrap text-small text-ink-faint">Đã nhận về</span>;
+    }
+    return <span className="whitespace-nowrap text-small text-ink-faint">—</span>;
   }
 
   if (orderState != null && !SHIPPING_ORDER_STATES.includes(orderState)) {
@@ -242,23 +269,135 @@ export function DeliveryStateActions({
       >
         <div className="space-y-3">
           <Field label="Loại người giao" required>
-            <Select value={shipperType} onChange={(e) => setShipperType(e.target.value as ShipperType)}>
-              {Object.entries(shipperTypeLabels).map(([k, label]) => (
-                <option key={k} value={k}>{label}</option>
-              ))}
-            </Select>
+            <div
+              className="grid grid-cols-2 overflow-hidden rounded-lg border border-line bg-card"
+              role="radiogroup"
+              aria-label="Loại người giao"
+            >
+              {([
+                ['staff', shipperTypeLabels.staff],
+                ['carrier', shipperTypeLabels.carrier],
+              ] as const).map(([value, label], idx) => {
+                const active = shipperType === value;
+                return (
+                  <button
+                    key={value}
+                    type="button"
+                    role="radio"
+                    aria-checked={active}
+                    className={[
+                      'px-3 py-2.5 text-small font-semibold transition-colors',
+                      idx === 0 ? 'border-r border-line' : '',
+                      active
+                        ? 'bg-primary text-card'
+                        : 'bg-card text-ink-muted hover:bg-rowalt hover:text-ink',
+                    ].join(' ')}
+                    onClick={() => {
+                      if (value === shipperType) return;
+                      setShipperType(value);
+                      setShipperName('');
+                    }}
+                  >
+                    {label}
+                  </button>
+                );
+              })}
+            </div>
           </Field>
-          <Field
-            label={shipperType === 'staff' ? 'Tên nhân viên' : 'Tên đơn vị vận chuyển'}
-            required
-            error={touched && !shipperName.trim() ? 'Vui lòng nhập tên người giao' : undefined}
-          >
-            <Input
-              value={shipperName}
-              onChange={(e) => setShipperName(e.target.value)}
-              placeholder={shipperType === 'staff' ? 'VD: Nguyễn Văn A' : 'VD: Grab Express'}
-            />
-          </Field>
+          {shipperType === 'staff' ? (
+            <Field
+              label="Tên nhân viên"
+              required
+              error={touched && !shipperName.trim() ? 'Vui lòng chọn nhân viên' : undefined}
+            >
+              {staffLoading ? (
+                <p className="text-small text-ink-muted">Đang tải danh sách nhân viên…</p>
+              ) : staffOptions.length === 0 ? (
+                <p className="text-small text-ink-muted">Chưa có nhân viên đang hoạt động.</p>
+              ) : (
+                <div className="flex flex-wrap gap-2" role="listbox" aria-label="Chọn nhân viên">
+                  {staffOptions.map((u) => {
+                    const label = u.employeeCode ? `${u.fullName} (${u.employeeCode})` : u.fullName;
+                    const active = shipperName === u.fullName;
+                    return (
+                      <button
+                        key={u.id}
+                        type="button"
+                        role="option"
+                        aria-selected={active}
+                        className={[
+                          'rounded-full border px-3 py-1.5 text-small font-medium transition-colors',
+                          active
+                            ? 'border-primary bg-primary text-card'
+                            : 'border-line bg-card text-ink-muted hover:border-primary/40 hover:text-ink',
+                        ].join(' ')}
+                        onClick={() => setShipperName(u.fullName)}
+                      >
+                        {label}
+                      </button>
+                    );
+                  })}
+                  {shipperName && !staffOptions.some((u) => u.fullName === shipperName) && (
+                    <button
+                      type="button"
+                      role="option"
+                      aria-selected
+                      className="rounded-full border border-primary bg-primary px-3 py-1.5 text-small font-medium text-card"
+                    >
+                      {shipperName}
+                    </button>
+                  )}
+                </div>
+              )}
+            </Field>
+          ) : (
+            <Field
+              label="Nhà xe"
+              required
+              error={touched && !shipperName.trim() ? 'Vui lòng chọn nhà xe' : undefined}
+            >
+              {carriersLoading ? (
+                <p className="text-small text-ink-muted">Đang tải danh bạ nhà xe…</p>
+              ) : carrierOptions.length === 0 ? (
+                <p className="text-small text-ink-muted">
+                  Chưa có nhà xe — thêm ở Cài đặt giao hàng.
+                </p>
+              ) : (
+                <div className="flex flex-wrap gap-2" role="listbox" aria-label="Chọn nhà xe">
+                  {carrierOptions.map((c) => {
+                    const active = shipperName === c.displayName;
+                    return (
+                      <button
+                        key={c.id}
+                        type="button"
+                        role="option"
+                        aria-selected={active}
+                        className={[
+                          'rounded-full border px-3 py-1.5 text-small font-medium transition-colors',
+                          active
+                            ? 'border-primary bg-primary text-card'
+                            : 'border-line bg-card text-ink-muted hover:border-primary/40 hover:text-ink',
+                        ].join(' ')}
+                        onClick={() => setShipperName(c.displayName)}
+                      >
+                        {c.displayName}
+                      </button>
+                    );
+                  })}
+                  {shipperName && !carrierOptions.some((c) => c.displayName === shipperName) && (
+                    <button
+                      type="button"
+                      role="option"
+                      aria-selected
+                      className="rounded-full border border-primary bg-primary px-3 py-1.5 text-small font-medium text-card"
+                    >
+                      {shipperName}
+                    </button>
+                  )}
+                </div>
+              )}
+            </Field>
+          )}
         </div>
       </Modal>
 

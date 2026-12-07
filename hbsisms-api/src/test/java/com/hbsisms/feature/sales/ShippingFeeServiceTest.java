@@ -37,10 +37,47 @@ class ShippingFeeServiceTest {
     void setUp() {
         service = new ShippingFeeService(
                 feeRuleRepository, customerAddressRepository, appConfigService, goongGeocodeService);
+        lenient().when(appConfigService.alwaysFreeShipMaxKm()).thenReturn(3);
         lenient().when(appConfigService.freeShipMaxKm()).thenReturn(8);
         lenient().when(appConfigService.freeShipThreshold()).thenReturn(500_000);
-        lenient().when(appConfigService.maxDeliveryKmOrNull()).thenReturn(null);
+        lenient().when(appConfigService.busHandoffKm()).thenReturn(30);
+        lenient().when(appConfigService.busFeeNotice())
+                .thenReturn("Thường khoảng 40.000 – 70.000đ, bạn trả trực tiếp cho nhà xe khi nhận hàng.");
+        lenient().when(appConfigService.maxDeliveryKmOrNull()).thenReturn(150);
         lenient().when(feeRuleRepository.findByActiveTrueOrderBySortOrderAscIdAsc()).thenReturn(defaultRules());
+    }
+
+    @Test
+    void quote_withinAlwaysFreeKm_waivesRegardlessOfSubtotal() {
+        var q = service.quote(new BigDecimal("2.5"), true, new BigDecimal("50000"));
+        assertThat(q.allowed()).isTrue();
+        assertThat(q.fee()).isEqualByComparingTo("0.00");
+        assertThat(q.waived()).isTrue();
+        assertThat(q.handler()).isEqualTo(DeliveryFeeHandler.SHOP);
+        assertThat(q.customerPaysCarrier()).isFalse();
+    }
+
+    @Test
+    void quote_atAlwaysFreeBoundary_waives() {
+        var q = service.quote(new BigDecimal("3"), true, new BigDecimal("10000"));
+        assertThat(q.fee()).isEqualByComparingTo("0.00");
+        assertThat(q.waived()).isTrue();
+    }
+
+    @Test
+    void quote_justOverAlwaysFree_underThreshold_charges() {
+        var q = service.quote(new BigDecimal("3.01"), true, new BigDecimal("300000"));
+        assertThat(q.fee()).isEqualByComparingTo("20000.00");
+        assertThat(q.waived()).isFalse();
+        assertThat(q.handler()).isEqualTo(DeliveryFeeHandler.SHOP);
+    }
+
+    @Test
+    void quote_alwaysFreeDisabled_chargesNearDistance() {
+        when(appConfigService.alwaysFreeShipMaxKm()).thenReturn(0);
+        var q = service.quote(new BigDecimal("2"), true, new BigDecimal("100000"));
+        assertThat(q.fee()).isEqualByComparingTo("20000.00");
+        assertThat(q.waived()).isFalse();
     }
 
     @Test
@@ -66,21 +103,33 @@ class ShippingFeeServiceTest {
         var q = service.quote(new BigDecimal("12"), true, new BigDecimal("100000"));
         assertThat(q.fee()).isEqualByComparingTo("35000.00");
         assertThat(q.waived()).isFalse();
+        assertThat(q.handler()).isEqualTo(DeliveryFeeHandler.SHOP);
     }
 
     @Test
-    void quote_45km_charges80k_withNotice() {
-        var q = service.quote(new BigDecimal("45"), true, new BigDecimal("100000"));
-        assertThat(q.fee()).isEqualByComparingTo("80000.00");
-        assertThat(q.notice()).contains("Giao xa");
+    void quote_20km_charges50k_shopStaff() {
+        var q = service.quote(new BigDecimal("20"), true, new BigDecimal("100000"));
+        assertThat(q.fee()).isEqualByComparingTo("50000.00");
+        assertThat(q.handler()).isEqualTo(DeliveryFeeHandler.SHOP);
+        assertThat(q.customerPaysCarrier()).isFalse();
+    }
+
+    @Test
+    void quote_40km_bus_zeroShopFee_withNotice() {
+        var q = service.quote(new BigDecimal("40"), true, new BigDecimal("100000"));
+        assertThat(q.allowed()).isTrue();
+        assertThat(q.fee()).isEqualByComparingTo("0.00");
+        assertThat(q.waived()).isFalse();
+        assertThat(q.handler()).isEqualTo(DeliveryFeeHandler.BUS);
+        assertThat(q.customerPaysCarrier()).isTrue();
+        assertThat(q.notice()).contains("nhà xe");
     }
 
     @Test
     void quote_blocksWhenOverMaxKm() {
-        when(appConfigService.maxDeliveryKmOrNull()).thenReturn(40);
-        var q = service.quote(new BigDecimal("45"), true, new BigDecimal("100000"));
+        var q = service.quote(new BigDecimal("160"), true, new BigDecimal("100000"));
         assertThat(q.allowed()).isFalse();
-        assertThat(q.blockReason()).contains("40");
+        assertThat(q.blockReason()).contains("150");
     }
 
     @Test
@@ -121,18 +170,30 @@ class ShippingFeeServiceTest {
 
     private static List<DeliveryFeeRule> defaultRules() {
         return List.of(
-                rule("0", "8", "20000", "0", 10),
-                rule("8", "15", "35000", "0", 20),
-                rule("15", "30", "50000", "0", 30),
-                rule("30", null, "50000", "2000", 40));
+                rule("0", "8", "20000", "0", DeliveryFeeHandler.SHOP, false, 10),
+                rule("8", "15", "35000", "0", DeliveryFeeHandler.SHOP, false, 20),
+                rule("15", "30", "50000", "0", DeliveryFeeHandler.SHOP, false, 30),
+                rule("30", "150", "0", "0", DeliveryFeeHandler.BUS, true, 40));
     }
 
-    private static DeliveryFeeRule rule(String from, String to, String fee, String per, int sort) {
+    private static DeliveryFeeRule rule(
+            String from,
+            String to,
+            String fee,
+            String per,
+            DeliveryFeeHandler handler,
+            boolean paysCarrier,
+            int sort) {
         DeliveryFeeRule r = new DeliveryFeeRule();
         r.setFromKm(new BigDecimal(from));
         r.setToKm(to == null ? null : new BigDecimal(to));
         r.setFee(new BigDecimal(fee));
         r.setPerKmOver(new BigDecimal(per));
+        r.setHandler(handler);
+        r.setCustomerPaysCarrier(paysCarrier);
+        if (paysCarrier) {
+            r.setNote("Người nhận trả cước thẳng cho nhà xe khi nhận hàng.");
+        }
         r.setActive(true);
         r.setSortOrder(sort);
         return r;

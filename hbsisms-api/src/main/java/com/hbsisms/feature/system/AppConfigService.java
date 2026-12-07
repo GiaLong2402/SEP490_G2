@@ -27,6 +27,15 @@ public class AppConfigService {
     public static final String FREE_SHIP_MAX_KM = "free_ship_max_km";
     /** Miễn phí ship khi tạm tính ≥ mức này (VND), trong bán kính free_ship_max_km. */
     public static final String FREE_SHIP_THRESHOLD = "free_ship_threshold";
+    /**
+     * Miễn phí ship luôn khi khoảng cách ≤ mức này (km), không cần ngưỡng tạm tính.
+     * 0 = tắt.
+     */
+    public static final String ALWAYS_FREE_SHIP_MAX_KM = "always_free_ship_max_km";
+    /** Ngưỡng km gửi nhà xe (gợi ý / notice); mặc định 30. */
+    public static final String BUS_HANDOFF_KM = "bus_handoff_km";
+    /** Câu báo khách khi gửi nhà xe (trả cước thẳng). */
+    public static final String BUS_FEE_NOTICE = "bus_fee_notice";
     /** Km tối đa cho giao tận nơi; trống = không giới hạn. */
     public static final String MAX_DELIVERY_KM = "max_delivery_km";
     public static final String ORDER_DISCOUNT_APPROVE_PCT = "order_discount_approve_pct";
@@ -49,6 +58,11 @@ public class AppConfigService {
     public static final int DEFAULT_SHIPPING_FEE_DELIVERY = 20000;
     public static final int DEFAULT_FREE_SHIP_MAX_KM = 8;
     public static final int DEFAULT_FREE_SHIP_THRESHOLD = 500_000;
+    public static final int DEFAULT_ALWAYS_FREE_SHIP_MAX_KM = 3;
+    public static final int DEFAULT_BUS_HANDOFF_KM = 30;
+    public static final String DEFAULT_BUS_FEE_NOTICE =
+            "Thường khoảng 40.000 – 70.000đ, bạn trả trực tiếp cho nhà xe khi nhận hàng.";
+    public static final String DEFAULT_MAX_DELIVERY_KM = "150";
     public static final String PAYMENT_GRACE_MINUTES = "payment_grace_minutes";
     public static final int DEFAULT_PAYMENT_GRACE_MINUTES = 2;
     public static final int DEFAULT_ORDER_DISCOUNT_APPROVE_PCT = 5;
@@ -189,6 +203,27 @@ public class AppConfigService {
     /** Ngưỡng tạm tính (VND) để miễn phí ship trong free_ship_max_km (mặc định 500.000). */
     public int freeShipThreshold() {
         return Math.max(0, getInt(FREE_SHIP_THRESHOLD, DEFAULT_FREE_SHIP_THRESHOLD));
+    }
+
+    /**
+     * Km tối đa để miễn phí ship luôn (không cần đủ ngưỡng tạm tính). Mặc định 3; 0 = tắt.
+     */
+    public int alwaysFreeShipMaxKm() {
+        return Math.max(0, getInt(ALWAYS_FREE_SHIP_MAX_KM, DEFAULT_ALWAYS_FREE_SHIP_MAX_KM));
+    }
+
+    /** Ngưỡng km gửi nhà xe (mặc định 30). */
+    public int busHandoffKm() {
+        return Math.max(0, getInt(BUS_HANDOFF_KM, DEFAULT_BUS_HANDOFF_KM));
+    }
+
+    /** Câu báo cước nhà xe cho khách. */
+    public String busFeeNotice() {
+        return appConfigRepository
+                .findById(BUS_FEE_NOTICE)
+                .map(AppConfig::getValue)
+                .map(Strings::trimToNull)
+                .orElse(DEFAULT_BUS_FEE_NOTICE);
     }
 
     /**

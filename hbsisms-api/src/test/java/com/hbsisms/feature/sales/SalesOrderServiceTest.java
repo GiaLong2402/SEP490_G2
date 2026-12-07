@@ -173,7 +173,9 @@ class SalesOrderServiceTest {
                         false,
                         BigDecimal.ZERO.setScale(2),
                         ShippingFeePayer.CUSTOMER,
-                        null));
+                        null,
+                        DeliveryFeeHandler.SHOP,
+                        false));
 
         retailCustomer = new Customer();
         setId(retailCustomer, 1L);

@@ -68,7 +68,160 @@ mock('PUT', '/admin/config/:key', ({ params, body, userId }) => {
   row.updatedBy = userId;
   row.updatedAt = new Date().toISOString();
   audit(userId, 'update', 'app_config', null, { key: row.key, value: row.value });
+  // Bậc nhà xe: «Đến km» = Giao xa nhất
+  if (params.key === 'max_delivery_km' && db.deliveryFeeRules) {
+    const maxKm = Number(row.value);
+    if (Number.isFinite(maxKm) && maxKm > 0) {
+      for (const rule of db.deliveryFeeRules) {
+        if (rule.handler === 'bus' || rule.customerPaysCarrier) {
+          rule.toKm = maxKm;
+          rule.fee = 0;
+          rule.perKmOver = 0;
+          rule.handler = 'bus';
+          rule.customerPaysCarrier = true;
+        }
+      }
+    }
+  }
 });
+
+mock('GET', '/shipping/fee-rules', () => {
+  if (!db.deliveryFeeRules) db.deliveryFeeRules = [];
+  const maxRaw = db.config.find((c) => c.key === 'max_delivery_km')?.value?.trim();
+  const maxKm = Number(maxRaw);
+  const handoffRaw = db.config.find((c) => c.key === 'bus_handoff_km')?.value?.trim();
+  const handoff = Number(handoffRaw);
+  const handoffKm = Number.isFinite(handoff) && handoff > 0 ? handoff : 30;
+  if (Number.isFinite(maxKm) && maxKm > 0) {
+    for (const rule of db.deliveryFeeRules) {
+      const from = Number(rule.fromKm) || 0;
+      if (from >= handoffKm || rule.handler === 'bus' || rule.customerPaysCarrier) {
+        rule.fromKm = from >= handoffKm ? from : handoffKm;
+        rule.toKm = maxKm;
+        rule.fee = 0;
+        rule.perKmOver = 0;
+        rule.handler = 'bus';
+        rule.customerPaysCarrier = true;
+        if (!rule.note) rule.note = 'Người nhận trả cước thẳng cho nhà xe khi nhận hàng.';
+      }
+    }
+  }
+  return [...db.deliveryFeeRules].sort((a, b) => a.sortOrder - b.sortOrder || a.id - b.id);
+});
+
+mock('POST', '/shipping/fee-rules', ({ body }) => {
+  if (!db.deliveryFeeRules) db.deliveryFeeRules = [];
+  const handler = body.handler === 'bus' ? 'bus' : 'shop';
+  const pays = handler === 'bus' || Boolean(body.customerPaysCarrier);
+  const row = {
+    id: nextId(db.deliveryFeeRules),
+    fromKm: Number(body.fromKm) || 0,
+    toKm: body.toKm == null || body.toKm === '' ? null : Number(body.toKm),
+    fee: pays ? 0 : Number(body.fee) || 0,
+    perKmOver: pays ? 0 : Number(body.perKmOver) || 0,
+    handler: pays ? 'bus' as const : 'shop' as const,
+    customerPaysCarrier: pays,
+    note: body.note ? String(body.note) : null,
+    active: body.active !== false,
+    sortOrder: Number(body.sortOrder) || 0,
+  };
+  db.deliveryFeeRules.push(row);
+  return row;
+});
+
+mock('PUT', '/shipping/fee-rules/:id', ({ params, body }) => {
+  if (!db.deliveryFeeRules) db.deliveryFeeRules = [];
+  const row = db.deliveryFeeRules.find((r) => r.id === Number(params.id));
+  if (!row) fail(404, 'Không tìm thấy bậc phí');
+  const handler = body.handler === 'bus' ? 'bus' : 'shop';
+  const pays = handler === 'bus' || Boolean(body.customerPaysCarrier);
+  Object.assign(row, {
+    fromKm: Number(body.fromKm) || 0,
+    toKm: body.toKm == null || body.toKm === '' ? null : Number(body.toKm),
+    fee: pays ? 0 : Number(body.fee) || 0,
+    perKmOver: pays ? 0 : Number(body.perKmOver) || 0,
+    handler: pays ? 'bus' : 'shop',
+    customerPaysCarrier: pays,
+    note: body.note ? String(body.note) : null,
+    active: body.active !== false,
+    sortOrder: Number(body.sortOrder) || 0,
+  });
+  return row;
+});
+
+mock('DELETE', '/shipping/fee-rules/:id', ({ params }) => {
+  if (!db.deliveryFeeRules) db.deliveryFeeRules = [];
+  const idx = db.deliveryFeeRules.findIndex((r) => r.id === Number(params.id));
+  if (idx < 0) fail(404, 'Không tìm thấy bậc phí');
+  db.deliveryFeeRules.splice(idx, 1);
+});
+
+function carrierDisplayName(row: { name: string; route: string | null }) {
+  const name = String(row.name ?? '').trim();
+  const route = row.route?.trim();
+  return route ? `${name} (${route})` : name;
+}
+
+function toCarrierResponse(row: (typeof db.shippingCarriers)[number]) {
+  return { ...row, displayName: carrierDisplayName(row) };
+}
+
+mock('GET', '/shipping/carriers', ({ query }) => {
+  if (!db.shippingCarriers) db.shippingCarriers = [];
+  const activeOnly = String(query.activeOnly ?? 'true') !== 'false';
+  const rows = db.shippingCarriers
+    .filter((c) => !activeOnly || c.active)
+    .sort((a, b) => a.sortOrder - b.sortOrder || a.id - b.id);
+  return rows.map(toCarrierResponse);
+});
+
+mock('POST', '/shipping/carriers', ({ body }) => {
+  if (!db.shippingCarriers) db.shippingCarriers = [];
+  const name = String(body.name ?? '').trim();
+  if (!name) fail(400, 'Tên nhà xe bắt buộc');
+  const row = {
+    id: nextId(db.shippingCarriers),
+    name,
+    route: body.route ? String(body.route).trim() || null : null,
+    phone: body.phone ? String(body.phone).trim() || null : null,
+    note: body.note ? String(body.note).trim() || null : null,
+    active: body.active !== false,
+    sortOrder: Number(body.sortOrder) || db.shippingCarriers.length * 10 + 10,
+  };
+  db.shippingCarriers.push(row);
+  return toCarrierResponse(row);
+});
+
+mock('PUT', '/shipping/carriers/:id', ({ params, body }) => {
+  if (!db.shippingCarriers) db.shippingCarriers = [];
+  const row = db.shippingCarriers.find((c) => c.id === Number(params.id));
+  if (!row) fail(404, 'Không tìm thấy nhà xe');
+  const name = String(body.name ?? '').trim();
+  if (!name) fail(400, 'Tên nhà xe bắt buộc');
+  Object.assign(row, {
+    name,
+    route: body.route ? String(body.route).trim() || null : null,
+    phone: body.phone ? String(body.phone).trim() || null : null,
+    note: body.note ? String(body.note).trim() || null : null,
+    active: body.active !== false,
+    sortOrder: Number(body.sortOrder) || row.sortOrder,
+  });
+  return toCarrierResponse(row);
+});
+
+mock('DELETE', '/shipping/carriers/:id', ({ params }) => {
+  if (!db.shippingCarriers) db.shippingCarriers = [];
+  const idx = db.shippingCarriers.findIndex((c) => c.id === Number(params.id));
+  if (idx < 0) fail(404, 'Không tìm thấy nhà xe');
+  db.shippingCarriers.splice(idx, 1);
+});
+
+mock('GET', '/shipping/staff-options', () =>
+  db.users
+    .filter((u) => u.userType === 'staff' && u.isActive)
+    .sort((a, b) => a.fullName.localeCompare(b.fullName, 'vi'))
+    .map((u) => ({ id: u.id, fullName: u.fullName, employeeCode: u.employeeCode })),
+);
 
 mock('GET', '/admin/audit-log', ({ query }) => {
   const day = (iso: string) => iso.slice(0, 10);

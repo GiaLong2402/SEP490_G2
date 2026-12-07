@@ -47,8 +47,29 @@ public class DeliveryShippingSchemaRunner implements ApplicationRunner {
         addDeliveryColumn("redelivery_fee", "numeric(14,2)");
 
         ensureFeeRuleTable();
+        ensureShippingCarrierTable();
         migratePartnerDelivery();
         backfillShipperNameFromCarrier();
+    }
+
+    private void ensureShippingCarrierTable() {
+        try {
+            jdbc.execute(
+                    """
+                    create table if not exists "%s".shipping_carrier (
+                      id bigserial primary key,
+                      name varchar(160) not null,
+                      route varchar(80),
+                      phone varchar(20),
+                      note varchar(500),
+                      active boolean not null default true,
+                      sort_order int not null default 0
+                    )
+                    """
+                            .formatted(SCHEMA));
+        } catch (Exception ex) {
+            log.warn("Could not ensure shipping_carrier: {}", ex.getMessage());
+        }
     }
 
     /** Copy carrier → shipper_name nếu chưa có. */
@@ -110,11 +131,17 @@ public class DeliveryShippingSchemaRunner implements ApplicationRunner {
                       to_km numeric(8,2),
                       fee numeric(14,2) not null default 0,
                       per_km_over numeric(14,2) not null default 0,
+                      handler varchar(20) not null default 'SHOP',
+                      customer_pays_carrier boolean not null default false,
+                      note varchar(500),
                       active boolean not null default true,
                       sort_order int not null default 0
                     )
                     """
                             .formatted(SCHEMA));
+            addColumn("delivery_fee_rule", "handler", "varchar(20) not null default 'SHOP'");
+            addColumn("delivery_fee_rule", "customer_pays_carrier", "boolean not null default false");
+            addColumn("delivery_fee_rule", "note", "varchar(500)");
         } catch (Exception ex) {
             log.warn("Could not ensure delivery_fee_rule: {}", ex.getMessage());
         }
