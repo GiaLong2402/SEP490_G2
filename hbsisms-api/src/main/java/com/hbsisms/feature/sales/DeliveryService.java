@@ -11,11 +11,13 @@ import com.hbsisms.feature.sales.dto.DeliveryCreateRequest;
 import com.hbsisms.feature.sales.dto.DeliveryListItemResponse;
 import com.hbsisms.feature.sales.dto.DeliveryUpdateRequest;
 import com.hbsisms.feature.realtime.RealtimeEventService;
+import com.hbsisms.feature.system.AppConfigService;
 import com.hbsisms.feature.system.AuditLogService;
 import com.hbsisms.feature.system.BusinessCodeService;
 import com.hbsisms.feature.system.CustomerOrderNotifier;
 import com.hbsisms.feature.user.AppUser;
 import com.hbsisms.feature.user.UserRepository;
+import java.math.BigDecimal;
 import java.time.Clock;
 import java.time.Instant;
 import java.time.LocalDate;
@@ -74,6 +76,7 @@ public class DeliveryService {
     private final BusinessCodeService businessCodeService;
     private final AuditLogService auditLogService;
     private final ShippingFeeService shippingFeeService;
+    private final AppConfigService appConfigService;
     private final Clock clock;
     private RealtimeEventService realtimeEvents;
     private CustomerOrderNotifier customerOrderNotifier;
@@ -113,6 +116,7 @@ public class DeliveryService {
             BusinessCodeService businessCodeService,
             AuditLogService auditLogService,
             ShippingFeeService shippingFeeService,
+            AppConfigService appConfigService,
             Clock clock) {
         this.deliveryRepository = deliveryRepository;
         this.salesOrderRepository = salesOrderRepository;
@@ -125,6 +129,7 @@ public class DeliveryService {
         this.businessCodeService = businessCodeService;
         this.auditLogService = auditLogService;
         this.shippingFeeService = shippingFeeService;
+        this.appConfigService = appConfigService;
         this.clock = clock;
     }
 
@@ -186,6 +191,8 @@ public class DeliveryService {
      *   <li>Một đơn giao một lần, trọn đơn: đơn đã có chuyến chưa thất bại → 409; chuyến trước thất bại
      *       thì được tạo chuyến mới (giao lại), trừ khi đã có phiếu nhận hàng về kho (TH gắn delivery)
      *       chưa hủy → 409. Mỗi dòng phải giao đủ số khay đặt.</li>
+     *   <li>Giới hạn số chuyến theo km ({@code bus_handoff_km}, mặc định 30):
+     *       ≤ ngưỡng → tối đa 2 chuyến (1 + 1 giao lại); &gt; ngưỡng (nhà xe) → chỉ 1 chuyến.</li>
      *   <li>Mã chuyến giao theo dãy chung {@code DL-<năm>-<số>} ({@link BusinessCodeService}).</li>
      * </ul>
      * Khóa dòng đơn trong lúc kiểm tra để 2 người tạo cùng lúc không ra 2 chuyến.
@@ -235,7 +242,13 @@ public class DeliveryService {
             throw ApiException.conflict(
                     "Đơn đã nhận hàng về kho sau giao thất bại — không tạo giao lại");
         }
+        BigDecimal distanceKm = resolveDistanceKm(order, address);
+        int handoffKm = Math.max(0, appConfigService.busHandoffKm());
+        int maxAttempts = maxDeliveryAttempts(distanceKm, handoffKm);
         int attempt = existing.size() + 1;
+        if (attempt > maxAttempts) {
+            throw ApiException.conflict(maxAttemptsExceededMessage(distanceKm, handoffKm, maxAttempts));
+        }
         List<SalesOrderLine> lines = salesOrderLineRepository.findByOrder_IdOrderByIdAsc(order.getId());
         List<DeliveryItem> items = wholeOrderItems(lines, request.items());
         String legLabel = WHOLE_ORDER_LABEL;
@@ -249,10 +262,7 @@ public class DeliveryService {
         delivery.setFulfillmentMethod(method);
         delivery.setAddress(address);
         delivery.setInRadius(address == null || address.isInDeliveryRadius());
-        delivery.setDistanceKm(
-                order.getDistanceKm() != null
-                        ? order.getDistanceKm()
-                        : (address == null ? null : address.getDistanceKm()));
+        delivery.setDistanceKm(distanceKm);
         ShippingSnapshots.applyDelivery(delivery, order, address);
         delivery.setItems(items);
         delivery.setState(DeliveryState.READY);
@@ -305,6 +315,34 @@ public class DeliveryService {
             throw ApiException.badRequest("Địa chỉ không thuộc khách của đơn");
         }
         return address;
+    }
+
+    /** Km trên đơn, fallback địa chỉ giao. */
+    static BigDecimal resolveDistanceKm(SalesOrder order, CustomerAddress address) {
+        if (order != null && order.getDistanceKm() != null) {
+            return order.getDistanceKm();
+        }
+        return address == null ? null : address.getDistanceKm();
+    }
+
+    /**
+     * ≤ ngưỡng nhà xe → tối đa 2 chuyến (1 + 1 giao lại); &gt; ngưỡng → 1 chuyến.
+     * Thiếu km (vd. lấy tại quầy) → cho phép tối đa 2.
+     */
+    static int maxDeliveryAttempts(BigDecimal distanceKm, int handoffKm) {
+        if (distanceKm != null && handoffKm > 0 && distanceKm.compareTo(BigDecimal.valueOf(handoffKm)) > 0) {
+            return 1;
+        }
+        return 2;
+    }
+
+    private static String maxAttemptsExceededMessage(BigDecimal distanceKm, int handoffKm, int maxAttempts) {
+        boolean far =
+                distanceKm != null && handoffKm > 0 && distanceKm.compareTo(BigDecimal.valueOf(handoffKm)) > 0;
+        if (far) {
+            return "Đơn gửi nhà xe (>" + handoffKm + " km) chỉ giao một lần — không tạo giao lại";
+        }
+        return "Đơn trong " + handoffKm + " km chỉ giao tối đa " + maxAttempts + " lần";
     }
 
     /**

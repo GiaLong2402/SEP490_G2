@@ -5,20 +5,20 @@ import { Link, useNavigate, useParams } from 'react-router-dom';
 import { approvalsApi } from '@/features/approvals/api';
 import { useAuth } from '@/features/auth';
 import { DeliveryFormModal, DeliveryStateActions } from '@/features/deliveries';
-import { failureReasonLabels } from '@/features/deliveries/types';
+import { failureReasonLabels, maxDeliveryAttempts } from '@/features/deliveries/types';
 import { PaymentFormModal } from '@/features/payments';
 import { PickingSlipDialog, pickingApi } from '@/features/picking';
 import type { OrderPickingSlip } from '@/features/picking';
 import { ReceiptDialog } from '@/features/pos/components/ReceiptDialog';
 import type { Receipt } from '@/features/pos/types';
 import { useAction } from '@/shared/api/useAction';
-import { allocationStatusMeta, deliveryStateMeta, fulfillmentLabels, fulfillmentMeta, orderStateMeta, payDirectionLabels, paymentMethodLabels, paymentStatusMeta, payTxnStatusMeta, priceBasisMeta, saleChannelLabels, type OrderState } from '@/shared/domain/enums';
+import { allocationStatusMeta, deliveryStateMeta, fulfillmentLabels, orderStateMeta, payDirectionLabels, paymentMethodLabels, paymentStatusMeta, payTxnStatusMeta, priceBasisMeta, saleChannelLabels, type OrderState } from '@/shared/domain/enums';
 import { date, dateTime, money, num } from '@/shared/lib/format';
 import { Alert, Button, Card, Chip, ConfirmDialog, DataTable, ErrorState, InfoList, LinkButton, Meter, PageHeader, PageLoading, StatusChip, type Column } from '@/shared/ui';
 import { ordersApi } from '../api';
 import { isCollectOnDelivery } from '../cod';
 import { OrderProgress } from '../components/OrderProgress';
-import { PaymentQrDialog, pendingPayosFromOrder, type PayosQrInfo } from '../components/PaymentQrDialog';
+import { PaymentQrDialog, orderInfoFromDetail, pendingPayosFromOrder, type PayosQrInfo } from '../components/PaymentQrDialog';
 import { useOrder } from '../hooks';
 import type { OrderDeliveryView, OrderLineView } from '../types';
 
@@ -106,7 +106,15 @@ export default function OrderDetailPage() {
   const scheduledKhay = order.deliveries.filter((d) => d.state !== 'failed').reduce((s, d) => s + ((d.items ?? []).length === 0 ? orderedKhay : (d.items ?? []).reduce((a, i) => a + i.qtyKhay, 0)), 0);
   // Đã có phiếu nhận hàng về (TH gắn delivery, chưa hủy) → không tạo giao lại.
   const hasReceiveBack = (order.returns ?? []).some((r) => r.deliveryId != null && r.status !== 'rejected');
-  const canDeliver = ['to_ship', 'partial'].includes(order.state) && scheduledKhay < orderedKhay && !hasReceiveBack;
+  const distanceKm = order.distanceKm ?? order.address?.distanceKm ?? null;
+  const attemptLimit = maxDeliveryAttempts(distanceKm);
+  const canDeliver =
+    ['to_ship', 'partial'].includes(order.state)
+    && scheduledKhay < orderedKhay
+    && !hasReceiveBack
+    && order.deliveries.length < attemptLimit;
+  const latestFailedId = [...order.deliveries].filter((d) => d.state === 'failed').at(-1)?.id ?? null;
+  const hasActiveDelivery = order.deliveries.some((d) => d.state === 'ready' || d.state === 'going');
   const outstanding = order.total - order.paidAmount;
   // Inter 3 dòng 8: thu = orders|debt; chặn khi đang có link PayOS chờ thanh toán.
   const hasPendingPayos =
@@ -156,46 +164,126 @@ export default function OrderDetailPage() {
     && outstanding > 0;
 
   const lineColumns: Column<OrderLineView>[] = [
-    { key: 'product', header: 'Sản phẩm', cell: (l) => <div><div className="font-medium">{l.productName}</div><div className="num text-ink-faint">{l.sku} · {l.packLabel}</div></div> },
-    { key: 'qty', header: 'SL', align: 'right', cell: (l) => <span className="num whitespace-nowrap">{num(l.qty)} Khay</span> },
-    { key: 'khay', header: 'Quy cách', align: 'right', cell: (l) => <span className="num whitespace-nowrap">{packWeightOnly(l.packLabel)}</span> },
-    { key: 'shipped', header: 'Đã giao', align: 'right', hideOnMobile: true, cell: (l) => <span className="num">{num(l.deliveredKhay)}</span> },
-    { key: 'price', header: 'Giá bán', align: 'right', cell: (l) => <span className="num">{money(l.unitPrice)}</span> },
     {
-      key: 'cogsTemp',
-      header: 'Vốn tạm',
-      align: 'right',
-      hideOnMobile: true,
+      key: 'product',
+      header: 'Sản phẩm',
       cell: (l) => (
-        <span className="num text-ink-muted" title="Giá vốn / khay lúc xuất (WAC TP)">
-          {l.unitCost == null ? '—' : money(l.unitCost)}
-        </span>
+        <div className="min-w-0">
+          <div className="font-medium leading-snug">{l.productName}</div>
+          <div className="num text-ink-faint">{l.sku} · {l.packLabel}</div>
+          <div className="mt-0.5 text-micro text-ink-faint xl:hidden">
+            Đã giao {num(l.deliveredKhay)}
+            {l.unitCost != null || l.finalUnitCost != null
+              ? ` · Vốn ${l.finalUnitCost != null ? money(l.finalUnitCost) : money(l.unitCost!)}`
+              : ''}
+          </div>
+        </div>
       ),
     },
     {
-      key: 'cogsFinal',
-      header: 'Vốn chốt',
+      key: 'qty',
+      header: 'SL',
       align: 'right',
-      hideOnMobile: true,
+      width: '88px',
       cell: (l) => (
-        <span
-          className={`num ${l.finalUnitCost != null ? 'font-medium text-ink' : 'text-ink-faint'}`}
-          title="Giá vốn / khay sau khóa sổ tháng"
-        >
-          {l.finalUnitCost == null ? '—' : money(l.finalUnitCost)}
-        </span>
+        <div className="text-right">
+          <div className="num whitespace-nowrap">{num(l.qty)} Khay</div>
+          <div className="num text-micro text-ink-faint whitespace-nowrap">{packWeightOnly(l.packLabel)}</div>
+        </div>
       ),
     },
-    { key: 'basis', header: 'Nguồn giá', hideOnMobile: true, cell: (l) => <StatusChip meta={priceBasisMeta} value={l.priceBasis} /> },
-    { key: 'total', header: 'Thành tiền', align: 'right', cell: (l) => <span className="num font-medium">{money(l.lineTotal)}</span> },
+    {
+      key: 'shipped',
+      header: 'Đã giao',
+      align: 'right',
+      width: '72px',
+      hideBelow: 'xl',
+      cell: (l) => <span className="num">{num(l.deliveredKhay)}</span>,
+    },
+    {
+      key: 'price',
+      header: 'Giá bán',
+      align: 'right',
+      width: '104px',
+      cell: (l) => <span className="num whitespace-nowrap">{money(l.unitPrice)}</span>,
+    },
+    {
+      key: 'cogs',
+      header: 'Vốn',
+      align: 'right',
+      width: '104px',
+      hideBelow: 'xl',
+      cell: (l) => (
+        <div className="text-right" title="Vốn tạm (xuất) / vốn chốt (khóa sổ)">
+          <div className="num text-ink-muted whitespace-nowrap">{l.unitCost == null ? '—' : money(l.unitCost)}</div>
+          <div className={`num text-micro whitespace-nowrap ${l.finalUnitCost != null ? 'text-ink' : 'text-ink-faint'}`}>
+            {l.finalUnitCost == null ? 'chưa chốt' : money(l.finalUnitCost)}
+          </div>
+        </div>
+      ),
+    },
+    {
+      key: 'basis',
+      header: 'Nguồn giá',
+      width: '110px',
+      hideBelow: 'xl',
+      cell: (l) => <StatusChip meta={priceBasisMeta} value={l.priceBasis} />,
+    },
+    {
+      key: 'total',
+      header: 'Thành tiền',
+      align: 'right',
+      width: '112px',
+      cell: (l) => <span className="num font-medium whitespace-nowrap">{money(l.lineTotal)}</span>,
+    },
   ];
   const deliveryColumns: Column<OrderDeliveryView>[] = [
-    { key: 'leg', header: 'Giao hàng', cell: (d) => <div><div className="font-medium">{d.legLabel ?? 'Trọn đơn'}</div><div className="num text-ink-faint">{d.code}</div></div> },
+    {
+      key: 'leg',
+      header: 'Giao hàng',
+      cell: (d) => {
+        const qty = d.items?.length ? d.items.reduce((s, i) => s + i.qtyKhay, 0) : orderedKhay;
+        return (
+          <div className="min-w-0">
+            <div className="font-medium">{d.legLabel ?? 'Trọn đơn'}</div>
+            <div className="num text-ink-faint">{d.code}</div>
+            <div className="text-micro text-ink-faint">{num(qty)} Khay · {fulfillmentLabels[d.fulfillmentMethod] ?? d.fulfillmentMethod}</div>
+          </div>
+        );
+      },
+    },
+    {
+      key: 'shipper',
+      header: 'Người giao',
+      cell: (d) => {
+        const name = d.recipientName ?? order.recipientName;
+        const phone = d.recipientPhone ?? order.recipientPhone;
+        return (
+          <div className="min-w-0 max-w-[160px]">
+            {d.shipperName ? (
+              <>
+                <div className="leading-snug">{d.shipperName}</div>
+                <div className="text-micro text-ink-faint">
+                  {d.shipperType === 'carrier' ? 'Nhà xe' : d.shipperType === 'staff' ? 'Nhân viên' : null}
+                </div>
+              </>
+            ) : (
+              <span className="text-ink-faint">—</span>
+            )}
+            <div className="mt-0.5 text-micro text-ink-muted xl:hidden">
+              {name ?? '—'}
+              {phone ? ` · ${phone}` : ''}
+            </div>
+          </div>
+        );
+      },
+    },
     {
       key: 'recipient',
       header: 'Người nhận',
+      hideBelow: 'xl',
       cell: (d) => (
-        <div className="min-w-[120px]">
+        <div className="min-w-0">
           <div>{d.recipientName ?? order.recipientName ?? '—'}</div>
           {(d.recipientPhone ?? order.recipientPhone) && (
             <a href={`tel:${d.recipientPhone ?? order.recipientPhone}`} className="text-primary hover:underline">
@@ -206,56 +294,28 @@ export default function OrderDetailPage() {
       ),
     },
     {
-      key: 'shipper',
-      header: 'Người giao',
-      cell: (d) =>
-        d.shipperName ? (
-          <div>
-            <div>{d.shipperName}</div>
-            <div className="text-micro text-ink-faint">
-              {d.shipperType === 'carrier' ? 'Đơn vị vận chuyển' : d.shipperType === 'staff' ? 'Nhân viên' : null}
-            </div>
-          </div>
-        ) : (
-          '—'
-        ),
-    },
-    { key: 'when', header: 'Lịch giao', cell: (d) => <span className="whitespace-nowrap">{date(d.scheduledDate)}{d.timeWindow ? ` · ${d.timeWindow}` : ''}</span> },
-    { key: 'who', header: 'Cách giao', cell: (d) => <StatusChip meta={fulfillmentMeta} value={d.fulfillmentMethod} /> },
-    // Đợt "Trọn đơn" checkout web không có danh sách hàng → giao cả đơn.
-    {
-      key: 'qty',
-      header: 'SL',
-      align: 'right',
-      cell: (d) => {
-        const qty = d.items?.length ? d.items.reduce((s, i) => s + i.qtyKhay, 0) : orderedKhay;
-        return <span className="num whitespace-nowrap">{num(qty)} Khay</span>;
-      },
+      key: 'when',
+      header: 'Lịch giao',
+      cell: (d) => (
+        <div className="text-small">
+          <div className="whitespace-nowrap">{date(d.scheduledDate)}</div>
+          {d.timeWindow && <div className="text-micro text-ink-faint whitespace-nowrap">{d.timeWindow}</div>}
+        </div>
+      ),
     },
     {
-      key: 'pack',
-      header: 'Quy cách',
-      align: 'right',
-      cell: () => {
-        const packs = [...new Set(order.lines.map((l) => packWeightOnly(l.packLabel)).filter((x) => x && x !== '—'))];
-        return <span className="num whitespace-nowrap">{packs.length ? packs.join(', ') : '—'}</span>;
-      },
-    },
-    { key: 'state', header: 'Trạng thái', cell: (d) => <StatusChip meta={deliveryStateMeta} value={d.state} /> },
-    {
-      key: 'note',
-      header: 'Ghi chú / lý do',
-      hideOnMobile: true,
+      key: 'state',
+      header: 'Trạng thái',
       cell: (d) => {
         const reason = d.failureReason ? failureReasonLabels[d.failureReason] : null;
         const text = [reason, d.note].filter(Boolean).join(' — ');
-        if (!text && d.actualCost == null) return '—';
         return (
-          <div className={d.state === 'failed' ? 'text-coral' : 'text-ink-muted'}>
-            {text || null}
-            {d.actualCost != null && <div className="text-micro">Chi phí thật: {money(d.actualCost)}</div>}
+          <div className="min-w-0 max-w-[180px]">
+            <StatusChip meta={deliveryStateMeta} value={d.state} />
+            {text ? <div className={`mt-0.5 text-micro leading-snug ${d.state === 'failed' ? 'text-coral' : 'text-ink-muted'}`}>{text}</div> : null}
+            {d.actualCost != null && <div className="text-micro text-ink-faint">Chi phí: {money(d.actualCost)}</div>}
             {d.redeliveryFee != null && d.redeliveryFee > 0 && (
-              <div className="text-micro">Phí giao lại: {money(d.redeliveryFee)}</div>
+              <div className="text-micro text-ink-faint">Phí giao lại: {money(d.redeliveryFee)}</div>
             )}
           </div>
         );
@@ -269,6 +329,10 @@ export default function OrderDetailPage() {
         <DeliveryStateActions
           delivery={d}
           orderState={order.state}
+          receiveBackSuperseded={
+            d.state === 'failed'
+            && (hasActiveDelivery || (latestFailedId != null && d.id !== latestFailedId))
+          }
           codCollect={{
             paymentMethod: order.paymentMethod,
             fulfillmentMethod: order.fulfillmentMethod,
@@ -396,22 +460,23 @@ export default function OrderDetailPage() {
       )}
       <OrderProgress state={order.state} />
 
-      <div className="grid items-start gap-4 lg:grid-cols-[1fr_320px]">
+      <div className="grid items-start gap-4 xl:grid-cols-[minmax(0,1fr)_300px]">
         <div className="min-w-0 space-y-4">
           <Card title="Chi tiết đơn hàng" flush>
-            <DataTable
-              columns={lineColumns}
-              rows={order.lines}
-              rowKey={(l) => l.id}
-              footer={
-                <>
-                  {[['Tạm tính', order.subtotal], ['Chiết khấu', order.discountTotal ? -order.discountTotal : 0], ['Phí giao', order.shippingFee]].map(([label, value]) => (
-                    <tr key={label} className="border-t border-line text-ink-muted"><td colSpan={7} className="px-3 py-1.5 text-right"><span className="mr-3">{label}</span><span className="num">{money(value as number)}</span></td></tr>
-                  ))}
-                  <tr className="border-t border-line text-h2"><td colSpan={7} className="px-3 py-2 text-right"><span className="mr-3">Tổng cộng</span><span className="tabular-nums">{money(order.total)}</span></td></tr>
-                </>
-              }
-            />
+            <DataTable columns={lineColumns} rows={order.lines} rowKey={(l) => l.id} />
+            {/* Tổng ngoài <table>: tránh colSpan lệch vì cột hideBelow vẫn có trong DOM. */}
+            <div className="space-y-1 border-t border-line px-3 py-2.5 text-small">
+              {([['Tạm tính', order.subtotal], ['Chiết khấu', order.discountTotal ? -order.discountTotal : 0], ['Phí giao', order.shippingFee]] as const).map(([label, value]) => (
+                <div key={label} className="flex items-center justify-end gap-6 text-ink-muted">
+                  <span>{label}</span>
+                  <span className="num w-[7.5rem] text-right">{money(value)}</span>
+                </div>
+              ))}
+              <div className="flex items-center justify-end gap-6 border-t border-line pt-2 text-h2 text-ink">
+                <span>Tổng cộng</span>
+                <span className="tabular-nums w-[7.5rem] text-right">{money(order.total)}</span>
+              </div>
+            </div>
           </Card>
           <Card title="Giao hàng" flush>
             <DataTable columns={deliveryColumns} rows={order.deliveries} rowKey={(d) => d.id} emptyText="Chưa tạo giao hàng (một lần, trọn đơn)" />
@@ -566,6 +631,7 @@ export default function OrderDetailPage() {
       <PaymentQrDialog
         open={payosOpen}
         orderCode={order.code}
+        orderInfo={orderInfoFromDetail(order)}
         payos={payosOverride ?? payosInfo}
         simulating={simulatePayos.isPending}
         onSimulatePaid={() => simulatePayos.mutate()}

@@ -8,8 +8,12 @@ export interface Column<T> {
   cell: (row: T) => ReactNode;
   align?: 'left' | 'right' | 'center';
   width?: string;
-  /** Ẩn trên màn hình hẹp để bảng vẫn đọc được. */
+  /** Ẩn trên màn hình hẹp để bảng vẫn đọc được (tương đương hideBelow: 'md'). */
   hideOnMobile?: boolean;
+  /** Ẩn dưới breakpoint — ưu tiên hơn hideOnMobile khi cả hai được set. */
+  hideBelow?: 'md' | 'lg' | 'xl';
+  /** Ghim cột khi cuộn ngang (thường dùng cho mã / hành động). */
+  sticky?: 'left' | 'right';
 }
 
 interface DataTableProps<T> {
@@ -29,7 +33,18 @@ export function DataTable<T>({ columns, rows, rowKey, loading, error, onRetry, e
   const [expanded, setExpanded] = useState<Set<string | number>>(new Set());
   const colCount = columns.length + (expandable ? 1 : 0);
   const alignClass = (align?: Column<T>['align']) => (align === 'right' ? 'text-right' : align === 'center' ? 'text-center' : 'text-left');
-  const mobile = (c: Column<T>) => (c.hideOnMobile ? 'hidden md:table-cell' : '');
+  const hiddenClass = (c: Column<T>) => {
+    const bp = c.hideBelow ?? (c.hideOnMobile ? 'md' : null);
+    if (!bp) return '';
+    return `hidden ${bp}:table-cell`;
+  };
+  const sticky = (c: Column<T>, surface: 'head' | 'body') => {
+    if (!c.sticky) return '';
+    const side = c.sticky === 'right' ? 'right-0' : 'left-0';
+    const shadow = c.sticky === 'right' ? 'shadow-[-6px_0_8px_-6px_rgba(15,23,42,0.12)]' : 'shadow-[6px_0_8px_-6px_rgba(15,23,42,0.12)]';
+    const bg = surface === 'head' ? 'bg-thead' : 'bg-card group-hover:bg-rowalt/60';
+    return `sticky ${side} z-[1] ${bg} ${shadow}`;
+  };
 
   const toggle = (key: string | number) =>
     setExpanded((prev) => {
@@ -46,7 +61,7 @@ export function DataTable<T>({ columns, rows, rowKey, loading, error, onRetry, e
           <tr className="bg-thead text-ink-muted">
             {expandable && <th className="w-9" aria-label="Mở rộng" />}
             {columns.map((c) => (
-              <th key={c.key} scope="col" style={c.width ? { width: c.width, minWidth: c.width } : undefined} className={`h-[34px] whitespace-nowrap px-3 text-micro font-semibold uppercase tracking-wide ${alignClass(c.align)} ${mobile(c)}`}>
+              <th key={c.key} scope="col" style={c.width ? { width: c.width, minWidth: c.width } : undefined} className={`h-[34px] whitespace-nowrap px-3 text-micro font-semibold uppercase tracking-wide ${alignClass(c.align)} ${hiddenClass(c)} ${sticky(c, 'head')}`}>
                 {c.header}
               </th>
             ))}
@@ -84,7 +99,7 @@ export function DataTable<T>({ columns, rows, rowKey, loading, error, onRetry, e
               const isOpen = expanded.has(key);
               return (
                 <Fragment key={key}>
-                  <tr className="border-t border-line hover:bg-rowalt/60">
+                  <tr className="group border-t border-line hover:bg-rowalt/60">
                     {expandable && (
                       <td className="pl-1.5">
                         <IconButton label={isOpen ? 'Thu gọn' : 'Mở rộng'} aria-expanded={isOpen} onClick={() => toggle(key)}>
@@ -93,7 +108,7 @@ export function DataTable<T>({ columns, rows, rowKey, loading, error, onRetry, e
                       </td>
                     )}
                     {columns.map((c) => (
-                      <td key={c.key} className={`h-[38px] px-3 py-1.5 ${alignClass(c.align)} ${mobile(c)}`}>
+                      <td key={c.key} className={`h-[38px] px-3 py-1.5 ${alignClass(c.align)} ${hiddenClass(c)} ${sticky(c, 'body')}`}>
                         {c.cell(row)}
                       </td>
                     ))}
