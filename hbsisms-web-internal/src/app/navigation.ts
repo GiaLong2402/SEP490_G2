@@ -75,6 +75,7 @@ export const navigation: NavGroup[] = [
       { to: '/admin/users', label: 'Người dùng', icon: UsersRound, permission: 'admin' },
       { to: '/admin/roles', label: 'Phân quyền', icon: ShieldCheck, permission: 'admin' },
       { to: '/admin/config', label: 'Cấu hình', icon: Settings, permission: 'admin' },
+      { to: '/admin/shipping', label: 'Cài đặt giao hàng', icon: Truck, permission: 'admin' },
       { to: '/admin/audit', label: 'Nhật ký', icon: History, permission: 'admin' },
     ],
   },

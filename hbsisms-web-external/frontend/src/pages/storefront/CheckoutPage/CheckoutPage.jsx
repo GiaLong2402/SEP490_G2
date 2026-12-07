@@ -205,7 +205,7 @@ export default function CheckoutPage() {
             </h2>
             <div className="checkout-options" role="radiogroup" aria-label="Cách nhận hàng">
               {[
-                { id: 'delivery', title: 'Giao tận nơi', desc: `Phí giao từ ${formatPrice(SHIPPING_FEE)}`, Icon: TruckIcon },
+                { id: 'delivery', title: 'Giao tận nơi', desc: 'Phí giao tính theo địa chỉ', Icon: TruckIcon },
                 { id: 'pickup', title: 'Nhận tại cửa hàng', desc: 'Miễn phí · Đến lấy tại Hòa Bình', Icon: StoreIcon },
               ].map(({ id, title, desc, Icon }) => (
                 <button
