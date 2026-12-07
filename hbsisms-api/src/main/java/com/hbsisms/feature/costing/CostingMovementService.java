@@ -80,51 +80,6 @@ public class CostingMovementService {
     }
 
     /**
-     * Đánh giá lại tồn (giữ SL, đổi WAC) theo ĐG mới; mirror kỳ OPEN nếu có; ghi {@code ADJUST}.
-     * Không đụng kỳ CLOSED. Trả về chênh lệch GT (mới − cũ); 0 nếu không còn tồn.
-     */
-    @Transactional
-    public BigDecimal recordRevalue(
-            CostItemType itemType, Long itemId, BigDecimal newAvgUnitCost, String refType, Long refId) {
-        if (itemId == null || newAvgUnitCost == null || newAvgUnitCost.signum() < 0) {
-            return BigDecimal.ZERO.setScale(MONEY_SCALE, RoundingMode.HALF_UP);
-        }
-        CostRunningBalance before = runningWacService
-                .findBalance(itemType, itemId)
-                .orElse(CostRunningBalance.empty(itemType, itemId));
-        if (before.getQtyOnHand() == null || before.getQtyOnHand().signum() <= 0) {
-            return BigDecimal.ZERO.setScale(MONEY_SCALE, RoundingMode.HALF_UP);
-        }
-        BigDecimal delta = runningWacService.revalueTo(itemType, itemId, newAvgUnitCost);
-        Optional<CostPeriod> open = periodRepository.findByStatus(CostPeriodStatus.OPEN);
-        appendMovement(
-                itemType,
-                itemId,
-                CostMovementDirection.ADJUST,
-                BigDecimal.ZERO.setScale(QTY_SCALE, RoundingMode.HALF_UP),
-                newAvgUnitCost.setScale(MONEY_SCALE, RoundingMode.HALF_UP),
-                delta,
-                refType,
-                refId,
-                open.map(CostPeriod::getId).orElse(null));
-
-        if (open.isEmpty()) {
-            log.debug("WAC revalue ok, no OPEN period to mirror {} #{} ({}/{})", itemType, itemId, refType, refId);
-            return delta;
-        }
-        CostPeriod period = open.get();
-        assertMutable(period);
-        CostItemBalance row = getOrCreateForUpdate(period, itemType, itemId);
-        CostRunningBalance after = runningWacService
-                .findBalance(itemType, itemId)
-                .orElse(CostRunningBalance.empty(itemType, itemId));
-        row.applyRevalueTo(
-                after.getInventoryValue() == null ? BigDecimal.ZERO : after.getInventoryValue());
-        balanceRepository.save(row);
-        return delta;
-    }
-
-    /**
      * Cộng xuất theo ĐG WAC chạy; mirror kỳ OPEN nếu có; ghi lịch sử. Không dùng giá lô vật lý.
      */
     @Transactional

@@ -116,65 +116,6 @@ class CostingMovementServiceTest {
     }
 
     @Test
-    void revalue_withoutOpenPeriod_updatesRunning_andWritesAdjust() {
-        when(periodRepository.findByStatus(CostPeriodStatus.OPEN)).thenReturn(Optional.empty());
-        CostRunningBalance before =
-                CostRunningBalance.of(CostItemType.RAW_MATERIAL, 3L, new BigDecimal("60"), new BigDecimal("4800000"));
-        CostRunningBalance after =
-                CostRunningBalance.of(CostItemType.RAW_MATERIAL, 3L, new BigDecimal("60"), new BigDecimal("5400000"));
-        when(runningWacService.findBalance(CostItemType.RAW_MATERIAL, 3L))
-                .thenReturn(Optional.of(before), Optional.of(after));
-        when(runningWacService.revalueTo(CostItemType.RAW_MATERIAL, 3L, new BigDecimal("90000")))
-                .thenReturn(new BigDecimal("600000.00"));
-
-        BigDecimal delta = service.recordRevalue(
-                CostItemType.RAW_MATERIAL, 3L, new BigDecimal("90000"), "purchase_price", 11L);
-
-        assertThat(delta).isEqualByComparingTo("600000");
-        verify(balanceRepository, never()).save(any());
-        ArgumentCaptor<CostMovement> mov = ArgumentCaptor.forClass(CostMovement.class);
-        verify(movementRepository).save(mov.capture());
-        assertThat(mov.getValue().getDirection()).isEqualTo(CostMovementDirection.ADJUST);
-        assertThat(mov.getValue().getQty()).isEqualByComparingTo("0");
-        assertThat(mov.getValue().getValue()).isEqualByComparingTo("600000");
-        assertThat(mov.getValue().getRefType()).isEqualTo("purchase_price");
-        assertThat(mov.getValue().getPeriodId()).isNull();
-    }
-
-    @Test
-    void revalue_withOpenPeriod_mirrorsClosingValue() {
-        CostPeriod period = new CostPeriod();
-        period.setStatus(CostPeriodStatus.OPEN);
-        setId(period, 100L);
-        when(periodRepository.findByStatus(CostPeriodStatus.OPEN)).thenReturn(Optional.of(period));
-        CostRunningBalance before =
-                CostRunningBalance.of(CostItemType.RAW_MATERIAL, 3L, new BigDecimal("10"), new BigDecimal("800000"));
-        CostRunningBalance after =
-                CostRunningBalance.of(CostItemType.RAW_MATERIAL, 3L, new BigDecimal("10"), new BigDecimal("900000"));
-        when(runningWacService.findBalance(CostItemType.RAW_MATERIAL, 3L))
-                .thenReturn(Optional.of(before), Optional.of(after));
-        when(runningWacService.revalueTo(CostItemType.RAW_MATERIAL, 3L, new BigDecimal("90000")))
-                .thenReturn(new BigDecimal("100000.00"));
-
-        CostItemBalance row = CostItemBalance.opening(
-                period, CostItemType.RAW_MATERIAL, 3L, new BigDecimal("10"), new BigDecimal("800000"));
-        setId(row, 55L);
-        when(balanceRepository.findForUpdate(100L, CostItemType.RAW_MATERIAL, 3L)).thenReturn(Optional.of(row));
-        when(balanceRepository.save(any(CostItemBalance.class))).thenAnswer(inv -> inv.getArgument(0));
-
-        service.recordRevalue(CostItemType.RAW_MATERIAL, 3L, new BigDecimal("90000"), "purchase_price", 12L);
-
-        ArgumentCaptor<CostItemBalance> cap = ArgumentCaptor.forClass(CostItemBalance.class);
-        verify(balanceRepository).save(cap.capture());
-        assertThat(cap.getValue().getClosingQty()).isEqualByComparingTo("10");
-        assertThat(cap.getValue().getClosingValue()).isEqualByComparingTo("900000");
-        ArgumentCaptor<CostMovement> mov = ArgumentCaptor.forClass(CostMovement.class);
-        verify(movementRepository).save(mov.capture());
-        assertThat(mov.getValue().getDirection()).isEqualTo(CostMovementDirection.ADJUST);
-        assertThat(mov.getValue().getPeriodId()).isEqualTo(100L);
-    }
-
-    @Test
     void inbound_withOpenPeriod_mirrorsBalance() {
         CostPeriod period = new CostPeriod();
         period.setStatus(CostPeriodStatus.OPEN);

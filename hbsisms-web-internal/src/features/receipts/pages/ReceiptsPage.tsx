@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { ArrowDown, ArrowUp, Banknote, ChevronDown, ChevronUp, Layers, PackageCheck, Pencil, Plus, Trash2, X, XCircle } from 'lucide-react';
+import { ArrowDown, ArrowUp, ChevronDown, ChevronUp, Layers, PackageCheck, Pencil, Plus, Trash2, X, XCircle } from 'lucide-react';
 import { useNavigate, useSearchParams } from 'react-router-dom';
 import { useRawZones } from '@/features/warehouses';
 import { useAction } from '@/shared/api/useAction';
@@ -11,7 +11,6 @@ import { useToast } from '@/shared/ui/Toast';
 import { receiptsApi } from '../api';
 import { RawMaterialFormModal } from '../components/RawMaterialFormModal';
 import { RawMaterialLotsModal } from '../components/RawMaterialLotsModal';
-import { PurchasePriceModal } from '../components/PurchasePriceModal';
 import { FinishedReceiptCompleteModal } from '../components/FinishedReceiptCompleteModal';
 import { RawReceiptCompleteModal } from '../components/RawReceiptCompleteModal';
 import { useRawMaterials, useReceipts, useUnitLabel } from '../hooks';
@@ -82,7 +81,6 @@ export default function ReceiptsPage() {
   const [completingFinished, setCompletingFinished] = useState<ReceiptListItem | null>(null);
   const [cancelling, setCancelling] = useState<ReceiptListItem | null>(null);
   const [lotsOf, setLotsOf] = useState<RawMaterial | null>(null);
-  const [priceOf, setPriceOf] = useState<RawMaterial | null>(null);
   /** Highlight phiếu khi nhảy từ Nhật ký (?id= / ?q= mã PN). */
   const [focusCode, setFocusCode] = useState<string | null>(params.get('q') || null);
 
@@ -381,7 +379,6 @@ export default function ReceiptsPage() {
       key: 'edit', header: '', align: 'right',
       cell: (m) => (
         <div className="flex justify-end gap-1">
-          <IconButton label={`Giá mua ${m.name}`} onClick={() => setPriceOf(m)}><Banknote size={14} /></IconButton>
           <IconButton label={`Lô của ${m.name}`} onClick={() => setLotsOf(m)}><Layers size={14} /></IconButton>
           <IconButton label={`Sửa ${m.name}`} onClick={() => setMaterialForm({ material: m })}><Pencil size={14} /></IconButton>
         </div>
@@ -610,7 +607,6 @@ export default function ReceiptsPage() {
       <RawReceiptCompleteModal receipt={completing} onClose={() => setCompleting(null)} />
       <FinishedReceiptCompleteModal receipt={completingFinished} context={null} onClose={() => setCompletingFinished(null)} />
       <RawMaterialLotsModal material={lotsOf} onClose={() => setLotsOf(null)} />
-      <PurchasePriceModal material={priceOf} onClose={() => setPriceOf(null)} />
       <ConfirmDialog
         open={!!cancelling}
         danger
