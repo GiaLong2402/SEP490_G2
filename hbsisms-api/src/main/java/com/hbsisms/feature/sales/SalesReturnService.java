@@ -217,6 +217,10 @@ public class SalesReturnService {
         if (delivery.getState() != DeliveryState.FAILED) {
             throw ApiException.conflict("Chỉ nhận hàng về từ đợt giao thất bại");
         }
+        // Đang giao lại / không phải chuyến fail mới nhất → không hiện «Nhận về».
+        if (!canReceiveBackFromFailedDelivery(delivery)) {
+            return null;
+        }
         SalesOrder order = salesOrderRepository
                 .findWithDetailsById(delivery.getOrder().getId())
                 .orElse(delivery.getOrder());
@@ -266,6 +270,7 @@ public class SalesReturnService {
             if (delivery.getState() != DeliveryState.FAILED) {
                 throw ApiException.conflict("Chỉ nhận hàng về từ đợt giao thất bại");
             }
+            assertCanReceiveBackFromFailedDelivery(delivery);
             maxByVariant = maxQtyForFailedDelivery(delivery);
         } else {
             if (!RETURNABLE_STATES.contains(order.getState())) {
@@ -722,6 +727,36 @@ public class SalesReturnService {
             }
         }
         return max;
+    }
+
+    /**
+     * Chỉ nhận về từ chuyến fail mới nhất khi đơn không còn chuyến đang giao lại (ready/going).
+     */
+    private void assertCanReceiveBackFromFailedDelivery(Delivery delivery) {
+        Long orderId = delivery.getOrder() == null ? null : delivery.getOrder().getId();
+        if (orderId == null) {
+            throw ApiException.badRequest("Đợt giao thiếu đơn hàng");
+        }
+        List<Delivery> siblings = deliveryRepository.findByOrder_IdOrderByIdAsc(orderId);
+        if (siblings.stream().anyMatch(d -> d.getState() == DeliveryState.READY || d.getState() == DeliveryState.GOING)) {
+            throw ApiException.conflict("Đơn đang có chuyến giao lại — không nhận về từ chuyến cũ");
+        }
+        Delivery latestFailed = siblings.stream()
+                .filter(d -> d.getState() == DeliveryState.FAILED)
+                .reduce((a, b) -> b)
+                .orElse(null);
+        if (latestFailed == null || !Objects.equals(latestFailed.getId(), delivery.getId())) {
+            throw ApiException.conflict("Chỉ nhận về từ chuyến giao thất bại gần nhất");
+        }
+    }
+
+    private boolean canReceiveBackFromFailedDelivery(Delivery delivery) {
+        try {
+            assertCanReceiveBackFromFailedDelivery(delivery);
+            return true;
+        } catch (ApiException ex) {
+            return false;
+        }
     }
 
     private Map<Long, Integer> maxQtyForFailedDelivery(Delivery delivery) {

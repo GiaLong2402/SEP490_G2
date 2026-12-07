@@ -226,6 +226,7 @@ class SalesReturnServiceTest {
         delivery.setState(DeliveryState.FAILED);
         delivery.setItems(List.of(new DeliveryItem(201L, 3)));
         when(deliveryRepository.findById(9L)).thenReturn(Optional.of(delivery));
+        when(deliveryRepository.findByOrder_IdOrderByIdAsc(100L)).thenReturn(List.of(delivery));
         when(salesReturnRepository.findByDelivery_IdAndStatusNot(9L, ReturnStatus.REJECTED)).thenReturn(List.of());
 
         when(salesReturnRepository.findWithDetailsById(50L)).thenAnswer(inv -> {
@@ -264,6 +265,7 @@ class SalesReturnServiceTest {
         delivery.setState(DeliveryState.FAILED);
         delivery.setItems(List.of(new DeliveryItem(201L, 2)));
         when(deliveryRepository.findById(9L)).thenReturn(Optional.of(delivery));
+        when(deliveryRepository.findByOrder_IdOrderByIdAsc(100L)).thenReturn(List.of(delivery));
         when(salesReturnRepository.findByDelivery_IdAndStatusNot(9L, ReturnStatus.REJECTED)).thenReturn(List.of());
 
         assertThatThrownBy(() -> service.create(
@@ -272,6 +274,70 @@ class SalesReturnServiceTest {
                 .isInstanceOf(ApiException.class)
                 .extracting("status")
                 .isEqualTo(HttpStatus.CONFLICT);
+    }
+
+    @Test
+    void create_fromFailedDelivery_whileRedeliveryActive_returns409() {
+        Delivery failed = new Delivery();
+        ReflectionTestUtils.setField(failed, "id", 9L);
+        failed.setOrder(order);
+        failed.setState(DeliveryState.FAILED);
+        failed.setItems(List.of(new DeliveryItem(201L, 3)));
+        Delivery redelivery = new Delivery();
+        ReflectionTestUtils.setField(redelivery, "id", 10L);
+        redelivery.setOrder(order);
+        redelivery.setState(DeliveryState.READY);
+        when(deliveryRepository.findById(9L)).thenReturn(Optional.of(failed));
+        when(deliveryRepository.findByOrder_IdOrderByIdAsc(100L)).thenReturn(List.of(failed, redelivery));
+
+        assertThatThrownBy(() -> service.create(
+                        new ReturnInputRequest(100L, 9L, "Nhận về", List.of(new ReturnLineInput(11L, null, 3))),
+                        7L))
+                .isInstanceOf(ApiException.class)
+                .hasMessageContaining("đang có chuyến giao lại")
+                .extracting("status")
+                .isEqualTo(HttpStatus.CONFLICT);
+    }
+
+    @Test
+    void create_fromOlderFailedDelivery_returns409() {
+        Delivery failed1 = new Delivery();
+        ReflectionTestUtils.setField(failed1, "id", 9L);
+        failed1.setOrder(order);
+        failed1.setState(DeliveryState.FAILED);
+        failed1.setItems(List.of(new DeliveryItem(201L, 3)));
+        Delivery failed2 = new Delivery();
+        ReflectionTestUtils.setField(failed2, "id", 10L);
+        failed2.setOrder(order);
+        failed2.setState(DeliveryState.FAILED);
+        failed2.setItems(List.of(new DeliveryItem(201L, 3)));
+        when(deliveryRepository.findById(9L)).thenReturn(Optional.of(failed1));
+        when(deliveryRepository.findByOrder_IdOrderByIdAsc(100L)).thenReturn(List.of(failed1, failed2));
+
+        assertThatThrownBy(() -> service.create(
+                        new ReturnInputRequest(100L, 9L, "Nhận về", List.of(new ReturnLineInput(11L, null, 3))),
+                        7L))
+                .isInstanceOf(ApiException.class)
+                .hasMessageContaining("gần nhất")
+                .extracting("status")
+                .isEqualTo(HttpStatus.CONFLICT);
+    }
+
+    @Test
+    void returnableOrders_fromFailedDelivery_whileRedeliveryActive_returnsEmpty() {
+        Delivery failed = new Delivery();
+        ReflectionTestUtils.setField(failed, "id", 9L);
+        failed.setOrder(order);
+        failed.setState(DeliveryState.FAILED);
+        failed.setItems(List.of(new DeliveryItem(201L, 3)));
+        Delivery redelivery = new Delivery();
+        ReflectionTestUtils.setField(redelivery, "id", 10L);
+        redelivery.setOrder(order);
+        redelivery.setState(DeliveryState.GOING);
+        when(deliveryRepository.findById(9L)).thenReturn(Optional.of(failed));
+        when(deliveryRepository.findByOrder_IdOrderByIdAsc(100L)).thenReturn(List.of(failed, redelivery));
+
+        assertThat(service.returnableOrders(null, 9L)).isEmpty();
     }
 
     @Test

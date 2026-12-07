@@ -28,19 +28,36 @@ export default function DeliveriesPage() {
           Mã {oldestFirst ? <ArrowUp size={13} /> : <ArrowDown size={13} />}
         </button>
       ),
-      cell: (d) => <div><div className="num">{d.code}</div><div className="text-micro font-normal text-ink-faint">{d.legLabel}</div></div> },
-    { key: 'order', header: 'Đơn hàng', cell: (d) => (user?.permissions.includes('orders') ? <Link to={`/orders/${d.orderId}`} className="num whitespace-nowrap text-primary hover:underline">{d.orderCode}</Link> : <span className="num whitespace-nowrap">{d.orderCode}</span>) },
+      cell: (d) => (
+        <div>
+          <div className="num whitespace-nowrap">{d.code}</div>
+          <div className="text-micro font-normal text-ink-faint">{d.legLabel}</div>
+        </div>
+      ),
+    },
+    {
+      key: 'order',
+      header: 'Đơn',
+      cell: (d) =>
+        user?.permissions.includes('orders') ? (
+          <Link to={`/orders/${d.orderId}`} className="num whitespace-nowrap text-primary hover:underline">
+            {d.orderCode}
+          </Link>
+        ) : (
+          <span className="num whitespace-nowrap">{d.orderCode}</span>
+        ),
+    },
     {
       key: 'customer',
-      header: 'Khách · người nhận',
+      header: 'Khách · giao',
       cell: (d) => {
         const recipientDiffers =
           d.recipientName && d.customerName && d.recipientName.trim() !== d.customerName.trim();
         return (
-          <div className="min-w-[200px]">
-            <div className="font-medium">{d.customerName}</div>
+          <div className="max-w-[240px]">
+            <div className="font-medium leading-snug">{d.customerName}</div>
             {d.recipientName && (
-              <div className="text-ink-muted">
+              <div className="text-ink-muted leading-snug">
                 {recipientDiffers ? `Nhận: ${d.recipientName}` : d.recipientName}
                 {d.recipientPhone && (
                   <>
@@ -52,47 +69,56 @@ export default function DeliveriesPage() {
                 )}
               </div>
             )}
-            <div className="text-ink-faint">{d.addressText ?? 'Nhận tại cửa hàng'}</div>
+            <div className="break-words text-ink-faint leading-snug">{d.addressText ?? 'Nhận tại cửa hàng'}</div>
+            <div className="mt-1 flex flex-wrap items-center gap-1.5">
+              <StatusChip meta={fulfillmentMeta} value={d.fulfillmentMethod} />
+              {d.distanceKm !== null && (
+                <Chip tone={d.inRadius ? 'green' : 'amber'}>{d.distanceKm} km</Chip>
+              )}
+            </div>
           </div>
         );
       },
     },
-    { key: 'when', header: 'Lịch giao', cell: (d) => <div className="whitespace-nowrap">{date(d.scheduledDate)}<div className="text-ink-faint">{d.timeWindow}</div></div> },
-    { key: 'distance', header: 'Khoảng cách', hideOnMobile: true, cell: (d) => (d.distanceKm !== null ? <Chip tone={d.inRadius ? 'green' : 'amber'}>{d.distanceKm} km</Chip> : '—') },
-    { key: 'qty', header: 'Khay', align: 'right', cell: (d) => <span className="num">{num(d.totalKhay)}</span> },
-    { key: 'method', header: 'Cách giao', cell: (d) => <StatusChip meta={fulfillmentMeta} value={d.fulfillmentMethod} /> },
     {
-      key: 'shipper',
-      header: 'Người giao',
-      hideOnMobile: true,
-      cell: (d) =>
-        d.shipperName ? (
-          <div className="min-w-[120px]">
-            <div>{d.shipperName}</div>
-            {d.shipperType && (
-              <div className="text-micro text-ink-faint">{shipperTypeLabels[d.shipperType]}</div>
-            )}
-          </div>
-        ) : (
-          '—'
-        ),
-    },
-    {
-      key: 'actualCost',
-      header: 'Chi phí thật',
-      align: 'right',
-      hideOnMobile: true,
-      cell: (d) => (d.actualCost != null ? <span className="num">{money(d.actualCost)}</span> : '—'),
-    },
-    {
-      key: 'state', header: 'Trạng thái',
+      key: 'when',
+      header: 'Lịch',
       cell: (d) => (
         <div className="whitespace-nowrap">
+          {date(d.scheduledDate)}
+          <div className="text-ink-faint">{d.timeWindow}</div>
+        </div>
+      ),
+    },
+    {
+      key: 'qty',
+      header: 'Khay',
+      align: 'right',
+      cell: (d) => <span className="num">{num(d.totalKhay)}</span>,
+    },
+    {
+      key: 'state',
+      header: 'Trạng thái',
+      cell: (d) => (
+        <div className="min-w-[118px]">
           <StatusChip meta={deliveryStateMeta} value={d.state} />
-          {d.state === 'going' && d.startedAt && <div className="mt-0.5 text-micro text-ink-faint">Bắt đầu {dateTime(d.startedAt)}</div>}
-          {d.state === 'delivered' && d.deliveredAt && <div className="mt-0.5 text-micro text-ink-faint">Lúc {dateTime(d.deliveredAt)}</div>}
+          {d.state === 'going' && d.startedAt && (
+            <div className="mt-0.5 text-micro text-ink-faint">Bắt đầu {dateTime(d.startedAt)}</div>
+          )}
+          {d.state === 'delivered' && d.deliveredAt && (
+            <div className="mt-0.5 text-micro text-ink-faint">Lúc {dateTime(d.deliveredAt)}</div>
+          )}
           {d.state === 'failed' && d.failureReason && (
             <div className="mt-0.5 text-micro text-coral">{failureReasonLabels[d.failureReason]}</div>
+          )}
+          {d.shipperName && (
+            <div className="mt-0.5 text-micro text-ink-faint">
+              {d.shipperName}
+              {d.shipperType ? ` · ${shipperTypeLabels[d.shipperType]}` : ''}
+            </div>
+          )}
+          {d.actualCost != null && (
+            <div className="mt-0.5 text-micro text-ink-faint">Chi phí {money(d.actualCost)}</div>
           )}
           {d.redeliveryFee != null && d.redeliveryFee > 0 && (
             <div className="mt-0.5 text-micro text-ink-faint">Phí giao lại {money(d.redeliveryFee)}</div>
@@ -100,7 +126,31 @@ export default function DeliveriesPage() {
         </div>
       ),
     },
-    { key: 'actions', header: '', align: 'right', cell: (d) => <DeliveryStateActions delivery={d} orderState={d.orderState} /> },
+    {
+      key: 'actions',
+      header: 'Thao tác',
+      align: 'right',
+      sticky: 'right',
+      width: '168px',
+      cell: (d) => {
+        const siblings = (data?.items ?? []).filter((x) => x.orderId === d.orderId);
+        const hasActive = siblings.some((x) => x.state === 'ready' || x.state === 'going');
+        const latestFailedId = [...siblings]
+          .filter((x) => x.state === 'failed')
+          .sort((a, b) => a.id - b.id)
+          .at(-1)?.id;
+        const receiveBackSuperseded =
+          d.state === 'failed'
+          && (hasActive || (latestFailedId != null && d.id !== latestFailedId));
+        return (
+          <DeliveryStateActions
+            delivery={d}
+            orderState={d.orderState}
+            receiveBackSuperseded={receiveBackSuperseded}
+          />
+        );
+      },
+    },
   ];
 
   return (
