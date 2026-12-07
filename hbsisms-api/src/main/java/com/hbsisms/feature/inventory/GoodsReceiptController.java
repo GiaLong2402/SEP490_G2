@@ -10,16 +10,21 @@ import com.hbsisms.feature.inventory.dto.GoodsReceiptRequest;
 import com.hbsisms.feature.inventory.dto.GoodsReceiptResponse;
 import com.hbsisms.feature.inventory.dto.RawReceiptCompleteRequest;
 import com.hbsisms.feature.inventory.dto.ReceiptCancelRequest;
+import com.hbsisms.feature.inventory.dto.ReceiptRescheduleRequest;
+import com.hbsisms.feature.inventory.dto.ReceiptTotalResponse;
 import com.hbsisms.security.AuthUser;
 import jakarta.validation.ConstraintViolation;
 import jakarta.validation.Valid;
 import jakarta.validation.Validator;
+import java.time.LocalDate;
 import java.util.Set;
 import java.util.stream.Collectors;
+import org.springframework.format.annotation.DateTimeFormat;
 import org.springframework.http.HttpStatus;
 import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.security.core.annotation.AuthenticationPrincipal;
 import org.springframework.web.bind.annotation.GetMapping;
+import org.springframework.web.bind.annotation.PatchMapping;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestBody;
@@ -50,9 +55,26 @@ public class GoodsReceiptController {
             @RequestParam(required = false) String receiptType,
             @RequestParam(required = false) String status,
             @RequestParam(required = false) String sort,
+            @RequestParam(required = false) Long supplierId,
+            @RequestParam(required = false) String delivery,
+            @RequestParam(required = false) @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate from,
+            @RequestParam(required = false) @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate to,
             @RequestParam(defaultValue = "1") int page,
             @RequestParam(defaultValue = "" + PageRequests.DEFAULT_PAGE_SIZE) int pageSize) {
-        return goodsReceiptService.list(q, receiptType, status, sort, page, pageSize);
+        return goodsReceiptService.list(q, receiptType, status, sort, supplierId, delivery, from, to, page, pageSize);
+    }
+
+    /** Cộng tiền các phiếu nguyên liệu đã nhập kho khớp cùng bộ lọc với danh sách (dòng cộng cuối bảng). */
+    @GetMapping("/total")
+    public ReceiptTotalResponse total(
+            @RequestParam(required = false) String q,
+            @RequestParam(required = false) String receiptType,
+            @RequestParam(required = false) String status,
+            @RequestParam(required = false) Long supplierId,
+            @RequestParam(required = false) String delivery,
+            @RequestParam(required = false) @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate from,
+            @RequestParam(required = false) @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate to) {
+        return goodsReceiptService.total(q, receiptType, status, supplierId, delivery, from, to);
     }
 
     @PostMapping
@@ -95,7 +117,19 @@ public class GoodsReceiptController {
             @Valid @RequestBody(required = false) ReceiptCancelRequest request,
             @AuthenticationPrincipal AuthUser actor) {
         return goodsReceiptService.cancel(
-                id, request == null ? null : request.reason(), actor == null ? null : actor.id());
+                id,
+                request == null ? null : request.reason(),
+                request != null && Boolean.TRUE.equals(request.supplierNoShow()),
+                actor == null ? null : actor.id());
+    }
+
+    /** Nhà cung cấp hẹn lại ngày giao (phiếu nguyên liệu còn chờ nhập). */
+    @PatchMapping("/{id}/expected-date")
+    public GoodsReceiptResponse reschedule(
+            @PathVariable Long id,
+            @Valid @RequestBody ReceiptRescheduleRequest request,
+            @AuthenticationPrincipal AuthUser actor) {
+        return goodsReceiptService.reschedule(id, request, actor == null ? null : actor.id());
     }
 
     private <T> T read(JsonNode body, Class<T> type) {
