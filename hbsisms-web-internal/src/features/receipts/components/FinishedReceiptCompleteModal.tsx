@@ -2,7 +2,7 @@ import { useEffect, useMemo, useState } from 'react';
 import { useQueryClient } from '@tanstack/react-query';
 import { useFinishedWarehouses } from '@/features/warehouses';
 import { useAction } from '@/shared/api/useAction';
-import { money, num, todayISO } from '@/shared/lib/format';
+import { date, money, num, todayISO } from '@/shared/lib/format';
 import { Alert, Button, DateInput, Field, Input, Modal } from '@/shared/ui';
 import { receiptsApi } from '../api';
 import { locationMatchesPreferred, preferredFinishedZones } from '../preferredFinishedZones';
@@ -26,6 +26,8 @@ export interface FinishedReceiptContext {
   totalCost: number | null;
   /** Ngày làm xong → điền sẵn ngày sản xuất. */
   mfgDate?: string | null;
+  /** Ngày xuất NVL (yyyy-mm-dd, giờ VN) — min của NSX khi nhập từ lệnh SX. */
+  issuedOn?: string | null;
   /** Mã / tên SP để gợi ý khu kho (CHA, CA…). */
   productCode?: string | null;
   productName?: string | null;
@@ -69,10 +71,15 @@ export function useFinishedReceiptForm(receipt: ReceiptListItem | null | undefin
     return half ? 0.5 : 1;
   }
 
+  const today = todayISO();
+  const issuedOn = context?.issuedOn?.slice(0, 10) || '';
+
   useEffect(() => {
     if (!receipt) return;
     setLotCode('');
-    const mfg = context?.mfgDate ?? todayISO();
+    let mfg = context?.mfgDate ?? todayISO();
+    if (issuedOn && mfg < issuedOn) mfg = issuedOn;
+    if (mfg > todayISO()) mfg = todayISO();
     setMfgDate(mfg);
     // Phiếu từ lệnh SX: HSD cố định NSX + 6 tháng; phiếu tay vẫn mặc định +14 ngày.
     setExpDate(fromProduction ? plusMonthsISO(mfg, 6) : todayISO(14));
@@ -81,6 +88,15 @@ export function useFinishedReceiptForm(receipt: ReceiptListItem | null | undefin
     setLocationId('');
     setTouched(false);
   }, [receipt?.id]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  useEffect(() => {
+    if (!fromProduction || !issuedOn) return;
+    setMfgDate((prev) => {
+      if (!prev || prev >= issuedOn) return prev;
+      setExpDate(plusMonthsISO(issuedOn, 6));
+      return issuedOn;
+    });
+  }, [fromProduction, issuedOn]);
 
   const setMfgDateLocked = (next: string) => {
     setMfgDate(next);
@@ -102,11 +118,18 @@ export function useFinishedReceiptForm(receipt: ReceiptListItem | null | undefin
         ? `Giữ đúng ${num(packTotal)} khay vật lý trên phiếu`
         : 'Nhập số khay nguyên > 0'
       : undefined,
+    mfgDate: !mfgDate
+      ? 'Chọn ngày sản xuất'
+      : mfgDate > today
+        ? 'Không được sau hôm nay'
+        : fromProduction && issuedOn && mfgDate < issuedOn
+          ? `Không trước ngày xuất NVL (${date(issuedOn)})`
+          : undefined,
     expDate: !expDate ? 'Chọn hạn sử dụng' : mfgDate && expDate < mfgDate ? 'Hạn sử dụng trước ngày sản xuất' : undefined,
     location: !(Number(locationId) > 0) ? 'Chọn vị trí cất hàng' : room !== null && qtyValid && n > room ? `Vị trí chỉ còn ${num(room)} khay` : undefined,
   };
-  const valid = !errors.qty && !errors.expDate && !errors.location;
-  /** Quy đổi khay 1 kg (0,5 kg = nửa) — dùng chia giá vốn; khác số khay vật lý xếp kho. */
+  const valid = !errors.qty && !errors.mfgDate && !errors.expDate && !errors.location;
+  /** Quy đổi khay 1 kg (0,5 kg = nửa). Vốn lệnh = /kg; đ/khay lô = × cân nặng khay. */
   const packWeightKg = packItems.length > 0
     ? packItems.reduce((s, i) => s + (i.qty ?? 0) * trayWeightFromName(i.name), 0)
     : n * trayWeightFromName(context?.productLabel);
@@ -114,6 +137,9 @@ export function useFinishedReceiptForm(receipt: ReceiptListItem | null | undefin
     context?.totalCost != null && qtyValid && packWeightKg > 0
       ? Math.round(context.totalCost / packWeightKg)
       : null;
+  const trayKgPreview = n > 0 ? packWeightKg / n : 1;
+  const unitCostPerTray =
+    unitCost != null && !multiPack ? Math.round(unitCost * trayKgPreview) : unitCost;
 
   const mutation = useAction(
     () => receiptsApi.completeFinished(receipt!.id, { lotCode: lotCode.trim() || null, mfgDate: mfgDate || null, expDate, locationId: Number(locationId), qty: n, note: null }),
@@ -152,8 +178,9 @@ export function useFinishedReceiptForm(receipt: ReceiptListItem | null | undefin
     && !locationMatchesPreferred(selectedLoc, preferredZones);
 
   return {
-    warehouses, roomOf, reported, n, qtyValid, room, errors, touched, unitCost, mutation, submit,
+    warehouses, roomOf, reported, n, qtyValid, room, errors, touched, unitCost, unitCostPerTray, mutation, submit,
     multiPack, fromProduction, packItems, packTotal, packWeightKg, preferredZones, locationOffPrefer,
+    issuedOn, today,
     locationText: locationLabel.get(locationId) ?? null,
     values: { lotCode, mfgDate, expDate, qty, locationId },
     set: {
@@ -169,7 +196,22 @@ export type FinishedReceiptForm = ReturnType<typeof useFinishedReceiptForm>;
 
 /** Các ô của form nhập kho thành phẩm (theo bản thiết kế bước 04). */
 export function FinishedReceiptFields({ form, productLabel }: { form: FinishedReceiptForm; productLabel: string }) {
-  const { values: v, set, errors, touched, reported, qtyValid, n, multiPack, fromProduction, packItems, preferredZones, locationOffPrefer } = form;
+  const {
+    values: v,
+    set,
+    errors,
+    touched,
+    reported,
+    qtyValid,
+    n,
+    multiPack,
+    fromProduction,
+    packItems,
+    preferredZones,
+    locationOffPrefer,
+    issuedOn,
+    today,
+  } = form;
   return (
     <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-12">
       <Field label="Quy cách" className="lg:col-span-7">
@@ -189,8 +231,23 @@ export function FinishedReceiptFields({ form, productLabel }: { form: FinishedRe
       <Field label="Mã lô" className="lg:col-span-5" tip="Để trống = máy tự sinh">
         <Input placeholder={`Tự sinh: LOT-${todayISO().slice(2).replace(/-/g, '')}-01`} value={v.lotCode} onChange={(e) => set.lotCode(e.target.value)} />
       </Field>
-      <Field label="Ngày sản xuất" className="lg:col-span-3">
-        <DateInput max={todayISO()} value={v.mfgDate} onChange={set.mfgDate} />
+      <Field
+        label="Ngày sản xuất"
+        required
+        className="lg:col-span-3"
+        error={touched ? errors.mfgDate : undefined}
+        tip={
+          fromProduction && issuedOn
+            ? `Từ ngày xuất NVL (${date(issuedOn)}) đến hôm nay. Mặc định = ngày làm xong.`
+            : 'Không được sau hôm nay.'
+        }
+      >
+        <DateInput
+          min={fromProduction && issuedOn ? issuedOn : undefined}
+          max={today}
+          value={v.mfgDate}
+          onChange={set.mfgDate}
+        />
       </Field>
       <Field
         label="Hạn sử dụng"
@@ -271,8 +328,19 @@ export function FinishedReceiptCompleteModal({ receipt, context, onClose }: { re
           <FinishedReceiptFields form={form} productLabel={context?.productLabel ?? receipt.items[0]?.name ?? '—'} />
           {form.unitCost !== null && (
             <div className="rounded-md bg-rowalt px-3 py-2 text-small text-ink-muted">
-              Giá vốn quy đổi / khay 1 kg: ≈ <b className="tabular-nums text-ink">{money(form.unitCost)}</b>
-              {context?.totalCost != null ? ` (tổng ${money(context.totalCost)})` : ''}
+              {form.multiPack ? (
+                <>
+                  Giá vốn / kg: ≈ <b className="tabular-nums text-ink">{money(form.unitCost)}</b>
+                  {context?.totalCost != null ? ` (tổng ${money(context.totalCost)})` : ''}
+                  {' '}· từng lô = × cân nặng khay
+                </>
+              ) : (
+                <>
+                  Giá vốn / khay: ≈ <b className="tabular-nums text-ink">{money(form.unitCostPerTray)}</b>
+                  {` · ${money(form.unitCost)}/kg`}
+                  {context?.totalCost != null ? ` (tổng ${money(context.totalCost)})` : ''}
+                </>
+              )}
             </div>
           )}
         </div>

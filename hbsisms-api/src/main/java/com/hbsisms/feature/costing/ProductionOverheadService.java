@@ -13,8 +13,11 @@ import java.time.format.DateTimeParseException;
 import java.time.temporal.ChronoUnit;
 import java.util.ArrayList;
 import java.util.HashMap;
+import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
+import java.util.stream.Collectors;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -26,29 +29,35 @@ public class ProductionOverheadService {
     public static final int BILLING_DAY = 25;
 
     private final ProductionOverheadMonthRepository monthRepository;
+    private final CostPeriodRepository periodRepository;
 
-    public ProductionOverheadService(ProductionOverheadMonthRepository monthRepository) {
+    public ProductionOverheadService(
+            ProductionOverheadMonthRepository monthRepository, CostPeriodRepository periodRepository) {
         this.monthRepository = monthRepository;
+        this.periodRepository = periodRepository;
     }
 
     @Transactional(readOnly = true)
     public List<ProductionOverheadMonthResponse> list() {
+        Set<String> closedYm = closedCostPeriodYearMonths();
         return monthRepository.findAllWithLines().stream()
                 .sorted((a, b) -> b.getYearMonth().compareTo(a.getYearMonth()))
-                .map(ProductionOverheadMonthResponse::summary)
+                .map(m -> ProductionOverheadMonthResponse.summary(m, closedYm.contains(m.getYearMonth())))
                 .toList();
     }
 
     @Transactional(readOnly = true)
     public ProductionOverheadMonthResponse get(String yearMonth) {
-        ProductionOverheadMonth month = requireWithLines(normalizeYearMonth(yearMonth));
-        return ProductionOverheadMonthResponse.detail(month);
+        String ym = normalizeYearMonth(yearMonth);
+        ProductionOverheadMonth month = requireWithLines(ym);
+        return ProductionOverheadMonthResponse.detail(month, isCostPeriodClosed(ym));
     }
 
     @Transactional
     public ProductionOverheadMonthResponse upsert(String yearMonth, UpsertProductionOverheadRequest request) {
         String ym = normalizeYearMonth(yearMonth);
         assertNotFutureMonth(ym);
+        assertCostPeriodAllowsEdit(ym);
         if (request.lines() == null) {
             throw ApiException.badRequest("Danh sách chi phí là bắt buộc");
         }
@@ -66,16 +75,41 @@ public class ProductionOverheadService {
             next.add(line);
         }
         month.replaceLines(next);
-        return ProductionOverheadMonthResponse.detail(monthRepository.save(month));
+        return ProductionOverheadMonthResponse.detail(monthRepository.save(month), false);
     }
 
     @Transactional
     public void delete(String yearMonth) {
         String ym = normalizeYearMonth(yearMonth);
+        assertCostPeriodAllowsEdit(ym);
         ProductionOverheadMonth month = monthRepository
                 .findByYearMonth(ym)
                 .orElseThrow(() -> ApiException.notFound("Không tìm thấy chi phí tháng " + ym));
         monthRepository.delete(month);
+    }
+
+    private void assertCostPeriodAllowsEdit(String ym) {
+        if (isCostPeriodClosed(ym)) {
+            throw ApiException.conflict(
+                    "Kỳ giá vốn "
+                            + ym
+                            + " đã khóa sổ — mở lại kỳ trên Giá vốn theo kỳ trước khi sửa/xóa chi phí SX");
+        }
+    }
+
+    private boolean isCostPeriodClosed(String ym) {
+        LocalDate periodStart = YearMonth.parse(ym, YM).atDay(1);
+        return periodRepository
+                .findByPeriodStart(periodStart)
+                .map(p -> p.getStatus() == CostPeriodStatus.CLOSED)
+                .orElse(false);
+    }
+
+    private Set<String> closedCostPeriodYearMonths() {
+        return periodRepository.findAllByOrderByPeriodStartDesc().stream()
+                .filter(p -> p.getStatus() == CostPeriodStatus.CLOSED)
+                .map(p -> YearMonth.from(p.getPeriodStart()).toString())
+                .collect(Collectors.toCollection(HashSet::new));
     }
 
     /**

@@ -8,9 +8,9 @@ import { date, dateTimeFull, daysUntil, money, num } from '@/shared/lib/format';
 import { Button, Chip, ErrorState, Field, InfoTip, Input, PageLoading } from '@/shared/ui';
 import { productionApi } from '../api';
 import { useMaterialIssue } from '../hooks';
-import { formatPlannedQty } from '../qtyDisplay';
+import { formatPlannedQty, plannedQtyParts } from '../qtyDisplay';
 import type { MaterialIssue, MaterialIssueLine, ProductionOrder } from '../types';
-import { ActionBar, HistoryCard, OverviewCard, Section, StepLayout, orderHistory } from './OrderShell';
+import { ActionBar, HistoryCard, OverviewCard, Section, Stacked, StepLayout, orderHistory } from './OrderShell';
 
 /** Dòng in phiếu xuất (pending = FEFO preview; completed = đã xuất). */
 interface PrintRow {
@@ -162,14 +162,22 @@ export function IssuePanel({ order }: { order: ProductionOrder }) {
     },
   });
 
+  const qtyParts = plannedQtyParts(order);
   const aside = (
     <>
       <OverviewCard
         items={[
           ['Trạng thái', 'Đã duyệt'],
           ['Thành phẩm', order.productName],
-          ['Số lượng', formatPlannedQty(order)],
-          ['Cần xong', date(order.plannedDueDate)],
+          ['Số lượng', <Stacked main={qtyParts.primary} sub={qtyParts.secondary ?? undefined} />],
+          ...(order.packLocked
+            ? ([
+                ['Cần xong', date(order.plannedDueDate)],
+                ...(order.salesOrderCode
+                  ? ([['Đơn đặt trước', order.salesOrderCode]] as [string, string][])
+                  : []),
+              ] as [string, string][])
+            : []),
           ['Người duyệt', order.approverName ?? '—'],
           ['Phiếu xuất', <span className="font-mono">{order.materialIssueCode ?? '—'}</span>],
         ]}
@@ -346,7 +354,20 @@ export function IssuePanel({ order }: { order: ProductionOrder }) {
         note={printNote}
       />
 
-      <DiscardLotDialog lot={discarding?.lot ?? null} materialName={discarding?.plan.line.rawMaterialName ?? ''} unit={discarding ? unitOf(discarding.plan.line.unit) : ''} qtyOnHand={discarding ? round3((lotQueries[plans.indexOf(discarding.plan)]?.data ?? []).reduce((s, x) => s + x.qtyRemaining, 0)) : undefined} onClose={() => setDiscarding(null)} />
+      <DiscardLotDialog
+        lot={discarding?.lot ?? null}
+        materialName={discarding?.plan.line.rawMaterialName ?? ''}
+        unit={discarding ? unitOf(discarding.plan.line.unit) : ''}
+        qtyOnHand={
+          discarding
+            ? round3(
+                (lotQueries[lines.findIndex((l) => l.rawMaterialId === discarding.plan.line.rawMaterialId)]?.data ?? [])
+                  .reduce((s, x) => s + x.qtyRemaining, 0),
+              )
+            : undefined
+        }
+        onClose={() => setDiscarding(null)}
+      />
       <RawMaterialLotsModal material={lotsOf} onClose={() => setLotsOf(null)} />
     </StepLayout>
   );

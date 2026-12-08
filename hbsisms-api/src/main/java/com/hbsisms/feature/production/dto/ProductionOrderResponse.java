@@ -33,7 +33,7 @@ public record ProductionOrderResponse(
         BigDecimal materialCostFinal,
         /** OH tháng đã chia vào lệnh lúc khóa sổ. */
         BigDecimal overheadAllocated,
-        /** Giá vốn / khay chốt. */
+        /** Giá vốn chốt / kg (quy đổi 1 kg). Đ/khay lô = × cân nặng khay. */
         BigDecimal unitCostFinal,
         /** Kỳ đã gắn số chốt. */
         Long costClosedPeriodId,
@@ -57,11 +57,11 @@ public record ProductionOrderResponse(
         Instant approvedAt,
         String approverName,
         Instant completedAt,
-        /** Giá vốn / khay sau nhập TP (null nếu chưa hoàn thành). */
+        /** Giá vốn tạm / kg sau nhập TP (null nếu chưa hoàn thành). Đ/khay = × trayKg. */
         BigDecimal unitCost,
         /** % markup cấu hình (app_config sell_price_markup_percent). */
         Integer markupPercent,
-        /** Giá bán 1 kg = (unitCost ÷ cân nặng khay) × (1 + markup/100), tròn 1.000; khay 0,5 kg = nửa. */
+        /** Giá bán 1 kg = unitCost × (1 + markup/100), tròn 1.000; khay 0,5 kg = nửa. */
         BigDecimal suggestedSellPrice,
         /** Giá niêm yết hiện tại của quy cách thành phẩm. */
         BigDecimal currentListPrice,

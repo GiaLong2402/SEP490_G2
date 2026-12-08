@@ -34,6 +34,8 @@ class CostingServiceAvgCostTest {
     @Mock
     private CostPeriodCloseChainService closeChainService;
     @Mock
+    private ProductionOverheadMonthRepository overheadMonthRepository;
+    @Mock
     private com.hbsisms.feature.production.ProductionOrderRepository productionOrderRepository;
     @Mock
     private RawMaterialLotRepository rawMaterialLotRepository;
@@ -57,6 +59,7 @@ class CostingServiceAvgCostTest {
                 movementRepository,
                 runningWacService,
                 closeChainService,
+                overheadMonthRepository,
                 productionOrderRepository,
                 rawMaterialLotRepository,
                 rawMaterialRepository,

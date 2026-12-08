@@ -40,7 +40,7 @@ export interface ProductionOrder {
   materialCostFinal?: number | null;
   /** OH tháng đã chia vào lệnh lúc khóa sổ. */
   overheadAllocated?: number | null;
-  /** Giá vốn / khay chốt. */
+  /** Giá vốn chốt / kg (quy đổi 1 kg). Đ/khay lô = × trayKg. */
   unitCostFinal?: number | null;
   costClosedPeriodId?: ID | null;
   /** Loại khay chọn lúc lập lệnh (báo làm xong dùng luôn loại này). */
@@ -71,7 +71,7 @@ export interface ProductionOrder {
   leftovers?: ProductionLeftover[] | null;
   completedAt?: ISODateTime | null;
   finishedDate?: ISODate | null;
-  /** Giá vốn / khay sau nhập TP (null nếu chưa hoàn thành). */
+  /** Giá vốn tạm / kg sau nhập TP (null nếu chưa hoàn thành). Đ/khay = × trayKg. */
   unitCost?: number | null;
   /** % markup từ app_config `sell_price_markup_percent`. */
   markupPercent?: number | null;

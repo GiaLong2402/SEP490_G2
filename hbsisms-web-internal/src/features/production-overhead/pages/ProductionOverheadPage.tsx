@@ -3,6 +3,7 @@ import { useQuery } from '@tanstack/react-query';
 import { useSearchParams } from 'react-router-dom';
 import { Eye, Pencil, Plus, Save, Trash2 } from 'lucide-react';
 import { useAuth } from '@/features/auth';
+import { costingApi } from '@/features/costing/api';
 import { useAction } from '@/shared/api/useAction';
 import { formatThousands, money, parseThousands } from '@/shared/lib/format';
 import {
@@ -97,6 +98,7 @@ export default function ProductionOverheadPage() {
   const [searchParams] = useSearchParams();
 
   const listQ = useQuery({ queryKey: ['production-overheads'], queryFn: productionOverheadApi.list });
+  const periodsQ = useQuery({ queryKey: ['cost-periods'], queryFn: costingApi.list });
   const [yearMonth, setYearMonth] = useState(() => {
     const ym = searchParams.get('ym');
     if (ym && /^\d{4}-(0[1-9]|1[0-2])$/.test(ym) && ym <= maxYm) return ym;
@@ -165,6 +167,11 @@ export default function ProductionOverheadPage() {
   const dirty = fingerprint(note, lines) !== baselineRef.current;
   const monthExists = (listQ.data ?? []).some((m) => m.yearMonth === yearMonth);
   const ymError = validateYearMonth(yearMonth);
+  const yearMonthLocked =
+    detailQ.data?.costPeriodClosed === true ||
+    (listQ.data ?? []).some((m) => m.yearMonth === yearMonth && m.costPeriodClosed) ||
+    (periodsQ.data ?? []).some((p) => p.yearMonth === yearMonth && p.status === 'CLOSED');
+  const formEditable = canEdit && !yearMonthLocked;
 
   const total = useMemo(
     () =>
@@ -287,6 +294,13 @@ export default function ProductionOverheadPage() {
     setFormError(null);
     setDupWarn(null);
 
+    if (yearMonthLocked) {
+      setFormError(
+        `Kỳ giá vốn ${yearMonth} đã khóa sổ — mở lại kỳ trên Giá vốn theo kỳ trước khi sửa chi phí SX`,
+      );
+      return;
+    }
+
     const ymErr = validateYearMonth(yearMonth);
     if (ymErr) {
       setFormError(ymErr);
@@ -342,9 +356,9 @@ export default function ProductionOverheadPage() {
       header: 'Tháng',
       cell: (r) => (
         <span className="inline-flex flex-col gap-0.5">
-          <span className="inline-flex items-center gap-2">
+          <span className="inline-flex flex-wrap items-center gap-2">
             <span className="font-medium tabular-nums">{r.yearMonth}</span>
-            {r.yearMonth === yearMonth && <Chip tone="blue">Đang sửa</Chip>}
+            {r.costPeriodClosed && <Chip tone="green">Đã khóa sổ</Chip>}
           </span>
           <span className="text-small text-ink-muted">
             {billingCycleLabel(r.yearMonth, r.cycleStart, r.cycleEnd)}
@@ -377,7 +391,7 @@ export default function ProductionOverheadPage() {
           >
             Chi tiết
           </Button>
-          {canEdit && r.yearMonth <= maxSelectableYearMonth() && (
+          {canEdit && !r.costPeriodClosed && r.yearMonth <= maxSelectableYearMonth() && (
             <Button
               variant="ghost"
               className="!h-8 !px-2"
@@ -386,7 +400,7 @@ export default function ProductionOverheadPage() {
               icon={<Pencil size={14} />}
             />
           )}
-          {canEdit && (
+          {canEdit && !r.costPeriodClosed && (
             <Button
               variant="ghost"
               className="!h-8 !px-2"
@@ -406,21 +420,23 @@ export default function ProductionOverheadPage() {
     <>
       <PageHeader
         title="Chi phí sản xuất"
-        subtitle="Chi phí điện/nước/gas… theo chu kỳ chốt 25→25 — trừ vào lãi ròng trên báo cáo"
+        subtitle="Điện/nước/gas… theo chu kỳ 25 tháng trước → hết 24 tháng sau"
         actions={
           canEdit ? (
             <Button
               variant="primary"
               icon={<Save size={16} />}
               loading={save.isPending}
-              disabled={!canEdit || save.isPending || !dirty}
+              disabled={!formEditable || save.isPending || !dirty}
               title={
-                !dirty
-                  ? 'Chưa có thay đổi'
-                  : ymError ||
-                    noteError ||
-                    (hasBlockingLineError ? 'Có dòng chưa hợp lệ' : undefined) ||
-                    (validLineCount === 0 ? 'Cần ít nhất một dòng có số tiền' : undefined)
+                yearMonthLocked
+                  ? `Kỳ ${yearMonth} đã khóa sổ — mở lại kỳ trước khi sửa`
+                  : !dirty
+                    ? 'Chưa có thay đổi'
+                    : ymError ||
+                      noteError ||
+                      (hasBlockingLineError ? 'Có dòng chưa hợp lệ' : undefined) ||
+                      (validLineCount === 0 ? 'Cần ít nhất một dòng có số tiền' : undefined)
               }
               onClick={trySave}
             >
@@ -430,6 +446,14 @@ export default function ProductionOverheadPage() {
         }
       />
 
+      {yearMonthLocked && (
+        <div className="mb-3">
+          <Alert tone="warning">
+            Kỳ giá vốn {yearMonth} đã khóa sổ — chỉ xem. Muốn sửa/xóa chi phí SX: mở lại kỳ trên Giá vốn theo kỳ,
+            chỉnh xong rồi khóa lại.
+          </Alert>
+        </div>
+      )}
       {formError && (
         <div className="mb-3">
           <Alert tone="danger">{formError}</Alert>
@@ -448,7 +472,7 @@ export default function ProductionOverheadPage() {
               label="Tháng"
               required
               error={touched ? ymError : undefined}
-              tip="Nhãn tháng = kỳ chốt hóa đơn 25 tháng trước → 25 tháng này. Không chọn tháng tương lai."
+              tip="Nhãn tháng = hóa đơn từ ngày 25 tháng trước đến hết ngày 24 tháng này (vd. 2026-11 = 25/10→24/11). Không chọn tháng tương lai."
             >
               <Input
                 type="month"
@@ -458,7 +482,10 @@ export default function ProductionOverheadPage() {
               />
             </Field>
             <p className="text-small text-ink-muted">
-              Kỳ: {billingCycleLabel(yearMonth, detailQ.data?.cycleStart, detailQ.data?.cycleEnd)}
+              Áp dụng:{' '}
+              <span className="tabular-nums text-ink">
+                {billingCycleLabel(yearMonth, detailQ.data?.cycleStart, detailQ.data?.cycleEnd)}
+              </span>
             </p>
             <Field
               label="Ghi chú tháng"
@@ -468,7 +495,7 @@ export default function ProductionOverheadPage() {
               <Textarea
                 rows={3}
                 value={note}
-                disabled={!canEdit}
+                disabled={!formEditable}
                 maxLength={NOTE_MAX + 50}
                 onChange={(e) => setNote(e.target.value)}
                 placeholder="Vd. Hóa đơn điện nước tháng 11"
@@ -481,7 +508,7 @@ export default function ProductionOverheadPage() {
           title="Dòng chi phí"
           flush
           actions={
-            canEdit ? (
+            formEditable ? (
               <Button
                 variant="ghost"
                 icon={<Plus size={14} />}
@@ -500,7 +527,7 @@ export default function ProductionOverheadPage() {
                   <Field label={idx === 0 ? 'Loại' : '\u00a0'} required={idx === 0}>
                     <Select
                       value={line.category}
-                      disabled={!canEdit}
+                      disabled={!formEditable}
                       onChange={(e) => {
                         const category = e.target.value as ProductionOverheadCategory;
                         setLines((prev) =>
@@ -523,11 +550,11 @@ export default function ProductionOverheadPage() {
                     <div
                       className={`flex h-[34px] w-full overflow-hidden rounded-sm border bg-card focus-within:border-primary focus-within:ring-2 focus-within:ring-primary/20 ${
                         err?.amount ? 'border-red-fg' : 'border-field'
-                      } ${!canEdit ? 'bg-rowalt' : ''}`}
+                      } ${!formEditable ? 'bg-rowalt' : ''}`}
                     >
                       <input
                         inputMode="numeric"
-                        disabled={!canEdit}
+                        disabled={!formEditable}
                         className="h-full min-w-0 flex-1 border-0 bg-transparent px-2.5 text-right text-body tabular-nums text-ink outline-none placeholder:text-ink-faint disabled:text-ink-faint"
                         placeholder="0"
                         value={formatThousands(line.amountText)}
@@ -556,7 +583,7 @@ export default function ProductionOverheadPage() {
                     }
                   >
                     <Input
-                      disabled={!canEdit}
+                      disabled={!formEditable}
                       value={line.description}
                       maxLength={DESC_MAX + 20}
                       onChange={(e) => {
@@ -567,7 +594,7 @@ export default function ProductionOverheadPage() {
                       }}
                     />
                   </Field>
-                  {canEdit && (
+                  {formEditable && (
                     <div className="flex items-end pb-0.5">
                       <Button
                         variant="ghost"
@@ -584,7 +611,7 @@ export default function ProductionOverheadPage() {
             })}
             <div className="flex flex-wrap items-center justify-between gap-2 border-t border-line pt-3">
               <p className="text-small text-ink-muted">
-                Lãi ròng = lãi gộp − chi phí chu kỳ 25→25 (chia đều theo ngày trên báo cáo).
+                Lãi ròng = lãi gộp − chi phí chu kỳ 25→24 (chia đều theo ngày trên báo cáo).
               </p>
               <p className="text-body font-semibold tabular-nums text-ink">
                 Tổng tháng: {money(total)}
@@ -663,7 +690,11 @@ export default function ProductionOverheadPage() {
                 </table>
               </div>
             )}
-            {canEdit && viewYm && viewYm <= maxSelectableYearMonth() && (
+            {canEdit &&
+              viewYm &&
+              viewYm <= maxSelectableYearMonth() &&
+              !viewQ.data?.costPeriodClosed &&
+              !(listQ.data ?? []).some((m) => m.yearMonth === viewYm && m.costPeriodClosed) && (
               <Button
                 variant="secondary"
                 icon={<Pencil size={14} />}

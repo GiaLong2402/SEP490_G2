@@ -8,6 +8,7 @@ import static org.mockito.ArgumentMatchers.argThat;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.lenient;
 import static org.mockito.Mockito.never;
+import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
@@ -161,6 +162,36 @@ class ProductionOrderServiceTest {
         assertThat(response.materials()).hasSize(1);
         assertThat(response.materials().get(0).stockStatus()).isEqualTo("Đủ");
         assertThat(response.estimatedMaterialCost()).isEqualByComparingTo("1000");
+    }
+
+    @Test
+    void create_estimatedMaterialCost_includesPackaging() {
+        Product product = product(10L, "TP-001", "Bánh quy");
+        when(productRepository.findById(10L)).thenReturn(Optional.of(product));
+        when(businessCodeService.nextProductionOrderCode()).thenReturn("LSX-2026-0001b");
+        when(bomExplosionService.explode(eq(10L), any())).thenReturn(explosion(true, "42"));
+        when(bomExplosionService.explodePackaging(eq(10L), eq(new BigDecimal("100"))))
+                .thenReturn(new BomExplosionService.ExplosionResult(List.of(), new BigDecimal("250.50")));
+        when(productionOrderRepository.save(any())).thenAnswer(inv -> {
+            ProductionOrder o = inv.getArgument(0);
+            ReflectionTestUtils.setField(o, "id", 100L);
+            return o;
+        });
+
+        ProductionOrderResponse response = service.create(
+                new ProductionOrderCreateRequest(
+                        10L,
+                        new BigDecimal("100"),
+                        null,
+                        null,
+                        null,
+                        null,
+                        packsOneKg(new BigDecimal("100"))),
+                1L);
+
+        // NVL 1000 + VT đóng gói 250.50 (khớp Giá vốn tạm bước 1)
+        assertThat(response.estimatedMaterialCost()).isEqualByComparingTo("1250.50");
+        assertThat(response.materials()).hasSize(1);
     }
 
     @Test
@@ -359,7 +390,7 @@ class ProductionOrderServiceTest {
 
         ProductionOrderResponse response = service.get(100L);
 
-        assertThat(response.unitCost()).isEqualByComparingTo("10000");
+        assertThat(response.unitCost()).isEqualByComparingTo("10000.00");
         assertThat(response.markupPercent()).isEqualTo(30);
         assertThat(response.suggestedSellPrice()).isEqualByComparingTo("13000");
     }
@@ -380,7 +411,8 @@ class ProductionOrderServiceTest {
         assertThat(response.finishedVariantId()).isEqualTo(21L);
         assertThat(response.plannedPacks()).hasSize(1);
         verify(bomExplosionService).explode(10L, new BigDecimal("6"));
-        verify(bomExplosionService).explodePackaging(eq(10L), eq(new BigDecimal("6")));
+        // refreshEstimatedMaterialCost + requirePackagingStock
+        verify(bomExplosionService, times(2)).explodePackaging(eq(10L), eq(new BigDecimal("6")));
     }
 
     @Test
@@ -515,26 +547,27 @@ class ProductionOrderServiceTest {
         order.setFinishedVariant(half);
         when(productVariantRepository.findByProduct_IdOrderByIdAsc(10L)).thenReturn(List.of(half, oneKg, stopped));
         order.setStatus(ProductionOrderStatus.COMPLETED);
+        // actualQty = quy đổi 1 kg (20 khay 0,5 kg → 10); unitCost lệnh = /kg
         order.setActualQty(new BigDecimal("10"));
         order.setActualMaterialCost(new BigDecimal("100000"));
         order.setActualProductionCost(new BigDecimal("30000")); // ignored
         when(productionOrderRepository.findWithHeaderById(100L)).thenReturn(Optional.of(order));
-        // giá vốn 10.000/khay 0,5 kg → 20.000/kg → giá 1 kg 26.000 (màn hoàn thành tự chia đôi ra khay 0,5 kg)
-        when(appConfigService.sellPriceFromUnitCost(argThat(c -> c.compareTo(new BigDecimal("20000")) == 0)))
-                .thenReturn(new BigDecimal("26000"));
+        // 10.000/kg → giá bán 1 kg 13.000 (UI ×0,5 → khay 0,5 kg)
+        when(appConfigService.sellPriceFromUnitCost(argThat(c -> c.compareTo(new BigDecimal("10000.00")) == 0)))
+                .thenReturn(new BigDecimal("13000"));
 
         ProductionOrderResponse response = service.get(100L);
 
-        assertThat(response.unitCost()).isEqualByComparingTo("10000");
+        assertThat(response.unitCost()).isEqualByComparingTo("10000.00");
         assertThat(response.finishedTrayKg()).isEqualByComparingTo("0.5");
-        assertThat(response.suggestedSellPrice()).isEqualByComparingTo("26000");
+        assertThat(response.suggestedSellPrice()).isEqualByComparingTo("13000");
         // Khay 1 kg trước; khay ngừng bán không hiện; giá đang bán giữ nguyên, chỉ kèm giá gợi ý
         assertThat(response.trayPrices()).extracting(TrayPriceResponse::variantId).containsExactly(22L, 21L);
         assertThat(response.trayPrices().get(0).listPrice()).isEqualByComparingTo("30000");
-        assertThat(response.trayPrices().get(0).suggestedPrice()).isEqualByComparingTo("26000");
+        assertThat(response.trayPrices().get(0).suggestedPrice()).isEqualByComparingTo("13000");
         assertThat(response.trayPrices().get(0).produced()).isFalse();
         assertThat(response.trayPrices().get(1).listPrice()).isEqualByComparingTo("15000");
-        assertThat(response.trayPrices().get(1).suggestedPrice()).isEqualByComparingTo("13000");
+        assertThat(response.trayPrices().get(1).suggestedPrice()).isEqualByComparingTo("7000");
         assertThat(response.trayPrices().get(1).produced()).isTrue();
     }
 

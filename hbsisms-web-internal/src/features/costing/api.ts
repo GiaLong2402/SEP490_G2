@@ -36,7 +36,8 @@ export const costingApi = {
   overheadAllocations: (periodId: number) =>
     api.get<OverheadAllocation>(`/cost-periods/${periodId}/overhead-allocations`),
   openPeriod: (yearMonth: string) => api.post<CostPeriod>('/cost-periods', { yearMonth }),
-  closePeriod: (id: number) => api.post<CostPeriod>(`/cost-periods/${id}/close`),
+  closePeriod: (id: number, body?: { confirmZeroOverhead?: boolean }) =>
+    api.post<CostPeriod>(`/cost-periods/${id}/close`, body ?? {}),
   /** Task 58 — mở lại kỳ đã khóa. */
   reopenPeriod: (id: number, reason: string) =>
     api.post<CostPeriod>(`/cost-periods/${id}/reopen`, { reason }),

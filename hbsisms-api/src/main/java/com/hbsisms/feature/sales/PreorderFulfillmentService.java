@@ -502,7 +502,6 @@ public class PreorderFulfillmentService {
                 po.setPlannedQty(plannedOneKg);
                 po.setNote("Tự tạo từ đơn đặt trước " + order.getCode()
                         + (alreadyPlanned.signum() > 0 ? " (phần còn thiếu)" : ""));
-                po.setEstimatedMaterialCost(explosion.estimatedMaterialCost());
                 po.setStatus(ProductionOrderStatus.DRAFT);
                 po.setCreatedBy(actor);
                 po.setSalesOrder(order);
@@ -515,6 +514,18 @@ public class PreorderFulfillmentService {
                     pack.setQty(physical);
                     po.replacePlannedPacks(List.of(pack));
                 }
+                // Dự tính = NVL theo kg + VT đóng gói theo khay vật lý (khớp Giá vốn tạm / Summary).
+                BigDecimal estimated = explosion.estimatedMaterialCost() == null
+                        ? BigDecimal.ZERO
+                        : explosion.estimatedMaterialCost();
+                if (physical.signum() > 0) {
+                    BomExplosionService.ExplosionResult packExplosion =
+                            bomExplosionService.explodePackaging(product.getId(), physical);
+                    if (packExplosion != null && packExplosion.estimatedMaterialCost() != null) {
+                        estimated = estimated.add(packExplosion.estimatedMaterialCost());
+                    }
+                }
+                po.setEstimatedMaterialCost(estimated);
                 productionOrderRepository.save(po);
                 existing.add(po);
                 created++;

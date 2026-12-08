@@ -19,12 +19,14 @@ class ProductionOverheadServiceProrateTest {
 
     @Mock
     private ProductionOverheadMonthRepository monthRepository;
+    @Mock
+    private CostPeriodRepository periodRepository;
 
     private ProductionOverheadService service;
 
     @BeforeEach
     void setUp() {
-        service = new ProductionOverheadService(monthRepository);
+        service = new ProductionOverheadService(monthRepository, periodRepository);
     }
 
     @Test

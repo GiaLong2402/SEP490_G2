@@ -19,6 +19,7 @@ import com.hbsisms.feature.inventory.dto.ReceiptDeliveryResponse;
 import com.hbsisms.feature.inventory.dto.ReceiptItemResponse;
 import com.hbsisms.feature.inventory.dto.ReceiptLineResponse;
 import com.hbsisms.feature.inventory.dto.ReceiptTotalResponse;
+import com.hbsisms.feature.production.MaterialIssue;
 import com.hbsisms.feature.production.ProductionOrder;
 import com.hbsisms.feature.production.ProductionOrderRepository;
 import com.hbsisms.feature.production.ProductionOrderStatus;
@@ -775,6 +776,32 @@ public class GoodsReceiptService {
             throw ApiException.conflict("Lệnh sản xuất không ở trạng thái chờ nhập kho");
         }
 
+        LocalDate finishedDate = order.getFinishedDate();
+        LocalDate mfg = request.mfgDate() != null
+                ? request.mfgDate()
+                : (finishedDate != null ? finishedDate : today);
+        if (mfg.isAfter(today)) {
+            throw ApiException.badRequest("Ngày sản xuất không được sau hôm nay");
+        }
+        MaterialIssue issue = order.getMaterialIssue();
+        LocalDate issuedOn = issue == null || issue.getCompletedAt() == null
+                ? null
+                : LocalDate.ofInstant(issue.getCompletedAt(), VN);
+        if (issuedOn != null && mfg.isBefore(issuedOn)) {
+            throw ApiException.badRequest(
+                    "Ngày sản xuất không được trước ngày xuất nguyên liệu (" + issuedOn + ")");
+        }
+        // Thành phẩm từ lệnh SX: HSD cố định = NSX + 6 tháng.
+        LocalDate lockedExp = mfg.plusMonths(6);
+        if (request.expDate() != null && !request.expDate().equals(lockedExp)) {
+            throw ApiException.badRequest(
+                    "HSD thành phẩm từ lệnh SX cố định NSX + 6 tháng (" + lockedExp + ")");
+        }
+        if (lockedExp.isBefore(today)) {
+            throw ApiException.badRequest("HSD đã qua — không nhập kho lô hết hạn");
+        }
+        LocalDate expDate = lockedExp;
+
         // Một dòng: cho phép sửa SL nhập (giống cũ). Nhiều dòng (chia 1kg/0,5kg): giữ đúng qtyExpected.
         List<Integer> receiveQtys = new ArrayList<>();
         if (fgLines.size() == 1) {
@@ -821,21 +848,7 @@ public class GoodsReceiptService {
         BigDecimal priceOneKg = appConfigService.sellPriceFromUnitCost(unitCostOneKg);
 
         String orderCode = order.getCode();
-        LocalDate finishedDate = order.getFinishedDate();
         Long orderId = order.getId();
-        LocalDate mfg = request.mfgDate() != null
-                ? request.mfgDate()
-                : (finishedDate != null ? finishedDate : today);
-        // Thành phẩm từ lệnh SX: HSD cố định = NSX + 6 tháng.
-        LocalDate lockedExp = mfg.plusMonths(6);
-        if (request.expDate() != null && !request.expDate().equals(lockedExp)) {
-            throw ApiException.badRequest(
-                    "HSD thành phẩm từ lệnh SX cố định NSX + 6 tháng (" + lockedExp + ")");
-        }
-        if (lockedExp.isBefore(today)) {
-            throw ApiException.badRequest("HSD đã qua — không nhập kho lô hết hạn");
-        }
-        LocalDate expDate = lockedExp;
 
         AppUser actor = actorId == null ? null : userRepository.findById(actorId).orElse(null);
         String baseLot = Strings.trimToNull(request.lotCode());
