@@ -78,7 +78,11 @@ function DeliveryCard({ d, overdue, onShowOverdue }: { d: SupplierDeliveryStats;
   return (
     <Card title="Giao hàng">
       {d.judged === 0 || d.onTimeRate === null ? (
-        <p className="text-ink-muted">Chưa có phiếu nào có kết quả giao hàng. Số liệu sẽ có sau lần nhập kho đầu tiên.</p>
+        <p className="text-ink-muted">
+          {d.noDueDate > 0
+            ? `Chưa tính được tỷ lệ: ${num(d.noDueDate)} phiếu đã nhập đều không hẹn ngày giao. Hẹn ngày giao khi lập phiếu để theo dõi sớm / trễ.`
+            : 'Chưa có phiếu nào có kết quả giao hàng. Số liệu sẽ có sau lần nhập kho đầu tiên.'}
+        </p>
       ) : (
         <>
           <div className="flex items-end justify-between gap-3">
@@ -89,6 +93,7 @@ function DeliveryCard({ d, overdue, onShowOverdue }: { d: SupplierDeliveryStats;
                   <span className="block">Tỷ lệ phiếu giao sớm hoặc đúng hẹn trên tổng số phiếu đã có kết quả.</span>
                   <span className="block">• Luôn so với ngày hẹn đầu tiên: phiếu đã dời hẹn mà giao sau lời hẹn đầu vẫn tính là trễ.</span>
                   <span className="block">• Phiếu cửa hàng tự hủy (đặt nhầm, không cần nữa) không tính.</span>
+                  <span className="block">• Phiếu không hẹn ngày giao thì không biết sớm hay trễ nên không tính.</span>
                 </InfoTip>
               </div>
               <div className={`text-display tabular-nums ${reliability(d.onTimeRate).cls}`}>{Math.round(d.onTimeRate * 100)}%</div>
@@ -98,6 +103,11 @@ function DeliveryCard({ d, overdue, onShowOverdue }: { d: SupplierDeliveryStats;
               <div className="text-small text-ink-faint">{num(d.early + d.onTime)}/{num(d.judged)} phiếu</div>
             </div>
           </div>
+          {d.noDueDate > 0 && (
+            <p className="mt-1 text-small text-ink-faint">
+              Chưa tính {num(d.noDueDate)} phiếu đã nhập không hẹn ngày giao.
+            </p>
+          )}
           <div
             className="mt-3 flex h-2.5 overflow-hidden rounded-full bg-rowalt"
             role="img"
@@ -194,6 +204,8 @@ export default function SupplierDetailPage() {
   const footerTotal =
     total.data ?? (!filter.delivery && !filter.from && !filter.to ? { amount: summary.totalAmount, count: summary.completedCount } : null);
   const type = supplierTypeMeta[s.supplierType] ?? supplierTypeMeta.other;
+  /** Mọi phiếu của nhà cung cấp, kể cả đã hủy — ô "Phiếu nhập" và tên thẻ Lịch sử dùng chung số này. */
+  const allReceipts = summary.receiptCount + summary.cancelledCount;
 
   const historyColumns: Column<ReceiptListItem>[] = [
     { key: 'code', header: 'Mã phiếu', cell: (r) => <Link to={`/receipts?q=${encodeURIComponent(r.code)}`} className="num text-primary hover:underline">{r.code}</Link> },
@@ -207,16 +219,40 @@ export default function SupplierDetailPage() {
       ),
     },
     {
+      key: 'due', header: 'Ngày hẹn',
+      cell: (r) => {
+        // Mốc tính sớm / trễ là ngày hẹn ban đầu; phiếu đã dời hẹn thì ghi thêm ngày hẹn mới.
+        const due = r.delivery?.dueDate ?? r.expectedDate;
+        if (!due) return <span className="whitespace-nowrap text-small text-ink-faint">Không hẹn</span>;
+        const moved = (r.delivery?.rescheduleCount ?? 0) > 0 && r.expectedDate && r.expectedDate !== due;
+        return (
+          <div className="whitespace-nowrap">
+            <div className="tabular-nums text-ink">{date(due)}</div>
+            {moved && <div className="text-small text-ink-faint">Dời tới {date(r.expectedDate)}</div>}
+          </div>
+        );
+      },
+    },
+    {
       key: 'items', header: 'Hàng nhập',
       cell: (r) => (
-        <div className="min-w-[180px] space-y-0.5">
+        <div className="min-w-[120px] space-y-0.5">
           {r.items.slice(0, ITEMS_PREVIEW).map((i, idx) => (
-            <div key={idx} className="flex justify-between gap-3">
-              <span className="truncate text-ink">{i.name}</span>
-              <span className="whitespace-nowrap tabular-nums text-ink-muted">{num(i.qty)} {unitLabel(i.unit)}</span>
-            </div>
+            <div key={idx} className="truncate text-ink">{i.name}</div>
           ))}
           {r.items.length > ITEMS_PREVIEW && <div className="text-small text-ink-faint">+{r.items.length - ITEMS_PREVIEW} món khác</div>}
+        </div>
+      ),
+    },
+    {
+      key: 'qty', header: 'Số lượng', align: 'right',
+      cell: (r) => (
+        <div className="space-y-0.5">
+          {r.items.slice(0, ITEMS_PREVIEW).map((i, idx) => (
+            <div key={idx} className="whitespace-nowrap tabular-nums text-ink-muted">{num(i.qty)} {unitLabel(i.unit)}</div>
+          ))}
+          {/* Giữ hàng cho dòng "+n món khác" để số lượng thẳng hàng với tên món. */}
+          {r.items.length > ITEMS_PREVIEW && <div className="text-small text-transparent" aria-hidden>.</div>}
         </div>
       ),
     },
@@ -242,6 +278,11 @@ export default function SupplierDetailPage() {
         </div>
       ),
     },
+    { key: 'times', header: 'Số lần', align: 'right', cell: (p) => <span className="whitespace-nowrap tabular-nums text-ink-muted">{num(p.purchases)}</span> },
+    {
+      key: 'qty', header: 'Tổng SL', align: 'right',
+      cell: (p) => <span className="whitespace-nowrap tabular-nums text-ink-muted">{num(p.totalQty)} {unitLabel(p.unit)}</span>,
+    },
     {
       key: 'last', header: 'Giá gần nhất', align: 'right',
       cell: (p) => (
@@ -255,20 +296,20 @@ export default function SupplierDetailPage() {
       ),
     },
     // Chỗ dành cho cột "Giá đề xuất" (bảng giá theo nhà cung cấp) ở bước sau.
-    { key: 'min', header: 'Thấp nhất', align: 'right', hideOnMobile: true, cell: (p) => <span className="whitespace-nowrap tabular-nums text-ink">{money(p.minPrice)}</span> },
-    { key: 'max', header: 'Cao nhất', align: 'right', hideOnMobile: true, cell: (p) => <span className="whitespace-nowrap tabular-nums text-ink">{money(p.maxPrice)}</span> },
+    { key: 'min', header: 'Thấp nhất', align: 'right', cell: (p) => <span className="whitespace-nowrap tabular-nums text-ink">{money(p.minPrice)}</span> },
+    { key: 'max', header: 'Cao nhất', align: 'right', cell: (p) => <span className="whitespace-nowrap tabular-nums text-ink">{money(p.maxPrice)}</span> },
     {
-      key: 'avg', header: 'Bình quân', align: 'right', hideOnMobile: true,
-      cell: (p) => <span className="whitespace-nowrap tabular-nums text-ink-muted">{money(p.avgPrice)}</span>,
-    },
-    {
-      key: 'bought', header: 'Đã mua', align: 'right', hideOnMobile: true,
-      cell: (p) => (
-        <div className="whitespace-nowrap">
-          <div className="tabular-nums text-ink-muted">{num(p.totalQty)} {unitLabel(p.unit)}</div>
-          <div className="text-small text-ink-faint">{num(p.purchases)} lần</div>
-        </div>
+      key: 'avg', align: 'right',
+      header: (
+        <span className="inline-flex items-center gap-1">
+          Bình quân
+          <InfoTip label="Cách tính giá bình quân">
+            <span className="block normal-case tracking-normal">Tổng tiền đã mua món này chia tổng số lượng đã mua.</span>
+            <span className="block normal-case tracking-normal">Đây cũng là giá dùng để so giá khi gợi ý nên lấy hàng từ nhà cung cấp nào.</span>
+          </InfoTip>
+        </span>
       ),
+      cell: (p) => <span className="whitespace-nowrap tabular-nums text-ink-muted">{money(p.avgPrice)}</span>,
     },
     { key: 'total', header: 'Tiền đã mua', align: 'right', cell: (p) => <span className="whitespace-nowrap tabular-nums text-ink-muted">{money(p.totalAmount)}</span> },
   ];
@@ -318,7 +359,8 @@ export default function SupplierDetailPage() {
   const missing = contactFields.filter((f) => !f.value).map((f) => f.label.toLowerCase());
 
   const tabs: { key: Tab; label: string }[] = [
-    { key: 'history', label: `Lịch sử nhập hàng (${num(history.data?.total ?? summary.receiptCount + summary.cancelledCount)})` },
+    // Cùng số với ô "Phiếu nhập" (mọi phiếu, kể cả đã hủy); không đổi theo bộ lọc của thẻ.
+    { key: 'history', label: `Lịch sử nhập hàng (${num(allReceipts)})` },
     { key: 'prices', label: `Giá mua từng món (${num(prices.data?.length ?? 0)})` },
   ];
 
@@ -344,7 +386,12 @@ export default function SupplierDetailPage() {
       <StatGrid>
         <StatCard
           label="Phiếu nhập"
-          value={num(summary.receiptCount)}
+          value={
+            <>
+              {num(allReceipts)}
+              {summary.cancelledCount > 0 && <span className="ml-1.5 text-small font-normal text-ink-faint">({num(summary.cancelledCount)} đã hủy)</span>}
+            </>
+          }
           hint={`${num(summary.completedCount)} đã nhập · ${num(summary.pendingCount)} đang chờ${summary.cancelledCount ? ` · ${num(summary.cancelledCount)} đã hủy` : ''}`}
           onClick={() => show('history', 'all')}
         />

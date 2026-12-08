@@ -90,6 +90,8 @@ export interface StockLedger {
 export interface Supplier {
   id: ID; code: string; name: string; supplierType: E.SupplierType; taxCode: string | null; contactName: string | null; phone: string | null; email: string | null;
   address: string | null; note: string | null; isActive: boolean; createdAt: ISODateTime; updatedAt: ISODateTime;
+  /** Nhóm hàng nhà cung cấp bán (rỗng = chưa phân nhóm). */
+  goodsGroups: E.GoodsGroup[];
 }
 
 export interface GoodsReceipt {

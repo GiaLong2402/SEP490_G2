@@ -1,10 +1,12 @@
 import type { Supplier } from '@/shared/domain/entities';
-import type { SupplierType } from '@/shared/domain/enums';
+import type { GoodsGroup, SupplierType } from '@/shared/domain/enums';
 
 export interface SupplierListItem extends Supplier {
   /** Số phiếu nhập chưa hủy. */
   receiptCount: number;
   lastReceiptAt: string | null;
+  /** Chưa có phiếu nhập nào (kể cả đã hủy) → được xóa hẳn. */
+  deletable: boolean;
 }
 
 /** Một dòng trong ô chọn nhà cung cấp (GET /suppliers/options). */
@@ -14,6 +16,8 @@ export interface SupplierOption {
   name: string;
   supplierType: SupplierType;
   isActive: boolean;
+  /** Nhóm hàng nhà cung cấp bán (rỗng = chưa phân nhóm). */
+  goodsGroups: GoodsGroup[];
 }
 
 export interface SupplierInput {
@@ -26,6 +30,7 @@ export interface SupplierInput {
   address: string | null;
   note: string | null;
   isActive: boolean;
+  goodsGroups: GoodsGroup[];
 }
 
 /** Thống kê giao hàng trên các phiếu đã có kết quả (sớm / đúng hẹn / trễ / không giao). */
@@ -43,10 +48,12 @@ export interface SupplierDeliveryStats {
   avgLateDays: number | null;
   /** Giao đủ số lượng: trung bình các phiếu đã nhập (thực nhận / số đặt, tối đa 100%), 0..1; null khi chưa nhập phiếu nào. */
   fillRate: number | null;
+  /** Số phiếu đã nhập kho mà không có ngày hẹn giao, nên không tính vào tỷ lệ giao không trễ. */
+  noDueDate: number;
 }
 
-/** ranked = được xếp hạng; often_late = hay giao trễ; insufficient = chưa đủ dữ liệu. */
-export type SupplierSuggestionStatus = 'ranked' | 'often_late' | 'insufficient';
+/** ranked = được xếp hạng; insufficient = chưa đủ dữ liệu (xếp cuối). */
+export type SupplierSuggestionStatus = 'ranked' | 'insufficient';
 
 /** Một nhà cung cấp gợi ý cho một nguyên liệu. */
 export interface SupplierSuggestionItem {
@@ -54,28 +61,21 @@ export interface SupplierSuggestionItem {
   supplierCode: string;
   supplierName: string;
   status: SupplierSuggestionStatus;
-  /** 0..100; null khi chưa đủ dữ liệu. */
-  score: number | null;
   /** Số phiếu đã nhập kho có món này. */
   receiptCount: number;
-  /** Giá bình quân theo số lượng của món này từ nhà cung cấp này. */
+  /** Giá bình quân theo số lượng của món này từ nhà cung cấp này (giống cột "Bình quân" ở trang chi tiết NCC). */
   avgPrice: number;
   unit: string;
-  /** Đắt hơn nhà cung cấp rẻ nhất bao nhiêu (0.1 = 10%). */
-  priceVsCheapest: number;
+  /** Tỷ lệ giao không trễ (0..1), giống trang chi tiết NCC; null khi chưa có phiếu nào có kết quả. */
   onTimeRate: number | null;
-  fillRate: number | null;
   lastPurchasedOn: string | null;
 }
 
-/** GET /suppliers/suggestions?rawMaterialId= */
+/** GET /suppliers/suggestions?rawMaterialId= — xếp theo tỷ lệ giao không trễ giảm dần, bằng nhau thì rẻ hơn trước. */
 export interface SupplierSuggestions {
   rawMaterialId: number;
-  onTimeWeight: number;
-  priceWeight: number;
-  fillWeight: number;
+  /** Số phiếu tối thiểu với món này mới được xếp hạng. */
   minReceipts: number;
-  lateThreshold: number;
   items: SupplierSuggestionItem[];
 }
 

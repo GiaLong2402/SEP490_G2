@@ -6,7 +6,7 @@ import java.util.List;
 import java.util.Locale;
 import org.springframework.data.jpa.domain.Specification;
 
-/** Bộ lọc danh sách nhà cung cấp: {@code GET /suppliers?q&status&type}. */
+/** Bộ lọc danh sách nhà cung cấp: {@code GET /suppliers?q&status&type&group}. */
 final class SupplierSpecifications {
 
     private static final char LIKE_ESCAPE = '\\';
@@ -14,7 +14,7 @@ final class SupplierSpecifications {
     private SupplierSpecifications() {
     }
 
-    static Specification<Supplier> search(String keyword, Boolean active, SupplierType type) {
+    static Specification<Supplier> search(String keyword, Boolean active, SupplierType type, GoodsGroup group) {
         List<Specification<Supplier>> specs = new ArrayList<>();
         String q = Strings.trimToNull(keyword);
         if (q != null) {
@@ -25,6 +25,10 @@ final class SupplierSpecifications {
         }
         if (type != null) {
             specs.add((root, query, cb) -> cb.equal(root.get("supplierType"), type));
+        }
+        if (group != null) {
+            // Cột lưu dạng "COLD,TRAY": tên nhóm không chứa nhau nên so chuỗi con là đủ.
+            specs.add((root, query, cb) -> cb.like(root.get("goodsGroupsText"), "%" + group.name() + "%"));
         }
         return specs.isEmpty() ? (root, query, cb) -> cb.conjunction() : Specification.allOf(specs);
     }

@@ -14,6 +14,7 @@ import java.util.List;
 import org.springframework.http.HttpStatus;
 import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.security.core.annotation.AuthenticationPrincipal;
+import org.springframework.web.bind.annotation.DeleteMapping;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
@@ -51,6 +52,7 @@ public class SupplierController {
 
     /**
      * @param status {@code active} | {@code inactive} | bỏ trống = tất cả
+     * @param group {@code cold} | {@code tray} | {@code bag} | {@code spice} | bỏ trống = tất cả
      * @param sort {@code desc} = mã mới nhất trước; bỏ trống = NCC-001 trước
      */
     @GetMapping
@@ -58,10 +60,11 @@ public class SupplierController {
             @RequestParam(required = false) String q,
             @RequestParam(required = false) String status,
             @RequestParam(required = false) String type,
+            @RequestParam(required = false) String group,
             @RequestParam(required = false) String sort,
             @RequestParam(defaultValue = "1") int page,
             @RequestParam(defaultValue = "" + PageRequests.DEFAULT_PAGE_SIZE) int pageSize) {
-        return supplierService.search(q, status, SupplierType.fromCode(type), sort, page, pageSize);
+        return supplierService.search(q, status, SupplierType.fromCode(type), GoodsGroup.fromCode(group), sort, page, pageSize);
     }
 
     /** Danh sách gọn cho ô chọn nhà cung cấp (phiếu nhập, bộ lọc), xếp theo mã NCC-001 trước. */
@@ -100,5 +103,11 @@ public class SupplierController {
             @Valid @RequestBody SupplierRequest request,
             @AuthenticationPrincipal AuthUser actor) {
         return supplierService.update(id, request, actor == null ? null : actor.id());
+    }
+
+    @DeleteMapping("/{id}")
+    @ResponseStatus(HttpStatus.NO_CONTENT)
+    public void delete(@PathVariable Long id, @AuthenticationPrincipal AuthUser actor) {
+        supplierService.delete(id, actor == null ? null : actor.id());
     }
 }

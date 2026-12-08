@@ -1,11 +1,12 @@
 import { useEffect, useState } from 'react';
-import { supplierTypeMeta, type SupplierType } from '@/shared/domain/enums';
+import { GOODS_GROUPS, goodsGroupMeta, supplierTypeMeta, type GoodsGroup, type SupplierType } from '@/shared/domain/enums';
 import { useAction } from '@/shared/api/useAction';
-import { Button, Checkbox, Field, Input, Modal, Select, Textarea } from '@/shared/ui';
+import { Button, Checkbox, Field, InfoTip, Input, Modal, Select, Textarea } from '@/shared/ui';
 import { suppliersApi } from '../api';
 import type { SupplierListItem } from '../types';
 
-const empty = { name: '', supplierType: 'other' as SupplierType, taxCode: '', contactName: '', phone: '', email: '', address: '', note: '', isActive: true };
+const empty = { name: '', supplierType: 'other' as SupplierType, taxCode: '', contactName: '', phone: '', email: '', address: '', note: '', isActive: true, goodsGroups: [] as GoodsGroup[] };
+const DRY_GROUPS = GOODS_GROUPS.filter((g) => g !== 'cold');
 const TYPES = Object.keys(supplierTypeMeta) as SupplierType[];
 
 /** Kiểm tra giống API: di động 10 số hoặc máy bàn 11 số, bắt đầu bằng 0 (cho phép +84, dấu cách, chấm, gạch). */
@@ -25,11 +26,13 @@ export function SupplierFormModal({ open, supplier, initialName, onClose, onSave
     setTouched(false);
     setForm(
       supplier
-        ? { name: supplier.name, supplierType: supplier.supplierType ?? 'other', taxCode: supplier.taxCode ?? '', contactName: supplier.contactName ?? '', phone: supplier.phone ?? '', email: supplier.email ?? '', address: supplier.address ?? '', note: supplier.note ?? '', isActive: supplier.isActive }
+        ? { name: supplier.name, supplierType: supplier.supplierType ?? 'other', taxCode: supplier.taxCode ?? '', contactName: supplier.contactName ?? '', phone: supplier.phone ?? '', email: supplier.email ?? '', address: supplier.address ?? '', note: supplier.note ?? '', isActive: supplier.isActive, goodsGroups: supplier.goodsGroups ?? [] }
         : { ...empty, name: initialName ?? '' },
     );
   }, [open, supplier, initialName]);
   const set = <K extends keyof typeof empty>(key: K, value: (typeof empty)[K]) => setForm((f) => ({ ...f, [key]: value }));
+  const toggleGroup = (g: GoodsGroup) =>
+    setForm((f) => ({ ...f, goodsGroups: f.goodsGroups.includes(g) ? f.goodsGroups.filter((x) => x !== g) : [...f.goodsGroups, g] }));
 
   const errors = {
     name: !form.name.trim() ? 'Vui lòng nhập tên nhà cung cấp' : undefined,
@@ -40,7 +43,7 @@ export function SupplierFormModal({ open, supplier, initialName, onClose, onSave
   const save = useAction(
     () => {
       const clean = (value: string) => value.trim() || null;
-      const body = { name: form.name.trim(), supplierType: form.supplierType, taxCode: clean(form.taxCode), contactName: clean(form.contactName), phone: clean(form.phone), email: clean(form.email), address: clean(form.address), note: clean(form.note), isActive: form.isActive };
+      const body = { name: form.name.trim(), supplierType: form.supplierType, taxCode: clean(form.taxCode), contactName: clean(form.contactName), phone: clean(form.phone), email: clean(form.email), address: clean(form.address), note: clean(form.note), isActive: form.isActive, goodsGroups: GOODS_GROUPS.filter((g) => form.goodsGroups.includes(g)) };
       return supplier ? suppliersApi.update(supplier.id, body) : suppliersApi.create(body);
     },
     {
@@ -74,6 +77,27 @@ export function SupplierFormModal({ open, supplier, initialName, onClose, onSave
             {TYPES.map((t) => <option key={t} value={t}>{supplierTypeMeta[t].label}</option>)}
           </Select>
         </Field>
+        <fieldset className="rounded-md border border-line px-3 pb-2.5 pt-1.5 sm:col-span-2">
+          <legend className="flex items-center gap-1 px-1 text-small font-medium text-ink">
+            Nhóm hàng bán
+            <InfoTip label="Nhóm hàng là gì">
+              <span className="block">Tick những nhóm nhà cung cấp này bán. Khi lập phiếu nhập, nhà cung cấp đúng nhóm sẽ hiện lên trước, chọn khác nhóm sẽ có cảnh báo.</span>
+              <span className="block">Kho lạnh gồm mọi hải sản (cá, mực, tôm…). Bán cả khay và túi thì tick cả hai.</span>
+            </InfoTip>
+          </legend>
+          <div className="grid grid-cols-[5rem_1fr] items-center gap-x-3 gap-y-2">
+            <span className="text-small text-ink-muted">Kho lạnh</span>
+            <div className="flex flex-wrap items-center gap-x-6 gap-y-2">
+              <Checkbox label="Hải sản" checked={form.goodsGroups.includes('cold')} onChange={() => toggleGroup('cold')} />
+            </div>
+            <span className="text-small text-ink-muted">Kho khô</span>
+            <div className="flex flex-wrap items-center gap-x-6 gap-y-2">
+              {DRY_GROUPS.map((g) => (
+                <Checkbox key={g} label={goodsGroupMeta[g].label} checked={form.goodsGroups.includes(g)} onChange={() => toggleGroup(g)} />
+              ))}
+            </div>
+          </div>
+        </fieldset>
         <Field label="Người liên hệ"><Input value={form.contactName} onChange={(e) => set('contactName', e.target.value)} maxLength={120} /></Field>
         <Field label="Điện thoại" error={err('phone')}><Input inputMode="tel" value={form.phone} onChange={(e) => set('phone', e.target.value)} maxLength={20} /></Field>
         <Field label="Email" error={err('email')}><Input type="email" value={form.email} onChange={(e) => set('email', e.target.value)} maxLength={120} /></Field>

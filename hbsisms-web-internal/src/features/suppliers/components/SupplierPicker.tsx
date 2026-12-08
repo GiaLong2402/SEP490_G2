@@ -1,9 +1,14 @@
-import { useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent } from 'react';
+import { Fragment, useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent } from 'react';
 import { Check, ChevronDown, Plus, Search } from 'lucide-react';
-import { supplierTypeMeta } from '@/shared/domain/enums';
+import { GOODS_GROUPS, goodsGroupMeta, supplierTypeMeta, type GoodsGroup } from '@/shared/domain/enums';
+import { Chip } from '@/shared/ui';
 import type { SupplierOption } from '../types';
+import type { PickerSuggestion } from './SupplierSuggestions';
 
 /** Bỏ dấu + viết thường: gõ "hoa binh" vẫn ra "Hòa Bình", gõ "004" ra NCC-004. */
+const NO_SUGGESTIONS: PickerSuggestion[] = [];
+const NO_GROUPS: GoodsGroup[] = [];
+const TONE: Record<PickerSuggestion['tone'], string> = { green: 'text-green-fg', amber: 'text-amber-fg', red: 'text-red-fg', muted: 'text-ink-faint' };
 const fold = (s: string) => s.normalize('NFD').replace(/\p{M}+/gu, '').replace(/đ/gi, 'd').toLowerCase();
 
 interface Props {
@@ -14,6 +19,13 @@ interface Props {
   onCreate?: (name: string) => void;
   onBlur?: () => void;
   placeholder?: string;
+  /**
+   * Nhà cung cấp gợi ý (đã xếp, tốt nhất trước) kèm dòng chi tiết như "Giao không trễ 90% · 25.000 ₫/kg".
+   * Khi chưa gõ gì, nhóm này nằm trên đầu danh sách.
+   */
+  suggested?: PickerSuggestion[];
+  /** Nhóm hàng của các nguyên liệu trong khung: chỉ hiện nhà cung cấp được đánh dấu bán đủ các nhóm này. */
+  requireGroups?: GoodsGroup[];
   /** id / aria-* do <Field> truyền xuống. */
   id?: string;
   'aria-invalid'?: boolean;
@@ -25,7 +37,7 @@ interface Props {
  * xem cả danh sách. Chỉ hiện nhà cung cấp đang hợp tác (và nhà cung cấp đang chọn nếu đã ngừng).
  * Danh sách nổi dùng position: fixed để không bị khung cuộn của hộp thoại cắt mất.
  */
-export function SupplierPicker({ value, options, onChange, onCreate, onBlur, placeholder = 'Gõ tên hoặc mã nhà cung cấp...', ...field }: Props) {
+export function SupplierPicker({ value, options, onChange, onCreate, onBlur, placeholder = 'Gõ tên hoặc mã nhà cung cấp...', suggested = NO_SUGGESTIONS, requireGroups = NO_GROUPS, ...field }: Props) {
   const listId = useId();
   const inputRef = useRef<HTMLInputElement>(null);
   const listRef = useRef<HTMLUListElement>(null);
@@ -36,12 +48,25 @@ export function SupplierPicker({ value, options, onChange, onCreate, onBlur, pla
   const [pos, setPos] = useState<{ left: number; width: number; top?: number; bottom?: number; maxHeight: number } | null>(null);
 
   const selected = options.find((s) => String(s.id) === value);
-  const choices = useMemo(() => {
+  const groupNames = requireGroups.map((g) => (g === 'cold' ? 'hải sản' : goodsGroupMeta[g].label)).join(', ');
+  const ordered = useMemo(() => {
     // BE đôi khi serialize boolean isActive → active; thiếu field thì coi như đang hợp tác.
-    const pool = options.filter((s) => (s.isActive ?? (s as { active?: boolean }).active ?? true) || String(s.id) === value);
+    // Chỉ nhà cung cấp bán đủ nhóm hàng của các món trong khung (sai nhóm thì không chọn được).
+    const pool = options.filter(
+      (s) => ((s.isActive ?? (s as { active?: boolean }).active ?? true) || String(s.id) === value) && requireGroups.every((g) => s.goodsGroups?.includes(g)),
+    );
     const q = fold(query ?? '').trim();
-    return q ? pool.filter((s) => fold(`${s.name} ${s.code}`).includes(q)) : pool;
-  }, [options, value, query]);
+    if (q) return { list: pool.filter((s) => fold(`${s.name} ${s.code}`).includes(q)), headings: new Map<number, string>() };
+    // Chưa gõ: gợi ý theo lịch sử → các nhà cung cấp còn lại cùng nhóm.
+    const top = suggested.map((x) => pool.find((s) => s.id === x.id)).filter((s): s is SupplierOption => !!s);
+    const rest = pool.filter((s) => !top.includes(s));
+    const headings = new Map<number, string>();
+    if (top.length) headings.set(0, 'Từng bán nguyên liệu này');
+    if (top.length && rest.length) headings.set(top.length, requireGroups.length ? `Cũng bán ${groupNames}` : 'Nhà cung cấp khác');
+    return { list: [...top, ...rest], headings };
+  }, [options, value, query, suggested, requireGroups, groupNames]);
+  const choices = ordered.list;
+  const suggestionOf = (id: number) => suggested.find((x) => x.id === id);
 
   const place = () => {
     const el = inputRef.current;
@@ -82,8 +107,9 @@ export function SupplierPicker({ value, options, onChange, onCreate, onBlur, pla
     setOpen(false);
     setQuery(null);
   };
+  /** Bấm lại đúng nhà cung cấp đang chọn → bỏ chọn. */
   const pick = (s: SupplierOption) => {
-    onChange(String(s.id));
+    onChange(String(s.id) === value ? '' : String(s.id));
     close();
   };
 
@@ -131,6 +157,8 @@ export function SupplierPicker({ value, options, onChange, onCreate, onBlur, pla
         value={query ?? selected?.name ?? ''}
         onChange={(e) => {
           setQuery(e.target.value);
+          // Xóa hết chữ trong ô → bỏ chọn nhà cung cấp.
+          if (!e.target.value.trim() && value) onChange('');
           setActive(0);
           setOpen(true);
         }}
@@ -175,9 +203,16 @@ export function SupplierPicker({ value, options, onChange, onCreate, onBlur, pla
         >
           {choices.map((s, i) => {
             const isSelected = String(s.id) === value;
+            const sug = suggestionOf(s.id);
+            const heading = ordered.headings.get(i);
             return (
+              <Fragment key={s.id}>
+              {heading && (
+                <li role="presentation" className={`px-2.5 pb-1 pt-2 text-small font-medium text-ink-muted ${i > 0 ? 'mt-1 border-t border-line' : ''}`}>
+                  {heading}
+                </li>
+              )}
               <li
-                key={s.id}
                 id={`${listId}-${s.id}`}
                 data-index={i}
                 role="option"
@@ -188,18 +223,39 @@ export function SupplierPicker({ value, options, onChange, onCreate, onBlur, pla
               >
                 <span className="mt-0.5 w-4 shrink-0 text-primary">{isSelected && <Check size={14} aria-hidden />}</span>
                 <span className="min-w-0 flex-1">
-                  <span className={`block leading-5 text-ink ${isSelected ? 'font-medium' : ''}`}>{s.name}</span>
-                  <span className="block text-small leading-4 text-ink-muted">
-                    <span className="num">{s.code}</span> · {supplierTypeMeta[s.supplierType]?.label ?? 'Khác'}
-                    {!s.isActive && <span className="text-red-fg"> · Ngừng hợp tác</span>}
+                  <span className="flex items-center gap-1.5 leading-5">
+                    <span className="truncate font-semibold text-ink">{s.name}</span>
+                    {sug?.best && <span className="shrink-0 rounded-sm bg-green-bg px-1.5 text-micro font-medium leading-4 text-green-fg">Đứng đầu</span>}
                   </span>
+                  <span className="mt-1 flex flex-wrap items-center gap-1.5">
+                    <span className="num text-small text-ink-muted">{s.code}</span>
+                    <span className="text-small text-ink-faint" aria-hidden>|</span>
+                    <span className="text-small text-ink-muted">{supplierTypeMeta[s.supplierType]?.label ?? 'Khác'}</span>
+                    {!s.isActive && <Chip tone="red">Ngừng hợp tác</Chip>}
+                    {s.goodsGroups?.length ? (
+                      <>
+                        <span className="text-small text-ink-faint" aria-hidden>|</span>
+                        {GOODS_GROUPS.filter((g) => s.goodsGroups.includes(g)).map((g) => (
+                          <Chip key={g} tone={goodsGroupMeta[g].tone}>{g === 'cold' ? 'Hải sản' : goodsGroupMeta[g].label}</Chip>
+                        ))}
+                      </>
+                    ) : null}
+                  </span>
+                  {sug && <span className={`mt-0.5 block text-small leading-4 ${TONE[sug.tone]}`}>{sug.detail}</span>}
                 </span>
               </li>
+              </Fragment>
             );
           })}
           {choices.length === 0 && (
             <li role="presentation" className="px-3 py-2 text-small text-ink-muted">
-              {typed ? <>Không có nhà cung cấp nào khớp “{typed}”.</> : 'Chưa có nhà cung cấp nào đang hợp tác.'}
+              {typed ? (
+                <>Không có nhà cung cấp nào khớp “{typed}”{requireGroups.length ? <> trong số nhà cung cấp bán {groupNames}</> : null}.</>
+              ) : requireGroups.length ? (
+                <>Chưa có nhà cung cấp nào bán {groupNames}. Vào trang Nhà cung cấp tick thêm nhóm hàng, hoặc thêm nhà cung cấp mới.</>
+              ) : (
+                'Chưa có nhà cung cấp nào đang hợp tác.'
+              )}
               {onCreate && (
                 <button
                   type="button"

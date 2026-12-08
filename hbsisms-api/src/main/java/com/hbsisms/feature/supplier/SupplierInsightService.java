@@ -10,7 +10,6 @@ import com.hbsisms.feature.supplier.dto.SupplierResponse;
 import com.hbsisms.feature.supplier.dto.SupplierSummaryResponse;
 import com.hbsisms.feature.supplier.dto.SupplierSummaryResponse.DeliveryStats;
 import java.math.BigDecimal;
-import java.math.RoundingMode;
 import java.time.Clock;
 import java.time.Instant;
 import java.time.LocalDate;
@@ -107,7 +106,7 @@ public class SupplierInsightService {
                 min = min == null || line.getUnitPrice().compareTo(min) < 0 ? line.getUnitPrice() : min;
                 max = max == null || line.getUnitPrice().compareTo(max) > 0 ? line.getUnitPrice() : max;
             }
-            BigDecimal avg = totalQty.signum() > 0 ? totalAmount.divide(totalQty, 0, RoundingMode.HALF_UP) : null;
+            BigDecimal avg = SupplierPricing.avgPrice(totalAmount, totalQty);
             result.add(new SupplierPriceResponse(
                     material.getId(),
                     material.getCode(),
@@ -158,7 +157,8 @@ public class SupplierInsightService {
                 supplierRepository.countShortDelivered(id),
                 judged == 0 ? null : (double) (early + onTime) / judged,
                 late == 0 ? null : (double) lateDays / late,
-                fillRate(id));
+                fillRate(id),
+                supplierRepository.countCompletedWithoutDueDate(id));
     }
 
     /**

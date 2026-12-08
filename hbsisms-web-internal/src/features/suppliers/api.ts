@@ -7,6 +7,8 @@ export interface SupplierQuery extends ListQuery {
   status?: string;
   /** vessel | market | company | other */
   type?: string;
+  /** cold | tray | bag | spice */
+  group?: string;
   /** "desc" = mã mới nhất trước; bỏ trống = NCC-001 trước. */
   sort?: string;
 }
@@ -25,4 +27,6 @@ export const suppliersApi = {
     api.get<SupplierSuggestions>('/suppliers/suggestions', { rawMaterialId }, signal),
   create: (body: SupplierInput) => api.post<SupplierListItem>('/suppliers', body),
   update: (id: ID, body: SupplierInput) => api.put<SupplierListItem>(`/suppliers/${id}`, body),
+  /** Chỉ được khi nhà cung cấp chưa có phiếu nhập nào (kể cả đã hủy). */
+  remove: (id: ID) => api.delete<void>(`/suppliers/${id}`),
 };

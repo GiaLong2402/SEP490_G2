@@ -1,8 +1,10 @@
 package com.hbsisms.feature.supplier.dto;
 
+import com.hbsisms.feature.supplier.GoodsGroup;
 import com.hbsisms.feature.supplier.SupplierType;
 import jakarta.validation.constraints.NotBlank;
 import jakarta.validation.constraints.Size;
+import java.util.List;
 
 public record SupplierRequest(
         @NotBlank(message = "Vui lòng nhập tên nhà cung cấp")
@@ -31,5 +33,15 @@ public record SupplierRequest(
         String note,
 
         /** Bỏ trống → đang hợp tác. */
-        Boolean isActive) {
+        Boolean isActive,
+
+        /** Nhóm hàng nhà cung cấp bán (cold | tray | bag | spice); bỏ trống = chưa phân nhóm. */
+        List<GoodsGroup> goodsGroups) {
+
+    /** Dạng chưa có nhóm hàng. */
+    public SupplierRequest(
+            String name, SupplierType supplierType, String contactName, String phone, String email, String taxCode,
+            String address, String note, Boolean isActive) {
+        this(name, supplierType, contactName, phone, email, taxCode, address, note, isActive, null);
+    }
 }
