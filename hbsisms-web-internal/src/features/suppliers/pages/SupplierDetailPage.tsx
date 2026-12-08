@@ -220,7 +220,6 @@ export default function SupplierDetailPage() {
     {
       key: 'due', header: 'Ngày hẹn',
       cell: (r) => {
-        // Mốc tính sớm / trễ (phiếu cũ từng dời hẹn thì là ngày hẹn gốc).
         const due = r.delivery?.dueDate ?? r.expectedDate;
         if (!due) return <span className="whitespace-nowrap text-small text-ink-faint">Không hẹn</span>;
         return <div className="whitespace-nowrap tabular-nums text-ink">{date(due)}</div>;

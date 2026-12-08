@@ -8,7 +8,7 @@ import java.time.LocalDate;
  *
  * @param status trống khi phiếu không có ngày hẹn, hoặc cửa hàng tự hủy phiếu
  * @param days sớm / trễ / quá hẹn bao nhiêu ngày; với {@code waiting} là còn bao nhiêu ngày tới hẹn
- * @param dueDate ngày hẹn dùng để tính sớm / trễ (ngày hẹn ban đầu)
+ * @param dueDate ngày hẹn giao, mốc tính sớm / trễ
  * @param shortDelivered đã nhập kho nhưng có dòng nhận ít hơn dự kiến
  */
 public record ReceiptDeliveryResponse(

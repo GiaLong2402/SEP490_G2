@@ -25,7 +25,7 @@ export interface ReceiptLineView {
 }
 
 /**
- * Tình trạng giao hàng của nhà cung cấp (tính theo ngày, so với ngày hẹn ban đầu).
+ * Tình trạng giao hàng của nhà cung cấp (tính theo ngày, so với ngày hẹn giao).
  * waiting / overdue: phiếu còn chờ; early / on_time / late: chốt lúc nhập kho; not_delivered: hủy vì không giao.
  */
 export type DeliveryStatus = 'waiting' | 'overdue' | 'early' | 'on_time' | 'late' | 'not_delivered';
@@ -35,7 +35,7 @@ export interface ReceiptDelivery {
   status: DeliveryStatus | null;
   /** Số ngày sớm / trễ / quá hẹn; với waiting là số ngày còn lại tới hẹn. */
   days: number | null;
-  /** Ngày hẹn giao, mốc tính sớm / trễ (phiếu cũ từng dời hẹn thì là ngày hẹn gốc). */
+  /** Ngày hẹn giao, mốc tính sớm / trễ. */
   dueDate: ISODate | null;
   /** Ngày hàng thực tế về. */
   deliveredOn: ISODate | null;
