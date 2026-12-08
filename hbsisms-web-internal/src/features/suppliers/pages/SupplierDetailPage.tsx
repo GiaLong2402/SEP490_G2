@@ -91,7 +91,6 @@ function DeliveryCard({ d, overdue, onShowOverdue }: { d: SupplierDeliveryStats;
                 Giao không trễ
                 <InfoTip label="Cách tính tỷ lệ giao hàng">
                   <span className="block">Tỷ lệ phiếu giao sớm hoặc đúng hẹn trên tổng số phiếu đã có kết quả.</span>
-                  <span className="block">• Luôn so với ngày hẹn đầu tiên: phiếu đã dời hẹn mà giao sau lời hẹn đầu vẫn tính là trễ.</span>
                   <span className="block">• Phiếu cửa hàng tự hủy (đặt nhầm, không cần nữa) không tính.</span>
                   <span className="block">• Phiếu không hẹn ngày giao thì không biết sớm hay trễ nên không tính.</span>
                 </InfoTip>
@@ -221,16 +220,10 @@ export default function SupplierDetailPage() {
     {
       key: 'due', header: 'Ngày hẹn',
       cell: (r) => {
-        // Mốc tính sớm / trễ là ngày hẹn ban đầu; phiếu đã dời hẹn thì ghi thêm ngày hẹn mới.
+        // Mốc tính sớm / trễ (phiếu cũ từng dời hẹn thì là ngày hẹn gốc).
         const due = r.delivery?.dueDate ?? r.expectedDate;
         if (!due) return <span className="whitespace-nowrap text-small text-ink-faint">Không hẹn</span>;
-        const moved = (r.delivery?.rescheduleCount ?? 0) > 0 && r.expectedDate && r.expectedDate !== due;
-        return (
-          <div className="whitespace-nowrap">
-            <div className="tabular-nums text-ink">{date(due)}</div>
-            {moved && <div className="text-small text-ink-faint">Dời tới {date(r.expectedDate)}</div>}
-          </div>
-        );
+        return <div className="whitespace-nowrap tabular-nums text-ink">{date(due)}</div>;
       },
     },
     {

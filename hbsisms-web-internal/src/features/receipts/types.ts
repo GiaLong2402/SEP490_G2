@@ -35,13 +35,10 @@ export interface ReceiptDelivery {
   status: DeliveryStatus | null;
   /** Số ngày sớm / trễ / quá hẹn; với waiting là số ngày còn lại tới hẹn. */
   days: number | null;
-  /** Ngày hẹn ban đầu (mốc tính sớm / trễ). */
+  /** Ngày hẹn giao, mốc tính sớm / trễ (phiếu cũ từng dời hẹn thì là ngày hẹn gốc). */
   dueDate: ISODate | null;
   /** Ngày hàng thực tế về. */
   deliveredOn: ISODate | null;
-  rescheduleCount: number;
-  /** Lý do lần dời hẹn gần nhất. */
-  rescheduleNote: string | null;
   /** Đã nhập kho nhưng có món nhận ít hơn dự kiến. */
   shortDelivered: boolean;
 }
@@ -122,12 +119,6 @@ export interface RawReceiptCompleteInput {
   note: string | null;
   /** Ngày hàng thực tế về; null = hôm nay. */
   deliveredOn?: ISODate | null;
-}
-
-/** Nhà cung cấp hẹn lại ngày giao. */
-export interface ReceiptRescheduleInput {
-  expectedDate: ISODate;
-  reason: string;
 }
 
 /** Nhập kho phiếu thành phẩm chờ (từ lệnh sản xuất). Số khay điền sẵn = số báo đạt, sửa được. */
