@@ -75,6 +75,8 @@ export default function OrderFormPage() {
   const [quoteDistanceKm, setQuoteDistanceKm] = useState<number | null>(null);
   const [quoteDistanceEstimated, setQuoteDistanceEstimated] = useState(false);
   const [quoteInFreeZone, setQuoteInFreeZone] = useState<boolean | null>(null);
+  const [customerPaysCarrier, setCustomerPaysCarrier] = useState(false);
+  const [carrierFeeRef, setCarrierFeeRef] = useState(0);
   const [note, setNote] = useState('');
   const [lines, setLines] = useState<EditableLine[]>([newLine()]);
   const [touched, setTouched] = useState(false);
@@ -252,12 +254,16 @@ export default function OrderFormPage() {
       setQuoteDistanceKm(null);
       setQuoteDistanceEstimated(false);
       setQuoteInFreeZone(null);
+      setCustomerPaysCarrier(false);
+      setCarrierFeeRef(0);
       return;
     }
     // Tránh hiện km cũ trong lúc chờ quote mới.
     setQuoteDistanceKm(null);
     setQuoteDistanceEstimated(false);
     setQuoteInFreeZone(null);
+    setCustomerPaysCarrier(false);
+    setCarrierFeeRef(0);
     const subtotal = pricedSubtotal.data?.subtotal ?? subtotalForQuote;
     const ac = new AbortController();
     shippingApi
@@ -275,6 +281,8 @@ export default function OrderFormPage() {
         setQuoteDistanceKm(q.distanceKm != null ? Number(q.distanceKm) : null);
         setQuoteDistanceEstimated(Boolean(q.distanceEstimated));
         setQuoteInFreeZone(q.inFreeShipZone);
+        setCustomerPaysCarrier(Boolean(q.customerPaysCarrier));
+        setCarrierFeeRef(Number(q.feeBeforeWaiver ?? 0));
         if (!q.allowed) {
           setShippingBlock(q.blockReason);
           if (!shippingOverride) setShippingFee('0');
@@ -282,9 +290,16 @@ export default function OrderFormPage() {
           return;
         }
         setShippingBlock(null);
-        setShippingNotice(
-          q.waived ? `Miễn phí — cửa hàng chịu ${money(q.waivedAmount)}` : q.notice,
-        );
+        if (q.customerPaysCarrier) {
+          setShippingNotice(
+            q.notice
+              || 'Bạn chỉ thanh toán tiền hàng trên web; cước nhà xe thanh toán trực tiếp khi nhận hàng.',
+          );
+        } else {
+          setShippingNotice(
+            q.waived ? `Miễn phí — cửa hàng chịu ${money(q.waivedAmount)}` : q.notice,
+          );
+        }
         if (!shippingOverride) setShippingFee(String(q.fee ?? 0));
       })
       .catch(() => {
@@ -588,7 +603,7 @@ export default function OrderFormPage() {
                 </Select>
               </Field>
               <div>
-                <Field label="Phí giao (₫)">
+                <Field label={customerPaysCarrier ? 'Phí thu trên đơn (₫)' : 'Phí giao (₫)'}>
                   <Input
                     type="text"
                     inputMode="numeric"
@@ -599,6 +614,11 @@ export default function OrderFormPage() {
                     onChange={(e) => setShippingFee(parseThousands(e.target.value))}
                   />
                 </Field>
+                {customerPaysCarrier && (
+                  <p className="mt-1 text-small text-ink-muted">
+                    Cước nhà xe tham chiếu: {money(carrierFeeRef)} (khách trả ngoài)
+                  </p>
+                )}
                 <label className="mt-1 flex items-center gap-2 text-small text-ink-muted">
                   <input
                     type="checkbox"
@@ -623,9 +643,15 @@ export default function OrderFormPage() {
                   <dd className="num">{money(pricing.data?.subtotal ?? 0)}</dd>
                 </div>
                 <div className="flex justify-between">
-                  <dt className="text-ink-muted">Phí giao</dt>
+                  <dt className="text-ink-muted">Phí giao (thu trên đơn)</dt>
                   <dd className="num">{money(shippingAmount)}</dd>
                 </div>
+                {customerPaysCarrier && (
+                  <div className="flex justify-between">
+                    <dt className="text-ink-muted">Cước nhà xe (ngoài)</dt>
+                    <dd className="num">{money(carrierFeeRef)}</dd>
+                  </div>
+                )}
                 <div className="flex justify-between text-h2">
                   <dt>Tổng cộng</dt>
                   <dd className="tabular-nums">{money(pricing.data?.total ?? 0)}</dd>

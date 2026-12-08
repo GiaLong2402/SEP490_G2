@@ -46,8 +46,8 @@ public class DeliveryFeeRuleAdminService {
     }
 
     /**
-     * Sửa bậc xa (từ ngưỡng nhà xe): handler BUS, fee 0, {@code toKm} = «Giao xa nhất».
-     * Gọi khi đổi config hoặc mở màn admin bảng phí.
+     * Sửa bậc xa (từ ngưỡng nhà xe): handler BUS, {@code toKm} = «Giao xa nhất».
+     * Giữ fee đã config (cước tham chiếu khách trả nhà xe ngoài). Gọi khi đổi config hoặc mở màn admin.
      */
     @Transactional
     public int syncBusTiersToMaxDeliveryKm() {
@@ -106,7 +106,7 @@ public class DeliveryFeeRuleAdminService {
             rule.setCustomerPaysCarrier(true);
             dirty = true;
         }
-        if (rule.getFee() == null || rule.getFee().signum() != 0) {
+        if (rule.getFee() == null) {
             rule.setFee(BigDecimal.ZERO);
             dirty = true;
         }
@@ -146,7 +146,7 @@ public class DeliveryFeeRuleAdminService {
             }
             rule.setFromKm(from);
             rule.setToKm(BigDecimal.valueOf(maxKm).setScale(2, RoundingMode.HALF_UP));
-            rule.setFee(BigDecimal.ZERO);
+            rule.setFee(request.fee() != null ? request.fee() : BigDecimal.ZERO);
             rule.setPerKmOver(BigDecimal.ZERO);
             rule.setHandler(DeliveryFeeHandler.BUS);
             rule.setCustomerPaysCarrier(true);

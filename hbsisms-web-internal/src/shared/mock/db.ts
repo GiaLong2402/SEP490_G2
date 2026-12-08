@@ -485,7 +485,7 @@ function seed(): MockDb {
     { id: 1, fromKm: 0, toKm: 8, fee: 20000, perKmOver: 0, handler: 'shop', customerPaysCarrier: false, note: null, active: true, sortOrder: 10 },
     { id: 2, fromKm: 8, toKm: 15, fee: 35000, perKmOver: 0, handler: 'shop', customerPaysCarrier: false, note: null, active: true, sortOrder: 20 },
     { id: 3, fromKm: 15, toKm: 30, fee: 50000, perKmOver: 0, handler: 'shop', customerPaysCarrier: false, note: null, active: true, sortOrder: 30 },
-    { id: 4, fromKm: 30, toKm: 150, fee: 0, perKmOver: 0, handler: 'bus', customerPaysCarrier: true, note: 'Người nhận trả cước thẳng cho nhà xe khi nhận hàng.', active: true, sortOrder: 40 },
+    { id: 4, fromKm: 30, toKm: 150, fee: 50000, perKmOver: 0, handler: 'bus', customerPaysCarrier: true, note: 'Người nhận trả cước thẳng cho nhà xe khi nhận hàng.', active: true, sortOrder: 40 },
   ];
 
   const shippingCarriers: MockDb['shippingCarriers'] = [

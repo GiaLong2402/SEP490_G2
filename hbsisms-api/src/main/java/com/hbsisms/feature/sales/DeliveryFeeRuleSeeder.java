@@ -42,7 +42,7 @@ public class DeliveryFeeRuleSeeder implements ApplicationRunner {
             save(
                     handoffKm,
                     maxTo,
-                    bd("0"),
+                    bd("50000"),
                     bd("0"),
                     DeliveryFeeHandler.BUS,
                     true,

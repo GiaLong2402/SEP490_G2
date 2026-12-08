@@ -41,8 +41,6 @@ class ShippingFeeServiceTest {
         lenient().when(appConfigService.freeShipMaxKm()).thenReturn(8);
         lenient().when(appConfigService.freeShipThreshold()).thenReturn(500_000);
         lenient().when(appConfigService.busHandoffKm()).thenReturn(30);
-        lenient().when(appConfigService.busFeeNotice())
-                .thenReturn("Thường khoảng 40.000 – 70.000đ, bạn trả trực tiếp cho nhà xe khi nhận hàng.");
         lenient().when(appConfigService.maxDeliveryKmOrNull()).thenReturn(150);
         lenient().when(feeRuleRepository.findByActiveTrueOrderBySortOrderAscIdAsc()).thenReturn(defaultRules());
     }
@@ -115,14 +113,36 @@ class ShippingFeeServiceTest {
     }
 
     @Test
-    void quote_40km_bus_zeroShopFee_withNotice() {
-        var q = service.quote(new BigDecimal("40"), true, new BigDecimal("100000"));
+    void quote_atHandoffKm_bus_showsConfiguredCarrierFee() {
+        var q = service.quote(new BigDecimal("30"), true, new BigDecimal("100000"));
         assertThat(q.allowed()).isTrue();
         assertThat(q.fee()).isEqualByComparingTo("0.00");
+        assertThat(q.feeBeforeWaiver()).isEqualByComparingTo("50000.00");
         assertThat(q.waived()).isFalse();
         assertThat(q.handler()).isEqualTo(DeliveryFeeHandler.BUS);
         assertThat(q.customerPaysCarrier()).isTrue();
-        assertThat(q.notice()).contains("nhà xe");
+        assertThat(q.notice()).isEqualTo(ShippingFeeService.BUS_PAY_OUTSIDE_NOTICE);
+    }
+
+    @Test
+    void quote_40km_bus_zeroShopFee_showsConfiguredCarrierFee() {
+        var q = service.quote(new BigDecimal("40"), true, new BigDecimal("100000"));
+        assertThat(q.allowed()).isTrue();
+        assertThat(q.fee()).isEqualByComparingTo("0.00");
+        assertThat(q.feeBeforeWaiver()).isEqualByComparingTo("50000.00");
+        assertThat(q.waived()).isFalse();
+        assertThat(q.handler()).isEqualTo(DeliveryFeeHandler.BUS);
+        assertThat(q.customerPaysCarrier()).isTrue();
+        assertThat(q.notice()).isEqualTo(ShippingFeeService.BUS_PAY_OUTSIDE_NOTICE);
+        assertThat(q.notice()).contains("cước nhà xe thanh toán trực tiếp");
+    }
+
+    @Test
+    void quote_justUnderHandoff_stillShop() {
+        var q = service.quote(new BigDecimal("29.99"), true, new BigDecimal("100000"));
+        assertThat(q.fee()).isEqualByComparingTo("50000.00");
+        assertThat(q.handler()).isEqualTo(DeliveryFeeHandler.SHOP);
+        assertThat(q.customerPaysCarrier()).isFalse();
     }
 
     @Test
@@ -173,7 +193,7 @@ class ShippingFeeServiceTest {
                 rule("0", "8", "20000", "0", DeliveryFeeHandler.SHOP, false, 10),
                 rule("8", "15", "35000", "0", DeliveryFeeHandler.SHOP, false, 20),
                 rule("15", "30", "50000", "0", DeliveryFeeHandler.SHOP, false, 30),
-                rule("30", "150", "0", "0", DeliveryFeeHandler.BUS, true, 40));
+                rule("30", "150", "50000", "0", DeliveryFeeHandler.BUS, true, 40));
     }
 
     private static DeliveryFeeRule rule(
