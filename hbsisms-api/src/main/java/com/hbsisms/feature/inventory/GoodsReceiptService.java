@@ -436,7 +436,6 @@ public class GoodsReceiptService {
         // Inter 1 dòng 46: phiếu NVL chờ nhập — chưa cộng tồn.
         receipt.setStatus(ReceiptStatus.PENDING);
         receipt.setExpectedDate(request.expectedDate());
-        receipt.setOriginalExpectedDate(request.expectedDate());
         List<RawMaterial> materials = validateRawLines(request.rawLines());
         requireSupplierSells(supplier, materials);
         receipt = goodsReceiptRepository.saveAndFlush(receipt);

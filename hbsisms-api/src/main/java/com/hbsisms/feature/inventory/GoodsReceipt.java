@@ -95,10 +95,6 @@ public class GoodsReceipt {
     @Column(name = "for_production_order_code", length = 30)
     private String forProductionOrderCode;
 
-    /** Ngày hẹn giao lúc lập phiếu. Đã bỏ chức năng dời hẹn; phiếu cũ từng dời vẫn tính sớm / trễ theo ngày này. */
-    @Column(name = "original_expected_date")
-    private LocalDate originalExpectedDate;
-
     /** Ngày hàng thực tế về (thủ kho chọn khi nhập kho, mặc định hôm đó). */
     @Column(name = "delivered_on")
     private LocalDate deliveredOn;
@@ -114,7 +110,7 @@ public class GoodsReceipt {
 
     /** Ngày hẹn dùng để tính sớm / trễ: ngày hẹn ban đầu, phiếu cũ thì lấy ngày hẹn hiện tại. */
     public LocalDate getDueDate() {
-        return originalExpectedDate != null ? originalExpectedDate : expectedDate;
+        return expectedDate;
     }
 
     public ReceiptStatus getStatus() {

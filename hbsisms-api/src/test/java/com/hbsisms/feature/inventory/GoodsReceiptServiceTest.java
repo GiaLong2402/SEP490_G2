@@ -528,12 +528,10 @@ class GoodsReceiptServiceTest {
     // ---- Giao hàng của nhà cung cấp (sớm / đúng hẹn / trễ) — hôm nay 23/11/2026 giờ VN ----
 
     @Test
-    void complete_deliveredOnDefaultsToday_andJudgesAgainstOriginalPromise() {
-        // Phiếu cũ từng dời hẹn (trước khi bỏ chức năng dời): hẹn gốc 20/11, hẹn hiện tại 25/11, hàng về hôm nay
-        // 23/11 → vẫn tính trễ 3 ngày so với hẹn gốc.
+    void complete_deliveredOnDefaultsToday_andJudgesAgainstPromisedDate() {
+        // Hẹn giao 20/11, hàng về hôm nay 23/11 → trễ 3 ngày.
         GoodsReceipt receipt = pendingReceipt(40L);
-        receipt.setOriginalExpectedDate(LocalDate.of(2026, 11, 20));
-        receipt.setExpectedDate(LocalDate.of(2026, 11, 25));
+        receipt.setExpectedDate(LocalDate.of(2026, 11, 20));
         GoodsReceiptResponse done = completeDelivered(receipt, null, "10");
 
         assertThat(receipt.getDeliveredOn()).isEqualTo(LocalDate.of(2026, 11, 23));
@@ -574,14 +572,12 @@ class GoodsReceiptServiceTest {
     void complete_sameDayIsOnTime_earlierIsEarly() {
         GoodsReceipt onTime = pendingReceipt(41L);
         onTime.setExpectedDate(LocalDate.of(2026, 11, 23));
-        onTime.setOriginalExpectedDate(LocalDate.of(2026, 11, 23));
         completeDelivered(onTime, LocalDate.of(2026, 11, 23), "10");
         assertThat(onTime.getDeliveryStatus()).isEqualTo(DeliveryStatus.ON_TIME);
         assertThat(onTime.getDeliveryDays()).isZero();
 
         GoodsReceipt early = pendingReceipt(42L);
         early.setExpectedDate(LocalDate.of(2026, 11, 25));
-        early.setOriginalExpectedDate(LocalDate.of(2026, 11, 25));
         completeDelivered(early, LocalDate.of(2026, 11, 22), "10");
         assertThat(early.getDeliveryStatus()).isEqualTo(DeliveryStatus.EARLY);
         assertThat(early.getDeliveryDays()).isEqualTo(3);
