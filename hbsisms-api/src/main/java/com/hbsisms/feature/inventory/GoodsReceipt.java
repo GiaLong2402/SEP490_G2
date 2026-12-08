@@ -95,21 +95,13 @@ public class GoodsReceipt {
     @Column(name = "for_production_order_code", length = 30)
     private String forProductionOrderCode;
 
-    /** Ngày nhà cung cấp hẹn giao lúc lập phiếu (giữ nguyên khi dời hẹn) — mốc tính sớm / trễ. */
+    /** Ngày hẹn giao lúc lập phiếu. Đã bỏ chức năng dời hẹn; phiếu cũ từng dời vẫn tính sớm / trễ theo ngày này. */
     @Column(name = "original_expected_date")
     private LocalDate originalExpectedDate;
 
     /** Ngày hàng thực tế về (thủ kho chọn khi nhập kho, mặc định hôm đó). */
     @Column(name = "delivered_on")
     private LocalDate deliveredOn;
-
-    /** Số lần dời ngày hẹn (trống = 0). */
-    @Column(name = "reschedule_count")
-    private Integer rescheduleCount;
-
-    /** Lý do lần dời hẹn gần nhất. */
-    @Column(name = "reschedule_note", columnDefinition = "text")
-    private String rescheduleNote;
 
     /** Kết quả giao hàng chốt lúc nhập kho / hủy: sớm, đúng hẹn, trễ, không giao. Trống = chưa chốt. */
     @Enumerated(EnumType.STRING)

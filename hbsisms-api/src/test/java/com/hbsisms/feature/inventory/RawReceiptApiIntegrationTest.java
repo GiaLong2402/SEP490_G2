@@ -98,7 +98,7 @@ class RawReceiptApiIntegrationTest {
 
     @Test
     void createRawReceipt_isPending_andDoesNotAddStock() throws Exception {
-        JsonNode created = createPending(Map.of(ice.getId(), "10", salt.getId(), "4"));
+        JsonNode created = createPending(iceThenSalt("10", "4"));
 
         assertThat(created.path("status").asText()).isEqualTo("pending");
         assertThat(created.path("code").asText()).startsWith("PN-");
@@ -124,7 +124,7 @@ class RawReceiptApiIntegrationTest {
 
     @Test
     void complete_addsStockByLot_withPriceAndExpiry_thenSecondConfirmIs409() throws Exception {
-        JsonNode created = createPending(Map.of(ice.getId(), "10", salt.getId(), "4"));
+        JsonNode created = createPending(iceThenSalt("10", "4"));
         long id = created.path("id").asLong();
         long iceLine = created.path("lines").get(0).path("id").asLong();
         long saltLine = created.path("lines").get(1).path("id").asLong();
@@ -141,7 +141,8 @@ class RawReceiptApiIntegrationTest {
         assertThat(done.path("completerName").asText()).startsWith("Kho IT");
         // 9.5 × 4.000 + 4 × 15.000 = 98.000
         assertThat(done.path("totalAmount").decimalValue()).isEqualByComparingTo("98000");
-        assertThat(done.path("lines").get(0).path("lotCode").asText()).isEqualTo("DA-IT-01");
+        // Mã lô gõ tay bị bỏ qua, luôn tự sinh.
+        assertThat(done.path("lines").get(0).path("lotCode").asText()).startsWith("NVL-");
         assertThat(done.path("lines").get(1).path("lotCode").asText()).startsWith("NVL-");
 
         // Tồn theo lô + tổng tồn khớp nhau
@@ -150,7 +151,7 @@ class RawReceiptApiIntegrationTest {
         JsonNode lots = json(perform(get("/raw-materials/" + ice.getId() + "/lots").param("availableOnly", "true"))
                 .andExpect(status().isOk()));
         assertThat(lots).hasSize(1);
-        assertThat(lots.get(0).path("lotCode").asText()).isEqualTo("DA-IT-01");
+        assertThat(lots.get(0).path("lotCode").asText()).startsWith("NVL-");
         assertThat(lots.get(0).path("qtyRemaining").decimalValue()).isEqualByComparingTo("9.5");
         assertThat(lots.get(0).path("unitPrice").decimalValue()).isEqualByComparingTo("4000");
         assertThat(lots.get(0).path("expDate").asText()).isEqualTo(TODAY.plusDays(20).toString());
@@ -246,6 +247,14 @@ class RawReceiptApiIntegrationTest {
     }
 
     // ---- helpers ----
+
+    /** Giữ đúng thứ tự dòng: đá trước, muối sau (Map.of không giữ thứ tự nên test từng chạy lúc đạt lúc trượt). */
+    private Map<Long, String> iceThenSalt(String iceQty, String saltQty) {
+        Map<Long, String> qty = new java.util.LinkedHashMap<>();
+        qty.put(ice.getId(), iceQty);
+        qty.put(salt.getId(), saltQty);
+        return qty;
+    }
 
     private JsonNode createPending(Map<Long, String> qtyByMaterial) throws Exception {
         Map<String, Object> body = new LinkedHashMap<>();
