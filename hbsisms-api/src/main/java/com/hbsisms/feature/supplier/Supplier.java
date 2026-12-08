@@ -2,6 +2,7 @@ package com.hbsisms.feature.supplier;
 
 import com.hbsisms.common.persistence.AuditableEntity;
 import jakarta.persistence.Column;
+import jakarta.persistence.Convert;
 import jakarta.persistence.Entity;
 import jakarta.persistence.EnumType;
 import jakarta.persistence.Enumerated;
@@ -9,6 +10,8 @@ import jakarta.persistence.GeneratedValue;
 import jakarta.persistence.GenerationType;
 import jakarta.persistence.Id;
 import jakarta.persistence.Table;
+import java.util.EnumSet;
+import java.util.Set;
 import lombok.Getter;
 import lombok.NoArgsConstructor;
 import lombok.Setter;
@@ -61,4 +64,15 @@ public class Supplier extends AuditableEntity {
 
     @Column(name = "is_active", nullable = false)
     private boolean active = true;
+
+    /** Nhóm hàng nhà cung cấp bán (Kho lạnh / Khay / Túi / Gia vị); trống = chưa phân nhóm. */
+    @Convert(converter = GoodsGroupsConverter.class)
+    @Column(name = "goods_groups", length = 60)
+    private Set<GoodsGroup> goodsGroups = EnumSet.noneOf(GoodsGroup.class);
+
+    /** Cùng cột {@code goods_groups} ở dạng chữ, chỉ để lọc danh sách theo nhóm (không ghi). */
+    @Column(name = "goods_groups", insertable = false, updatable = false)
+    @Setter(lombok.AccessLevel.NONE)
+    @Getter(lombok.AccessLevel.NONE)
+    private String goodsGroupsText;
 }

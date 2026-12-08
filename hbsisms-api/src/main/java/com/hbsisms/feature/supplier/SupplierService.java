@@ -9,6 +9,7 @@ import com.hbsisms.feature.supplier.dto.SupplierRequest;
 import com.hbsisms.feature.supplier.dto.SupplierResponse;
 import com.hbsisms.feature.system.AuditLogService;
 import java.time.Instant;
+import java.util.EnumSet;
 import java.util.HashMap;
 import java.util.LinkedHashMap;
 import java.util.List;
@@ -51,11 +52,11 @@ public class SupplierService {
     /** @param sort "desc" = mã lớn nhất (mới thêm) trước; còn lại (mặc định) = NCC-001 trước */
     @Transactional(readOnly = true)
     public PageResponse<SupplierResponse> search(
-            String q, String status, SupplierType type, String sort, int page, int pageSize) {
+            String q, String status, SupplierType type, GoodsGroup group, String sort, int page, int pageSize) {
         Boolean active = parseStatus(status);
         Sort listSort = "desc".equalsIgnoreCase(sort == null ? "" : sort.trim()) ? CODE_DESC : CODE_ASC;
         Page<Supplier> rows = supplierRepository.findAll(
-                SupplierSpecifications.search(q, active, type), PageRequests.of(page, pageSize, listSort));
+                SupplierSpecifications.search(q, active, type, group), PageRequests.of(page, pageSize, listSort));
         Map<Long, Object[]> stats = statsFor(rows.getContent());
         return PageResponse.from(rows.map(s -> toResponse(s, stats.get(s.getId()))));
     }
@@ -102,6 +103,22 @@ public class SupplierService {
         }
         audit(actorId, "update", supplier, extra);
         return toResponse(supplier, statsFor(List.of(supplier)).get(id));
+    }
+
+    /**
+     * Xóa hẳn nhà cung cấp nhập nhầm / thêm thử. Chỉ được khi chưa có phiếu nhập nào (kể cả đã hủy);
+     * đã có giao dịch thì chuyển "Ngừng hợp tác" để giữ lịch sử.
+     */
+    @Transactional
+    public void delete(Long id, Long actorId) {
+        Supplier supplier = require(id);
+        long receipts = supplierRepository.countAllReceipts(id);
+        if (receipts > 0) {
+            throw ApiException.conflict("Không xóa được " + supplier.getName() + " vì đã có " + receipts
+                    + " phiếu nhập. Hãy chuyển sang “Ngừng hợp tác” để giữ lịch sử.");
+        }
+        supplierRepository.delete(supplier);
+        audit(actorId, "delete", supplier);
     }
 
     /** Dùng cho phiếu nhập: nhà cung cấp phải tồn tại và đang hợp tác. */
@@ -155,6 +172,11 @@ public class SupplierService {
         supplier.setAddress(Strings.trimToNull(request.address()));
         supplier.setNote(Strings.trimToNull(request.note()));
         supplier.setActive(request.isActive() == null || request.isActive());
+        EnumSet<GoodsGroup> groups = EnumSet.noneOf(GoodsGroup.class);
+        if (request.goodsGroups() != null) {
+            request.goodsGroups().stream().filter(java.util.Objects::nonNull).forEach(groups::add);
+        }
+        supplier.setGoodsGroups(groups);
     }
 
     static String normalizePhone(String raw) {
@@ -209,8 +231,14 @@ public class SupplierService {
         if (suppliers.isEmpty()) {
             return out;
         }
-        for (Object[] row : supplierRepository.receiptStats(suppliers.stream().map(Supplier::getId).toList())) {
+        List<Long> ids = suppliers.stream().map(Supplier::getId).toList();
+        for (Object[] row : supplierRepository.receiptStats(ids)) {
             out.put((Long) row[0], row);
+        }
+        // Thêm cờ "đã có phiếu nào chưa" (kể cả phiếu đã hủy) để biết NCC nào được xóa.
+        for (Long id : supplierRepository.idsWithReceipts(ids)) {
+            Object[] row = out.get(id);
+            out.put(id, new Object[] {id, row == null ? 0L : row[1], row == null ? null : row[2], Boolean.TRUE});
         }
         return out;
     }
@@ -218,7 +246,8 @@ public class SupplierService {
     private static SupplierResponse toResponse(Supplier supplier, Object[] stats) {
         long count = stats == null ? 0 : ((Number) stats[1]).longValue();
         Instant last = stats == null ? null : (Instant) stats[2];
-        return SupplierResponse.from(supplier, count, last);
+        boolean hasAny = stats != null && stats.length > 3 ? Boolean.TRUE.equals(stats[3]) : count > 0;
+        return SupplierResponse.from(supplier, count, last, hasAny ? Math.max(count, 1) : 0);
     }
 
     private void audit(Long actorId, String action, Supplier supplier) {

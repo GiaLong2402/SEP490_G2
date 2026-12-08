@@ -105,14 +105,9 @@ app:
       cron: ${EXPIRE_JOB_CRON:0 5 0 * * *}
       zone: ${EXPIRE_JOB_ZONE:Asia/Ho_Chi_Minh}
   supplier-suggestion:
-    # Gợi ý nhà cung cấp khi lập phiếu nhập: điểm = đúng hẹn + giá + giao đủ (tổng trọng số nên = 100).
-    on-time-weight: ${SUPPLIER_SUGGEST_ON_TIME_WEIGHT:50}
-    price-weight: ${SUPPLIER_SUGGEST_PRICE_WEIGHT:30}
-    fill-weight: ${SUPPLIER_SUGGEST_FILL_WEIGHT:20}
-    # Dưới số phiếu này với món đó = "Chưa đủ dữ liệu" (không xếp hạng).
+    # Gợi ý nhà cung cấp khi lập phiếu nhập: xếp theo tỷ lệ giao không trễ, bằng nhau thì giá bình quân rẻ hơn trước.
+    # Dưới số phiếu này với món đó = "Chưa đủ dữ liệu" (xếp cuối).
     min-receipts: ${SUPPLIER_SUGGEST_MIN_RECEIPTS:3}
-    # Tỷ lệ giao không trễ dưới mức này = "Hay giao trễ", xếp sau.
-    late-threshold: ${SUPPLIER_SUGGEST_LATE_THRESHOLD:0.7}
   goong:
     # Empty api-key = skip geocode; FE may still send distanceKm manually.
     api-key: ${GOONG_API_KEY:}

@@ -117,6 +117,7 @@ class GoodsReceiptServiceTest {
         setId(supplier, 2L);
         supplier.setCode("NCC-002");
         supplier.setName("Chợ đầu mối");
+        supplier.setGoodsGroups(java.util.EnumSet.allOf(com.hbsisms.feature.supplier.GoodsGroup.class));
         lenient().when(supplierService.requireActive(2L)).thenReturn(supplier);
         lenient().when(appConfigService.sellPriceMarkupPercent()).thenReturn(30);
         Product product = new Product();
@@ -295,6 +296,33 @@ class GoodsReceiptServiceTest {
                 HttpStatus.CONFLICT, "ngừng dùng");
         assertStatus(() -> service.create(rawRequest(List.of()), null), HttpStatus.BAD_REQUEST, "ít nhất một dòng");
         verify(goodsReceiptRepository, never()).saveAndFlush(any());
+    }
+
+    @Test
+    void createRaw_rejectsMaterialOutsideSupplierGoodsGroups() {
+        supplier.setGoodsGroups(java.util.EnumSet.of(com.hbsisms.feature.supplier.GoodsGroup.COLD));
+        RawMaterial squid = material(3L, "Mực tươi", "kg");
+        RawMaterial spice = material(4L, "Gia vị", "kg");
+        RawMaterial wrap = material(6L, "Màng bọc", "cuộn");
+        when(goodsReceiptRepository.findMaxPnCode()).thenReturn(Optional.empty());
+        when(rawMaterialRepository.findById(3L)).thenReturn(Optional.of(squid));
+        when(rawMaterialRepository.findById(4L)).thenReturn(Optional.of(spice));
+        lenient().when(rawMaterialRepository.findById(6L)).thenReturn(Optional.of(wrap));
+
+        assertStatus(() -> service.create(rawRequest(List.of(
+                        new RawReceiptLineRequest(3L, BigDecimal.ONE), new RawReceiptLineRequest(4L, BigDecimal.ONE))), null),
+                HttpStatus.BAD_REQUEST, "chưa được đánh dấu bán Gia vị");
+        verify(goodsReceiptRepository, never()).saveAndFlush(any());
+    }
+
+    @Test
+    void goodsGroupOfMaterial_matchesWebRules() {
+        assertThat(com.hbsisms.feature.supplier.GoodsGroup.ofMaterial("Cá thu", null)).isEqualTo(com.hbsisms.feature.supplier.GoodsGroup.COLD);
+        assertThat(com.hbsisms.feature.supplier.GoodsGroup.ofMaterial("Đá lạnh", "LANH-01")).isEqualTo(com.hbsisms.feature.supplier.GoodsGroup.COLD);
+        assertThat(com.hbsisms.feature.supplier.GoodsGroup.ofMaterial("Khay xốp đóng gói", "KHO")).isEqualTo(com.hbsisms.feature.supplier.GoodsGroup.TRAY);
+        assertThat(com.hbsisms.feature.supplier.GoodsGroup.ofMaterial("Túi hút chân không", "KHO")).isEqualTo(com.hbsisms.feature.supplier.GoodsGroup.BAG);
+        assertThat(com.hbsisms.feature.supplier.GoodsGroup.ofMaterial("Gia vị", "KHO")).isEqualTo(com.hbsisms.feature.supplier.GoodsGroup.SPICE);
+        assertThat(com.hbsisms.feature.supplier.GoodsGroup.ofMaterial("Màng bọc", "KHO")).isNull();
     }
 
     @Test

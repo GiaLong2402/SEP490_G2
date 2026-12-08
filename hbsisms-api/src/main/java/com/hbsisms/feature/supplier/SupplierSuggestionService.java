@@ -6,7 +6,6 @@ import com.hbsisms.feature.supplier.dto.SupplierSuggestionResponse;
 import com.hbsisms.feature.supplier.dto.SupplierSuggestionResponse.Item;
 import com.hbsisms.feature.supplier.dto.SupplierSuggestionResponse.Status;
 import java.math.BigDecimal;
-import java.math.RoundingMode;
 import java.time.LocalDate;
 import java.time.ZoneId;
 import java.util.ArrayList;
@@ -20,9 +19,9 @@ import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
 /**
- * Gợi ý nên lấy nguyên liệu từ nhà cung cấp nào, dựa trên lịch sử thật (mọi phiếu đã nhập kho):
- * điểm = trọng số đúng hẹn × tỷ lệ giao không trễ + trọng số giá × (giá rẻ nhất / giá NCC)
- * + trọng số giao đủ × tỷ lệ giao đủ số lượng.
+ * Gợi ý nên lấy nguyên liệu từ nhà cung cấp nào, dựa trên lịch sử thật (mọi phiếu đã nhập kho): xếp theo tỷ lệ
+ * giao không trễ từ cao xuống thấp, bằng nhau thì giá bình quân rẻ hơn lên trước. Nhà cung cấp mới bán món này
+ * ít lần (dưới {@code minReceipts}) xếp cuối, ghi "Chưa đủ dữ liệu".
  */
 @Service
 @Transactional(readOnly = true)
@@ -47,12 +46,20 @@ public class SupplierSuggestionService {
         Map<Supplier, List<GoodsReceiptLine>> bySupplier = new LinkedHashMap<>();
         for (GoodsReceiptLine line : supplierRepository.purchasedLinesOfMaterial(rawMaterialId)) {
             Supplier supplier = line.getReceipt().getSupplier();
-            if (supplier != null && supplier.isActive()) {
+            // Chỉ gợi ý nhà cung cấp đang được đánh dấu bán đúng nhóm hàng của món này (phiếu nhập cũng chặn sai nhóm).
+            var material = line.getRawMaterial();
+            GoodsGroup group = material == null
+                    ? null
+                    : GoodsGroup.ofMaterial(
+                            material.getName(),
+                            material.getStorageLocation() == null ? null : material.getStorageLocation().getCode());
+            boolean sellsGroup = group == null
+                    || (supplier != null && supplier.getGoodsGroups() != null && supplier.getGoodsGroups().contains(group));
+            if (supplier != null && supplier.isActive() && sellsGroup) {
                 bySupplier.computeIfAbsent(supplier, k -> new ArrayList<>()).add(line);
             }
         }
-        record Candidate(Supplier supplier, long receipts, BigDecimal avgPrice, String unit, LocalDate last) {}
-        List<Candidate> candidates = new ArrayList<>();
+        List<Item> items = new ArrayList<>();
         for (Map.Entry<Supplier, List<GoodsReceiptLine>> entry : bySupplier.entrySet()) {
             BigDecimal qty = BigDecimal.ZERO;
             BigDecimal amount = BigDecimal.ZERO;
@@ -65,65 +72,28 @@ public class SupplierSuggestionService {
                 LocalDate day = purchasedOn(line.getReceipt());
                 last = last == null || (day != null && day.isAfter(last)) ? day : last;
             }
-            if (qty.signum() <= 0) {
+            BigDecimal avgPrice = SupplierPricing.avgPrice(amount, qty);
+            if (avgPrice == null) {
                 continue;
             }
-            candidates.add(new Candidate(
-                    entry.getKey(),
+            Supplier supplier = entry.getKey();
+            Double onTime = insightService.deliveryStats(supplier.getId()).onTimeRate();
+            Status status = receipts.size() < properties.minReceipts() || onTime == null ? Status.INSUFFICIENT : Status.RANKED;
+            items.add(new Item(
+                    supplier.getId(),
+                    supplier.getCode(),
+                    supplier.getName(),
+                    status,
                     receipts.size(),
-                    amount.divide(qty, 0, RoundingMode.HALF_UP),
+                    avgPrice,
                     entry.getValue().get(0).getRawMaterial().getUnit(),
+                    onTime,
                     last));
         }
-        BigDecimal cheapest = candidates.stream().map(Candidate::avgPrice).min(Comparator.naturalOrder()).orElse(null);
-
-        List<Item> items = new ArrayList<>();
-        for (Candidate c : candidates) {
-            Long id = c.supplier().getId();
-            Double onTime = insightService.deliveryStats(id).onTimeRate();
-            Double fill = insightService.fillRate(id);
-            double priceRatio = c.avgPrice().signum() > 0 && cheapest != null
-                    ? cheapest.divide(c.avgPrice(), 6, RoundingMode.HALF_UP).doubleValue()
-                    : 1;
-            double vsCheapest = cheapest != null && cheapest.signum() > 0
-                    ? c.avgPrice().subtract(cheapest).divide(cheapest, 6, RoundingMode.HALF_UP).doubleValue()
-                    : 0;
-            Status status;
-            Double score = null;
-            if (c.receipts() < properties.minReceipts() || onTime == null) {
-                status = Status.INSUFFICIENT;
-            } else {
-                status = onTime < properties.lateThreshold() ? Status.OFTEN_LATE : Status.RANKED;
-                double raw = properties.onTimeWeight() * onTime
-                        + properties.priceWeight() * priceRatio
-                        + properties.fillWeight() * (fill == null ? 1 : fill);
-                score = Math.round(raw * 10) / 10.0;
-            }
-            items.add(new Item(
-                    id,
-                    c.supplier().getCode(),
-                    c.supplier().getName(),
-                    status,
-                    score,
-                    c.receipts(),
-                    c.avgPrice(),
-                    c.unit(),
-                    vsCheapest,
-                    onTime,
-                    fill,
-                    c.last()));
-        }
         items.sort(Comparator.comparing(Item::status)
-                .thenComparing(Item::score, Comparator.nullsLast(Comparator.reverseOrder()))
+                .thenComparing(Item::onTimeRate, Comparator.nullsLast(Comparator.reverseOrder()))
                 .thenComparing(Item::avgPrice));
-        return new SupplierSuggestionResponse(
-                rawMaterialId,
-                properties.onTimeWeight(),
-                properties.priceWeight(),
-                properties.fillWeight(),
-                properties.minReceipts(),
-                properties.lateThreshold(),
-                items);
+        return new SupplierSuggestionResponse(rawMaterialId, properties.minReceipts(), items);
     }
 
     private static LocalDate purchasedOn(GoodsReceipt receipt) {

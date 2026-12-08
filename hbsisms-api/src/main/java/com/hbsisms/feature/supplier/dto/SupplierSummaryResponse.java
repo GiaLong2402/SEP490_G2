@@ -30,6 +30,7 @@ public record SupplierSummaryResponse(
      * @param shortDelivered số phiếu đã nhập nhưng có món nhận ít hơn số đặt
      * @param fillRate giao đủ số lượng: trung bình các phiếu đã nhập (mỗi phiếu = trung bình thực nhận / số đặt
      *     của từng món, tối đa 100%), 0..1; trống khi chưa nhập phiếu nào
+     * @param noDueDate số phiếu đã nhập kho mà không có ngày hẹn giao, nên không tính vào tỷ lệ giao không trễ
      */
     public record DeliveryStats(
             long judged,
@@ -40,6 +41,7 @@ public record SupplierSummaryResponse(
             long shortDelivered,
             Double onTimeRate,
             Double avgLateDays,
-            Double fillRate) {
+            Double fillRate,
+            long noDueDate) {
     }
 }

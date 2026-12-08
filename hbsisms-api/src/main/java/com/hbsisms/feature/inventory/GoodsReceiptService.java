@@ -26,6 +26,7 @@ import com.hbsisms.feature.production.ProductionOrderStatus;
 import com.hbsisms.feature.realtime.RealtimeEventService;
 import com.hbsisms.feature.sales.PreorderFulfillmentService;
 import com.hbsisms.feature.system.AppConfigService;
+import com.hbsisms.feature.supplier.GoodsGroup;
 import com.hbsisms.feature.supplier.Supplier;
 import com.hbsisms.feature.supplier.SupplierService;
 import com.hbsisms.feature.system.AuditLogService;
@@ -438,6 +439,7 @@ public class GoodsReceiptService {
         receipt.setExpectedDate(request.expectedDate());
         receipt.setOriginalExpectedDate(request.expectedDate());
         List<RawMaterial> materials = validateRawLines(request.rawLines());
+        requireSupplierSells(supplier, materials);
         receipt = goodsReceiptRepository.saveAndFlush(receipt);
         List<GoodsReceiptLine> lines = new ArrayList<>();
         for (int i = 0; i < materials.size(); i++) {
@@ -1083,6 +1085,29 @@ public class GoodsReceiptService {
             }
         }
         return inputs;
+    }
+
+    /**
+     * Nhà cung cấp phải được đánh dấu bán đúng nhóm hàng của mọi nguyên liệu trong phiếu (Hải sản / Khay / Túi /
+     * Gia vị). Món không đoán được nhóm thì bỏ qua.
+     */
+    private static void requireSupplierSells(Supplier supplier, List<RawMaterial> materials) {
+        java.util.Set<GoodsGroup> sells = supplier.getGoodsGroups() == null ? java.util.Set.of() : supplier.getGoodsGroups();
+        List<String> wrong = new ArrayList<>();
+        java.util.Set<GoodsGroup> missing = new java.util.LinkedHashSet<>();
+        for (RawMaterial m : materials) {
+            String loc = m.getStorageLocation() == null ? null : m.getStorageLocation().getCode();
+            GoodsGroup group = GoodsGroup.ofMaterial(m.getName(), loc);
+            if (group != null && !sells.contains(group)) {
+                wrong.add(m.getName());
+                missing.add(group);
+            }
+        }
+        if (!wrong.isEmpty()) {
+            String groups = missing.stream().map(GoodsGroup::label).collect(java.util.stream.Collectors.joining(", "));
+            throw ApiException.badRequest(supplier.getName() + " chưa được đánh dấu bán " + groups + " ("
+                    + String.join(", ", wrong) + "). Vào trang Nhà cung cấp tick thêm nhóm hàng, hoặc chọn nhà cung cấp khác.");
+        }
     }
 
     private List<RawMaterial> validateRawLines(List<RawReceiptLineRequest> lines) {

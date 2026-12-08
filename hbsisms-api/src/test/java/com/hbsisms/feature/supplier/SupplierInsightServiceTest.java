@@ -47,7 +47,7 @@ class SupplierInsightServiceTest {
     void setUp() {
         service = new SupplierInsightService(supplierRepository, supplierService, Clock.fixed(NOW, ZoneOffset.UTC));
         supplier = new SupplierResponse(2L, "NCC-002", "Vựa hải sản Hải Phòng", SupplierType.MARKET, null, null, null,
-                null, null, null, true, 0, null, null, null);
+                null, null, null, true, 0, null, null, null, List.of(), true);
     }
 
     @Test
@@ -70,6 +70,7 @@ class SupplierInsightServiceTest {
                 new Object[] {DeliveryStatus.LATE, 2L, 3L},
                 new Object[] {DeliveryStatus.NOT_DELIVERED, 1L, 0L}));
         when(supplierRepository.countShortDelivered(2L)).thenReturn(2L);
+        when(supplierRepository.countCompletedWithoutDueDate(2L)).thenReturn(1L);
 
         SupplierSummaryResponse res = service.summary(2L);
 
@@ -93,6 +94,8 @@ class SupplierInsightServiceTest {
         assertThat(d.onTimeRate()).isEqualTo(6.0 / 9);
         // 2 lần trễ, tổng 3 ngày.
         assertThat(d.avgLateDays()).isEqualTo(1.5);
+        // Phiếu đã nhập nhưng không hẹn ngày giao: không tính vào tỷ lệ, báo riêng.
+        assertThat(d.noDueDate()).isEqualTo(1);
     }
 
     @Test

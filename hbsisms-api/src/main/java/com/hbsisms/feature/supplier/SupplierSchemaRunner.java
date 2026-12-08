@@ -42,6 +42,13 @@ public class SupplierSchemaRunner implements ApplicationRunner {
                         + "created_at timestamptz not null default now(), "
                         + "updated_at timestamptz not null default now())");
         exec(
+                "supplier.goods_groups",
+                "alter table " + T + "supplier add column if not exists goods_groups varchar(60)");
+        // Chưa nhà cung cấp nào có nhóm hàng (vừa thêm cột, kể cả khi Hibernate ddl-auto=update tự thêm) → đoán một lần.
+        if (count("select count(*) from " + T + "supplier where goods_groups is not null") == 0) {
+            backfillGoodsGroups();
+        }
+        exec(
                 "goods_receipt.supplier_id",
                 "alter table " + T + "goods_receipt add column if not exists supplier_id bigint references "
                         + T + "supplier (id)");
@@ -73,6 +80,54 @@ public class SupplierSchemaRunner implements ApplicationRunner {
         exec(
                 "idx_goods_receipt_supplier",
                 "create index if not exists idx_goods_receipt_supplier on " + T + "goods_receipt (supplier_id)");
+    }
+
+    private long count(String sql) {
+        try {
+            Long n = jdbc.queryForObject(sql, Long.class);
+            return n == null ? 0 : n;
+        } catch (Exception ex) {
+            log.warn("Could not run {}: {}", sql, ex.getMessage());
+            return -1;
+        }
+    }
+
+    /**
+     * Khi chưa nhà cung cấp nào có nhóm hàng: đoán nhóm cho nhà cung cấp sẵn có từ những gì đã nhập của họ (nguyên liệu Khu lạnh →
+     * Kho lạnh; tên có "khay" → Khay, "túi" → Túi, gia vị…) và từ tên nhà cung cấp (hải sản, tàu → Kho lạnh; gia vị →
+     * Gia vị). Chỉ điền nhà cung cấp còn trống; sau đó người dùng tự sửa trong form nhà cung cấp.
+     */
+    private void backfillGoodsGroups() {
+        String materialGroup = "case when loc.code like 'LANH%' then 'COLD' "
+                + "when lower(m.name) like '%khay%' then 'TRAY' "
+                + "when lower(m.name) like '%túi%' then 'BAG' "
+                + "when lower(m.name) ~ '(gia vị|muối|đường|tiêu|ớt|tỏi|bột ngọt|mắm|sa tế|spice)' then 'SPICE' end";
+        String sql = "select r.supplier_id, " + materialGroup + " from " + T + "goods_receipt_line l "
+                + "join " + T + "goods_receipt r on r.id = l.goods_receipt_id "
+                + "join " + T + "raw_material m on m.id = l.raw_material_id "
+                + "left join " + T + "location loc on loc.id = m.storage_location_id "
+                + "where r.supplier_id is not null "
+                + "union select s.id, case when lower(s.name) ~ '(hải sản|đánh bắt|tàu|thủy sản)' then 'COLD' end "
+                + "from " + T + "supplier s "
+                + "union select s.id, case when lower(s.name) ~ '(gia vị|spice)' then 'SPICE' end "
+                + "from " + T + "supplier s";
+        try {
+            java.util.Map<Long, java.util.EnumSet<GoodsGroup>> bySupplier = new java.util.HashMap<>();
+            jdbc.query(sql, rs -> {
+                String group = rs.getString(2);
+                if (group != null) {
+                    bySupplier.computeIfAbsent(rs.getLong(1), k -> java.util.EnumSet.noneOf(GoodsGroup.class))
+                            .add(GoodsGroup.valueOf(group));
+                }
+            });
+            GoodsGroupsConverter converter = new GoodsGroupsConverter();
+            bySupplier.forEach((id, groups) -> jdbc.update(
+                    "update " + T + "supplier set goods_groups = ? where id = ? and goods_groups is null",
+                    converter.convertToDatabaseColumn(groups), id));
+            log.info("Backfilled goods groups for {} suppliers", bySupplier.size());
+        } catch (Exception ex) {
+            log.warn("Could not backfill supplier goods groups: {}", ex.getMessage());
+        }
     }
 
     private void exec(String what, String sql) {

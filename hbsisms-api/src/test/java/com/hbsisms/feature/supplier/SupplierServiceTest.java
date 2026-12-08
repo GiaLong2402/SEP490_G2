@@ -195,12 +195,12 @@ class SupplierServiceTest {
         when(supplierRepository.receiptStats(List.of(1L, 2L)))
                 .thenReturn(List.<Object[]>of(new Object[] {2L, 3L, Instant.parse("2026-11-29T00:00:00Z")}));
 
-        PageResponse<SupplierResponse> page = service.search("hoa", "active", null, null, 1, 15);
+        PageResponse<SupplierResponse> page = service.search("hoa", "active", null, null, null, 1, 15);
 
         assertThat(page.total()).isEqualTo(2);
         assertThat(page.items().get(0).receiptCount()).isZero();
         assertThat(page.items().get(1).receiptCount()).isEqualTo(3);
-        assertThatThrownBy(() -> service.search(null, "abc", null, null, 1, 15)).isInstanceOf(ApiException.class);
+        assertThatThrownBy(() -> service.search(null, "abc", null, null, null, 1, 15)).isInstanceOf(ApiException.class);
     }
 
     @Test
@@ -210,8 +210,8 @@ class SupplierServiceTest {
         when(supplierRepository.findAll(any(Specification.class), pageable.capture()))
                 .thenAnswer(inv -> new PageImpl<>(List.of(), (Pageable) inv.getArgument(1), 0));
 
-        service.search(null, null, null, null, 1, 15);
-        service.search(null, null, null, "DESC", 1, 15);
+        service.search(null, null, null, null, null, 1, 15);
+        service.search(null, null, null, null, "DESC", 1, 15);
 
         assertThat(pageable.getAllValues().get(0).getSort().getOrderFor("id").isAscending()).isTrue();
         assertThat(pageable.getAllValues().get(1).getSort().getOrderFor("id").isDescending()).isTrue();
@@ -226,5 +226,54 @@ class SupplierServiceTest {
         assertThatThrownBy(() -> service.requireActive(3L))
                 .isInstanceOf(ApiException.class)
                 .hasMessageContaining("ngừng hợp tác");
+    }
+
+    @Test
+    void create_savesGoodsGroupsInFixedOrder_withoutDuplicates() {
+        when(supplierRepository.findAllCodes()).thenReturn(List.of());
+        SupplierRequest req = new SupplierRequest("Bao bì Minh An", SupplierType.COMPANY, null, null, null, null, null, null, true,
+                java.util.Arrays.asList(GoodsGroup.BAG, GoodsGroup.TRAY, GoodsGroup.BAG, null));
+
+        SupplierResponse res = service.create(req, 1L);
+
+        assertThat(res.goodsGroups()).containsExactly(GoodsGroup.TRAY, GoodsGroup.BAG);
+    }
+
+    @Test
+    void goodsGroupsConverter_roundTrips() {
+        GoodsGroupsConverter c = new GoodsGroupsConverter();
+        assertThat(c.convertToDatabaseColumn(java.util.EnumSet.of(GoodsGroup.SPICE, GoodsGroup.COLD))).isEqualTo("COLD,SPICE");
+        assertThat(c.convertToDatabaseColumn(java.util.EnumSet.noneOf(GoodsGroup.class))).isNull();
+        assertThat(c.convertToEntityAttribute("COLD, SPICE,UNKNOWN")).containsExactly(GoodsGroup.COLD, GoodsGroup.SPICE);
+        assertThat(c.convertToEntityAttribute(null)).isEmpty();
+    }
+
+    @Test
+    void delete_removesSupplierWithoutAnyReceipt() {
+        Supplier s = new Supplier();
+        ReflectionTestUtils.setField(s, "id", 8L);
+        s.setName("xin chào");
+        when(supplierRepository.findById(8L)).thenReturn(Optional.of(s));
+        when(supplierRepository.countAllReceipts(8L)).thenReturn(0L);
+
+        service.delete(8L, 1L);
+
+        verify(supplierRepository).delete(s);
+        verify(auditLogService).record(eq(1L), eq("delete"), eq(SupplierService.REF_TYPE), eq(8L), anyMap());
+    }
+
+    @Test
+    void delete_refusesWhenSupplierHasReceipts_evenCancelled() {
+        Supplier s = new Supplier();
+        ReflectionTestUtils.setField(s, "id", 1L);
+        s.setName("Tàu đánh bắt");
+        when(supplierRepository.findById(1L)).thenReturn(Optional.of(s));
+        when(supplierRepository.countAllReceipts(1L)).thenReturn(2L);
+
+        assertThatThrownBy(() -> service.delete(1L, 1L))
+                .isInstanceOf(ApiException.class)
+                .extracting(e -> ((ApiException) e).getStatus())
+                .isEqualTo(HttpStatus.CONFLICT);
+        verify(supplierRepository, never()).delete(any(Supplier.class));
     }
 }

@@ -269,6 +269,7 @@ class RawReceiptApiIntegrationTest {
         s.setName("Chợ đầu mối IT " + n + " " + System.nanoTime());
         s.setNameKey(SupplierService.nameKey(s.getName()));
         s.setSupplierType(SupplierType.MARKET);
+        s.setGoodsGroups(java.util.EnumSet.allOf(com.hbsisms.feature.supplier.GoodsGroup.class));
         return supplierRepository.saveAndFlush(s);
     }
 
