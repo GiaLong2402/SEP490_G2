@@ -55,6 +55,10 @@ mock('POST', '/deliveries', ({ body, userId }) => {
     (r) => r.orderId === order.id && r.deliveryId != null && r.status !== 'rejected',
   );
   if (receiveBack) fail(409, 'Đơn đã nhận hàng về kho sau giao thất bại — không tạo giao lại');
+  const latestFailed = [...existing].reverse().find((d) => d.state === 'failed');
+  if (latestFailed && (latestFailed as { shipperType?: string }).shipperType === 'carrier') {
+    fail(409, 'Đơn đã giao nhà xe thất bại — tạo phiếu nhận hàng về, không giao lại');
+  }
   const address = db.addresses.find((a) => a.id === (body.addressId ?? order.shipAddressId));
   const distanceKm = order.distanceKm ?? address?.distanceKm ?? null;
   const handoffRaw = db.config.find((c) => c.key === 'bus_handoff_km')?.value?.trim();

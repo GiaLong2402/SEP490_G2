@@ -21,6 +21,7 @@ public final class ShippingSnapshots {
         order.setShipLng(null);
         order.setDistanceKm(null);
         order.setDistanceEstimated(false);
+        order.setDeliveryHandler(null);
         order.setShippingFee(ZERO);
         order.setShippingFeePayer(ShippingFeePayer.CUSTOMER);
         order.setShippingFeeWaived(ZERO);
@@ -43,6 +44,7 @@ public final class ShippingSnapshots {
         if (quote != null) {
             order.setDistanceKm(quote.distanceKm());
             order.setDistanceEstimated(quote.distanceEstimated());
+            order.setDeliveryHandler(quote.handler());
             order.setShippingFeeWaived(quote.waivedAmount() == null ? ZERO : quote.waivedAmount());
             order.setShippingFeePayer(quote.payer() == null ? ShippingFeePayer.CUSTOMER : quote.payer());
         } else if (address != null) {

@@ -17,6 +17,7 @@ import com.hbsisms.feature.sales.dto.OrderReceiptResponse;
 import com.hbsisms.feature.sales.dto.OrderTransitionRequest;
 import com.hbsisms.feature.sales.dto.OwnerInboxResponse;
 import com.hbsisms.feature.sales.dto.PickingSlipResponse;
+import com.hbsisms.feature.sales.dto.ShippingQuoteRequest;
 import com.hbsisms.security.AuthUser;
 import jakarta.validation.Valid;
 import java.time.LocalDate;
@@ -262,6 +263,15 @@ public class OrderController {
             @Valid @RequestBody OrderCancelRequest request,
             @AuthenticationPrincipal AuthUser actor) {
         salesOrderService.cancel(id, request.reason(), actor == null ? null : actor.id());
+    }
+
+    /** Sales báo hoặc gửi lại cước nhà xe cho khách. */
+    @PostMapping("/{id}/shipping-quote")
+    public OrderDetailResponse sendShippingQuote(
+            @PathVariable Long id,
+            @Valid @RequestBody ShippingQuoteRequest request,
+            @AuthenticationPrincipal AuthUser actor) {
+        return salesOrderService.sendShippingQuote(id, request.fee(), actor == null ? null : actor.id());
     }
 
     /** Hoàn tất bàn giao tại quầy — OUT đúng lô HOLD, idempotent. */

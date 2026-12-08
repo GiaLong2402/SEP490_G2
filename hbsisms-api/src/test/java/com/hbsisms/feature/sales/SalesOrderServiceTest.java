@@ -160,22 +160,27 @@ class SalesOrderServiceTest {
                     payment.setCheckoutUrl("https://pay.example/qr");
                     return payment;
                 });
+        var defaultQuote = new com.hbsisms.feature.sales.dto.ShippingQuoteResponse(
+                new BigDecimal("5.00"),
+                true,
+                true,
+                true,
+                null,
+                new BigDecimal("20000.00"),
+                new BigDecimal("20000.00"),
+                false,
+                BigDecimal.ZERO.setScale(2),
+                ShippingFeePayer.CUSTOMER,
+                null,
+                DeliveryFeeHandler.SHOP,
+                false,
+                false);
         lenient()
                 .when(shippingFeeService.quote(any(), org.mockito.ArgumentMatchers.anyBoolean(), any()))
-                .thenReturn(new com.hbsisms.feature.sales.dto.ShippingQuoteResponse(
-                        new BigDecimal("5.00"),
-                        true,
-                        true,
-                        true,
-                        null,
-                        new BigDecimal("20000.00"),
-                        new BigDecimal("20000.00"),
-                        false,
-                        BigDecimal.ZERO.setScale(2),
-                        ShippingFeePayer.CUSTOMER,
-                        null,
-                        DeliveryFeeHandler.SHOP,
-                        false));
+                .thenReturn(defaultQuote);
+        lenient()
+                .when(shippingFeeService.quoteForPoint(any(), any(), any(), any()))
+                .thenReturn(defaultQuote);
 
         retailCustomer = new Customer();
         setId(retailCustomer, 1L);
@@ -199,6 +204,38 @@ class SalesOrderServiceTest {
         actor = new AppUser();
         setId(actor, 9L);
         actor.setFullName("NV Ban");
+    }
+
+    @Test
+    void sendShippingQuote_setsFeeAndHoldUntilQuoteExpiry() {
+        SalesOrder order = new SalesOrder();
+        setId(order, 77L);
+        order.setCode("SO-BUS-77");
+        order.setState(OrderState.AWAITING_SHIPPING_QUOTE);
+        order.setPaymentStatus(PaymentStatus.UNPAID);
+        order.setDeliveryHandler(DeliveryFeeHandler.BUS);
+        order.setSubtotal(new BigDecimal("300000.00"));
+        SalesOrderLine line = new SalesOrderLine();
+        line.setQty(2);
+        line.setQtyKhay(2);
+        order.addLine(line);
+
+        when(salesOrderRepository.findWithDetailsById(77L)).thenReturn(Optional.of(order));
+        when(userRepository.findById(9L)).thenReturn(Optional.of(actor));
+        when(orderAllocationService.netHeldByLot(77L)).thenReturn(java.util.Map.of());
+        when(appConfigService.busQuoteHours()).thenReturn(6);
+
+        OrderDetailResponse response = service.sendShippingQuote(77L, new BigDecimal("45000"), 9L);
+
+        Instant expiresAt = Instant.parse("2026-11-09T16:00:00Z");
+        assertThat(order.getShippingFee()).isEqualByComparingTo("45000.00");
+        assertThat(order.getTotal()).isEqualByComparingTo("345000.00");
+        assertThat(order.getState()).isEqualTo(OrderState.SHIPPING_QUOTED);
+        assertThat(order.getHoldExpiresAt()).isEqualTo(expiresAt);
+        assertThat(order.getShippingQuoteExpiresAt()).isEqualTo(expiresAt);
+        assertThat(response.state()).isEqualTo(OrderState.SHIPPING_QUOTED);
+        verify(orderAllocationService).holdForOrder(order, 9L);
+        verify(salesOrderRepository).save(order);
     }
 
     @Test
@@ -879,6 +916,104 @@ class SalesOrderServiceTest {
     }
 
     @Test
+    void create_busManualQuote_acceptsFeeWithoutOverrideReason() {
+        com.hbsisms.feature.customer.CustomerAddress address = new com.hbsisms.feature.customer.CustomerAddress();
+        setId(address, 56L);
+        address.setRecipientName("An");
+        address.setPhone("0912345678");
+        address.setDistanceKm(new BigDecimal("110.00"));
+        address.setLatitude(new BigDecimal("20.800000"));
+        address.setLongitude(new BigDecimal("106.700000"));
+
+        when(shippingFeeService.quoteForPoint(any(), any(), any(), any()))
+                .thenReturn(new com.hbsisms.feature.sales.dto.ShippingQuoteResponse(
+                        new BigDecimal("110.00"),
+                        false,
+                        false,
+                        true,
+                        null,
+                        BigDecimal.ZERO.setScale(2),
+                        BigDecimal.ZERO.setScale(2),
+                        false,
+                        BigDecimal.ZERO.setScale(2),
+                        ShippingFeePayer.CUSTOMER,
+                        "Đơn giao xa — nhập cước",
+                        DeliveryFeeHandler.BUS,
+                        true,
+                        true));
+        when(customerRepository.findById(1L)).thenReturn(Optional.of(retailCustomer));
+        when(customerAddressRepository.findByIdAndCustomerId(56L, 1L)).thenReturn(Optional.of(address));
+        when(userRepository.findById(9L)).thenReturn(Optional.of(actor));
+        when(pricingService.resolve(any(PricingRequest.class))).thenAnswer(inv -> {
+            PricingRequest req = inv.getArgument(0);
+            BigDecimal ship = req.shippingFee() == null ? BigDecimal.ZERO : req.shippingFee();
+            BigDecimal sub = new BigDecimal("100000.00");
+            return new PricingResultResponse(
+                    List.of(new PricedLineResponse(
+                            10L,
+                            SellUnit.PACK,
+                            1,
+                            1,
+                            new BigDecimal("100000.00"),
+                            PriceBasis.LIST,
+                            new BigDecimal("100000.00"),
+                            10,
+                            0)),
+                    sub,
+                    sub.add(ship),
+                    false,
+                    BigDecimal.ZERO.setScale(2));
+        });
+        when(productVariantRepository.findById(10L)).thenReturn(Optional.of(variant));
+        when(salesOrderRepository.save(any(SalesOrder.class))).thenAnswer(inv -> {
+            SalesOrder o = inv.getArgument(0);
+            if (o.getId() == null) {
+                setId(o, ids.incrementAndGet());
+            }
+            return o;
+        });
+        when(orderAllocationService.holdForOrder(any(), eq(9L), eq(false))).thenAnswer(inv -> {
+            SalesOrder o = inv.getArgument(0);
+            o.setAllocationStatus(AllocationStatus.FULL);
+            return 1;
+        });
+        when(salesOrderRepository.findWithDetailsById(anyLong())).thenAnswer(inv -> {
+            SalesOrder o = baseOrder(inv.getArgument(0), OrderState.PENDING, PaymentStatus.UNPAID, AllocationStatus.FULL);
+            o.setPaymentMethod(PaymentMethod.PAYOS);
+            o.setFulfillmentMethod(FulfillmentMethod.SHOP_DELIVERY);
+            o.setDeliveryHandler(DeliveryFeeHandler.BUS);
+            o.setShippingFee(new BigDecimal("55000.00"));
+            o.setTotal(new BigDecimal("155000.00"));
+            return Optional.of(o);
+        });
+
+        service.create(
+                new OrderInputRequest(
+                        1L,
+                        null,
+                        null,
+                        OrderType.RETAIL,
+                        SaleChannel.PHONE,
+                        PaymentMethod.BANK_TRANSFER,
+                        FulfillmentMethod.SHOP_DELIVERY,
+                        56L,
+                        null,
+                        new BigDecimal("55000"),
+                        null,
+                        BigDecimal.ZERO,
+                        null,
+                        null,
+                        List.of(new PricingLineInput(10L, SellUnit.PACK, 1, null))),
+                9L);
+
+        verify(salesOrderRepository, org.mockito.Mockito.atLeastOnce()).save(org.mockito.ArgumentMatchers.argThat(
+                (SalesOrder o) -> o.getShippingFee() != null
+                        && o.getShippingFee().compareTo(new BigDecimal("55000.00")) == 0
+                        && o.getDeliveryHandler() == DeliveryFeeHandler.BUS
+                        && o.getShippingFeeOverrideReason() == null));
+    }
+
+    @Test
     void cancel_releasesHold() {
         SalesOrder order = baseOrder(11L, OrderState.CONFIRMED, PaymentStatus.UNPAID, AllocationStatus.FULL);
         when(salesOrderRepository.findWithDetailsById(11L)).thenReturn(Optional.of(order));
@@ -1070,6 +1205,7 @@ class SalesOrderServiceTest {
         assertThat(receipt.cashierName()).isEqualTo("NV Ban");
         assertThat(receipt.fulfillmentLabel()).isEqualTo("Nhận tại cửa hàng");
         assertThat(receipt.shipAddressText()).isNull();
+        assertThat(receipt.shippingFee()).isEqualByComparingTo("0.00");
         assertThat(receipt.total()).isEqualByComparingTo("100000.00");
         verify(auditLogService).record(eq(9L), eq("print_receipt"), eq("sales_order"), eq(17L), any());
     }
@@ -1302,7 +1438,11 @@ class SalesOrderServiceTest {
                 order.isDistanceEstimated(),
                 order.getShippingFeePayer(),
                 order.getShippingFeeWaived(),
-                order.getShippingFeeOverrideReason());
+                order.getShippingFeeOverrideReason(),
+                order.getDeliveryHandler(),
+                order.getShippingQuoteSentAt(),
+                order.getShippingQuoteExpiresAt(),
+                order.getShippingQuoteVersion());
     }
 
     private static void setId(Object entity, Long id) {

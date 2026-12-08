@@ -50,6 +50,7 @@ public class PreorderFulfillmentService {
     private final SalesOrderRepository salesOrderRepository;
     private final OrderEventRepository orderEventRepository;
     private final OrderAllocationService orderAllocationService;
+    private final DeliveryRepository deliveryRepository;
     private final ProductionOrderRepository productionOrderRepository;
     private final BomExplosionService bomExplosionService;
     private final BusinessCodeService businessCodeService;
@@ -81,10 +82,45 @@ public class PreorderFulfillmentService {
         }
     }
 
+    /**
+     * Đơn BUS quote-then-pay không tạo Delivery lúc checkout — tạo READY sau khi thu đủ tiền.
+     */
+    private void ensureReadyDeliveryAfterPaid(SalesOrder order) {
+        if (order.getFulfillmentMethod() != FulfillmentMethod.SHOP_DELIVERY
+                && order.getFulfillmentMethod() != FulfillmentMethod.PICKUP) {
+            return;
+        }
+        if (order.getDeliveryHandler() != DeliveryFeeHandler.BUS) {
+            return;
+        }
+        if (!deliveryRepository.findByOrder_IdOrderByIdAsc(order.getId()).isEmpty()) {
+            return;
+        }
+        Delivery delivery = new Delivery();
+        delivery.setCode(businessCodeService.nextDeliveryCode());
+        delivery.setOrder(order);
+        delivery.setLegLabel("Trọn đơn");
+        delivery.setFulfillmentMethod(order.getFulfillmentMethod());
+        delivery.setAddress(order.getShipAddress());
+        if (order.getShipAddress() != null) {
+            delivery.setInRadius(order.getShipAddress().isInDeliveryRadius());
+        } else {
+            delivery.setInRadius(true);
+        }
+        if (order.getDistanceKm() != null) {
+            delivery.setDistanceKm(order.getDistanceKm());
+        }
+        ShippingSnapshots.applyDelivery(delivery, order, order.getShipAddress());
+        delivery.setState(DeliveryState.READY);
+        delivery.setItems(List.of());
+        deliveryRepository.save(delivery);
+    }
+
     public PreorderFulfillmentService(
             SalesOrderRepository salesOrderRepository,
             OrderEventRepository orderEventRepository,
             OrderAllocationService orderAllocationService,
+            DeliveryRepository deliveryRepository,
             ProductionOrderRepository productionOrderRepository,
             BomExplosionService bomExplosionService,
             BusinessCodeService businessCodeService,
@@ -94,6 +130,7 @@ public class PreorderFulfillmentService {
         this.salesOrderRepository = salesOrderRepository;
         this.orderEventRepository = orderEventRepository;
         this.orderAllocationService = orderAllocationService;
+        this.deliveryRepository = deliveryRepository;
         this.productionOrderRepository = productionOrderRepository;
         this.bomExplosionService = bomExplosionService;
         this.businessCodeService = businessCodeService;
@@ -217,6 +254,7 @@ public class PreorderFulfillmentService {
                     order.getAllocationStatus());
             return;
         }
+        ensureReadyDeliveryAfterPaid(order);
         order.setState(OrderState.PREPARING);
         order.setHoldExpiresAt(null);
         salesOrderRepository.save(order);

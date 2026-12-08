@@ -16,6 +16,7 @@ export interface ShippingQuote {
   notice: string | null;
   handler: DeliveryFeeHandler | null;
   customerPaysCarrier: boolean;
+  requiresManualQuote: boolean;
 }
 
 export interface DeliveryFeeRule {

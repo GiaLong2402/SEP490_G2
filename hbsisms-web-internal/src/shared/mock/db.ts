@@ -475,7 +475,8 @@ function seed(): MockDb {
     cfg('free_ship_max_km', '8', 'int', 'Miễn phí ship trong bán kính (km)'),
     cfg('free_ship_threshold', '500000', 'int', 'Ngưỡng tạm tính miễn phí ship (VND)'),
     cfg('bus_handoff_km', '30', 'int', 'Ngưỡng km gửi nhà xe'),
-    cfg('bus_fee_notice', 'Thường khoảng 40.000 – 70.000đ, bạn trả trực tiếp cho nhà xe khi nhận hàng.', 'string', 'Câu báo cước nhà xe cho khách'),
+    cfg('bus_quote_hours', '24', 'int', 'Thời hạn phản hồi báo giá cước nhà xe (giờ)'),
+    cfg('bus_fee_notice', 'Đơn giao xa — cửa hàng sẽ báo giá cước xe khách; bạn thanh toán tiền hàng + cước sau khi đồng ý.', 'string', 'Câu báo cước nhà xe cho khách'),
     cfg('max_delivery_km', '150', 'string', 'Km tối đa giao tận nơi'),
     cfg('currency', 'VND', 'string', 'Đơn vị tiền tệ'), cfg('integration.payos', '{"status":"connected","name":"PayOS — QR/chuyển khoản"}', 'json', 'Cổng thanh toán PayOS'),
     cfg('integration.einvoice', '{"status":"coming","name":"Kế toán / Hóa đơn điện tử"}', 'json', 'Hóa đơn điện tử'),
@@ -485,7 +486,7 @@ function seed(): MockDb {
     { id: 1, fromKm: 0, toKm: 8, fee: 20000, perKmOver: 0, handler: 'shop', customerPaysCarrier: false, note: null, active: true, sortOrder: 10 },
     { id: 2, fromKm: 8, toKm: 15, fee: 35000, perKmOver: 0, handler: 'shop', customerPaysCarrier: false, note: null, active: true, sortOrder: 20 },
     { id: 3, fromKm: 15, toKm: 30, fee: 50000, perKmOver: 0, handler: 'shop', customerPaysCarrier: false, note: null, active: true, sortOrder: 30 },
-    { id: 4, fromKm: 30, toKm: 150, fee: 0, perKmOver: 0, handler: 'bus', customerPaysCarrier: true, note: 'Người nhận trả cước thẳng cho nhà xe khi nhận hàng.', active: true, sortOrder: 40 },
+    { id: 4, fromKm: 30, toKm: 150, fee: 0, perKmOver: 0, handler: 'bus', customerPaysCarrier: true, note: 'Đơn giao xa — cửa hàng sẽ báo giá cước xe khách; bạn thanh toán tiền hàng + cước sau khi đồng ý.', active: true, sortOrder: 40 },
   ];
 
   const shippingCarriers: MockDb['shippingCarriers'] = [

@@ -9,7 +9,7 @@ import java.util.Locale;
 public enum DeliveryFeeHandler {
     /** Nhân viên cửa hàng giao. */
     SHOP,
-    /** Gửi nhà xe — khách trả cước thẳng nhà xe. */
+    /** Gửi nhà xe — Sale báo cước, khách đồng ý rồi thanh toán trên đơn. */
     BUS;
 
     @JsonValue

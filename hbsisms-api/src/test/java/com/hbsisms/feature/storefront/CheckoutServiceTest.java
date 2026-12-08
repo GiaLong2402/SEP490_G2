@@ -15,6 +15,7 @@ import com.hbsisms.feature.catalog.Product;
 import com.hbsisms.feature.catalog.ProductVariant;
 import com.hbsisms.feature.catalog.ProductVariantRepository;
 import com.hbsisms.feature.customer.Customer;
+import com.hbsisms.feature.customer.CustomerAddress;
 import com.hbsisms.feature.customer.CustomerAddressRepository;
 import com.hbsisms.feature.customer.pricing.PriceResolver;
 import com.hbsisms.feature.customer.pricing.ResolvedPrice;
@@ -22,16 +23,22 @@ import com.hbsisms.feature.inventory.StockRepository;
 import com.hbsisms.feature.payment.Payment;
 import com.hbsisms.feature.payment.PaymentMethod;
 import com.hbsisms.feature.payment.PaymentRepository;
+import com.hbsisms.feature.payment.PaymentStatus;
 import com.hbsisms.feature.payment.payos.PayosLinkService;
 import com.hbsisms.feature.sales.DeliveryRepository;
+import com.hbsisms.feature.sales.DeliveryFeeHandler;
 import com.hbsisms.feature.sales.FulfillmentMethod;
 import com.hbsisms.feature.sales.OrderAllocationService;
 import com.hbsisms.feature.sales.OrderEventRepository;
+import com.hbsisms.feature.sales.OrderState;
 import com.hbsisms.feature.sales.PriceBasis;
 import com.hbsisms.feature.sales.SalesOrder;
 import com.hbsisms.feature.sales.SalesOrderRepository;
 import com.hbsisms.feature.sales.SalesOrderService;
+import com.hbsisms.feature.sales.ShippingFeePayer;
+import com.hbsisms.feature.sales.ShippingFeeService;
 import com.hbsisms.feature.sales.dto.OrderDetailResponse;
+import com.hbsisms.feature.sales.dto.ShippingQuoteResponse;
 import com.hbsisms.feature.storefront.dto.CheckoutLineRequest;
 import com.hbsisms.feature.storefront.dto.CheckoutPaymentResponse;
 import com.hbsisms.feature.storefront.dto.CheckoutRequest;
@@ -45,6 +52,7 @@ import java.time.Clock;
 import java.time.Instant;
 import java.time.LocalDate;
 import java.time.ZoneOffset;
+import jakarta.persistence.EntityManager;
 import java.util.List;
 import java.util.Optional;
 import org.junit.jupiter.api.BeforeEach;
@@ -91,9 +99,13 @@ class CheckoutServiceTest {
     @Mock
     private AppConfigService appConfigService;
     @Mock
+    private ShippingFeeService shippingFeeService;
+    @Mock
     private PayosLinkService payosLinkService;
     @Mock
     private BusinessCodeService businessCodeService;
+    @Mock
+    private EntityManager entityManager;
 
     private CheckoutService checkoutService;
 
@@ -114,11 +126,12 @@ class CheckoutServiceTest {
                 cartService,
                 userRepository,
                 appConfigService,
-                org.mockito.Mockito.mock(com.hbsisms.feature.sales.ShippingFeeService.class),
+                shippingFeeService,
                 payosLinkService,
                 businessCodeService,
                 new com.hbsisms.feature.sales.DepositPolicy(appConfigService),
-                CLOCK);
+                CLOCK,
+                entityManager);
 
         lenient().when(businessCodeService.nextSalesOrderCode()).thenReturn("SO-2026-0001");
         lenient().when(businessCodeService.nextDeliveryCode()).thenReturn("DL-2026-0001");
@@ -223,6 +236,83 @@ class CheckoutServiceTest {
         verify(idempotencyRepository).save(idemCaptor.capture());
         assertThat(idemCaptor.getValue().getIdemKey()).isEqualTo("new-key");
         assertThat(idemCaptor.getValue().getOrderId()).isEqualTo(55L);
+    }
+
+    @Test
+    void checkout_busManualQuote_skipsPayosAndHold() {
+        ProductVariant variant = sellableVariant(20L, 10L);
+        Customer customer = customer(3L);
+        CustomerAddress address = new CustomerAddress();
+        ReflectionTestUtils.setField(address, "id", 8L);
+        address.setCustomer(customer);
+        address.setRecipientName("An");
+        address.setPhone("0912345678");
+        address.setLine1("Bến xe Miền Đông");
+        address.setDistanceKm(new BigDecimal("45.00"));
+
+        CheckoutRequest request = new CheckoutRequest(
+                FulfillmentMethod.SHOP_DELIVERY,
+                8L,
+                LocalDate.of(2026, 11, 13),
+                "08:00-10:00",
+                null,
+                PaymentMethod.PAYOS,
+                List.of(new CheckoutLineRequest(20L, 1)));
+        ShippingQuoteResponse manualBusQuote = new ShippingQuoteResponse(
+                new BigDecimal("45.00"),
+                false,
+                false,
+                true,
+                null,
+                BigDecimal.ZERO.setScale(2),
+                BigDecimal.ZERO.setScale(2),
+                false,
+                BigDecimal.ZERO.setScale(2),
+                ShippingFeePayer.CUSTOMER,
+                "Sales sẽ báo cước nhà xe",
+                DeliveryFeeHandler.BUS,
+                true,
+                true);
+
+        when(idempotencyRepository.findByUserIdAndIdemKey(1L, "bus-key")).thenReturn(Optional.empty());
+        when(productVariantRepository.findWithProductById(20L)).thenReturn(Optional.of(variant));
+        when(stockRepository.sumAvailableByVariantExcludingExpired(20L, LocalDate.of(2026, 11, 12)))
+                .thenReturn(10L);
+        when(priceResolver.resolve(3L, 20L, 1))
+                .thenReturn(new ResolvedPrice(new BigDecimal("189000.00"), PriceBasis.LIST));
+        when(customerAddressRepository.findByIdAndCustomerId(8L, 3L)).thenReturn(Optional.of(address));
+        when(shippingFeeService.quote(new BigDecimal("45.00"), true, new BigDecimal("189000.00")))
+                .thenReturn(manualBusQuote);
+        when(appConfigService.paymentHoldMinutes()).thenReturn(30);
+        when(userRepository.findById(1L)).thenReturn(Optional.empty());
+        when(salesOrderRepository.save(any(SalesOrder.class))).thenAnswer(inv -> {
+            SalesOrder order = inv.getArgument(0);
+            if (order.getId() == null) {
+                ReflectionTestUtils.setField(order, "id", 56L);
+            }
+            return order;
+        });
+        when(salesOrderService.getDetail(56L))
+                .thenReturn(orderDetail(
+                        56L,
+                        "SO-2026-0001",
+                        FulfillmentMethod.SHOP_DELIVERY,
+                        PaymentStatus.UNPAID,
+                        OrderState.AWAITING_SHIPPING_QUOTE));
+
+        CheckoutResponse response = checkoutService.checkout(1L, customer, "bus-key", request, null);
+
+        assertThat(response.order().state()).isEqualTo(OrderState.AWAITING_SHIPPING_QUOTE);
+        assertThat(response.order().paymentStatus()).isEqualTo(PaymentStatus.UNPAID);
+        assertThat(response.payment()).isNull();
+        ArgumentCaptor<SalesOrder> savedOrder = ArgumentCaptor.forClass(SalesOrder.class);
+        verify(salesOrderRepository).save(savedOrder.capture());
+        assertThat(savedOrder.getValue().getDeliveryHandler()).isEqualTo(DeliveryFeeHandler.BUS);
+        assertThat(savedOrder.getValue().getShippingFee()).isEqualByComparingTo("0");
+        assertThat(savedOrder.getValue().getHoldExpiresAt()).isNull();
+        verify(orderAllocationService, never()).holdForOrder(any(), any());
+        verify(payosLinkService, never()).createForCheckout(any(), any(), any());
+        verify(deliveryRepository, never()).save(any());
     }
 
     @Test
@@ -492,6 +582,15 @@ class CheckoutServiceTest {
     }
 
     private static OrderDetailResponse orderDetail(long id, String code) {
+        return orderDetail(id, code, FulfillmentMethod.PICKUP, PaymentStatus.WAITING, OrderState.PENDING);
+    }
+
+    private static OrderDetailResponse orderDetail(
+            long id,
+            String code,
+            FulfillmentMethod fulfillmentMethod,
+            PaymentStatus paymentStatus,
+            OrderState state) {
         return new OrderDetailResponse(
                 id,
                 code,
@@ -501,11 +600,11 @@ class CheckoutServiceTest {
                 null,
                 PaymentMethod.PAYOS,
                 (short) 0,
+                paymentStatus,
                 null,
+                fulfillmentMethod,
                 null,
-                FulfillmentMethod.PICKUP,
-                null,
-                null,
+                state,
                 new BigDecimal("189000"),
                 BigDecimal.ZERO,
                 BigDecimal.ZERO,
@@ -548,6 +647,10 @@ class CheckoutServiceTest {
                 false,
                 null,
                 BigDecimal.ZERO,
-                null);
+                null,
+                null,
+                null,
+                null,
+                0);
     }
 }

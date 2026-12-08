@@ -46,7 +46,7 @@ public class DeliveryFeeRule {
     private DeliveryFeeHandler handler = DeliveryFeeHandler.SHOP;
 
     /**
-     * true = khách trả cước thẳng nhà xe / đơn vị ngoài; cửa hàng không thu phí giao trên đơn.
+     * true = bậc nhà xe (phí tạm 0 trên đơn; Sale báo cước rồi khách thanh toán hàng + ship).
      */
     @Column(name = "customer_pays_carrier", nullable = false)
     private boolean customerPaysCarrier = false;

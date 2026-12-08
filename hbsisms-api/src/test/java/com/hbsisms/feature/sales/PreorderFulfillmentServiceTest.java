@@ -42,6 +42,8 @@ class PreorderFulfillmentServiceTest {
     @Mock
     private OrderAllocationService orderAllocationService;
     @Mock
+    private DeliveryRepository deliveryRepository;
+    @Mock
     private ProductionOrderRepository productionOrderRepository;
     @Mock
     private BomExplosionService bomExplosionService;
@@ -63,6 +65,7 @@ class PreorderFulfillmentServiceTest {
                 salesOrderRepository,
                 orderEventRepository,
                 orderAllocationService,
+                deliveryRepository,
                 productionOrderRepository,
                 bomExplosionService,
                 businessCodeService,

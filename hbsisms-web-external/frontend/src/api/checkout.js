@@ -5,7 +5,7 @@ import { fromOrderDto } from './mappers/order'
 
 /**
  * Checkout — task "Checkout" (Duy). Hợp đồng: API_CONTRACT.md § Checkout.
- * - 201: { order: OrderDetailResponse, payment: { payosOrderCode, amount, checkoutUrl, qrCode, expiresAt } }
+ * - 201: { order: OrderDetailResponse, payment: PayosLink | null }
  * - 409: { message, shortages: [{ variantId, requestedQty, availableQty }] } → ApiError.payload
  */
 export const checkoutApi = {
@@ -33,7 +33,15 @@ export const checkoutApi = {
         [CART_SESSION_HEADER]: getCartSessionToken(),
       },
     })
-    checkDto(data, ['order', 'payment.payosOrderCode', 'payment.amount', 'payment.checkoutUrl', 'payment.expiresAt'], 'POST /checkout', '4. Checkout')
+    checkDto(data, ['order'], 'POST /checkout', '4. Checkout')
+    if (data.payment) {
+      checkDto(
+        data,
+        ['payment.payosOrderCode', 'payment.amount', 'payment.checkoutUrl', 'payment.expiresAt'],
+        'POST /checkout',
+        '4. Checkout',
+      )
+    }
     return { order: fromOrderDto(data.order), payment: data.payment }
   },
 }

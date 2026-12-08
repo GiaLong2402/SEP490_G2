@@ -28,6 +28,18 @@ export const orderListSaleChannels: SaleChannel[] = ['web', 'phone', 'zalo', 'fa
 export const orderListSaleChannelLabels: Record<string, string> = Object.fromEntries(
   orderListSaleChannels.map((c) => [c, saleChannelLabels[c]]),
 );
+/** Khách tự đặt (portal) — Sale không sửa / không cầm QR thay khách. */
+export const customerPortalChannels: SaleChannel[] = ['web', 'app'];
+/** Kênh Sale tạo đơn từ xa — cần Hiện QR để gửi khách (Zalo/FB/ĐT). */
+export const staffRemotePayosChannels: SaleChannel[] = ['phone', 'zalo', 'facebook'];
+
+export function isCustomerPortalChannel(channel: SaleChannel | null | undefined): boolean {
+  return channel != null && customerPortalChannels.includes(channel);
+}
+
+export function isStaffRemotePayosChannel(channel: SaleChannel | null | undefined): boolean {
+  return channel != null && staffRemotePayosChannels.includes(channel);
+}
 
 export type RequestStatus = 'new' | 'quoting' | 'ordered' | 'rejected' | 'closed';
 export const requestStatusMeta: Meta<RequestStatus> = {
@@ -53,6 +65,8 @@ export const staffOrderTypeLabels: Record<string, string> = Object.fromEntries(
 export type OrderState =
   | 'pending'
   | 'confirmed'
+  | 'awaiting_shipping_quote'
+  | 'shipping_quoted'
   | 'awaiting_deposit'
   | 'in_production'
   | 'awaiting_settlement'
@@ -66,6 +80,8 @@ export type OrderState =
 export const orderStateMeta: Meta<OrderState> = {
   pending: { label: 'Chờ xác nhận', tone: 'amber' },
   confirmed: { label: 'Đã xác nhận', tone: 'blue' },
+  awaiting_shipping_quote: { label: 'Chờ báo cước', tone: 'amber' },
+  shipping_quoted: { label: 'Chờ khách đồng ý cước', tone: 'amber' },
   awaiting_deposit: { label: 'Chờ cọc', tone: 'amber' },
   in_production: { label: 'Đang sản xuất', tone: 'amber' },
   awaiting_settlement: { label: 'Chờ tất toán', tone: 'amber' },
@@ -124,6 +140,8 @@ export const orderListPaymentStatusMeta: Record<string, { label: string; tone: T
 export const orderListOrderStates: OrderState[] = [
   'pending',
   'confirmed',
+  'awaiting_shipping_quote',
+  'shipping_quoted',
   'awaiting_deposit',
   'in_production',
   'awaiting_settlement',

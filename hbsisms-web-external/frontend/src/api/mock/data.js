@@ -49,7 +49,7 @@ function line(id, name, pack, qty, price, image) {
   }
 }
 
-function order({ code, state, paymentStatus, fulfillment, hoursAgo, lines, scheduled, timeWindow, events, payment }) {
+function order({ code, state, paymentStatus, fulfillment, hoursAgo, lines, scheduled, timeWindow, events, payment, deliveries }) {
   const subtotal = lines.reduce((s, l) => s + l.lineTotal, 0)
   const shippingFee = fulfillment === 'PICKUP' ? 0 : 20000
   return {
@@ -74,13 +74,14 @@ function order({ code, state, paymentStatus, fulfillment, hoursAgo, lines, sched
     address: fulfillment === 'PICKUP' ? null : addresses[0],
     customer: { name: 'Nguyễn Văn An', phone: '0912345678' },
     lines,
-    deliveries: [
+    deliveries: deliveries || [
       {
         id: 1,
         scheduledDate: scheduled,
         timeWindow,
         fulfillmentMethod: fulfillment,
         state: state === 'TO_SHIP' ? 'GOING' : state === 'COMPLETED' ? 'DELIVERED' : 'READY',
+        failureReason: null,
       },
     ],
     payments: payment ? [payment] : [],
@@ -104,6 +105,28 @@ const paid = (hoursAgo) => ({
 })
 
 export const orders = [
+  {
+    ...order({
+      code: 'HB00132',
+      state: 'SHIPPING_QUOTED',
+      paymentStatus: 'UNPAID',
+      fulfillment: 'SHOP_DELIVERY',
+      hoursAgo: 0.05,
+      scheduled: null,
+      timeWindow: null,
+      lines: [line(32, 'Tôm sú loại 1', 'Khay 500g', 2, 175000, IMG.tom)],
+      events: [ev(1, 0.02, 'Đã báo cước nhà xe 45.000 ₫ — chờ khách đồng ý')],
+      payment: null,
+      deliveries: [],
+    }),
+    shippingFee: 45000,
+    total: 395000,
+    deliveryHandler: 'BUS',
+    shippingQuoteExpiresAt: new Date(now + 2 * 3600_000).toISOString(),
+    requiresShippingQuoteAccept: true,
+    holdExpiresAt: new Date(now + 2 * 3600_000).toISOString(),
+    canCancel: false,
+  },
   order({
     code: 'HB00131',
     state: 'PENDING',
@@ -145,6 +168,34 @@ export const orders = [
       ev(1, 3, 'Đặt hàng thành công'),
     ],
     payment: paid(2.8),
+  }),
+  // Giao thất bại mở (TO_SHIP + delivery FAILED, chưa giao lại) → badge «Giao thất bại»
+  order({
+    code: 'HB00127',
+    state: 'TO_SHIP',
+    paymentStatus: 'PAID',
+    fulfillment: 'SHOP_DELIVERY',
+    hoursAgo: 6,
+    scheduled: dayIso(0),
+    timeWindow: '14:00-16:00',
+    lines: [line(27, 'Chả cá', 'Khay 500g', 1, 90000, IMG.cha)],
+    deliveries: [
+      {
+        id: 27,
+        scheduledDate: dayIso(0),
+        timeWindow: '14:00-16:00',
+        fulfillmentMethod: 'SHOP_DELIVERY',
+        state: 'FAILED',
+        failureReason: 'CUSTOMER_UNAVAILABLE',
+      },
+    ],
+    events: [
+      ev(4, 0.5, 'Giao thất bại Trọn đơn: Khách không nghe máy / không có nhà'),
+      ev(3, 2, 'Đơn hàng đang được giao'),
+      ev(2, 5, 'Thanh toán thành công qua PayOS'),
+      ev(1, 6, 'Đặt hàng thành công'),
+    ],
+    payment: paid(5),
   }),
   order({
     code: 'HB00125',

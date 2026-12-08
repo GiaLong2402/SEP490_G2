@@ -194,6 +194,10 @@ export interface SalesOrder {
   shippingFeePayer?: 'customer' | 'shop' | null;
   shippingFeeWaived?: number | null;
   shippingFeeOverrideReason?: string | null;
+  deliveryHandler?: 'shop' | 'bus' | null;
+  shippingQuoteSentAt?: ISODateTime | null;
+  shippingQuoteExpiresAt?: ISODateTime | null;
+  shippingQuoteVersion?: number;
 }
 
 export interface SalesOrderLine {

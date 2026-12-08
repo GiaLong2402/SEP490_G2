@@ -9,6 +9,10 @@ import java.util.Locale;
 public enum OrderState {
     PENDING,
     CONFIRMED,
+    /** Đơn giao nhà xe — chờ Sales báo cước. */
+    AWAITING_SHIPPING_QUOTE,
+    /** Sales đã báo cước — chờ khách đồng ý. */
+    SHIPPING_QUOTED,
     /** Đơn đặt trước — chờ khách trả cọc (Inter 1 cọc). */
     AWAITING_DEPOSIT,
     /** Đơn đặt trước đã cọc — đang sản xuất phần thiếu. */

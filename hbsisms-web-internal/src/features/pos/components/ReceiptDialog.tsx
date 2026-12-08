@@ -63,10 +63,15 @@ export function ReceiptDialog({ receipt, onClose }: { receipt: Receipt | null; o
               ))}
             </ul>
             <dl className="mt-2 space-y-1">
-              {receipt.discountTotal > 0 && (
+              {(receipt.discountTotal > 0 || (receipt.shippingFee ?? 0) > 0) && (
                 <>
                   <div className="flex justify-between"><dt className="text-ink-muted">Tạm tính</dt><dd className="num">{money(receipt.subtotal)}</dd></div>
-                  <div className="flex justify-between"><dt className="text-ink-muted">Giảm giá</dt><dd className="num">−{money(receipt.discountTotal)}</dd></div>
+                  {(receipt.shippingFee ?? 0) > 0 && (
+                    <div className="flex justify-between"><dt className="text-ink-muted">Phí giao hàng</dt><dd className="num">{money(receipt.shippingFee ?? 0)}</dd></div>
+                  )}
+                  {receipt.discountTotal > 0 && (
+                    <div className="flex justify-between"><dt className="text-ink-muted">Giảm giá</dt><dd className="num">−{money(receipt.discountTotal)}</dd></div>
+                  )}
                 </>
               )}
               <div className="flex justify-between text-h2"><dt>Tổng cộng</dt><dd className="tabular-nums">{money(receipt.total)}</dd></div>

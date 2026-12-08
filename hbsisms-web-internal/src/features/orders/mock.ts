@@ -477,6 +477,7 @@ mock('GET', '/orders/:id/receipt', ({ params, userId }) => {
     }),
     subtotal: order.subtotal,
     discountTotal: order.discountTotal,
+    shippingFee: order.shippingFee ?? 0,
     total: order.total,
     tendered: null,
     change: null,

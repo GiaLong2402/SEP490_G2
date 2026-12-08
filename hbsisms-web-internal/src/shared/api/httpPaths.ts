@@ -23,6 +23,7 @@ export const API_PATHS = {
     byId: (id: string | number) => `/orders/${id}`,
     transition: (id: string | number) => `/orders/${id}/transition`,
     cancel: (id: string | number) => `/orders/${id}/cancel`,
+    shippingQuote: (id: string | number) => `/orders/${id}/shipping-quote`,
     receipt: (id: string | number) => `/orders/${id}/receipt`,
     completeAtCounter: (id: string | number) => `/orders/${id}/complete-at-counter`,
     /** Lấy / tạo lại QR PayOS cho đơn Sales gửi khách. */

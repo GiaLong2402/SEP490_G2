@@ -42,7 +42,7 @@ class ShippingFeeServiceTest {
         lenient().when(appConfigService.freeShipThreshold()).thenReturn(500_000);
         lenient().when(appConfigService.busHandoffKm()).thenReturn(30);
         lenient().when(appConfigService.busFeeNotice())
-                .thenReturn("Thường khoảng 40.000 – 70.000đ, bạn trả trực tiếp cho nhà xe khi nhận hàng.");
+                .thenReturn(AppConfigService.DEFAULT_BUS_FEE_NOTICE);
         lenient().when(appConfigService.maxDeliveryKmOrNull()).thenReturn(150);
         lenient().when(feeRuleRepository.findByActiveTrueOrderBySortOrderAscIdAsc()).thenReturn(defaultRules());
     }
@@ -55,6 +55,7 @@ class ShippingFeeServiceTest {
         assertThat(q.waived()).isTrue();
         assertThat(q.handler()).isEqualTo(DeliveryFeeHandler.SHOP);
         assertThat(q.customerPaysCarrier()).isFalse();
+        assertThat(q.requiresManualQuote()).isFalse();
     }
 
     @Test
@@ -122,7 +123,17 @@ class ShippingFeeServiceTest {
         assertThat(q.waived()).isFalse();
         assertThat(q.handler()).isEqualTo(DeliveryFeeHandler.BUS);
         assertThat(q.customerPaysCarrier()).isTrue();
-        assertThat(q.notice()).contains("nhà xe");
+        assertThat(q.requiresManualQuote()).isTrue();
+        assertThat(q.notice()).contains("báo giá cước");
+    }
+
+    @Test
+    void quote_atBusHandoff_requiresManualQuote() {
+        var q = service.quote(new BigDecimal("30"), true, new BigDecimal("100000"));
+
+        assertThat(q.allowed()).isTrue();
+        assertThat(q.handler()).isEqualTo(DeliveryFeeHandler.BUS);
+        assertThat(q.requiresManualQuote()).isTrue();
     }
 
     @Test
@@ -192,7 +203,7 @@ class ShippingFeeServiceTest {
         r.setHandler(handler);
         r.setCustomerPaysCarrier(paysCarrier);
         if (paysCarrier) {
-            r.setNote("Người nhận trả cước thẳng cho nhà xe khi nhận hàng.");
+            r.setNote(AppConfigService.DEFAULT_BUS_FEE_NOTICE);
         }
         r.setActive(true);
         r.setSortOrder(sort);

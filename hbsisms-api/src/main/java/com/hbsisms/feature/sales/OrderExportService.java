@@ -259,6 +259,8 @@ public class OrderExportService {
         return switch (state) {
             case PENDING -> "Chờ xác nhận";
             case CONFIRMED -> "Đã xác nhận";
+            case AWAITING_SHIPPING_QUOTE -> "Chờ báo cước";
+            case SHIPPING_QUOTED -> "Chờ khách đồng ý cước";
             case AWAITING_DEPOSIT -> "Chờ cọc";
             case IN_PRODUCTION -> "Đang sản xuất";
             case AWAITING_SETTLEMENT -> "Chờ tất toán";

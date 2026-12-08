@@ -56,6 +56,9 @@ export const ordersApi = {
   transition: (id: ID, state: OrderState) =>
     api.post<void>(API_PATHS.orders.transition(id), { state }),
   cancel: (id: ID, reason: string) => api.post<void>(API_PATHS.orders.cancel(id), { reason }),
+  /** Sales gửi hoặc gửi lại báo giá cước nhà xe cho khách. */
+  sendShippingQuote: (id: ID, fee: number) =>
+    api.post<OrderDetail>(API_PATHS.orders.shippingQuote(id), { fee }),
   receipt: (id: ID) => api.get<Receipt>(API_PATHS.orders.receipt(id)),
   /** Hoàn tất bàn giao tại quầy — OUT đúng lô HOLD (idempotent). */
   completeAtCounter: (id: ID) => api.post<OrderDetail>(API_PATHS.orders.completeAtCounter(id)),

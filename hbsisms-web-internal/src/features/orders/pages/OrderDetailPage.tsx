@@ -5,16 +5,16 @@ import { Link, useNavigate, useParams } from 'react-router-dom';
 import { approvalsApi } from '@/features/approvals/api';
 import { useAuth } from '@/features/auth';
 import { DeliveryFormModal, DeliveryStateActions } from '@/features/deliveries';
-import { failureReasonLabels, maxDeliveryAttempts } from '@/features/deliveries/types';
+import { canRedeliverAfterFailure, failureReasonLabels, maxDeliveryAttempts } from '@/features/deliveries/types';
 import { PaymentFormModal } from '@/features/payments';
 import { PickingSlipDialog, pickingApi } from '@/features/picking';
 import type { OrderPickingSlip } from '@/features/picking';
 import { ReceiptDialog } from '@/features/pos/components/ReceiptDialog';
 import type { Receipt } from '@/features/pos/types';
 import { useAction } from '@/shared/api/useAction';
-import { allocationStatusMeta, deliveryStateMeta, fulfillmentLabels, orderStateMeta, payDirectionLabels, paymentMethodLabels, paymentStatusMeta, payTxnStatusMeta, priceBasisMeta, saleChannelLabels, type OrderState } from '@/shared/domain/enums';
-import { date, dateTime, money, num } from '@/shared/lib/format';
-import { Alert, Button, Card, Chip, ConfirmDialog, DataTable, ErrorState, InfoList, LinkButton, Meter, PageHeader, PageLoading, StatusChip, type Column } from '@/shared/ui';
+import { allocationStatusMeta, deliveryStateMeta, fulfillmentLabels, isCustomerPortalChannel, isStaffRemotePayosChannel, orderStateMeta, payDirectionLabels, paymentMethodLabels, paymentStatusMeta, payTxnStatusMeta, priceBasisMeta, saleChannelLabels, type OrderState } from '@/shared/domain/enums';
+import { date, dateTime, formatThousands, money, num, parseThousands } from '@/shared/lib/format';
+import { Alert, Button, Card, Chip, ConfirmDialog, DataTable, ErrorState, Field, InfoList, Input, LinkButton, Meter, PageHeader, PageLoading, StatusChip, type Column } from '@/shared/ui';
 import { ordersApi } from '../api';
 import { isCollectOnDelivery } from '../cod';
 import { OrderProgress } from '../components/OrderProgress';
@@ -51,6 +51,7 @@ export default function OrderDetailPage() {
   const [deciding, setDeciding] = useState<'approved' | 'rejected' | null>(null);
   const [payosOpen, setPayosOpen] = useState(false);
   const [payosOverride, setPayosOverride] = useState<PayosQrInfo | null>(null);
+  const [shippingFeeInput, setShippingFeeInput] = useState('');
 
   const needsOrderApproval = !!order && order.isOverLimit && !order.approvedBy && order.state !== 'cancelled' && order.state !== 'expired';
   const pendingApproval = useQuery({
@@ -97,6 +98,16 @@ export default function OrderDetailPage() {
       void refetch();
     },
   });
+  const sendShippingQuote = useAction(
+    (fee: number) => ordersApi.sendShippingQuote(id, fee),
+    {
+      success: 'Đã gửi báo giá cước cho khách',
+      onDone: () => {
+        setShippingFeeInput('');
+        void refetch();
+      },
+    },
+  );
 
   if (isLoading) return <PageLoading />;
   if (error || !order) return <ErrorState error={error} onRetry={refetch} />;
@@ -108,12 +119,15 @@ export default function OrderDetailPage() {
   const hasReceiveBack = (order.returns ?? []).some((r) => r.deliveryId != null && r.status !== 'rejected');
   const distanceKm = order.distanceKm ?? order.address?.distanceKm ?? null;
   const attemptLimit = maxDeliveryAttempts(distanceKm);
+  const latestFailed = [...order.deliveries].filter((d) => d.state === 'failed').at(-1) ?? null;
+  const latestFailedId = latestFailed?.id ?? null;
+  // Nhà xe thất bại → chỉ nhận về; giao lại chỉ cho nhân viên tự giao trong ngưỡng km.
   const canDeliver =
     ['to_ship', 'partial'].includes(order.state)
     && scheduledKhay < orderedKhay
     && !hasReceiveBack
+    && canRedeliverAfterFailure(latestFailed?.shipperType)
     && order.deliveries.length < attemptLimit;
-  const latestFailedId = [...order.deliveries].filter((d) => d.state === 'failed').at(-1)?.id ?? null;
   const hasActiveDelivery = order.deliveries.some((d) => d.state === 'ready' || d.state === 'going');
   const outstanding = order.total - order.paidAmount;
   // Inter 3 dòng 8: thu = orders|debt; chặn khi đang có link PayOS chờ thanh toán.
@@ -121,8 +135,10 @@ export default function OrderDetailPage() {
     order.payments.some((p) => p.method === 'payos' && p.status === 'pending')
     || (order.paymentMethod === 'payos' && order.paymentStatus === 'waiting');
   const payosInfo = pendingPayosFromOrder(order);
+  // Chỉ kênh Sale từ xa (ĐT/Zalo/FB) — đơn Website khách tự thanh toán trên portal.
   const canShowPayosQr =
-    hasPendingPayos
+    isStaffRemotePayosChannel(order.channel)
+    && hasPendingPayos
     && order.state !== 'cancelled'
     && order.state !== 'expired'
     && !!order.holdExpiresAt
@@ -131,6 +147,8 @@ export default function OrderDetailPage() {
     (can('orders') || can('debt'))
     && order.state !== 'cancelled'
     && order.state !== 'expired'
+    && order.state !== 'awaiting_shipping_quote'
+    && order.state !== 'shipping_quoted'
     && outstanding > 0
     && !(order.paymentMethod === 'credit_net' && order.state === 'pending')
     && !hasPendingPayos;
@@ -142,12 +160,21 @@ export default function OrderDetailPage() {
     && order.state !== 'expired'
     && order.state !== 'pending'
     && order.paymentStatus === 'paid';
-  const canEdit = ['pending', 'confirmed'].includes(order.state) && !['paid', 'partial'].includes(order.paymentStatus);
+  // Đơn khách portal: không sửa khi đang chờ PayOS / sau khi đã chốt trên web.
+  const canEdit =
+    !isCustomerPortalChannel(order.channel)
+    && ['pending', 'confirmed'].includes(order.state)
+    && !['paid', 'partial'].includes(order.paymentStatus);
+  const staffNextStates = order.nextStates.filter(
+    (state) => !(state === 'confirmed' && isCustomerPortalChannel(order.channel) && hasPendingPayos),
+  );
   const canPrintReceipt = order.paymentStatus === 'paid';
   const canPrintPicking =
     order.state !== 'cancelled'
     && order.state !== 'expired'
     && order.state !== 'pending'
+    && order.state !== 'awaiting_shipping_quote'
+    && order.state !== 'shipping_quoted'
     && (order.allocationStatus === 'full' || order.allocationStatus === 'held');
   const collectOnDelivery = isCollectOnDelivery(order.paymentMethod, order.fulfillmentMethod);
   const waitingForPrepare = order.state === 'confirmed' && !order.nextStates.includes('preparing');
@@ -162,6 +189,14 @@ export default function OrderDetailPage() {
     && order.paymentStatus !== 'paid'
     && !['cancelled', 'expired', 'completed'].includes(order.state)
     && outstanding > 0;
+  const canSendShippingQuote =
+    can('orders')
+    && (order.state === 'awaiting_shipping_quote' || order.state === 'shipping_quoted');
+  const shippingFeeValue = shippingFeeInput.trim() === '' ? null : Number(parseThousands(shippingFeeInput));
+  const shippingFeeValid =
+    shippingFeeValue != null
+    && Number.isFinite(shippingFeeValue)
+    && shippingFeeValue >= 0;
 
   const lineColumns: Column<OrderLineView>[] = [
     {
@@ -401,13 +436,17 @@ export default function OrderDetailPage() {
             {order.canCancel && <Button variant="danger" icon={<XCircle size={14} />} onClick={() => setCancelling(true)}>Hủy đơn</Button>}
             {canReturn && <LinkButton to={`/returns?orderId=${order.id}`} icon={<RotateCcw size={14} />}>Trả hàng</LinkButton>}
             {canPay && <Button icon={<CreditCard size={14} />} onClick={() => setPaymentOpen(true)}>Ghi nhận thanh toán</Button>}
-            {canDeliver && <Button variant="primary" icon={<Truck size={14} />} onClick={() => setDeliveryOpen(true)}>Tạo giao hàng</Button>}
+            {canDeliver && (
+              <Button variant="primary" icon={<Truck size={14} />} onClick={() => setDeliveryOpen(true)}>
+                {latestFailed ? 'Giao lại' : 'Tạo giao hàng'}
+              </Button>
+            )}
             {canCompleteCounter && (
               <Button variant="primary" icon={<CheckCircle2 size={14} />} loading={completeCounter.isPending} onClick={() => completeCounter.mutate()}>
                 Hoàn tất quầy
               </Button>
             )}
-            {order.nextStates.map((state) => (
+            {staffNextStates.map((state) => (
               <Button key={state} variant="primary" loading={transition.isPending} onClick={() => transition.mutate(state)}>{NEXT_LABEL[state] ?? state}</Button>
             ))}
           </>
@@ -456,6 +495,65 @@ export default function OrderDetailPage() {
               </>
             ) : null}
           </Alert>
+        </div>
+      )}
+      {isCustomerPortalChannel(order.channel) && hasPendingPayos && order.state !== 'cancelled' && order.state !== 'expired' && (
+        <div className="mb-4">
+          <Alert tone="info" title="Đang chờ khách thanh toán trên website">
+            Khách tự thanh toán PayOS sau khi đồng ý cước / đặt đơn. Hạn giữ hàng:{' '}
+            <span className="font-semibold">{order.holdExpiresAt ? dateTime(order.holdExpiresAt) : '—'}</span>.
+          </Alert>
+        </div>
+      )}
+      {canSendShippingQuote && (
+        <div className="mb-4">
+          <Card title={order.state === 'shipping_quoted' ? 'Gửi lại báo giá cước nhà xe' : 'Báo giá cước nhà xe'}>
+            <form
+              className="grid items-end gap-3 sm:grid-cols-[minmax(0,240px)_minmax(0,1fr)_auto]"
+              onSubmit={(event) => {
+                event.preventDefault();
+                if (shippingFeeValid && shippingFeeValue != null) sendShippingQuote.mutate(shippingFeeValue);
+              }}
+            >
+              <Field
+                label="Phí giao hàng (₫)"
+                required
+                error={shippingFeeInput !== '' && !shippingFeeValid ? 'Phí giao hàng phải từ 0 ₫' : undefined}
+              >
+                <Input
+                  type="text"
+                  inputMode="numeric"
+                  autoComplete="off"
+                  className="text-right"
+                  placeholder={formatThousands(String(order.shippingFee || 0)) || '0'}
+                  value={formatThousands(shippingFeeInput)}
+                  disabled={sendShippingQuote.isPending}
+                  onChange={(event) => setShippingFeeInput(parseThousands(event.target.value))}
+                />
+              </Field>
+              <div className="rounded-md border border-line bg-field px-3 py-2 text-small">
+                <div className="flex justify-between gap-4 text-ink-muted">
+                  <span>Tiền hàng</span>
+                  <span className="num">{money(order.subtotal)}</span>
+                </div>
+                <div className="mt-1 flex justify-between gap-4 font-semibold text-ink">
+                  <span>Tổng sau báo giá</span>
+                  <span className="num">{money(order.subtotal + (shippingFeeValid ? (shippingFeeValue ?? 0) : 0))}</span>
+                </div>
+                {order.state === 'shipping_quoted' && order.shippingQuoteExpiresAt && (
+                  <div className="mt-1 text-ink-faint">Báo giá hiện tại hết hạn: {dateTime(order.shippingQuoteExpiresAt)}</div>
+                )}
+              </div>
+              <Button
+                type="submit"
+                variant="primary"
+                loading={sendShippingQuote.isPending}
+                disabled={!shippingFeeValid}
+              >
+                Gửi báo giá
+              </Button>
+            </form>
+          </Card>
         </div>
       )}
       <OrderProgress state={order.state} />

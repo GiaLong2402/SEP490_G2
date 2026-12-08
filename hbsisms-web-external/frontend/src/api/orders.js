@@ -19,6 +19,25 @@ export const ordersApi = {
     return fromOrderDto(await api.post(`/me/orders/${encodeURIComponent(code)}/cancel`))
   },
 
+  /** Khách đồng ý cước nhà xe — backend tạo link PayOS cho toàn đơn. */
+  async agreeShippingQuote(code) {
+    const data = await api.post(`/me/orders/${encodeURIComponent(code)}/shipping-quote/agree`)
+    return {
+      payosOrderCode: data.payosOrderCode,
+      amount: data.amount != null ? Number(data.amount) : null,
+      checkoutUrl: data.checkoutUrl || null,
+      qrCode: data.qrCode || null,
+      expiresAt: data.expiresAt || null,
+    }
+  },
+
+  /** Khách từ chối cước nhà xe — đơn bị hủy và hàng giữ được giải phóng. */
+  async disagreeShippingQuote(code) {
+    return fromOrderDto(
+      await api.post(`/me/orders/${encodeURIComponent(code)}/shipping-quote/disagree`),
+    )
+  },
+
   /** Tạo / lấy lại link PayOS đúng số tiền cọc (đơn đặt trước). */
   async createDepositPayosLink(code) {
     const data = await api.post(`/me/orders/${encodeURIComponent(code)}/deposit-payos-link`)

@@ -2,12 +2,14 @@ package com.hbsisms.feature.sales;
 
 import com.hbsisms.common.exception.ApiException;
 import com.hbsisms.common.text.Strings;
+import com.hbsisms.feature.role.DefaultRoles;
 import com.hbsisms.feature.sales.dto.ShippingCarrierInputRequest;
 import com.hbsisms.feature.sales.dto.StaffShipperOptionResponse;
 import com.hbsisms.feature.user.AppUser;
 import com.hbsisms.feature.user.UserRepository;
 import com.hbsisms.feature.user.UserType;
 import java.util.List;
+import java.util.Set;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -57,11 +59,22 @@ public class ShippingCarrierService {
         carrierRepository.delete(carrier);
     }
 
+    /** Không gán Chủ / Admin đi giao — chỉ sales, kho, … */
+    private static final Set<String> EXCLUDED_SHIPPER_ROLES = Set.of(DefaultRoles.ADMIN, DefaultRoles.OWNER);
+
     @Transactional(readOnly = true)
     public List<StaffShipperOptionResponse> staffOptions() {
         return userRepository.findByUserTypeAndActiveTrueOrderByFullNameAsc(UserType.STAFF).stream()
+                .filter(ShippingCarrierService::isAssignableShipper)
                 .map(ShippingCarrierService::toStaffOption)
                 .toList();
+    }
+
+    private static boolean isAssignableShipper(AppUser user) {
+        if (user.getRole() == null || user.getRole().getCode() == null) {
+            return true;
+        }
+        return !EXCLUDED_SHIPPER_ROLES.contains(user.getRole().getCode());
     }
 
     private static StaffShipperOptionResponse toStaffOption(AppUser user) {

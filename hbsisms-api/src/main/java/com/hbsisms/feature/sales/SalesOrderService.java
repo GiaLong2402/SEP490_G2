@@ -697,6 +697,7 @@ public class SalesOrderService {
                 lines,
                 order.getSubtotal(),
                 order.getDiscountTotal(),
+                order.getShippingFee() == null ? ZERO : order.getShippingFee(),
                 order.getTotal(),
                 null,
                 null,
@@ -758,6 +759,86 @@ public class SalesOrderService {
         detail.put("reason", why);
         detail.put("paymentStatus", order.getPaymentStatus().code());
         auditLogService.record(actorId, "cancel", REF_TYPE, order.getId(), detail);
+    }
+
+    /**
+     * Sales chốt cước nhà xe. Lần gửi lại trước khi khách đồng ý sẽ làm mới hold và hạn phản hồi.
+     */
+    @Transactional
+    public OrderDetailResponse sendShippingQuote(Long orderId, BigDecimal requestedFee, Long actorId) {
+        if (requestedFee == null) {
+            throw ApiException.badRequest("Phí giao hàng là bắt buộc");
+        }
+        BigDecimal fee = requestedFee.setScale(2, RoundingMode.HALF_UP);
+        if (fee.signum() < 0) {
+            throw ApiException.badRequest("Phí giao hàng không được âm");
+        }
+
+        salesOrderRepository.findByIdForUpdate(orderId);
+        SalesOrder order = salesOrderRepository
+                .findWithDetailsById(orderId)
+                .orElseThrow(() -> ApiException.notFound("Không tìm thấy đơn hàng"));
+        if (order.getState() != OrderState.AWAITING_SHIPPING_QUOTE
+                && order.getState() != OrderState.SHIPPING_QUOTED) {
+            throw ApiException.conflict("Đơn không còn chờ báo giá cước nhà xe");
+        }
+        if (order.getDeliveryHandler() != DeliveryFeeHandler.BUS) {
+            throw ApiException.conflict("Đơn không thuộc luồng giao nhà xe");
+        }
+        AppUser actor = requireActor(actorId);
+
+        int needed = order.getLines().stream().mapToInt(SalesOrderLine::getQtyKhay).sum();
+        int existingHeld = orderAllocationService
+                .netHeldByLot(order.getId())
+                .values()
+                .stream()
+                .mapToInt(Integer::intValue)
+                .sum();
+        if (existingHeld > 0 && existingHeld != needed) {
+            orderAllocationService.releaseForOrder(
+                    order, actorId, "Báo lại cước nhà xe — làm mới hold");
+            order = salesOrderRepository
+                    .findWithDetailsById(orderId)
+                    .orElseThrow(() -> ApiException.notFound("Không tìm thấy đơn hàng"));
+        }
+        orderAllocationService.holdForOrder(order, actorId);
+
+        SalesOrder fresh = salesOrderRepository
+                .findWithDetailsById(orderId)
+                .orElseThrow(() -> ApiException.notFound("Không tìm thấy đơn hàng"));
+        Instant now = Instant.now(clock);
+        Instant expiresAt = now.plusSeconds(appConfigService.busQuoteHours() * 3600L);
+        fresh.setShippingFee(fee);
+        fresh.setTotal(fresh.getSubtotal().add(fee).setScale(2, RoundingMode.HALF_UP));
+        fresh.setPaymentStatus(PaymentStatus.UNPAID);
+        fresh.setState(OrderState.SHIPPING_QUOTED);
+        fresh.setShippingQuoteSentAt(now);
+        fresh.setShippingQuoteExpiresAt(expiresAt);
+        fresh.setShippingQuoteVersion(fresh.getShippingQuoteVersion() + 1);
+        fresh.setHoldExpiresAt(expiresAt);
+        salesOrderRepository.save(fresh);
+        addEvent(
+                fresh,
+                "shipping_quoted",
+                "Đã báo cước nhà xe " + moneyVn(fee) + " — chờ khách đồng ý",
+                actor);
+
+        Map<String, Object> audit = new HashMap<>();
+        audit.put("shippingFee", fee);
+        audit.put("shippingQuoteVersion", fresh.getShippingQuoteVersion());
+        audit.put("shippingQuoteExpiresAt", expiresAt);
+        auditLogService.record(actorId, "shipping_quote", REF_TYPE, fresh.getId(), audit);
+        emitOrderUpdated(fresh);
+        if (customerOrderNotifier != null) {
+            String code = fresh.getCode() == null ? "" : fresh.getCode();
+            customerOrderNotifier.notify(
+                    fresh,
+                    "shipping-quoted",
+                    "Cước nhà xe đã được báo",
+                    "Đơn #" + code + " có cước giao " + moneyVn(fee)
+                            + ". Vui lòng đồng ý trước khi báo giá hết hạn.");
+        }
+        return orderDetailAssembler.assemble(fresh);
     }
 
     /**
@@ -1122,17 +1203,39 @@ public class SalesOrderService {
         if (fulfillment == null || fulfillment == FulfillmentMethod.PICKUP) {
             return new ResolvedShipping(ZERO, null, null);
         }
-        ShippingQuoteResponse quote = shippingFeeService.quote(
-                shipAddress == null ? null : shipAddress.getDistanceKm(),
-                true,
-                subtotal);
+        // Ưu tiên tọa độ (Goong) để khớp form Sale / ngưỡng nhà xe ~30 km.
+        ShippingQuoteResponse quote;
+        if (shipAddress != null
+                && shipAddress.getLatitude() != null
+                && shipAddress.getLongitude() != null) {
+            quote = shippingFeeService.quoteForPoint(
+                    shipAddress.getLatitude(),
+                    shipAddress.getLongitude(),
+                    subtotal,
+                    shipAddress.getDistanceKm());
+        } else {
+            quote = shippingFeeService.quote(
+                    shipAddress == null ? null : shipAddress.getDistanceKm(),
+                    true,
+                    subtotal);
+        }
         if (!quote.allowed()) {
             throw ApiException.badRequest(
                     quote.blockReason() != null
                             ? quote.blockReason()
                             : "Không thể giao tận nơi tới địa chỉ này");
         }
-        // Chỉ nhận phí FE gửi lên khi có lý do ghi đè; không có lý do → luôn dùng quote.
+        // Giao xa (nhà xe): Sale nhập cước — không cần lý do ghi đè.
+        if (quote.requiresManualQuote()) {
+            if (requestedFee == null) {
+                throw ApiException.badRequest("Đơn giao xa cần nhập phí giao hàng");
+            }
+            if (requestedFee.compareTo(ZERO) < 0) {
+                throw ApiException.badRequest("Phí giao hàng phải từ 0 ₫");
+            }
+            return new ResolvedShipping(moneyOrZero(requestedFee), quote, null);
+        }
+        // Trong vùng shop: chỉ nhận phí FE khi có lý do ghi đè; không → dùng quote.
         String reason = Strings.trimToNull(overrideReason);
         if (reason != null && requestedFee != null) {
             return new ResolvedShipping(moneyOrZero(requestedFee), quote, reason);

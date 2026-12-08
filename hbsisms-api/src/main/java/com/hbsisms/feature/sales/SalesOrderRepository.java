@@ -368,6 +368,8 @@ public interface SalesOrderRepository
               and o.holdExpiresAt < :now
               and o.state <> com.hbsisms.feature.sales.OrderState.CANCELLED
               and o.state <> com.hbsisms.feature.sales.OrderState.EXPIRED
+              and o.state <> com.hbsisms.feature.sales.OrderState.AWAITING_SHIPPING_QUOTE
+              and o.state <> com.hbsisms.feature.sales.OrderState.SHIPPING_QUOTED
             """)
     List<SalesOrder> findExpiredHolds(@Param("now") Instant now);
 
@@ -379,12 +381,24 @@ public interface SalesOrderRepository
               and o.holdExpiresAt <= :warnBefore
               and o.state <> com.hbsisms.feature.sales.OrderState.CANCELLED
               and o.state <> com.hbsisms.feature.sales.OrderState.EXPIRED
+              and o.state <> com.hbsisms.feature.sales.OrderState.AWAITING_SHIPPING_QUOTE
+              and o.state <> com.hbsisms.feature.sales.OrderState.SHIPPING_QUOTED
               and o.paymentStatus in (
                     com.hbsisms.feature.payment.PaymentStatus.UNPAID,
                     com.hbsisms.feature.payment.PaymentStatus.WAITING)
             """)
     List<SalesOrder> findHoldsNeedingWarn(
             @Param("now") Instant now, @Param("warnBefore") Instant warnBefore);
+
+    /** Báo giá cước nhà xe đã quá hạn phản hồi. */
+    @Query("""
+            select o from SalesOrder o
+            where o.state = com.hbsisms.feature.sales.OrderState.SHIPPING_QUOTED
+              and o.shippingQuoteExpiresAt is not null
+              and o.shippingQuoteExpiresAt < :now
+            order by o.shippingQuoteExpiresAt asc
+            """)
+    List<SalesOrder> findExpiredShippingQuotes(@Param("now") Instant now);
 
     long countByStateIn(Collection<OrderState> states);
 

@@ -7,6 +7,7 @@
  *   ?mock=pay-cancelled  → khách hủy trên PayOS
  *   ?mock=pay-failed     → thanh toán lỗi
  *   ?mock=pay-expired    → hết hạn giữ hàng
+ *   ?mock=bus            → checkout cần cửa hàng báo cước nhà xe
  *   ?mock=empty          → danh sách rỗng
  * Mặc định: 2 lần hỏi đầu PENDING, từ lần 3 PAID (giả lập webhook PayOS đến chậm).
  */
@@ -115,6 +116,40 @@ function orderRoutes(method, parts) {
     })
     return clone(o)
   }
+  if (parts[3] === 'shipping-quote' && parts[4] === 'agree' && method === 'POST') {
+    if (o.state !== 'SHIPPING_QUOTED') throw new ApiError(409, 'Đơn không còn chờ đồng ý báo giá cước')
+    const expiresAt = new Date(Date.now() + 15 * 60_000).toISOString()
+    const payosOrderCode = 900000 + o.id
+    o.state = 'PENDING'
+    o.paymentStatus = 'WAITING'
+    o.holdExpiresAt = expiresAt
+    o.payments = [{
+      id: nextId++,
+      method: 'PAYOS',
+      direction: 'IN',
+      status: 'PENDING',
+      payosOrderCode,
+      checkoutUrl: mockCheckoutUrl(payosOrderCode),
+    }]
+    return {
+      payosOrderCode,
+      amount: o.total,
+      checkoutUrl: o.payments[0].checkoutUrl,
+      qrCode: `00020101021238570010A000000727MOCK${payosOrderCode}`,
+      expiresAt,
+    }
+  }
+  if (parts[3] === 'shipping-quote' && parts[4] === 'disagree' && method === 'POST') {
+    if (!['AWAITING_SHIPPING_QUOTE', 'SHIPPING_QUOTED'].includes(o.state)) {
+      throw new ApiError(409, 'Đơn không còn ở bước báo giá cước')
+    }
+    o.state = 'CANCELLED'
+    o.paymentStatus = 'UNPAID'
+    o.holdExpiresAt = null
+    o.shippingQuoteExpiresAt = null
+    o.canCancel = false
+    return clone(o)
+  }
   if (parts[3] === 'payos-link' && method === 'POST') {
     if (o.isPreorder) throw new ApiError(400, 'Đơn đặt trước: dùng link cọc hoặc tất toán')
     if (o.paymentStatus === 'PAID') throw new ApiError(409, 'Đơn đã thanh toán đủ')
@@ -202,12 +237,13 @@ function checkout(body, headers) {
   const holdMs = scenario().startsWith('hold-short') ? 20_000 : 15 * 60_000
   const expiresAt = new Date(Date.now() + holdMs).toISOString()
   const subtotal = body.lines.reduce((s, l) => s + (l.unitPrice || 0) * l.qtyKhay, 0)
-  const shippingFee = body.fulfillmentMethod === 'PICKUP' ? 0 : 20000
+  const manualBusQuote = scenario() === 'bus' && body.fulfillmentMethod !== 'PICKUP'
+  const shippingFee = body.fulfillmentMethod === 'PICKUP' || manualBusQuote ? 0 : 20000
   const created = {
     id: n,
     code,
-    state: 'PENDING',
-    paymentStatus: 'WAITING',
+    state: manualBusQuote ? 'AWAITING_SHIPPING_QUOTE' : 'PENDING',
+    paymentStatus: manualBusQuote ? 'UNPAID' : 'WAITING',
     paymentMethod: 'PAYOS',
     fulfillmentMethod: body.fulfillmentMethod,
     subtotal,
@@ -215,7 +251,10 @@ function checkout(body, headers) {
     discountTotal: 0,
     total: subtotal + shippingFee,
     placedAt: new Date().toISOString(),
-    holdExpiresAt: expiresAt,
+    holdExpiresAt: manualBusQuote ? null : expiresAt,
+    deliveryHandler: manualBusQuote ? 'BUS' : 'SHOP',
+    shippingQuoteExpiresAt: null,
+    requiresShippingQuoteAccept: false,
     customerName: 'Nguyễn Văn An',
     customer: { name: 'Nguyễn Văn An', phone: '0912345678' },
     address: addresses.find((a) => a.id === body.shipAddressId) || null,
@@ -229,9 +268,9 @@ function checkout(body, headers) {
       packLabel: l.packLabel,
       imageUrl: l.imageUrl,
     })),
-    deliveries: [{ id: 1, scheduledDate: body.requestedDate, timeWindow: body.timeWindow, fulfillmentMethod: body.fulfillmentMethod, state: 'READY' }],
-    payments: [{ id: 1, method: 'PAYOS', direction: 'IN', status: 'PENDING', payosOrderCode, checkoutUrl: mockCheckoutUrl(payosOrderCode) }],
-    events: [{ id: 1, eventType: 'PLACED', description: 'Đặt hàng thành công, chờ thanh toán', createdAt: new Date().toISOString() }],
+    deliveries: manualBusQuote ? [] : [{ id: 1, scheduledDate: body.requestedDate, timeWindow: body.timeWindow, fulfillmentMethod: body.fulfillmentMethod, state: 'READY' }],
+    payments: manualBusQuote ? [] : [{ id: 1, method: 'PAYOS', direction: 'IN', status: 'PENDING', payosOrderCode, checkoutUrl: mockCheckoutUrl(payosOrderCode) }],
+    events: [{ id: 1, eventType: 'PLACED', description: manualBusQuote ? 'Đặt hàng thành công, chờ báo giá cước nhà xe' : 'Đặt hàng thành công, chờ thanh toán', createdAt: new Date().toISOString() }],
     paidAmount: 0,
     canCancel: true,
     note: body.note || null,
@@ -239,7 +278,7 @@ function checkout(body, headers) {
   orders.unshift(created)
   const response = {
     order: created,
-    payment: {
+    payment: manualBusQuote ? null : {
       payosOrderCode,
       amount: created.total,
       checkoutUrl: created.payments[0].checkoutUrl,
@@ -249,6 +288,26 @@ function checkout(body, headers) {
   }
   if (key) idempotency.set(key, response)
   return clone(response)
+}
+
+function shippingQuote() {
+  const manual = scenario() === 'bus'
+  return {
+    distanceKm: manual ? 35 : 3.2,
+    distanceEstimated: false,
+    inFreeShipZone: false,
+    allowed: true,
+    blockReason: null,
+    fee: manual ? 0 : 20000,
+    feeBeforeWaiver: manual ? 0 : 20000,
+    waived: false,
+    waivedAmount: 0,
+    payer: 'customer',
+    notice: manual ? 'Cửa hàng sẽ liên hệ nhà xe và báo cước cho bạn.' : null,
+    handler: manual ? 'bus' : 'shop',
+    customerPaysCarrier: manual,
+    requiresManualQuote: manual,
+  }
 }
 
 /* ---------- /payments/payos ---------- */
@@ -326,6 +385,7 @@ export async function mockRequest(method, path, { body, query, headers } = {}) {
   const handled =
     (root === 'me' && ['addresses', 'orders', 'sales-requests'].includes(second)) ||
     root === 'checkout' ||
+    root === 'shipping' ||
     (root === 'payments' && second === 'payos')
   if (!handled) return NOT_MOCKED
 
@@ -335,6 +395,7 @@ export async function mockRequest(method, path, { body, query, headers } = {}) {
   else if (root === 'me' && second === 'orders') result = orderRoutes(method, parts)
   else if (root === 'me' && second === 'sales-requests') result = requestRoutes(method, parts, body)
   else if (root === 'checkout' && method === 'POST') result = checkout(body, headers)
+  else if (root === 'shipping' && second === 'quote' && method === 'GET') result = shippingQuote()
   else if (root === 'payments' && parts[2] === 'return') result = paymentReturn(query || {})
   else if (root === 'payments' && parts[3] === 'link' && method === 'POST') result = recreateLink(parts[2])
   if (method !== 'GET' || root === 'payments') persist()

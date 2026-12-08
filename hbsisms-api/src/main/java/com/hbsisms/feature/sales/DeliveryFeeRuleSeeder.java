@@ -46,7 +46,7 @@ public class DeliveryFeeRuleSeeder implements ApplicationRunner {
                     bd("0"),
                     DeliveryFeeHandler.BUS,
                     true,
-                    "Người nhận trả cước thẳng cho nhà xe khi nhận hàng.",
+                    AppConfigService.DEFAULT_BUS_FEE_NOTICE,
                     40);
             log.info("Seeded default delivery_fee_rule tiers (SHOP + BUS to {})", maxTo);
             return;

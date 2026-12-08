@@ -18,4 +18,5 @@ public record ShippingQuoteResponse(
         ShippingFeePayer payer,
         String notice,
         DeliveryFeeHandler handler,
-        boolean customerPaysCarrier) {}
+        boolean customerPaysCarrier,
+        boolean requiresManualQuote) {}

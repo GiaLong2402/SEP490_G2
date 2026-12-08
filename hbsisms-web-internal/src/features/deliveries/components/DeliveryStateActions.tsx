@@ -451,11 +451,17 @@ export function DeliveryStateActions({
             </Select>
           </Field>
           <p className="text-small text-ink-muted">
-            {failureReason === 'shop_fault' && 'Lỗi cửa hàng → giao lại miễn phí.'}
-            {failureReason === 'customer_unavailable' && 'Lỗi khách → thu thêm phí giao lại.'}
-            {failureReason === 'wrong_address' && 'Lỗi khách → thu phí theo địa chỉ mới.'}
-            {failureReason === 'customer_refused' && 'Nhập hàng về kho / xử lý trả hàng.'}
-            {failureReason === 'other' && 'Ghi chú bắt buộc. Miễn phí giao lại cần nêu rõ trong ghi chú.'}
+            {delivery.shipperType === 'carrier' ? (
+              <>Giao nhà xe thất bại → tạo phiếu Nhận về (không giao lại).</>
+            ) : (
+              <>
+                {failureReason === 'shop_fault' && 'Lỗi cửa hàng → giao lại miễn phí.'}
+                {failureReason === 'customer_unavailable' && 'Lỗi khách → thu thêm phí giao lại.'}
+                {failureReason === 'wrong_address' && 'Lỗi khách → thu phí theo địa chỉ mới.'}
+                {failureReason === 'customer_refused' && 'Nhập hàng về kho / xử lý trả hàng.'}
+                {failureReason === 'other' && 'Ghi chú bắt buộc. Miễn phí giao lại cần nêu rõ trong ghi chú.'}
+              </>
+            )}
           </p>
           <Field
             label="Ghi chú"

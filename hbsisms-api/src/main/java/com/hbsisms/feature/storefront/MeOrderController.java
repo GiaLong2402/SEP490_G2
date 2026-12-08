@@ -47,6 +47,19 @@ public class MeOrderController {
         return meOrderService.cancelMine(customer(user), code);
     }
 
+    @PostMapping("/{code}/shipping-quote/agree")
+    @ResponseStatus(HttpStatus.CREATED)
+    public PayosLinkResponse agreeShippingQuote(
+            @AuthenticationPrincipal AuthUser user, @PathVariable String code) {
+        return meOrderService.agreeShippingQuote(customer(user), code);
+    }
+
+    @PostMapping("/{code}/shipping-quote/disagree")
+    public MeOrderDetailResponse disagreeShippingQuote(
+            @AuthenticationPrincipal AuthUser user, @PathVariable String code) {
+        return meOrderService.disagreeShippingQuote(customer(user), code);
+    }
+
     /** Link PayOS thu đúng tiền cọc (đơn đặt trước). */
     @PostMapping("/{code}/deposit-payos-link")
     @ResponseStatus(HttpStatus.CREATED)

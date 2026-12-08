@@ -1,8 +1,9 @@
 import { useCallback, useEffect, useState } from 'react'
-import { Link, useParams } from 'react-router-dom'
+import { Link, useLocation, useNavigate, useParams } from 'react-router-dom'
 import AccountShell from '@/components/storefront/AccountShell/AccountShell'
 import CancelOrderDialog from '@/components/storefront/CancelOrderDialog/CancelOrderDialog'
 import LoadState from '@/components/ui/LoadState'
+import Modal from '@/components/ui/Modal'
 import {
   ArrowLeftIcon,
   CalendarIcon,
@@ -37,23 +38,37 @@ import { formatPrice } from '@/utils/formatPrice'
 
 /** Bước hiện tại trên hành trình theo trạng thái hiển thị */
 const JOURNEY_STEP = {
+  awaiting_shipping_quote: 0,
+  shipping_quoted: 0,
   awaiting_payment: 0,
   awaiting_settlement: 1,
   preparing: 2,
   shipping: 3,
+  delivery_failed: -1,
   completed: 4,
   cancelled: -1,
   expired: -1,
 }
 
 const HEADLINE = {
+  awaiting_shipping_quote: 'Cửa hàng đang kiểm tra và báo cước nhà xe',
+  shipping_quoted: 'Cước nhà xe đã được báo — vui lòng xác nhận',
   awaiting_payment: 'Đơn hàng đang chờ bạn thanh toán',
   awaiting_settlement: 'Hàng đã sẵn sàng — vui lòng tất toán phần còn lại',
   preparing: 'Cửa hàng đang sơ chế và đóng khay',
   shipping: 'Đơn hàng đang trên đường đến bạn',
+  delivery_failed: 'Giao hàng thất bại',
   completed: 'Đơn hàng đã hoàn tất',
   cancelled: 'Đơn hàng đã bị hủy',
   expired: 'Đơn đã hết hạn thanh toán',
+}
+
+const FAILURE_REASON_LABEL = {
+  SHOP_FAULT: 'Giao trễ / sai hàng / hàng hỏng',
+  CUSTOMER_UNAVAILABLE: 'Không liên lạc được / không có nhà',
+  WRONG_ADDRESS: 'Sai địa chỉ',
+  CUSTOMER_REFUSED: 'Từ chối nhận hàng',
+  OTHER: 'Lý do khác',
 }
 
 function awaitingHeadline(order) {
@@ -76,6 +91,7 @@ function journeySteps(isDelivery) {
 /** Chi tiết đơn — GET /me/orders/{code} qua ordersApi (đơn của người khác → 404) */
 export default function OrderDetailPage() {
   const { code } = useParams()
+  const location = useLocation()
   const { data: order, loading, error, reload, setData } = useAsync((signal) => ordersApi.getMine(code, signal), [code])
   const onRealtime = useCallback(() => {
     void reload()
@@ -100,15 +116,33 @@ export default function OrderDetailPage() {
         </div>
       ) : (
         <LoadState loading={loading} error={error} onRetry={reload}>
-          {order && <OrderDetail order={order} onChanged={setData} />}
+          {order && (
+            <OrderDetail
+              order={order}
+              onChanged={setData}
+              quoteRequested={Boolean(location.state?.shippingQuoteRequested)}
+            />
+          )}
         </LoadState>
       )}
     </AccountShell>
   )
 }
 
-function OrderDetail({ order, onChanged }) {
+function formatCountdown(seconds) {
+  const value = Math.max(0, Math.floor(seconds))
+  const hours = Math.floor(value / 3600)
+  const minutes = Math.floor((value % 3600) / 60)
+  const secs = value % 60
+  return `${String(hours).padStart(2, '0')}:${String(minutes).padStart(2, '0')}:${String(secs).padStart(2, '0')}`
+}
+
+function OrderDetail({ order, onChanged, quoteRequested }) {
+  const navigate = useNavigate()
   const [cancelOpen, setCancelOpen] = useState(false)
+  const [disagreeOpen, setDisagreeOpen] = useState(false)
+  const [quoteAction, setQuoteAction] = useState(null)
+  const [quoteError, setQuoteError] = useState('')
   const [now, setNow] = useState(() => Date.now())
   // Đơn chờ thanh toán: QR đóng → "Đang kiểm tra thanh toán" → hết hạn, tự đổi khi trang đang mở
   const { uiStatus, checking } = liveOrderStatus(order, now)
@@ -120,8 +154,18 @@ function OrderDetail({ order, onChanged }) {
   const schedule = formatSchedule(order.schedule)
   const awaitingPayment = uiStatus === 'awaiting_payment' && !checking
   const awaitingSettlement = uiStatus === 'awaiting_settlement'
+  const awaitingShippingQuote = uiStatus === 'awaiting_shipping_quote'
+  const shippingQuoted = uiStatus === 'shipping_quoted'
+  const quoteExpiresAt = order.shippingQuoteExpiresAt
+    ? new Date(order.shippingQuoteExpiresAt).getTime()
+    : null
+  const quoteSecondsLeft = quoteExpiresAt
+    ? Math.max(0, Math.ceil((quoteExpiresAt - now) / 1000))
+    : null
+  const quoteExpired = shippingQuoted && quoteSecondsLeft === 0
   const awaitingDeposit = awaitingPayment && order.isPreorder && order.paymentStatus === 'UNPAID'
-  const canCancel = order.canCancel && !checking
+  // Đã báo giá (còn hạn): «Không đồng ý» đã hủy đơn — ẩn «Hủy đơn». Hết hạn thì hiện lại nếu API còn cho hủy.
+  const canCancel = order.canCancel && !checking && !(shippingQuoted && !quoteExpired)
   const depositDue = order.depositDueAt || order.holdExpiresAt
   const remainingBalance = Math.max(0, order.total - (order.paidAmount || 0))
   const payAmount = awaitingDeposit && order.depositAmount > 0 ? order.depositAmount : order.total
@@ -138,6 +182,38 @@ function OrderDetail({ order, onChanged }) {
     const timer = window.setTimeout(() => setNow(Date.now()), Math.min(nextChange - Date.now() + 300, 2 ** 31 - 1))
     return () => window.clearTimeout(timer)
   }, [nextChange])
+
+  useEffect(() => {
+    if (!shippingQuoted || !quoteExpiresAt || quoteExpired) return undefined
+    const timer = window.setInterval(() => setNow(Date.now()), 1000)
+    return () => window.clearInterval(timer)
+  }, [shippingQuoted, quoteExpiresAt, quoteExpired])
+
+  async function agreeQuote() {
+    setQuoteAction('agree')
+    setQuoteError('')
+    try {
+      await ordersApi.agreeShippingQuote(order.code)
+      navigate(resumePaymentPath(order.code))
+    } catch (err) {
+      setQuoteError(err?.message || 'Không thể đồng ý báo giá cước. Vui lòng thử lại.')
+      setQuoteAction(null)
+    }
+  }
+
+  async function disagreeQuote() {
+    setQuoteAction('disagree')
+    setQuoteError('')
+    try {
+      const updated = await ordersApi.disagreeShippingQuote(order.code)
+      setDisagreeOpen(false)
+      onChanged(updated)
+    } catch (err) {
+      setQuoteError(err?.message || 'Không thể từ chối báo giá cước. Vui lòng thử lại.')
+    } finally {
+      setQuoteAction(null)
+    }
+  }
 
   // Đang kiểm tra: hỏi lại đơn mỗi 5 giây để thấy ngay khi tiền về hoặc đơn bị hủy
   useEffect(() => {
@@ -194,6 +270,18 @@ function OrderDetail({ order, onChanged }) {
         </div>
       </section>
 
+      {quoteRequested && awaitingShippingQuote && (
+        <div className="od-banner od-banner--success" role="status">
+          <span className="od-banner__icon" aria-hidden="true">
+            <CheckIcon size={24} />
+          </span>
+          <div>
+            <strong>Đã gửi yêu cầu báo giá cước</strong>
+            <span>Cửa hàng sẽ kiểm tra cước nhà xe và thông báo để bạn xác nhận.</span>
+          </div>
+        </div>
+      )}
+
       {/* Hành trình */}
       <section className="od-card">
         <h3 className="od-title">
@@ -216,7 +304,15 @@ function OrderDetail({ order, onChanged }) {
                       : HEADLINE[uiStatus]}
             </strong>
             {checking && <span>Nếu bạn đã chuyển khoản, vui lòng chờ. Đừng chuyển lại lần nữa.</span>}
-            {schedule && !checking && uiStatus !== 'cancelled' && uiStatus !== 'expired' && (
+            {uiStatus === 'delivery_failed' && (
+              <span>
+                {order.failureReason && FAILURE_REASON_LABEL[order.failureReason]
+                  ? `Lý do: ${FAILURE_REASON_LABEL[order.failureReason]}. `
+                  : ''}
+                Cửa hàng sẽ liên hệ để xử lý giao lại hoặc hoàn tiền.
+              </span>
+            )}
+            {schedule && !checking && uiStatus !== 'cancelled' && uiStatus !== 'expired' && uiStatus !== 'delivery_failed' && (
               <span>
                 {order.isDelivery ? 'Dự kiến giao' : 'Hẹn lấy hàng'}: {schedule}
               </span>
@@ -226,6 +322,21 @@ function OrderDetail({ order, onChanged }) {
             )}
             {!awaitingDeposit && awaitingPayment && order.holdExpiresAt && (
               <span>Hàng được giữ tới {formatDateTime(order.holdExpiresAt)}</span>
+            )}
+            {awaitingShippingQuote && (
+              <span>Bạn chưa cần thanh toán cho tới khi nhận và đồng ý báo giá cước.</span>
+            )}
+            {shippingQuoted && (
+              <span>
+                Cước nhà xe: {formatPrice(order.shippingFee)} · Tổng thanh toán: {formatPrice(order.total)}
+              </span>
+            )}
+            {shippingQuoted && quoteSecondsLeft != null && (
+              <span>
+                {quoteExpired
+                  ? 'Báo giá đã hết hạn. Cửa hàng sẽ liên hệ nếu cần báo lại.'
+                  : `Thời gian xác nhận còn lại: ${formatCountdown(quoteSecondsLeft)}`}
+              </span>
             )}
           </div>
         </div>
@@ -376,7 +487,13 @@ function OrderDetail({ order, onChanged }) {
             )}
             <div>
               <dt>Phí giao hàng</dt>
-              <dd>{order.shippingFee ? formatPrice(order.shippingFee) : 'Miễn phí'}</dd>
+              <dd>
+                {awaitingShippingQuote
+                  ? 'Chờ báo giá'
+                  : order.shippingFee
+                    ? formatPrice(order.shippingFee)
+                    : 'Miễn phí'}
+              </dd>
             </div>
             <div>
               <dt>Tổng đơn</dt>
@@ -430,7 +547,11 @@ function OrderDetail({ order, onChanged }) {
         </span>
         <div className="od-help__text">
           <strong>
-            {awaitingDeposit
+            {awaitingShippingQuote
+              ? 'Cửa hàng đang lấy báo giá cước nhà xe'
+              : shippingQuoted
+                ? 'Xác nhận báo giá cước để tiếp tục'
+                : awaitingDeposit
               ? 'Thanh toán tiền cọc để cửa hàng giữ hàng và sản xuất phần thiếu'
               : awaitingPayment
                 ? 'Hoàn tất thanh toán để cửa hàng chuẩn bị hàng'
@@ -439,7 +560,13 @@ function OrderDetail({ order, onChanged }) {
           <span>
             {checking
               ? 'Hệ thống đang kiểm tra giao dịch (khoảng 2 phút). Nếu bạn chưa chuyển khoản, đơn sẽ tự hủy.'
-              : refund
+              : awaitingShippingQuote
+                ? 'Bạn chưa cần thanh toán. Cửa hàng sẽ thông báo ngay khi có cước.'
+                : shippingQuoted
+                  ? quoteExpired
+                    ? 'Báo giá đã hết hạn. Vui lòng liên hệ cửa hàng để được hỗ trợ.'
+                    : `Đồng ý để thanh toán ${formatPrice(order.total)} qua PayOS, hoặc từ chối để hủy đơn.`
+                  : refund
                 ? 'Cửa hàng đã nhận tiền nhưng đơn không thể giao. Cửa hàng sẽ liên hệ để hoàn tiền cho bạn.'
                   : awaitingSettlement
                     ? 'Hàng đã đủ. Thanh toán phần còn lại để cửa hàng chuẩn bị giao.'
@@ -459,6 +586,26 @@ function OrderDetail({ order, onChanged }) {
           </span>
         </div>
         <div className="od-help__actions">
+          {shippingQuoted && (
+            <>
+              <button
+                type="button"
+                className="od-cancel"
+                disabled={Boolean(quoteAction) || quoteExpired}
+                onClick={() => setDisagreeOpen(true)}
+              >
+                <CloseIcon size={18} /> Không đồng ý
+              </button>
+              <button
+                type="button"
+                className="btn btn--primary btn--pill"
+                disabled={Boolean(quoteAction) || quoteExpired}
+                onClick={agreeQuote}
+              >
+                {quoteAction === 'agree' ? 'Đang xử lý…' : 'Đồng ý và thanh toán'}
+              </button>
+            </>
+          )}
           {canCancel && (
             <button type="button" className="od-cancel" onClick={() => setCancelOpen(true)}>
               <CloseIcon size={18} /> Hủy đơn
@@ -469,16 +616,17 @@ function OrderDetail({ order, onChanged }) {
               <ClipboardIcon size={18} /> Xem biên lai
             </Link>
           )}
-          {awaitingPayment || awaitingSettlement ? (
+          {!shippingQuoted && (awaitingPayment || awaitingSettlement) ? (
             <Link to={resumePaymentPath(order.code)} className="btn btn--primary btn--pill">
               {awaitingDeposit ? 'Thanh toán cọc' : awaitingSettlement ? 'Tất toán PayOS' : 'Thanh toán ngay'}
             </Link>
-          ) : (
+          ) : !shippingQuoted ? (
             <Link to={ROUTES.CONTACT} className="btn btn--primary btn--pill">
               <HeadsetIcon size={18} /> Liên hệ cửa hàng
             </Link>
-          )}
+          ) : null}
         </div>
+        {quoteError && <p className="od-action-error" role="alert">{quoteError}</p>}
       </section>
 
       <Link to={ROUTES.ORDERS} className="od-back">
@@ -488,6 +636,28 @@ function OrderDetail({ order, onChanged }) {
       {cancelOpen && (
         <CancelOrderDialog open order={order} onClose={() => setCancelOpen(false)} onCancelled={onChanged} />
       )}
+      <Modal
+        open={disagreeOpen}
+        onClose={() => setDisagreeOpen(false)}
+        title="Không đồng ý cước nhà xe?"
+        description="Đơn sẽ bị hủy và hàng đang giữ sẽ được trả lại kho."
+        icon={<CloseIcon size={22} />}
+        tone="danger"
+        size="sm"
+        busy={quoteAction === 'disagree'}
+        footer={
+          <>
+            <button type="button" className="btn btn--ghost btn--pill" disabled={Boolean(quoteAction)} onClick={() => setDisagreeOpen(false)}>
+              Quay lại
+            </button>
+            <button type="button" className="btn btn--danger btn--pill" disabled={Boolean(quoteAction)} onClick={disagreeQuote}>
+              {quoteAction === 'disagree' ? 'Đang hủy…' : 'Xác nhận từ chối'}
+            </button>
+          </>
+        }
+      >
+        <p>Bạn chỉ nên từ chối khi không muốn tiếp tục đơn với mức cước {formatPrice(order.shippingFee)}.</p>
+      </Modal>
     </div>
   )
 }

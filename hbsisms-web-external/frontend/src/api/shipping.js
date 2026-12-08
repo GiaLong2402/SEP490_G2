@@ -2,8 +2,8 @@ import { api } from './client'
 
 /** GET /shipping/quote — phí theo bậc km + miễn phí. */
 export const shippingApi = {
-  quote({ addressId, distanceKm, latitude, longitude, subtotal }, signal) {
-    return api.get(
+  async quote({ addressId, distanceKm, latitude, longitude, subtotal }, signal) {
+    const data = await api.get(
       '/shipping/quote',
       {
         addressId,
@@ -14,5 +14,9 @@ export const shippingApi = {
       },
       signal,
     )
+    return {
+      ...data,
+      requiresManualQuote: Boolean(data?.requiresManualQuote),
+    }
   },
 }

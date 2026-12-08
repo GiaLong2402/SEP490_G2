@@ -125,6 +125,20 @@ public class SalesOrder extends AuditableEntity {
     @Column(name = "distance_estimated", nullable = false)
     private boolean distanceEstimated;
 
+    /** Bên thực hiện giao được chốt lúc báo phí. */
+    @Enumerated(EnumType.STRING)
+    @Column(name = "delivery_handler", length = 20)
+    private DeliveryFeeHandler deliveryHandler;
+
+    @Column(name = "shipping_quote_sent_at")
+    private Instant shippingQuoteSentAt;
+
+    @Column(name = "shipping_quote_expires_at")
+    private Instant shippingQuoteExpiresAt;
+
+    @Column(name = "shipping_quote_version", nullable = false)
+    private int shippingQuoteVersion;
+
     @Enumerated(EnumType.STRING)
     @Column(name = "shipping_fee_payer", nullable = false, length = 20)
     private ShippingFeePayer shippingFeePayer = ShippingFeePayer.CUSTOMER;
@@ -137,7 +151,7 @@ public class SalesOrder extends AuditableEntity {
     private String shippingFeeOverrideReason;
 
     @Enumerated(EnumType.STRING)
-    @Column(nullable = false, length = 20)
+    @Column(nullable = false, length = 40)
     private OrderState state = OrderState.PENDING;
 
     @Column(nullable = false, precision = 14, scale = 2)

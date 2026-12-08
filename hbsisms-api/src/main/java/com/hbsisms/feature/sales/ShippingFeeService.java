@@ -95,6 +95,7 @@ public class ShippingFeeService {
                     ShippingFeePayer.CUSTOMER,
                     null,
                     DeliveryFeeHandler.SHOP,
+                    false,
                     false);
         }
 
@@ -102,13 +103,16 @@ public class ShippingFeeService {
         DeliveryFeeHandler handler = matched != null && matched.getHandler() != null
                 ? matched.getHandler()
                 : DeliveryFeeHandler.SHOP;
+        int handoffKm = appConfigService.busHandoffKm();
+        boolean beyondBusHandoff =
+                handoffKm > 0 && km.compareTo(BigDecimal.valueOf(handoffKm)) >= 0;
         boolean customerPaysCarrier = matched != null
                 && (matched.isCustomerPaysCarrier() || handler == DeliveryFeeHandler.BUS);
 
-        // Nhà xe: cửa hàng thu 0đ; khách trả cước ngoài đơn.
-        if (customerPaysCarrier) {
-            String notice = firstNonBlank(
-                    matched != null ? matched.getNote() : null, appConfigService.busFeeNotice());
+        // Nhà xe: checkout chưa thu tiền; Sales báo cước rồi khách mới đồng ý và thanh toán.
+        if (beyondBusHandoff || customerPaysCarrier) {
+            // Không lấy note bậc cũ («trả thẳng nhà xe») — dùng cấu hình bus_fee_notice.
+            String notice = appConfigService.busFeeNotice();
             return new ShippingQuoteResponse(
                     km,
                     distanceEstimated,
@@ -122,6 +126,7 @@ public class ShippingFeeService {
                     ShippingFeePayer.CUSTOMER,
                     notice,
                     DeliveryFeeHandler.BUS,
+                    true,
                     true);
         }
 
@@ -160,6 +165,7 @@ public class ShippingFeeService {
                 payer,
                 notice,
                 handler,
+                false,
                 false);
     }
 
@@ -237,17 +243,8 @@ public class ShippingFeeService {
                 ShippingFeePayer.CUSTOMER,
                 null,
                 null,
+                false,
                 false);
-    }
-
-    private static String firstNonBlank(String a, String b) {
-        if (a != null && !a.isBlank()) {
-            return a.trim();
-        }
-        if (b != null && !b.isBlank()) {
-            return b.trim();
-        }
-        return null;
     }
 
     private static BigDecimal moneyOrZero(BigDecimal value) {

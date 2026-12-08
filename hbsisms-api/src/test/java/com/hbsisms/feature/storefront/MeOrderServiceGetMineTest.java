@@ -9,7 +9,10 @@ import com.hbsisms.common.exception.ApiException;
 import com.hbsisms.feature.customer.Customer;
 import com.hbsisms.feature.payment.PaymentRepository;
 import com.hbsisms.feature.payment.payos.PayosClient;
+import com.hbsisms.feature.sales.Delivery;
+import com.hbsisms.feature.sales.DeliveryFailureReason;
 import com.hbsisms.feature.sales.DeliveryRepository;
+import com.hbsisms.feature.sales.DeliveryState;
 import com.hbsisms.feature.sales.OrderAllocationService;
 import com.hbsisms.feature.sales.OrderEventRepository;
 import com.hbsisms.feature.sales.OrderState;
@@ -17,6 +20,7 @@ import com.hbsisms.feature.sales.SalesOrder;
 import com.hbsisms.feature.sales.SalesOrderRepository;
 import com.hbsisms.feature.storefront.dto.MeOrderDetailResponse;
 import java.math.BigDecimal;
+import java.time.LocalDate;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Optional;
@@ -91,6 +95,36 @@ class MeOrderServiceGetMineTest {
         assertThat(detail.state()).isEqualTo("PENDING");
         assertThat(detail.customerName()).isEqualTo("Nguyễn Văn An");
         verify(salesOrderRepository).findByCodeAndCustomer_Id("SO-MINE", 3L);
+    }
+
+    @Test
+    void getMine_failedDelivery_exposesStateAndFailureReason() {
+        Customer me = customer(3L);
+        me.setName("Nguyễn Văn An");
+        me.setPhone("0912345678");
+        SalesOrder order = ownedOrder(11L, "SO-FAIL", me);
+        order.setState(OrderState.TO_SHIP);
+
+        Delivery failed = new Delivery();
+        ReflectionTestUtils.setField(failed, "id", 77L);
+        failed.setOrder(order);
+        failed.setState(DeliveryState.FAILED);
+        failed.setFailureReason(DeliveryFailureReason.CUSTOMER_UNAVAILABLE);
+        failed.setScheduledDate(LocalDate.of(2026, 12, 7));
+        failed.setTimeWindow("14:00-16:00");
+
+        when(salesOrderRepository.findByCodeAndCustomer_Id("SO-FAIL", 3L)).thenReturn(Optional.of(order));
+        when(salesOrderRepository.findWithDetailsById(11L)).thenReturn(Optional.of(order));
+        when(deliveryRepository.findByOrder_IdOrderByIdAsc(11L)).thenReturn(List.of(failed));
+        when(paymentRepository.findByOrder_IdOrderByPaidAtAscIdAsc(11L)).thenReturn(List.of());
+        when(orderEventRepository.findTimelineByOrderId(11L)).thenReturn(List.of());
+
+        MeOrderDetailResponse detail = service.getMine(me, "SO-FAIL");
+
+        assertThat(detail.deliveries()).hasSize(1);
+        assertThat(detail.deliveries().get(0).state()).isEqualTo("FAILED");
+        assertThat(detail.deliveries().get(0).failureReason()).isEqualTo("CUSTOMER_UNAVAILABLE");
+        assertThat(detail.deliveries().get(0).timeWindow()).isEqualTo("14:00-16:00");
     }
 
     private static Customer customer(long id) {

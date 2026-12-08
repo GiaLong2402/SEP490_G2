@@ -36,6 +36,7 @@ const GROUPS: { id: GroupId; title: string; blurb: string; keys: string[] }[] = 
       'free_ship_max_km',
       'free_ship_threshold',
       'bus_handoff_km',
+      'bus_quote_hours',
       'bus_fee_notice',
       'max_delivery_km',
     ],
@@ -107,7 +108,11 @@ const COPY: Record<string, { title: string; hint: string }> = {
   },
   bus_handoff_km: {
     title: 'Ngưỡng gửi nhà xe',
-    hint: 'Trên mức này thường gửi nhà xe (khách trả cước thẳng). Chi tiết từng bậc ở Cài đặt giao hàng.',
+    hint: 'Từ mức này dùng luồng Sales báo cước nhà xe, khách đồng ý rồi mới thanh toán.',
+  },
+  bus_quote_hours: {
+    title: 'Hạn đồng ý cước nhà xe',
+    hint: 'Quá số giờ này, báo giá hết hạn và hàng giữ cho đơn được giải phóng.',
   },
   bus_fee_notice: {
     title: 'Câu báo cước nhà xe',

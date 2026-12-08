@@ -125,16 +125,21 @@ File FE: `src/api/orders.js`, mapper `mappers/order.js`. Dùng ở Đơn & Yêu 
 | GET | `/me/orders?page=1&pageSize=100` | `PageResponse<MeOrderDetailResponse>` (có `lines`) |
 | GET | `/me/orders/{code}` | `MeOrderDetailResponse` (theo **mã đơn**, không theo id) |
 | POST | `/me/orders/{code}/cancel` | `MeOrderDetailResponse` sau khi hủy; không hủy được → 409 |
+| POST | `/me/orders/{code}/shipping-quote/agree` | `PayosLinkResponse`; đồng ý cước nhà xe và chuyển sang thanh toán PayOS |
+| POST | `/me/orders/{code}/shipping-quote/disagree` | `MeOrderDetailResponse`; hủy đơn và giải phóng hàng giữ |
 
-Field FE đọc: `id, code, state, paymentStatus, fulfillmentMethod, subtotal, discountTotal, shippingFee, total, paidAmount, placedAt, holdExpiresAt, note, canCancel, customer{name,phone}, address, deliveries[0]{scheduledDate,timeWindow}, payments[]{method,direction,status,paidAt,checkoutUrl,payosOrderCode}, events[]{id,eventType,description,createdAt}, lines[]{productName,qtyKhay,unitPrice,lineTotal,imageUrl?}`.
+Field FE đọc: `id, code, state, paymentStatus, fulfillmentMethod, subtotal, discountTotal, shippingFee, total, paidAmount, placedAt, holdExpiresAt, shippingQuoteExpiresAt, deliveryHandler, requiresShippingQuoteAccept, note, canCancel, customer{name,phone}, address, deliveries[]{scheduledDate,timeWindow,state,failureReason}, payments[]{method,direction,status,paidAt,checkoutUrl,payosOrderCode}, events[]{id,eventType,description,createdAt}, lines[]{productName,qtyKhay,unitPrice,lineTotal,imageUrl?}`.
 
 Trạng thái hiển thị (`constants/orderStatus.js` → `orderUiStatus`):
 
-| OrderState + PaymentStatus | Khách thấy |
+| OrderState + PaymentStatus (+ delivery) | Khách thấy |
 |---|---|
 | `PENDING` + chưa `PAID` | Chờ thanh toán |
+| `AWAITING_SHIPPING_QUOTE` | Chờ báo giá cước |
+| `SHIPPING_QUOTED` | Chờ đồng ý cước |
 | `PENDING` đã trả, `CONFIRMED`, `PREPARING` | Đang chuẩn bị |
 | `TO_SHIP`, `PARTIAL` | Đang giao / sẵn sàng lấy |
+| `TO_SHIP`/`PARTIAL` + có delivery `FAILED` (không còn READY/GOING) | Giao thất bại |
 | `DELIVERED`, `COMPLETED` | Hoàn thành |
 | `CANCELLED` | Đã hủy |
 
@@ -216,6 +221,10 @@ FE gửi kèm `unitPrice, productName, packLabel, imageUrl` trong `lines` chỉ 
 ```
 
 Đơn tạo xong: backend xóa giỏ theo `X-Cart-Session`; FE cũng `clearCart()` trên client.
+
+Với địa chỉ cần cước nhà xe (`GET /shipping/quote` trả `requiresManualQuote=true`), checkout tạo đơn
+`AWAITING_SHIPPING_QUOTE` và trả `payment: null`. FE chuyển thẳng tới chi tiết đơn; chỉ tạo PayOS sau khi
+khách đồng ý báo giá cước.
 
 ## 4a. Giỏ hàng — chặn chọn quá tồn (Long)
 

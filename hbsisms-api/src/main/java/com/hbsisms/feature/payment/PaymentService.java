@@ -175,6 +175,10 @@ public class PaymentService {
             if (order.getState() == OrderState.CANCELLED) {
                 throw ApiException.conflict("Đơn đã hủy");
             }
+            if (order.getState() == OrderState.AWAITING_SHIPPING_QUOTE
+                    || order.getState() == OrderState.SHIPPING_QUOTED) {
+                throw ApiException.conflict("Đơn nhà xe phải được khách đồng ý cước trước khi thanh toán");
+            }
             if (order.getPaymentMethod() == PaymentMethod.CREDIT_NET
                     && order.getState() == OrderState.PENDING) {
                 throw ApiException.conflict("Đơn công nợ chưa được xác nhận, chưa phát sinh nợ");

@@ -80,7 +80,7 @@ mock('POST', '/pos/checkout', ({ body, userId }) => {
       const label = variantLabel(l.variantId);
       return { variantId: l.variantId, productName: label.productName, packLabel: label.packLabel, qtyLabel: `${l.qty} ${sellUnitLabels[l.unit].toLowerCase()}`, unitPrice: l.unitPrice, lineTotal: l.lineTotal };
     }),
-    subtotal, discountTotal, total, tendered, change: tendered === null ? null : tendered - total, debtAfter: isCredit ? customer!.currentDebt : null,
+    subtotal, discountTotal, shippingFee: 0, total, tendered, change: tendered === null ? null : tendered - total, debtAfter: isCredit ? customer!.currentDebt : null,
   };
   if (body.clientRef) processed.set(body.clientRef, receipt);
   return receipt;

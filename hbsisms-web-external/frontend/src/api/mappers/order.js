@@ -20,7 +20,15 @@ export function fromOrderDto(dto) {
   const fulfillmentMethod =
     dto.fulfillmentMethod == null ? dto.fulfillmentMethod : String(dto.fulfillmentMethod).toUpperCase()
   const isDelivery = fulfillmentMethod !== 'PICKUP'
-  const delivery = dto.deliveries?.[0] || null
+  const deliveries = dto.deliveries || []
+  const delivery = deliveries[0] || null
+  const deliveryStates = deliveries.map((d) => String(d.state || '').toUpperCase())
+  // Có fail và chưa có chuyến giao lại (READY/GOING) → khách thấy «Giao thất bại».
+  const deliveryFailedOpen =
+    deliveryStates.includes('FAILED')
+    && !deliveryStates.includes('READY')
+    && !deliveryStates.includes('GOING')
+  const latestFailed = [...deliveries].reverse().find((d) => String(d.state || '').toUpperCase() === 'FAILED')
   const payment = [...(dto.payments || [])].reverse().find((p) => String(p.direction || '').toUpperCase() !== 'OUT') || null
 
   return {
@@ -35,7 +43,12 @@ export function fromOrderDto(dto) {
       paymentStatus,
       dto.holdExpiresAt || null,
       (dto.events || []).some((e) => String(e.eventType || '').toLowerCase() === 'expired'),
+      deliveryFailedOpen,
     ),
+    deliveryFailedOpen,
+    failureReason: latestFailed?.failureReason
+      ? String(latestFailed.failureReason).toUpperCase()
+      : null,
     isPaid: paymentStatus === 'PAID',
     isDeposited: paymentStatus === 'DEPOSITED',
     isPreorder: Boolean(dto.isPreorder),
@@ -51,6 +64,11 @@ export function fromOrderDto(dto) {
     total: num(dto.total),
     paidAmount: num(dto.paidAmount),
     holdExpiresAt: dto.holdExpiresAt || dto.depositDueAt || null,
+    shippingQuoteExpiresAt: dto.shippingQuoteExpiresAt || null,
+    deliveryHandler: dto.deliveryHandler
+      ? String(dto.deliveryHandler).toUpperCase()
+      : null,
+    requiresShippingQuoteAccept: Boolean(dto.requiresShippingQuoteAccept),
     note: dto.note || '',
     receiver: {
       name: dto.address?.recipientName || dto.customer?.name || dto.customerName || '',

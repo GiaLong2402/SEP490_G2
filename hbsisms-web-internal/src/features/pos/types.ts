@@ -71,6 +71,8 @@ export interface Receipt {
   lines: { variantId: ID; productName: string; packLabel: string; qtyLabel: string; unitPrice: number; lineTotal: number }[];
   subtotal: number;
   discountTotal: number;
+  /** Phí giao khách trả; 0 / thiếu khi pickup. */
+  shippingFee?: number;
   total: number;
   tendered: number | null;
   change: number | null;

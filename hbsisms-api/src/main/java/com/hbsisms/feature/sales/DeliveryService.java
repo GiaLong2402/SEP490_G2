@@ -242,6 +242,15 @@ public class DeliveryService {
             throw ApiException.conflict(
                     "Đơn đã nhận hàng về kho sau giao thất bại — không tạo giao lại");
         }
+        // Nhà xe thất bại → chỉ nhận về / tạo phiếu TH, không giao lại (kể cả ≤ ngưỡng km).
+        Delivery latestFailed = existing.stream()
+                .filter(d -> d.getState() == DeliveryState.FAILED)
+                .reduce((a, b) -> b)
+                .orElse(null);
+        if (latestFailed != null && latestFailed.getShipperType() == ShipperType.CARRIER) {
+            throw ApiException.conflict(
+                    "Đơn đã giao nhà xe thất bại — tạo phiếu nhận hàng về, không giao lại");
+        }
         BigDecimal distanceKm = resolveDistanceKm(order, address);
         int handoffKm = Math.max(0, appConfigService.busHandoffKm());
         int maxAttempts = maxDeliveryAttempts(distanceKm, handoffKm);

@@ -52,6 +52,7 @@ import java.math.BigDecimal;
 import java.time.Clock;
 import java.time.Instant;
 import java.time.LocalDate;
+import jakarta.persistence.EntityManager;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.UUID;
@@ -84,6 +85,7 @@ public class CheckoutService {
     private final BusinessCodeService businessCodeService;
     private final DepositPolicy depositPolicy;
     private final Clock clock;
+    private final EntityManager entityManager;
     private RealtimeEventService realtimeEvents;
     private StaffNotifier staffNotifier;
 
@@ -116,7 +118,8 @@ public class CheckoutService {
             PayosLinkService payosLinkService,
             BusinessCodeService businessCodeService,
             DepositPolicy depositPolicy,
-            Clock clock) {
+            Clock clock,
+            EntityManager entityManager) {
         this.idempotencyRepository = idempotencyRepository;
         this.customerAddressRepository = customerAddressRepository;
         this.productVariantRepository = productVariantRepository;
@@ -136,6 +139,7 @@ public class CheckoutService {
         this.businessCodeService = businessCodeService;
         this.depositPolicy = depositPolicy;
         this.clock = clock;
+        this.entityManager = entityManager;
     }
 
     @Transactional
@@ -183,6 +187,7 @@ public class CheckoutService {
         CustomerAddress shipAddress = null;
         ShippingQuoteResponse shippingQuote = null;
         BigDecimal shippingFee = ZERO;
+        boolean requiresManualShippingQuote = false;
         if (fulfillment == FulfillmentMethod.SHOP_DELIVERY) {
             shipAddress = customerAddressRepository
                     .findByIdAndCustomerId(request.shipAddressId(), customer.getId())
@@ -196,6 +201,7 @@ public class CheckoutService {
                                 : "Không thể giao tận nơi tới địa chỉ này");
             }
             shippingFee = shippingQuote.fee();
+            requiresManualShippingQuote = shippingQuote.requiresManualQuote();
         }
 
         int maxLineQty = prepared.stream().mapToInt(PreparedLine::qtyKhay).max().orElse(0);
@@ -218,11 +224,13 @@ public class CheckoutService {
         order.setChannel(SaleChannel.WEB);
         order.setPaymentMethod(PaymentMethod.PAYOS);
         order.setPaymentTermDays((short) 0);
-        order.setPaymentStatus(PaymentStatus.WAITING);
+        order.setPaymentStatus(requiresManualShippingQuote ? PaymentStatus.UNPAID : PaymentStatus.WAITING);
         order.setAllocationStatus(AllocationStatus.NONE);
         order.setFulfillmentMethod(fulfillment);
         order.setShipAddress(shipAddress);
-        order.setState(OrderState.PENDING);
+        order.setState(requiresManualShippingQuote
+                ? OrderState.AWAITING_SHIPPING_QUOTE
+                : OrderState.PENDING);
         order.setSubtotal(subtotal);
         order.setDiscountTotal(ZERO);
         if (fulfillment == FulfillmentMethod.PICKUP) {
@@ -235,7 +243,7 @@ public class CheckoutService {
         order.setOverLimitAmount(ZERO);
         order.setPlacedBy(placedBy);
         order.setPlacedAt(now);
-        order.setHoldExpiresAt(holdExpires);
+        order.setHoldExpiresAt(requiresManualShippingQuote ? null : holdExpires);
         order.setNote(Strings.trimToNull(request.note()));
 
         for (PreparedLine line : prepared) {
@@ -253,38 +261,47 @@ public class CheckoutService {
         }
 
         salesOrderRepository.save(order);
-        addEvent(order, "created", "Tạo đơn online — chờ thanh toán PayOS", placedBy);
+        addEvent(
+                order,
+                "created",
+                requiresManualShippingQuote
+                        ? "Tạo đơn online — chờ Sales báo cước nhà xe"
+                        : "Tạo đơn online — chờ thanh toán PayOS",
+                placedBy);
 
-        Delivery delivery = new Delivery();
-        delivery.setCode(businessCodeService.nextDeliveryCode());
-        delivery.setOrder(order);
-        delivery.setLegLabel("Trọn đơn");
-        delivery.setScheduledDate(request.requestedDate());
-        delivery.setTimeWindow(Strings.trimToNull(request.timeWindow()));
-        delivery.setFulfillmentMethod(fulfillment);
-        delivery.setAddress(shipAddress);
-        if (shipAddress != null) {
-            delivery.setInRadius(shipAddress.isInDeliveryRadius());
-            delivery.setDistanceKm(
-                    shippingQuote != null && shippingQuote.distanceKm() != null
-                            ? shippingQuote.distanceKm()
-                            : shipAddress.getDistanceKm());
-        } else {
-            delivery.setInRadius(true);
+        if (!requiresManualShippingQuote) {
+            Delivery delivery = new Delivery();
+            delivery.setCode(businessCodeService.nextDeliveryCode());
+            delivery.setOrder(order);
+            delivery.setLegLabel("Trọn đơn");
+            delivery.setScheduledDate(request.requestedDate());
+            delivery.setTimeWindow(Strings.trimToNull(request.timeWindow()));
+            delivery.setFulfillmentMethod(fulfillment);
+            delivery.setAddress(shipAddress);
+            if (shipAddress != null) {
+                delivery.setInRadius(shipAddress.isInDeliveryRadius());
+                delivery.setDistanceKm(
+                        shippingQuote != null && shippingQuote.distanceKm() != null
+                                ? shippingQuote.distanceKm()
+                                : shipAddress.getDistanceKm());
+            } else {
+                delivery.setInRadius(true);
+            }
+            ShippingSnapshots.applyDelivery(delivery, order, shipAddress);
+            delivery.setState(DeliveryState.READY);
+            delivery.setItems(List.of());
+            deliveryRepository.save(delivery);
         }
-        ShippingSnapshots.applyDelivery(delivery, order, shipAddress);
-        delivery.setState(DeliveryState.READY);
-        delivery.setItems(List.of());
-        deliveryRepository.save(delivery);
 
-        orderAllocationService.holdForOrder(order, userId);
-        // Ensure hold window matches payment hold config (allocation may also set it).
-        if (order.getHoldExpiresAt() == null) {
-            order.setHoldExpiresAt(holdExpires);
+        if (!requiresManualShippingQuote) {
+            orderAllocationService.holdForOrder(order, userId);
+            // Ensure hold window matches payment hold config (allocation may also set it).
+            if (order.getHoldExpiresAt() == null) {
+                order.setHoldExpiresAt(holdExpires);
+            }
+            salesOrderRepository.save(order);
+            payosLinkService.createForCheckout(order, customer, holdExpires);
         }
-        salesOrderRepository.save(order);
-
-        payosLinkService.createForCheckout(order, customer, holdExpires);
 
         clearCartQuietly(cartSessionRaw, customer);
 
@@ -300,12 +317,20 @@ public class CheckoutService {
             String code = order.getCode() == null ? "" : order.getCode();
             staffNotifier.notifySalesOps(
                     "order-new",
-                    "Đơn online mới",
-                    "Đơn #" + code + " từ website — chờ thanh toán PayOS.",
-                    "/orders?state=pending");
+                    requiresManualShippingQuote ? "Đơn chờ báo cước" : "Đơn online mới",
+                    requiresManualShippingQuote
+                            ? "Đơn #" + code + " giao nhà xe — cần báo cước cho khách."
+                            : "Đơn #" + code + " từ website — chờ thanh toán PayOS.",
+                    requiresManualShippingQuote
+                            ? "/orders?state=awaiting_shipping_quote"
+                            : "/orders?state=pending");
         }
 
-        return buildResponse(order.getId());
+        // OrderEvent @Immutable + entity vừa save → session lệch; clear trước khi join-fetch detail.
+        Long orderId = order.getId();
+        entityManager.flush();
+        entityManager.clear();
+        return buildResponse(orderId);
     }
 
     private CheckoutResponse buildResponse(Long orderId) {
@@ -313,9 +338,10 @@ public class CheckoutService {
         Payment payment = paymentRepository.findByOrder_IdOrderByPaidAtAscIdAsc(orderId).stream()
                 .filter(p -> p.getMethod() == PaymentMethod.PAYOS)
                 .findFirst()
-                .orElseThrow(() -> ApiException.notFound("Không tìm thấy thanh toán PayOS"));
-        Instant expires = orderDetail.holdExpiresAt();
-        CheckoutPaymentResponse pay = payosLinkService.toCheckoutPayment(payment, expires);
+                .orElse(null);
+        CheckoutPaymentResponse pay = payment == null
+                ? null
+                : payosLinkService.toCheckoutPayment(payment, orderDetail.holdExpiresAt());
         return new CheckoutResponse(orderDetail, pay);
     }
 

@@ -35,7 +35,10 @@ public record MeOrderDetailResponse(
         List<MeLine> lines,
         List<MeDelivery> deliveries,
         List<MePayment> payments,
-        List<MeEvent> events) {
+        List<MeEvent> events,
+        String deliveryHandler,
+        Instant shippingQuoteExpiresAt,
+        boolean requiresShippingQuoteAccept) {
 
     public record MeCustomer(String name, String phone) {}
 
@@ -50,7 +53,9 @@ public record MeOrderDetailResponse(
             BigDecimal lineTotal,
             String imageUrl) {}
 
-    public record MeDelivery(LocalDate scheduledDate, String timeWindow) {}
+    /** {@code state}/{@code failureReason} UPPERCASE (vd. FAILED, CUSTOMER_UNAVAILABLE) — để portal hiện «Giao thất bại». */
+    public record MeDelivery(
+            LocalDate scheduledDate, String timeWindow, String state, String failureReason) {}
 
     public record MePayment(
             String method,

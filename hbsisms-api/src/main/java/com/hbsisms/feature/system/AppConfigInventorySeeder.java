@@ -54,6 +54,10 @@ public class AppConfigInventorySeeder implements ApplicationRunner {
                 AppConfigService.BUS_HANDOFF_KM,
                 String.valueOf(AppConfigService.DEFAULT_BUS_HANDOFF_KM),
                 "Ngưỡng km gửi nhà xe");
+        ensure(
+                AppConfigService.BUS_QUOTE_HOURS,
+                String.valueOf(AppConfigService.DEFAULT_BUS_QUOTE_HOURS),
+                "Thời hạn phản hồi báo giá cước nhà xe (giờ)");
         ensureString(
                 AppConfigService.BUS_FEE_NOTICE,
                 AppConfigService.DEFAULT_BUS_FEE_NOTICE,
@@ -146,6 +150,14 @@ public class AppConfigInventorySeeder implements ApplicationRunner {
             dirty = true;
             log.info("Updated app_config {} blank→{}", key, value);
         }
+        // Bỏ câu «trả trực tiếp nhà xe» cũ → báo giá / Sale nhập cước.
+        if (AppConfigService.BUS_FEE_NOTICE.equals(key) && isLegacyBusFeeNotice(row.getValue())) {
+            String previous = row.getValue();
+            row.setValue(value);
+            dirty = true;
+            log.info("Updated app_config {} legacy→default", key);
+            log.debug("Previous bus_fee_notice: {}", previous);
+        }
         if (description != null && !description.equals(row.getDescription())) {
             row.setDescription(description);
             dirty = true;
@@ -153,5 +165,15 @@ public class AppConfigInventorySeeder implements ApplicationRunner {
         if (dirty) {
             appConfigRepository.save(row);
         }
+    }
+
+    private static boolean isLegacyBusFeeNotice(String notice) {
+        if (notice == null || notice.isBlank()) {
+            return false;
+        }
+        String n = notice.toLowerCase();
+        return n.contains("trả trực tiếp cho nhà xe")
+                || n.contains("trả cước thẳng")
+                || n.contains("bạn trả trực tiếp");
     }
 }

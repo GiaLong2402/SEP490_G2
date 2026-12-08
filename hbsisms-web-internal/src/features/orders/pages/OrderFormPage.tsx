@@ -71,6 +71,8 @@ export default function OrderFormPage() {
   const [shippingOverrideReason, setShippingOverrideReason] = useState('');
   const [shippingNotice, setShippingNotice] = useState<string | null>(null);
   const [shippingBlock, setShippingBlock] = useState<string | null>(null);
+  /** ≥ ngưỡng nhà xe (~30 km): Sale nhập cước, không khóa ô phí. */
+  const [requiresManualQuote, setRequiresManualQuote] = useState(false);
   /** Km từ /shipping/quote (ưu tiên đường Goong) — khớp kiểm tra giới hạn giao. */
   const [quoteDistanceKm, setQuoteDistanceKm] = useState<number | null>(null);
   const [quoteDistanceEstimated, setQuoteDistanceEstimated] = useState(false);
@@ -84,6 +86,7 @@ export default function OrderFormPage() {
   const [locateError, setLocateError] = useState<string | null>(null);
   const [payosOrder, setPayosOrder] = useState<OrderDetail | null>(null);
   const lastQueryRef = useRef('');
+  const wasManualQuoteRef = useRef(false);
 
   const isB2b = !walkIn && customer?.customerType === 'b2b';
   const channelLabels = staffSaleChannels.includes(channel)
@@ -232,6 +235,8 @@ export default function OrderFormPage() {
       if (!shippingOverride) setShippingFee('0');
       setShippingNotice(null);
       setShippingBlock(null);
+      setRequiresManualQuote(false);
+      wasManualQuoteRef.current = false;
       setQuoteDistanceKm(null);
       setQuoteDistanceEstimated(false);
       setQuoteInFreeZone(null);
@@ -249,6 +254,8 @@ export default function OrderFormPage() {
       if (!shippingOverride) setShippingFee('0');
       setShippingNotice(null);
       setShippingBlock(null);
+      setRequiresManualQuote(false);
+      wasManualQuoteRef.current = false;
       setQuoteDistanceKm(null);
       setQuoteDistanceEstimated(false);
       setQuoteInFreeZone(null);
@@ -277,14 +284,29 @@ export default function OrderFormPage() {
         setQuoteInFreeZone(q.inFreeShipZone);
         if (!q.allowed) {
           setShippingBlock(q.blockReason);
+          setRequiresManualQuote(false);
+          wasManualQuoteRef.current = false;
           if (!shippingOverride) setShippingFee('0');
           setShippingNotice(null);
           return;
         }
         setShippingBlock(null);
+        const manual = Boolean(q.requiresManualQuote);
+        setRequiresManualQuote(manual);
         setShippingNotice(
-          q.waived ? `Miễn phí — cửa hàng chịu ${money(q.waivedAmount)}` : q.notice,
+          q.waived
+            ? `Miễn phí — cửa hàng chịu ${money(q.waivedAmount)}`
+            : manual
+              ? (q.notice || 'Đơn giao xa — nhập cước nhà xe vào ô Phí giao.')
+              : q.notice,
         );
+        if (manual) {
+          // Vừa chuyển sang giao xa: xóa phí bảng km cũ; giữ số Sale đã nhập nếu vẫn là giao xa.
+          if (!wasManualQuoteRef.current && !shippingOverride) setShippingFee('');
+          wasManualQuoteRef.current = true;
+          return;
+        }
+        wasManualQuoteRef.current = false;
         if (!shippingOverride) setShippingFee(String(q.fee ?? 0));
       })
       .catch(() => {
@@ -315,6 +337,11 @@ export default function OrderFormPage() {
   const needsAddress = fulfillment !== 'pickup';
   const shortage = pricing.data?.lines.some((l) => l.shortfall > 0);
   const shippingAmount = Number(shippingFee) || 0;
+  const shippingFeeEditable = shippingOverride || requiresManualQuote;
+  const shippingFeeParsed = shippingFee.trim() === '' ? null : Number(parseThousands(shippingFee));
+  const shippingFeeValid =
+    !requiresManualQuote
+    || (shippingFeeParsed != null && Number.isFinite(shippingFeeParsed) && shippingFeeParsed >= 0);
   const phoneError = walkIn ? validateRequiredPhone(walkInPhone, 'Số điện thoại') : undefined;
   const customerOk = walkIn
     ? walkInName.trim().length > 0 && !phoneError
@@ -344,8 +371,12 @@ export default function OrderFormPage() {
           distanceKm: walkInAddress.distanceKm ?? null,
         }
       : null,
-    shippingFee: Number(shippingFee) || 0,
-    shippingFeeOverrideReason: shippingOverride ? (shippingOverrideReason.trim() || null) : null,
+    shippingFee: requiresManualQuote
+      ? (shippingFeeParsed ?? 0)
+      : Number(shippingFee) || 0,
+    // Giao xa: không gửi lý do ghi đè — BE nhận phí Sale nhập qua requiresManualQuote.
+    shippingFeeOverrideReason:
+      !requiresManualQuote && shippingOverride ? (shippingOverrideReason.trim() || null) : null,
     discountTotal: 0,
     voucherCode: null,
     note: note.trim() || null,
@@ -389,7 +420,7 @@ export default function OrderFormPage() {
 
   const submit = () => {
     setTouched(true);
-    if (customerOk && linesValid && addressOk) {
+    if (customerOk && linesValid && addressOk && shippingFeeValid) {
       if (isEdit) update.mutate();
       else create.mutate();
     }
@@ -524,7 +555,11 @@ export default function OrderFormPage() {
             {needsAddress && !walkIn && selectedAddress && (
               <div className="mt-2 flex items-center gap-2">
                 <Chip tone={displayInFreeZone ? 'green' : 'amber'}>
-                  {displayInFreeZone ? 'Trong vùng miễn phí (nếu đủ ngưỡng)' : 'Ngoài vùng miễn phí — phí theo km'}
+                  {displayInFreeZone
+                    ? 'Trong vùng miễn phí (nếu đủ ngưỡng)'
+                    : requiresManualQuote
+                      ? 'Giao xa — nhập cước nhà xe'
+                      : 'Ngoài vùng miễn phí — phí theo km'}
                 </Chip>
                 {displayDistanceKm != null && (
                   <span className="text-small text-ink-muted">
@@ -541,7 +576,11 @@ export default function OrderFormPage() {
                 {displayDistanceKm != null && (
                   <div className="flex items-center gap-2">
                     <Chip tone={displayInFreeZone ? 'green' : 'amber'}>
-                      {displayInFreeZone ? 'Trong vùng miễn phí (nếu đủ ngưỡng)' : 'Ngoài vùng miễn phí — phí theo km'}
+                      {displayInFreeZone
+                        ? 'Trong vùng miễn phí (nếu đủ ngưỡng)'
+                        : requiresManualQuote
+                          ? 'Giao xa — nhập cước nhà xe'
+                          : 'Ngoài vùng miễn phí — phí theo km'}
                     </Chip>
                     <span className="text-small text-ink-muted">
                       {displayDistanceKm} km
@@ -588,32 +627,47 @@ export default function OrderFormPage() {
                 </Select>
               </Field>
               <div>
-                <Field label="Phí giao (₫)">
+                <Field
+                  label="Phí giao (₫)"
+                  required={requiresManualQuote}
+                  error={
+                    touched && requiresManualQuote && !shippingFeeValid
+                      ? 'Nhập phí giao hàng (từ 0 ₫)'
+                      : undefined
+                  }
+                >
                   <Input
                     type="text"
                     inputMode="numeric"
                     autoComplete="off"
                     className="text-right"
+                    placeholder={requiresManualQuote ? 'Nhập cước nhà xe' : undefined}
                     value={formatThousands(shippingFee)}
-                    readOnly={!shippingOverride}
+                    readOnly={!shippingFeeEditable}
                     onChange={(e) => setShippingFee(parseThousands(e.target.value))}
                   />
                 </Field>
-                <label className="mt-1 flex items-center gap-2 text-small text-ink-muted">
-                  <input
-                    type="checkbox"
-                    checked={shippingOverride}
-                    onChange={(e) => setShippingOverride(e.target.checked)}
-                  />
-                  Sửa phí (bắt buộc lý do)
-                </label>
-                {shippingOverride && (
-                  <Input
-                    className="mt-1"
-                    placeholder="Lý do sửa phí giao"
-                    value={shippingOverrideReason}
-                    onChange={(e) => setShippingOverrideReason(e.target.value)}
-                  />
+                {requiresManualQuote ? (
+                  <p className="mt-1 text-small text-ink-muted">Giao xa — nhập cước nhà xe (không cần lý do sửa phí).</p>
+                ) : (
+                  <>
+                    <label className="mt-1 flex items-center gap-2 text-small text-ink-muted">
+                      <input
+                        type="checkbox"
+                        checked={shippingOverride}
+                        onChange={(e) => setShippingOverride(e.target.checked)}
+                      />
+                      Sửa phí (bắt buộc lý do)
+                    </label>
+                    {shippingOverride && (
+                      <Input
+                        className="mt-1"
+                        placeholder="Lý do sửa phí giao"
+                        value={shippingOverrideReason}
+                        onChange={(e) => setShippingOverrideReason(e.target.value)}
+                      />
+                    )}
+                  </>
                 )}
               </div>
               <Field label="Ghi chú"><Textarea rows={2} value={note} onChange={(e) => setNote(e.target.value)} /></Field>

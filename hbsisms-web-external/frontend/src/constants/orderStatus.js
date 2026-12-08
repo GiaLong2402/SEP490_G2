@@ -7,10 +7,13 @@ import { CheckIcon, ClipboardIcon, ClockIcon, CloseIcon, PackageIcon, TruckIcon 
  * tone khớp class .order-status--<tone> (styles/shared/order.css).
  */
 export const ORDER_STATUS = {
+  awaiting_shipping_quote: { label: 'Chờ báo giá cước', tone: 'info', Icon: TruckIcon },
+  shipping_quoted: { label: 'Chờ đồng ý cước', tone: 'warning', Icon: ClockIcon },
   awaiting_payment: { label: 'Chờ thanh toán', tone: 'warning', Icon: ClockIcon },
   awaiting_settlement: { label: 'Chờ tất toán', tone: 'warning', Icon: ClockIcon },
   preparing: { label: 'Đang chuẩn bị', tone: 'info', Icon: PackageIcon },
   shipping: { label: 'Đang giao', tone: 'accent', Icon: TruckIcon },
+  delivery_failed: { label: 'Giao thất bại', tone: 'danger', Icon: CloseIcon },
   completed: { label: 'Hoàn thành', tone: 'success', Icon: CheckIcon },
   cancelled: { label: 'Đã hủy', tone: 'muted', Icon: CloseIcon },
   expired: { label: 'Hết hạn', tone: 'danger', Icon: ClockIcon },
@@ -21,10 +24,13 @@ export const PAYMENT_CHECKING_STATUS = { label: 'Đang kiểm tra thanh toán', 
 
 /** Thứ tự nút lọc trong trang Đơn hàng */
 export const ORDER_FILTERS = [
+  'awaiting_shipping_quote',
+  'shipping_quoted',
   'awaiting_payment',
   'awaiting_settlement',
   'preparing',
   'shipping',
+  'delivery_failed',
   'completed',
   'expired',
   'cancelled',
@@ -73,14 +79,28 @@ const isUnpaid = (paymentStatus) => !paymentStatus || paymentStatus === 'UNPAID'
  * expiredEvent: đơn có sự kiện 'expired' (job hết hạn thanh toán của backend đã hủy đơn).
  * Backend xóa holdExpiresAt khi hủy, nên đơn đã hủy chỉ nhận ra hết hạn qua sự kiện này.
  */
-export function orderUiStatus(state, paymentStatus, holdExpiresAt, expiredEvent = false, now = Date.now()) {
+/**
+ * deliveryFailedOpen: có chuyến FAILED và chưa có chuyến READY/GOING (đang giao lại).
+ * Khớp rule nội bộ «giao thất bại mở» — khách thấy «Giao thất bại» thay vì «Đang giao».
+ */
+export function orderUiStatus(
+  state,
+  paymentStatus,
+  holdExpiresAt,
+  expiredEvent = false,
+  deliveryFailedOpen = false,
+  now = Date.now(),
+) {
   const unpaid = isUnpaid(paymentStatus)
+  if (state === 'AWAITING_SHIPPING_QUOTE') return 'awaiting_shipping_quote'
+  if (state === 'SHIPPING_QUOTED') return 'shipping_quoted'
   if (state === 'CANCELLED') {
     // Hủy vì quá giờ thanh toán → Hết hạn; khách / cửa hàng hủy, hoặc đã thu tiền phải hoàn → Đã hủy
     if (unpaid && (expiredEvent || paymentPhase(holdExpiresAt, now) === 'lapsed')) return 'expired'
     return 'cancelled'
   }
   if (state === 'COMPLETED' || state === 'DELIVERED') return 'completed'
+  if ((state === 'TO_SHIP' || state === 'PARTIAL') && deliveryFailedOpen) return 'delivery_failed'
   if (state === 'TO_SHIP' || state === 'PARTIAL') return 'shipping'
   // Chờ PayOS: PENDING hoặc CONFIRMED (đơn cũ từ báo giá) khi chưa trả
   if ((state === 'PENDING' || state === 'CONFIRMED') && unpaid) {
@@ -126,4 +146,5 @@ export const REQUEST_STATUS = {
 export const REQUEST_FILTERS = ['NEW', 'QUOTING', 'ORDERED', 'REJECTED', 'CLOSED']
 
 /** Trạng thái khách cần làm gì đó (thanh toán) → làm nổi */
-export const needsCustomerAction = (uiStatus) => uiStatus === 'awaiting_payment' || uiStatus === 'ORDERED'
+export const needsCustomerAction = (uiStatus) =>
+  uiStatus === 'shipping_quoted' || uiStatus === 'awaiting_payment' || uiStatus === 'ORDERED'

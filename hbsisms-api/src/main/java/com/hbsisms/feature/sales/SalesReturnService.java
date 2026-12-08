@@ -761,13 +761,26 @@ public class SalesReturnService {
 
     private Map<Long, Integer> maxQtyForFailedDelivery(Delivery delivery) {
         Map<Long, Integer> returned = returnedQtyByVariant(delivery.getOrder().getId(), delivery.getId());
-        Map<Long, SalesOrderLine> lineById = salesOrderLineRepository
-                .findByOrder_IdOrderByIdAsc(delivery.getOrder().getId())
-                .stream()
-                .collect(Collectors.toMap(SalesOrderLine::getId, Function.identity()));
-
+        List<SalesOrderLine> orderLines = salesOrderLineRepository
+                .findByOrder_IdOrderByIdAsc(delivery.getOrder().getId());
         Map<Long, Integer> max = new HashMap<>();
-        for (DeliveryItem item : delivery.getItems()) {
+
+        // Đợt "Trọn đơn" (checkout web) không snapshot items → nhận về theo toàn bộ dòng đơn.
+        List<DeliveryItem> items = delivery.getItems();
+        if (items == null || items.isEmpty()) {
+            for (SalesOrderLine line : orderLines) {
+                Long variantId = line.getVariant().getId();
+                int remain = line.getQtyKhay() - returned.getOrDefault(variantId, 0);
+                if (remain > 0) {
+                    max.merge(variantId, remain, Integer::sum);
+                }
+            }
+            return max;
+        }
+
+        Map<Long, SalesOrderLine> lineById = orderLines.stream()
+                .collect(Collectors.toMap(SalesOrderLine::getId, Function.identity()));
+        for (DeliveryItem item : items) {
             SalesOrderLine line = lineById.get(item.orderLineId());
             if (line == null) {
                 continue;

@@ -19,7 +19,7 @@ import {
 import { addressesApi } from '@/api/addresses'
 import { checkoutApi, newIdempotencyKey } from '@/api/checkout'
 import { shippingApi } from '@/api/shipping'
-import { ROUTES } from '@/constants/routes'
+import { ROUTES, orderDetailPath } from '@/constants/routes'
 import { useAuth } from '@/context/AuthContext'
 import { useCart } from '@/context/CartContext'
 import { useAsync } from '@/hooks/useAsync'
@@ -76,6 +76,7 @@ export default function CheckoutPage() {
   const shipping = isDelivery ? Number(shippingQuote?.fee ?? 0) : 0
   const total = totalAmount + shipping
   const shippingBlocked = isDelivery && shippingQuote && shippingQuote.allowed === false
+  const requiresManualQuote = isDelivery && Boolean(shippingQuote?.requiresManualQuote)
 
   const canPlace = (!isDelivery || Boolean(selectedAddress)) && !placing && !shippingBlocked
   const blockHint = !canPlace
@@ -104,8 +105,15 @@ export default function CheckoutPage() {
         idemKey.current,
       )
       idemKey.current = null
-      setPlaced(result)
       clearCart()
+      if (!result.payment) {
+        navigate(orderDetailPath(result.order.code), {
+          replace: true,
+          state: { shippingQuoteRequested: true },
+        })
+        return
+      }
+      setPlaced(result)
       window.scrollTo({ top: 0, behavior: 'smooth' })
     } catch (err) {
       if (err.status === 409 && err.payload?.shortages?.length) {
@@ -322,14 +330,20 @@ export default function CheckoutPage() {
                 <QrIcon size={24} />
               </span>
               <span className="checkout-option__text">
-                <strong>Thanh toán qua PayOS</strong>
-                <span>Quét mã QR hoặc chuyển khoản ngân hàng sau khi đặt hàng</span>
+                <strong>{requiresManualQuote ? 'Thanh toán sau khi có báo giá cước' : 'Thanh toán qua PayOS'}</strong>
+                <span>
+                  {requiresManualQuote
+                    ? 'Cửa hàng sẽ báo cước nhà xe để bạn xác nhận trước khi thanh toán'
+                    : 'Quét mã QR hoặc chuyển khoản ngân hàng sau khi đặt hàng'}
+                </span>
               </span>
               <span className="checkout-radio is-checked" aria-hidden="true" />
             </div>
             <p className="checkout-hold">
               <ClockIcon size={18} />
-              Hàng được giữ cho bạn trong thời gian thanh toán.
+              {requiresManualQuote
+                ? 'Cửa hàng sẽ liên hệ và gửi báo giá cước nhà xe sớm nhất.'
+                : 'Hàng được giữ cho bạn trong thời gian thanh toán.'}
             </p>
           </section>
 
@@ -346,6 +360,11 @@ export default function CheckoutPage() {
           {cartNotice && (
             <p className="checkout-sum__notice" role="status">
               {cartNotice}
+            </p>
+          )}
+          {requiresManualQuote && (
+            <p className="checkout-sum__notice" role="status">
+              Địa chỉ này cần giao qua nhà xe. Cửa hàng sẽ báo cước để bạn đồng ý trước khi thanh toán.
             </p>
           )}
 
@@ -373,7 +392,9 @@ export default function CheckoutPage() {
               <span>Phí giao hàng</span>
               <strong>
                 {isDelivery
-                  ? shippingQuote?.waived
+                  ? requiresManualQuote
+                    ? 'Cửa hàng sẽ báo giá'
+                    : shippingQuote?.waived
                     ? 'Miễn phí'
                     : shipping
                       ? formatPrice(shipping)
@@ -386,14 +407,14 @@ export default function CheckoutPage() {
             {isDelivery && shippingQuote?.waived && (
               <p className="checkout-sum__hint">Cửa hàng chịu {formatPrice(shippingQuote.waivedAmount)}</p>
             )}
-            {isDelivery && shippingQuote?.notice && (
+            {isDelivery && !requiresManualQuote && shippingQuote?.notice && (
               <p className="checkout-sum__hint">{shippingQuote.notice}</p>
             )}
           </div>
 
           <div className="cart-summary__total">
-            <span>Tổng thanh toán</span>
-            <strong>{formatPrice(total)}</strong>
+            <span>{requiresManualQuote ? 'Tạm tính tiền hàng' : 'Tổng thanh toán'}</span>
+            <strong>{formatPrice(requiresManualQuote ? totalAmount : total)}</strong>
           </div>
 
           <button
@@ -402,7 +423,11 @@ export default function CheckoutPage() {
             disabled={!canPlace}
             onClick={placeOrder}
           >
-            {placing ? 'Đang tạo đơn…' : 'Đặt hàng và thanh toán'}
+            {placing
+              ? 'Đang tạo đơn…'
+              : requiresManualQuote
+                ? 'Gửi yêu cầu báo giá cước'
+                : 'Đặt hàng và thanh toán'}
             <ArrowRightIcon size={22} />
           </button>
           {blockHint && <p className="checkout-sum__block">{blockHint}</p>}
@@ -414,7 +439,7 @@ export default function CheckoutPage() {
 
           <p className="checkout-sum__secure">
             <ShieldIcon size={18} />
-            Thanh toán an toàn qua PayOS
+            {requiresManualQuote ? 'Chỉ thanh toán sau khi bạn đồng ý cước' : 'Thanh toán an toàn qua PayOS'}
           </p>
         </aside>
       </div>

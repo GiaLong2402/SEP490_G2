@@ -18,6 +18,7 @@ export const DEFAULT_BUS_HANDOFF_KM = 30;
 /**
  * ≤ ngưỡng → tối đa 2 chuyến (1 + 1 giao lại); &gt; ngưỡng → 1 chuyến.
  * Thiếu km → cho phép 2 (vd. lấy tại quầy).
+ * Nhà xe thất bại chặn giao lại riêng (xem `canRedeliverAfterFailure`).
  */
 export function maxDeliveryAttempts(
   distanceKm: number | null | undefined,
@@ -25,6 +26,13 @@ export function maxDeliveryAttempts(
 ): number {
   if (distanceKm != null && handoffKm > 0 && distanceKm > handoffKm) return 1;
   return 2;
+}
+
+/** Giao lại chỉ khi chuyến fail trước do nhân viên tự giao (không phải nhà xe). */
+export function canRedeliverAfterFailure(
+  shipperType: 'staff' | 'carrier' | null | undefined,
+): boolean {
+  return shipperType !== 'carrier';
 }
 
 export const shipperTypeLabels: Record<'staff' | 'carrier', string> = {

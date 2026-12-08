@@ -341,6 +341,64 @@ class SalesReturnServiceTest {
     }
 
     @Test
+    void returnableOrders_fromFailedDelivery_withEmptyItems_fallsBackToOrderLines() {
+        Delivery failed = new Delivery();
+        ReflectionTestUtils.setField(failed, "id", 9L);
+        failed.setOrder(order);
+        failed.setState(DeliveryState.FAILED);
+        failed.setLegLabel("Trọn đơn");
+        failed.setItems(List.of());
+        when(deliveryRepository.findById(9L)).thenReturn(Optional.of(failed));
+        when(deliveryRepository.findByOrder_IdOrderByIdAsc(100L)).thenReturn(List.of(failed));
+        when(salesReturnRepository.findByDelivery_IdAndStatusNot(9L, ReturnStatus.REJECTED)).thenReturn(List.of());
+
+        var rows = service.returnableOrders(null, 9L);
+
+        assertThat(rows).hasSize(1);
+        assertThat(rows.get(0).lines()).hasSize(1);
+        assertThat(rows.get(0).lines().get(0).variantId()).isEqualTo(11L);
+        assertThat(rows.get(0).lines().get(0).maxQty()).isEqualTo(10);
+    }
+
+    @Test
+    void create_fromFailedDelivery_withEmptyItems_usesOrderLines() {
+        Delivery delivery = new Delivery();
+        ReflectionTestUtils.setField(delivery, "id", 9L);
+        delivery.setOrder(order);
+        delivery.setState(DeliveryState.FAILED);
+        delivery.setLegLabel("Trọn đơn");
+        delivery.setItems(List.of());
+        when(deliveryRepository.findById(9L)).thenReturn(Optional.of(delivery));
+        when(deliveryRepository.findByOrder_IdOrderByIdAsc(100L)).thenReturn(List.of(delivery));
+        when(salesReturnRepository.findByDelivery_IdAndStatusNot(9L, ReturnStatus.REJECTED)).thenReturn(List.of());
+        when(salesReturnRepository.findWithDetailsById(50L)).thenAnswer(inv -> {
+            SalesReturn row = new SalesReturn();
+            ReflectionTestUtils.setField(row, "id", 50L);
+            row.setCode("TH-2026-0001");
+            row.setOrder(order);
+            row.setDelivery(delivery);
+            row.setCustomer(order.getCustomer());
+            row.setReason("Nhận về");
+            row.setAmount(new BigDecimal("1000000.00"));
+            row.setItems(List.of(new ReturnItem(11L, null, 10, new BigDecimal("1000000.00"))));
+            row.setStatus(ReturnStatus.PENDING);
+            row.setCreatedBy(actor);
+            ReflectionTestUtils.setField(row, "createdAt", NOW);
+            return Optional.of(row);
+        });
+
+        ReturnListItemResponse response = service.create(
+                new ReturnInputRequest(
+                        100L, 9L, "Nhận về", List.of(new ReturnLineInput(11L, null, 10))),
+                7L);
+
+        assertThat(response.deliveryId()).isEqualTo(9L);
+        ArgumentCaptor<SalesReturn> captor = ArgumentCaptor.forClass(SalesReturn.class);
+        verify(salesReturnRepository).save(captor.capture());
+        assertThat(captor.getValue().getItems().get(0).qty()).isEqualTo(10);
+    }
+
+    @Test
     void setStatus_received_defaultReceivesStockToShelf() {
         SalesReturn row = pendingReturn(null);
         when(salesReturnRepository.findWithDetailsById(50L)).thenReturn(Optional.of(row));

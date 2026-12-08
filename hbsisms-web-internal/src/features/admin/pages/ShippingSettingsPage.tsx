@@ -29,6 +29,7 @@ import type { AppConfig } from '../types';
 const CONFIG_KEYS = [
   'max_delivery_km',
   'bus_handoff_km',
+  'bus_quote_hours',
   'always_free_ship_max_km',
   'free_ship_max_km',
   'free_ship_threshold',
@@ -43,8 +44,13 @@ const CONFIG_COPY: Record<string, { title: string; hint: string; unit?: string }
   },
   bus_handoff_km: {
     title: 'Xa hơn mức này thì gửi nhà xe',
-    hint: 'Từ mức này trở đi: Nhà xe, phí shop 0đ, Đến km = Giao xa nhất.',
+    hint: 'Từ mức này trở đi: Nhà xe; Sales báo cước rồi khách đồng ý trước khi thanh toán.',
     unit: 'km',
+  },
+  bus_quote_hours: {
+    title: 'Hạn đồng ý cước nhà xe',
+    hint: 'Quá thời hạn này, báo giá hết hiệu lực và hệ thống giải phóng hàng đã giữ.',
+    unit: 'giờ',
   },
   always_free_ship_max_km: {
     title: 'Miễn phí gần (luôn) — vd. 0–3 km',
@@ -613,7 +619,7 @@ export default function ShippingSettingsPage() {
                   toKm: handler === 'bus' ? String(maxDeliveryKm ?? '') : f.toKm,
                   note:
                     handler === 'bus' && !f.note
-                      ? 'Người nhận trả cước thẳng cho nhà xe khi nhận hàng.'
+                      ? 'Đơn giao xa — cửa hàng sẽ báo giá cước xe khách; bạn thanh toán tiền hàng + cước sau khi đồng ý.'
                       : f.note,
                 }));
               }}
@@ -643,7 +649,8 @@ export default function ShippingSettingsPage() {
           )}
           {formIsBus && (
             <p className="rounded-md bg-amber-50 px-3 py-2 text-small text-amber-900">
-              Bậc nhà xe: cửa hàng thu 0đ. Khách trả cước thẳng nhà xe. «Đến km» = Giao xa nhất
+              Bậc nhà xe: phí trên đơn tạm 0đ — Sale báo cước rồi khách đồng ý mới thanh toán hàng +
+              ship. «Đến km» = Giao xa nhất
               {maxDeliveryKm != null ? ` (${maxDeliveryKm} km)` : ''}.
             </p>
           )}

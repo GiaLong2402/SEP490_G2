@@ -504,6 +504,35 @@ class DeliveryServiceTest {
     }
 
     @Test
+    void create_afterCarrierFailed_rejectsRedeliveryEvenWhenNear() {
+        SalesOrder order = order(140L, PaymentMethod.CASH, PaymentStatus.PAID, OrderState.TO_SHIP);
+        order.setDistanceKm(new java.math.BigDecimal("5.00"));
+        CustomerAddress address = attachAddress(order, 141L);
+        when(customerAddressRepository.findById(141L)).thenReturn(Optional.of(address));
+        Delivery failed = delivery(142L, order, DeliveryState.FAILED);
+        failed.setShipperType(ShipperType.CARRIER);
+        failed.setShipperName("Nhà xe Hải Âu");
+
+        when(salesOrderRepository.findByIdForUpdate(140L)).thenReturn(Optional.of(order));
+        when(deliveryRepository.findByOrder_IdOrderByIdAsc(140L)).thenReturn(List.of(failed));
+        when(salesReturnRepository.findByDelivery_IdAndStatusNot(142L, ReturnStatus.REJECTED))
+                .thenReturn(List.of());
+
+        assertConflict(
+                () -> service.create(
+                        new DeliveryCreateRequest(
+                                140L,
+                                "2026-11-20",
+                                "10:00-12:00",
+                                FulfillmentMethod.SHOP_DELIVERY,
+                                141L,
+                                List.of(),
+                                null),
+                        9L),
+                "nhà xe thất bại");
+    }
+
+    @Test
     void create_nearOrder_afterOneFailed_allowsSecondAttempt() {
         SalesOrder order = order(120L, PaymentMethod.CASH, PaymentStatus.PAID, OrderState.TO_SHIP);
         order.setDistanceKm(new java.math.BigDecimal("5.00"));
@@ -663,6 +692,7 @@ class DeliveryServiceTest {
                         ShippingFeePayer.CUSTOMER,
                         null,
                         DeliveryFeeHandler.SHOP,
+                        false,
                         false));
         when(deliveryRepository.save(any(Delivery.class))).thenAnswer(inv -> {
             Delivery d = inv.getArgument(0);

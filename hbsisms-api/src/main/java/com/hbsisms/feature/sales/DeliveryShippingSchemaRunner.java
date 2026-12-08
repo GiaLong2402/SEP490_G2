@@ -33,6 +33,12 @@ public class DeliveryShippingSchemaRunner implements ApplicationRunner {
         addOrderColumn("ship_lng", "numeric(9,6)");
         addOrderColumn("distance_km", "numeric(6,2)");
         addOrderColumn("distance_estimated", "boolean not null default false");
+        addOrderColumn("delivery_handler", "varchar(20)");
+        addOrderColumn("shipping_quote_sent_at", "timestamptz");
+        addOrderColumn("shipping_quote_expires_at", "timestamptz");
+        addOrderColumn("shipping_quote_version", "int not null default 0");
+        // AWAITING_SHIPPING_QUOTE = 24 chars — cột state cũ varchar(20) bị truncate.
+        widenOrderColumn("state", "varchar(40)");
         addOrderColumn("shipping_fee_payer", "varchar(20) not null default 'CUSTOMER'");
         addOrderColumn("shipping_fee_waived", "numeric(14,2) not null default 0");
         addOrderColumn("shipping_fee_override_reason", "varchar(500)");
@@ -48,8 +54,19 @@ public class DeliveryShippingSchemaRunner implements ApplicationRunner {
 
         ensureFeeRuleTable();
         ensureShippingCarrierTable();
+        ensureShippingQuoteIndex();
         migratePartnerDelivery();
         backfillShipperNameFromCarrier();
+    }
+
+    private void ensureShippingQuoteIndex() {
+        try {
+            jdbc.execute(
+                    "create index if not exists idx_order_shipping_quote_expires "
+                            + "on \"" + SCHEMA + "\".sales_order (state, shipping_quote_expires_at)");
+        } catch (Exception ex) {
+            log.warn("Could not ensure shipping quote expiry index: {}", ex.getMessage());
+        }
     }
 
     private void ensureShippingCarrierTable() {
@@ -97,6 +114,16 @@ public class DeliveryShippingSchemaRunner implements ApplicationRunner {
 
     private void addDeliveryColumn(String column, String ddlType) {
         addColumn("delivery", column, ddlType);
+    }
+
+    private void widenOrderColumn(String column, String ddlType) {
+        try {
+            jdbc.execute(
+                    "alter table \"" + SCHEMA + "\".sales_order alter column " + column + " type " + ddlType);
+            log.info("Widened {}.sales_order.{} → {}", SCHEMA, column, ddlType);
+        } catch (Exception ex) {
+            log.warn("Could not widen sales_order.{}: {}", column, ex.getMessage());
+        }
     }
 
     private void addColumn(String table, String column, String ddlType) {

@@ -114,11 +114,17 @@ public class DeliveryFeeRuleAdminService {
             rule.setPerKmOver(BigDecimal.ZERO);
             dirty = true;
         }
-        if (rule.getNote() == null || rule.getNote().isBlank()) {
-            rule.setNote("Người nhận trả cước thẳng cho nhà xe khi nhận hàng.");
+        String note = rule.getNote();
+        if (note == null || note.isBlank() || isLegacyPayCarrierNote(note)) {
+            rule.setNote(AppConfigService.DEFAULT_BUS_FEE_NOTICE);
             dirty = true;
         }
         return dirty;
+    }
+
+    private static boolean isLegacyPayCarrierNote(String note) {
+        String n = note.toLowerCase();
+        return n.contains("trả cước thẳng") || n.contains("trả trực tiếp cho nhà xe");
     }
 
     void apply(DeliveryFeeRule rule, DeliveryFeeRuleInputRequest request) {
@@ -152,8 +158,10 @@ public class DeliveryFeeRuleAdminService {
             rule.setCustomerPaysCarrier(true);
             if (request.note() != null && !request.note().isBlank()) {
                 rule.setNote(request.note());
-            } else if (rule.getNote() == null || rule.getNote().isBlank()) {
-                rule.setNote("Người nhận trả cước thẳng cho nhà xe khi nhận hàng.");
+            } else if (rule.getNote() == null
+                    || rule.getNote().isBlank()
+                    || isLegacyPayCarrierNote(rule.getNote())) {
+                rule.setNote(AppConfigService.DEFAULT_BUS_FEE_NOTICE);
             }
         } else {
             rule.setFromKm(request.fromKm());

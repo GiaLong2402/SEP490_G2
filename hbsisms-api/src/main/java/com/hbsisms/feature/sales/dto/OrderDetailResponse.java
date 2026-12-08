@@ -5,6 +5,7 @@ import com.hbsisms.feature.customer.dto.AddressResponse;
 import com.hbsisms.feature.payment.PaymentMethod;
 import com.hbsisms.feature.payment.PaymentStatus;
 import com.hbsisms.feature.sales.AllocationStatus;
+import com.hbsisms.feature.sales.DeliveryFeeHandler;
 import com.hbsisms.feature.sales.FulfillmentMethod;
 import com.hbsisms.feature.sales.OrderState;
 import com.hbsisms.feature.sales.OrderType;
@@ -71,5 +72,9 @@ public record OrderDetailResponse(
         boolean distanceEstimated,
         ShippingFeePayer shippingFeePayer,
         BigDecimal shippingFeeWaived,
-        String shippingFeeOverrideReason) {
+        String shippingFeeOverrideReason,
+        DeliveryFeeHandler deliveryHandler,
+        Instant shippingQuoteSentAt,
+        Instant shippingQuoteExpiresAt,
+        int shippingQuoteVersion) {
 }

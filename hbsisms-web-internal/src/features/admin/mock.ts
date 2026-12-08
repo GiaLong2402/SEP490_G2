@@ -102,7 +102,10 @@ mock('GET', '/shipping/fee-rules', () => {
         rule.perKmOver = 0;
         rule.handler = 'bus';
         rule.customerPaysCarrier = true;
-        if (!rule.note) rule.note = 'Người nhận trả cước thẳng cho nhà xe khi nhận hàng.';
+        if (!rule.note) {
+          rule.note =
+            'Đơn giao xa — cửa hàng sẽ báo giá cước xe khách; bạn thanh toán tiền hàng + cước sau khi đồng ý.';
+        }
       }
     }
   }
@@ -216,12 +219,15 @@ mock('DELETE', '/shipping/carriers/:id', ({ params }) => {
   db.shippingCarriers.splice(idx, 1);
 });
 
-mock('GET', '/shipping/staff-options', () =>
-  db.users
-    .filter((u) => u.userType === 'staff' && u.isActive)
+mock('GET', '/shipping/staff-options', () => {
+  const excludedRoleIds = new Set(
+    db.roles.filter((r) => r.code === 'admin' || r.code === 'owner').map((r) => r.id),
+  );
+  return db.users
+    .filter((u) => u.userType === 'staff' && u.isActive && !excludedRoleIds.has(u.roleId))
     .sort((a, b) => a.fullName.localeCompare(b.fullName, 'vi'))
-    .map((u) => ({ id: u.id, fullName: u.fullName, employeeCode: u.employeeCode })),
-);
+    .map((u) => ({ id: u.id, fullName: u.fullName, employeeCode: u.employeeCode }));
+});
 
 mock('GET', '/admin/audit-log', ({ query }) => {
   const day = (iso: string) => iso.slice(0, 10);

@@ -26,6 +26,8 @@ public record OrderReceiptResponse(
         List<OrderReceiptLineResponse> lines,
         BigDecimal subtotal,
         BigDecimal discountTotal,
+        /** Phí giao khách trả (0 khi pickup / miễn phí). */
+        BigDecimal shippingFee,
         BigDecimal total,
         BigDecimal tendered,
         BigDecimal change,

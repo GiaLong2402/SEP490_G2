@@ -39,14 +39,26 @@ function returnableLinesForDelivery(deliveryId: number) {
     .forEach((i) => returned.set(i.variantId, (returned.get(i.variantId) ?? 0) + i.qty));
 
   const byVariant = new Map<number, { maxQty: number; unitPrice: number }>();
-  for (const item of delivery.items ?? []) {
-    const line = db.orderLines.find((l) => l.id === item.orderLineId);
-    if (!line) continue;
-    const remain = item.qtyKhay - (returned.get(line.variantId) ?? 0);
-    if (remain <= 0) continue;
-    const cur = byVariant.get(line.variantId);
-    if (cur) cur.maxQty += remain;
-    else byVariant.set(line.variantId, { maxQty: remain, unitPrice: line.unitPrice });
+  const items = delivery.items ?? [];
+  // Đợt "Trọn đơn" (checkout) items rỗng → nhận về theo toàn bộ dòng đơn.
+  if (items.length === 0) {
+    for (const line of db.orderLines.filter((l) => l.orderId === delivery.orderId)) {
+      const remain = line.qtyKhay - (returned.get(line.variantId) ?? 0);
+      if (remain <= 0) continue;
+      const cur = byVariant.get(line.variantId);
+      if (cur) cur.maxQty += remain;
+      else byVariant.set(line.variantId, { maxQty: remain, unitPrice: line.unitPrice });
+    }
+  } else {
+    for (const item of items) {
+      const line = db.orderLines.find((l) => l.id === item.orderLineId);
+      if (!line) continue;
+      const remain = item.qtyKhay - (returned.get(line.variantId) ?? 0);
+      if (remain <= 0) continue;
+      const cur = byVariant.get(line.variantId);
+      if (cur) cur.maxQty += remain;
+      else byVariant.set(line.variantId, { maxQty: remain, unitPrice: line.unitPrice });
+    }
   }
   return [...byVariant.entries()].map(([variantId, v]) => {
     const label = variantLabel(variantId);

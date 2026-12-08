@@ -183,6 +183,10 @@ public class OrderDetailAssembler {
                 order.isDistanceEstimated(),
                 order.getShippingFeePayer(),
                 order.getShippingFeeWaived(),
-                order.getShippingFeeOverrideReason());
+                order.getShippingFeeOverrideReason(),
+                order.getDeliveryHandler(),
+                order.getShippingQuoteSentAt(),
+                order.getShippingQuoteExpiresAt(),
+                order.getShippingQuoteVersion());
     }
 }

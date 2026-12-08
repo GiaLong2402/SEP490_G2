@@ -34,7 +34,9 @@ public class AppConfigService {
     public static final String ALWAYS_FREE_SHIP_MAX_KM = "always_free_ship_max_km";
     /** Ngưỡng km gửi nhà xe (gợi ý / notice); mặc định 30. */
     public static final String BUS_HANDOFF_KM = "bus_handoff_km";
-    /** Câu báo khách khi gửi nhà xe (trả cước thẳng). */
+    /** Số giờ khách có thể phản hồi báo giá cước nhà xe. */
+    public static final String BUS_QUOTE_HOURS = "bus_quote_hours";
+    /** Câu báo khách khi đơn giao nhà xe (chờ báo giá cước). */
     public static final String BUS_FEE_NOTICE = "bus_fee_notice";
     /** Km tối đa cho giao tận nơi; trống = không giới hạn. */
     public static final String MAX_DELIVERY_KM = "max_delivery_km";
@@ -60,8 +62,9 @@ public class AppConfigService {
     public static final int DEFAULT_FREE_SHIP_THRESHOLD = 500_000;
     public static final int DEFAULT_ALWAYS_FREE_SHIP_MAX_KM = 3;
     public static final int DEFAULT_BUS_HANDOFF_KM = 30;
+    public static final int DEFAULT_BUS_QUOTE_HOURS = 24;
     public static final String DEFAULT_BUS_FEE_NOTICE =
-            "Thường khoảng 40.000 – 70.000đ, bạn trả trực tiếp cho nhà xe khi nhận hàng.";
+            "Đơn giao xa — cửa hàng sẽ báo giá cước xe khách; bạn thanh toán tiền hàng + cước sau khi đồng ý.";
     public static final String DEFAULT_MAX_DELIVERY_KM = "150";
     public static final String PAYMENT_GRACE_MINUTES = "payment_grace_minutes";
     public static final int DEFAULT_PAYMENT_GRACE_MINUTES = 2;
@@ -215,6 +218,11 @@ public class AppConfigService {
     /** Ngưỡng km gửi nhà xe (mặc định 30). */
     public int busHandoffKm() {
         return Math.max(0, getInt(BUS_HANDOFF_KM, DEFAULT_BUS_HANDOFF_KM));
+    }
+
+    /** Thời hạn phản hồi báo giá cước nhà xe (mặc định 24 giờ). */
+    public int busQuoteHours() {
+        return Math.max(1, getInt(BUS_QUOTE_HOURS, DEFAULT_BUS_QUOTE_HOURS));
     }
 
     /** Câu báo cước nhà xe cho khách. */

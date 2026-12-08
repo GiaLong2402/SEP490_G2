@@ -47,6 +47,12 @@ function orderMessage(order) {
       : 'Cửa hàng đã nhận tiền nhưng đơn không thể giao, sẽ liên hệ hoàn tiền cho bạn'
   }
   switch (order.uiStatus) {
+    case 'awaiting_shipping_quote':
+      return 'Cửa hàng đang kiểm tra và sẽ gửi báo giá cước nhà xe'
+    case 'shipping_quoted':
+      return order.quoteSecondsLeft === 0
+        ? 'Báo giá cước đã hết hạn'
+        : `Cước ${formatPrice(order.shippingFee)} · còn ${formatCountdown(order.quoteSecondsLeft)} để xác nhận`
     case 'awaiting_payment':
       return order.holdExpiresAt
         ? `Thanh toán trước ${formatDateTime(order.holdExpiresAt).split(' · ')[0]} để giữ hàng`
@@ -55,6 +61,8 @@ function orderMessage(order) {
       return 'Cửa hàng đang sơ chế và đóng khay'
     case 'shipping':
       return order.isDelivery ? 'Đơn hàng đang trên đường giao đến bạn' : 'Hàng đã sẵn sàng, mời bạn đến lấy'
+    case 'delivery_failed':
+      return 'Giao không thành công. Cửa hàng sẽ liên hệ để xử lý giao lại hoặc hoàn tiền.'
     case 'completed':
       return order.isDelivery ? 'Đã giao hàng thành công' : 'Bạn đã nhận hàng'
     case 'expired':
@@ -62,6 +70,15 @@ function orderMessage(order) {
     default:
       return 'Đơn hàng đã hủy'
   }
+}
+
+function formatCountdown(seconds) {
+  if (seconds == null) return '—'
+  const value = Math.max(0, Math.floor(seconds))
+  const hours = Math.floor(value / 3600)
+  const minutes = Math.floor((value % 3600) / 60)
+  const secs = value % 60
+  return `${String(hours).padStart(2, '0')}:${String(minutes).padStart(2, '0')}:${String(secs).padStart(2, '0')}`
 }
 
 const REQUEST_MESSAGE = {
@@ -105,6 +122,15 @@ export default function OrdersPage() {
     return () => window.clearTimeout(timer)
   }, [nextChange])
 
+  const hasShippingQuoteCountdown = (ordersQuery.data || []).some(
+    (o) => o.uiStatus === 'shipping_quoted' && o.shippingQuoteExpiresAt,
+  )
+  useEffect(() => {
+    if (!hasShippingQuoteCountdown) return undefined
+    const timer = window.setInterval(() => setNow(Date.now()), 1000)
+    return () => window.clearInterval(timer)
+  }, [hasShippingQuoteCountdown])
+
   // Mở từ link "?tab=requests&q=<mã>" (vd. vừa gửi Đặt số lượng lớn) → vào thẳng tab, lọc sẵn mã.
   const [searchParams] = useSearchParams()
   const [tab, setTab] = useState(() => (searchParams.get('tab') === 'requests' ? 'requests' : 'orders'))
@@ -128,7 +154,10 @@ export default function OrdersPage() {
       Icon: PackageIcon,
       list: (ordersQuery.data || []).map((o) => {
         const live = liveOrderStatus(o, now)
-        return { ...o, ...live, status: live.uiStatus, date: o.placedAt }
+        const quoteSecondsLeft = o.shippingQuoteExpiresAt
+          ? Math.max(0, Math.ceil((new Date(o.shippingQuoteExpiresAt).getTime() - now) / 1000))
+          : null
+        return { ...o, ...live, quoteSecondsLeft, status: live.uiStatus, date: o.placedAt }
       }),
       filters: ORDER_FILTERS,
       meta: ORDER_STATUS,
@@ -306,8 +335,9 @@ function OrderCard({ order }) {
   const meta = order.checking ? PAYMENT_CHECKING_STATUS : ORDER_STATUS[order.uiStatus]
   // QR đã đóng thì không cho bấm Thanh toán nữa
   const awaiting = order.uiStatus === 'awaiting_payment' && !order.checking
+  const quoted = order.uiStatus === 'shipping_quoted'
   return (
-    <li className={`order-card ${awaiting ? 'is-action' : ''}`}>
+    <li className={`order-card ${awaiting || quoted ? 'is-action' : ''}`}>
       <div className="order-card__head">
         <div className="order-card__head-main">
           <strong>Mã đơn: {order.displayCode}</strong>
@@ -334,6 +364,11 @@ function OrderCard({ order }) {
         <p className="order-card__total">
           Tổng thanh toán: <strong>{formatPrice(order.total)}</strong>
         </p>
+        {quoted && (
+          <p className="order-card__total">
+            Phí nhà xe: <strong>{formatPrice(order.shippingFee)}</strong>
+          </p>
+        )}
         <p className={`order-card__msg order-card__msg--${meta.tone}`}>
           <meta.Icon size={18} />
           {orderMessage(order)}
@@ -347,9 +382,14 @@ function OrderCard({ order }) {
               Thanh toán
             </Link>
           )}
-          {order.uiStatus === 'shipping' && (
+          {quoted && (
             <Link to={orderDetailPath(order.code)} className="order-btn order-btn--primary">
-              Theo dõi đơn
+              Xem và xác nhận cước
+            </Link>
+          )}
+          {(order.uiStatus === 'shipping' || order.uiStatus === 'delivery_failed') && (
+            <Link to={orderDetailPath(order.code)} className="order-btn order-btn--primary">
+              {order.uiStatus === 'delivery_failed' ? 'Xem trạng thái' : 'Theo dõi đơn'}
             </Link>
           )}
         </div>
