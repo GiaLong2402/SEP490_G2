@@ -1,20 +1,27 @@
 import { useState } from 'react';
-import { ArrowDown, ArrowUp, Pencil, Plus } from 'lucide-react';
+import { ArrowDown, ArrowUp, Pencil, Plus, Trash2 } from 'lucide-react';
 import { Link, useNavigate } from 'react-router-dom';
-import { supplierTypeMeta, type SupplierType } from '@/shared/domain/enums';
+import { GOODS_GROUPS, goodsGroupMeta, supplierTypeMeta, type SupplierType } from '@/shared/domain/enums';
 import { date, num } from '@/shared/lib/format';
-import { Button, Card, Chip, DataTable, FilterBar, FilterSelect, IconButton, PageHeader, Pagination, SearchBox, useListParams, type Column } from '@/shared/ui';
+import { Button, Card, Chip, ConfirmDialog, DataTable, FilterBar, FilterSelect, PageHeader, Pagination, RowAction, SearchBox, useListParams, type Column } from '@/shared/ui';
 import { SupplierFormModal } from '../components/SupplierFormModal';
+import { suppliersApi } from '../api';
 import { useSuppliers } from '../hooks';
+import { useAction } from '@/shared/api/useAction';
 import type { SupplierListItem } from '../types';
 
 const TYPES = Object.keys(supplierTypeMeta) as SupplierType[];
 
 export default function SuppliersPage() {
-  const list = useListParams(['status', 'type', 'sort'] as const);
+  const list = useListParams(['status', 'type', 'group', 'sort'] as const);
   const newestFirst = list.filters.sort === 'desc';
-  const { data, isLoading, error, refetch } = useSuppliers({ q: list.q, page: list.page, status: list.filters.status, type: list.filters.type, sort: list.filters.sort });
+  const { data, isLoading, error, refetch } = useSuppliers({ q: list.q, page: list.page, status: list.filters.status, type: list.filters.type, group: list.filters.group, sort: list.filters.sort });
   const [form, setForm] = useState<{ supplier?: SupplierListItem } | null>(null);
+  const [removing, setRemoving] = useState<SupplierListItem | null>(null);
+  const remove = useAction((s: SupplierListItem) => suppliersApi.remove(s.id), {
+    success: () => `Đã xóa nhà cung cấp ${removing?.name ?? ''}`,
+    onDone: () => setRemoving(null),
+  });
   const navigate = useNavigate();
 
   const columns: Column<SupplierListItem>[] = [
@@ -43,6 +50,17 @@ export default function SuppliersPage() {
       ),
     },
     { key: 'type', header: 'Loại', cell: (s) => <Chip tone={supplierTypeMeta[s.supplierType]?.tone ?? 'neutral'}>{supplierTypeMeta[s.supplierType]?.label ?? 'Khác'}</Chip> },
+    {
+      key: 'groups', header: 'Nhóm hàng',
+      cell: (s) =>
+        s.goodsGroups?.length ? (
+          <div className="flex flex-wrap gap-1">
+            {s.goodsGroups.map((g) => <Chip key={g} tone={goodsGroupMeta[g].tone}>{goodsGroupMeta[g].label}</Chip>)}
+          </div>
+        ) : (
+          <span className="whitespace-nowrap text-small text-ink-faint">Chưa phân nhóm</span>
+        ),
+    },
     { key: 'contact', header: 'Liên hệ', cell: (s) => <div className="whitespace-nowrap">{s.contactName ?? '—'}{s.phone && <div className="num text-small text-ink-faint">{s.phone}</div>}</div> },
     { key: 'tax', header: 'MST', hideOnMobile: true, cell: (s) => <span className="num">{s.taxCode ?? '—'}</span> },
     {
@@ -53,7 +71,28 @@ export default function SuppliersPage() {
     },
     { key: 'last', header: 'Nhập gần nhất', hideOnMobile: true, cell: (s) => (s.lastReceiptAt ? date(s.lastReceiptAt) : <span className="text-ink-faint">Chưa nhập</span>) },
     { key: 'status', header: 'Trạng thái', cell: (s) => <Chip tone={s.isActive ? 'green' : 'neutral'}>{s.isActive ? 'Đang hợp tác' : 'Ngừng hợp tác'}</Chip> },
-    { key: 'edit', header: '', align: 'right', cell: (s) => <IconButton label={`Sửa ${s.name}`} onClick={() => setForm({ supplier: s })}><Pencil size={14} /></IconButton> },
+    {
+      key: 'edit',
+      header: '',
+      align: 'right',
+      cell: (s) => (
+        <span className="inline-flex items-center" onClick={(e) => e.stopPropagation()}>
+          <RowAction label="Sửa" aria-label={`Sửa ${s.name}`} onClick={() => setForm({ supplier: s })}>
+            <Pencil size={15} aria-hidden />
+          </RowAction>
+          {/* Chỉ xóa được NCC chưa có phiếu nhập nào (kể cả đã hủy); đã có thì dùng "Ngừng hợp tác". */}
+          <RowAction
+            danger
+            label="Xóa"
+            aria-label={s.deletable ? `Xóa ${s.name}` : undefined}
+            disabledReason={s.deletable ? undefined : 'Nhà cung cấp đã có phiếu nhập. Muốn thôi dùng, hãy chuyển sang “Ngừng hợp tác”.'}
+            onClick={() => setRemoving(s)}
+          >
+            <Trash2 size={15} aria-hidden />
+          </RowAction>
+        </span>
+      ),
+    },
   ];
 
   return (
@@ -68,6 +107,9 @@ export default function SuppliersPage() {
           <SearchBox value={list.q} onChange={list.setQ} placeholder="Tìm tên, mã, SĐT, MST, người liên hệ..." />
           <FilterSelect label="Loại" value={list.filters.type} onChange={(v) => list.setFilter('type', v)}>
             {TYPES.map((t) => <option key={t} value={t}>{supplierTypeMeta[t].label}</option>)}
+          </FilterSelect>
+          <FilterSelect label="Nhóm hàng" value={list.filters.group} onChange={(v) => list.setFilter('group', v)}>
+            {GOODS_GROUPS.map((g) => <option key={g} value={g}>{g === 'cold' ? 'Kho lạnh (hải sản)' : `Kho khô: ${goodsGroupMeta[g].label}`}</option>)}
           </FilterSelect>
           <FilterSelect label="Trạng thái" value={list.filters.status} onChange={(v) => list.setFilter('status', v)}>
             <option value="active">Đang hợp tác</option>
@@ -88,6 +130,22 @@ export default function SuppliersPage() {
         {data && <Pagination page={data.page} pageSize={data.pageSize} total={data.total} onChange={list.setPage} />}
       </Card>
       <SupplierFormModal open={!!form} supplier={form?.supplier} onClose={() => setForm(null)} />
+      <ConfirmDialog
+        open={!!removing}
+        title="Xóa nhà cung cấp?"
+        message={
+          removing && (
+            <>
+              Xóa hẳn <span className="font-medium text-ink">{removing.name}</span> ({removing.code}) khỏi danh sách. Nhà cung cấp này chưa có phiếu nhập nào nên không ảnh hưởng dữ liệu khác. Xóa rồi thì không khôi phục được.
+            </>
+          )
+        }
+        confirmLabel="Xóa nhà cung cấp"
+        danger
+        loading={remove.isPending}
+        onConfirm={() => removing && remove.mutate(removing)}
+        onClose={() => setRemoving(null)}
+      />
     </>
   );
 }

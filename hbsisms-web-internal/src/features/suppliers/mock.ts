@@ -10,14 +10,16 @@ const nameKey = (name: string) =>
 function toItem(s: (typeof db.suppliers)[number]) {
   // Mock chưa gắn phiếu với nhà cung cấp: khớp theo tên nguồn để có số liệu minh họa.
   const receipts = db.receipts.filter((r) => (r.source ?? '').toLowerCase() === s.name.toLowerCase());
-  return { ...s, receiptCount: receipts.length, lastReceiptAt: receipts.map((r) => r.receivedAt).sort().pop() ?? null };
+  return { ...s, receiptCount: receipts.length, lastReceiptAt: receipts.map((r) => r.receivedAt).sort().pop() ?? null, deletable: receipts.length === 0 && receiptsOfSupplier(s.id).length === 0 };
 }
 
 function validate(body: any, id: number | null) {
   const name = String(body.name ?? '').trim().replace(/\s+/g, ' ');
   if (!name) fail(400, 'Vui lòng nhập tên nhà cung cấp');
   if (db.suppliers.some((s) => s.id !== id && nameKey(s.name) === nameKey(name))) fail(409, `Đã có nhà cung cấp tên "${name}" (hoặc tên giống vậy khi bỏ dấu)`);
-  return { ...body, name, supplierType: body.supplierType || 'other', isActive: body.isActive ?? true };
+  const order = ['cold', 'tray', 'bag', 'spice'];
+  const goodsGroups = order.filter((g) => Array.isArray(body.goodsGroups) && body.goodsGroups.includes(g));
+  return { ...body, name, supplierType: body.supplierType || 'other', isActive: body.isActive ?? true, goodsGroups };
 }
 
 mock('GET', '/suppliers', ({ query }) => {
@@ -25,6 +27,7 @@ mock('GET', '/suppliers', ({ query }) => {
     .filter((s) => matches(query.q, s.code, s.name, nameKey(s.name), s.taxCode, s.phone, s.contactName))
     .filter((s) => !query.status || s.isActive === (query.status === 'active'))
     .filter((s) => !query.type || s.supplierType === query.type)
+    .filter((s) => !query.group || (s.goodsGroups ?? []).some((g) => g === String(query.group)))
     .sort((a, b) => (query.sort === 'desc' ? b.id - a.id : a.id - b.id));
   return paginate(rows.map(toItem), query);
 });
@@ -32,7 +35,7 @@ mock('GET', '/suppliers', ({ query }) => {
 mock('GET', '/suppliers/options', () =>
   [...db.suppliers]
     .sort((a, b) => a.id - b.id)
-    .map(({ id, code, name, supplierType, isActive }) => ({ id, code, name, supplierType, isActive })),
+    .map(({ id, code, name, supplierType, isActive, goodsGroups }) => ({ id, code, name, supplierType, isActive, goodsGroups: goodsGroups ?? [] })),
 );
 
 /** Giống API: mỗi phiếu đã nhập = trung bình (thực nhận / số đặt, tối đa 1) các món, rồi trung bình các phiếu. */
@@ -45,7 +48,7 @@ function fillRateOf(supplierId: number) {
 
 mock('GET', '/suppliers/suggestions', ({ query }) => {
   const rawMaterialId = Number(query.rawMaterialId);
-  const cfg = { onTimeWeight: 50, priceWeight: 30, fillWeight: 20, minReceipts: 3, lateThreshold: 0.7 };
+  const minReceipts = 3;
   const candidates = db.suppliers
     .filter((s) => s.isActive)
     .map((s) => {
@@ -60,25 +63,19 @@ mock('GET', '/suppliers/suggestions', ({ query }) => {
       const onTimeRate = judgedRows.length ? judgedRows.filter((r) => ['early', 'on_time'].includes(r.delivery?.status ?? '')).length / judgedRows.length : null;
       return {
         s, receiptCount: new Set(bought.map((x) => x.r.id)).size, avgPrice: Math.round(amount / qty), unit: bought[0].l.unit,
-        onTimeRate, fillRate: fillRateOf(s.id),
+        onTimeRate,
         lastPurchasedOn: bought.map((x) => x.r.delivery?.deliveredOn ?? x.r.receivedAt.slice(0, 10)).sort().pop() ?? null,
       };
     })
     .filter((x): x is NonNullable<typeof x> => x !== null);
-  const cheapest = Math.min(...candidates.map((c) => c.avgPrice));
-  const order = { ranked: 0, often_late: 1, insufficient: 2 } as const;
-  const items = candidates.map((c) => {
-    const insufficient = c.receiptCount < cfg.minReceipts || c.onTimeRate === null;
-    const status: keyof typeof order = insufficient ? 'insufficient' : (c.onTimeRate ?? 0) < cfg.lateThreshold ? 'often_late' : 'ranked';
-    const score = insufficient ? null : Math.round((cfg.onTimeWeight * (c.onTimeRate ?? 0) + cfg.priceWeight * (cheapest / c.avgPrice) + cfg.fillWeight * (c.fillRate ?? 1)) * 10) / 10;
-    return {
-      supplierId: c.s.id, supplierCode: c.s.code, supplierName: c.s.name, status, score, receiptCount: c.receiptCount,
-      avgPrice: c.avgPrice, unit: c.unit, priceVsCheapest: cheapest > 0 ? (c.avgPrice - cheapest) / cheapest : 0,
-      onTimeRate: c.onTimeRate, fillRate: c.fillRate, lastPurchasedOn: c.lastPurchasedOn,
-    };
-  });
-  items.sort((a, b) => order[a.status] - order[b.status] || (b.score ?? -1) - (a.score ?? -1) || a.avgPrice - b.avgPrice);
-  return { rawMaterialId, ...cfg, items };
+  // Giống API: tỷ lệ giao không trễ cao trước, bằng nhau thì giá bình quân rẻ hơn trước; chưa đủ dữ liệu xếp cuối.
+  const items = candidates.map((c) => ({
+    supplierId: c.s.id, supplierCode: c.s.code, supplierName: c.s.name,
+    status: c.receiptCount < minReceipts || c.onTimeRate === null ? ('insufficient' as const) : ('ranked' as const),
+    receiptCount: c.receiptCount, avgPrice: c.avgPrice, unit: c.unit, onTimeRate: c.onTimeRate, lastPurchasedOn: c.lastPurchasedOn,
+  }));
+  items.sort((a, b) => Number(a.status === 'insufficient') - Number(b.status === 'insufficient') || (b.onTimeRate ?? -1) - (a.onTimeRate ?? -1) || a.avgPrice - b.avgPrice);
+  return { rawMaterialId, minReceipts, items };
 });
 
 mock('GET', '/suppliers/:id', ({ params }) => {
@@ -101,6 +98,17 @@ mock('PUT', '/suppliers/:id', ({ params, body, userId }) => {
   Object.assign(row, validate(body, row.id), { updatedAt: new Date().toISOString() });
   audit(userId, 'update', 'supplier', row.id);
   return toItem(row);
+});
+
+mock('DELETE', '/suppliers/:id', ({ params, userId }) => {
+  const i = db.suppliers.findIndex((s) => s.id === Number(params.id));
+  if (i < 0) fail(404, 'Không tìm thấy nhà cung cấp');
+  const s = db.suppliers[i];
+  const n = receiptsOfSupplier(s.id).length;
+  if (n > 0) fail(409, `Không xóa được ${s.name} vì đã có ${n} phiếu nhập. Hãy chuyển sang “Ngừng hợp tác” để giữ lịch sử.`);
+  db.suppliers.splice(i, 1);
+  audit(userId, 'delete', 'supplier', s.id);
+  return null;
 });
 
 mock('GET', '/suppliers/:id/summary', ({ params }) => {
@@ -132,6 +140,7 @@ mock('GET', '/suppliers/:id/summary', ({ params }) => {
       onTimeRate: judged ? (early + onTime) / judged : null,
       avgLateDays: late ? lateDays / late : null,
       fillRate: fillRateOf(s.id),
+      noDueDate: rows.filter((r) => r.status === 'completed' && !r.delivery?.status).length,
     },
   };
 });
