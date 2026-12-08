@@ -40,8 +40,8 @@ export function judgeDelivery(deliveredOn: string, dueDate: string): { label: st
 }
 
 /**
- * Dòng phụ dưới chip trạng thái ở danh sách phiếu nhập: ngày hẹn, sớm / đúng hẹn / trễ / quá hẹn, giao thiếu,
- * số lần dời hẹn. Bấm (i) xem chi tiết ngày hẹn ban đầu, ngày hàng về, lý do dời.
+ * Dòng phụ dưới chip trạng thái ở danh sách phiếu nhập: ngày hẹn, sớm / đúng hẹn / trễ / quá hẹn, giao thiếu.
+ * Bấm (i) xem chi tiết ngày hẹn, ngày hàng về.
  */
 export function DeliveryInfo({ receipt: r }: { receipt: ReceiptListItem }) {
   const d = r.delivery;
@@ -57,25 +57,20 @@ export function DeliveryInfo({ receipt: r }: { receipt: ReceiptListItem }) {
   }
   const badge = d.status ? deliveryBadge(d.status, d.days) : null;
   const pending = r.status === 'pending';
-  const moved = d.rescheduleCount > 0;
-  const hasDetail = pending || moved || d.deliveredOn || d.dueDate;
+  const hasDetail = pending || d.deliveredOn || d.dueDate;
   if (!pending && !badge && !d.shortDelivered) return null;
   return (
     <div className="mt-1 space-y-1 text-small text-ink-muted">
-      {pending && <div className="leading-5">{r.expectedDate ? `Hẹn giao ${date(r.expectedDate)}` : 'Chưa hẹn ngày giao'}</div>}
+      {pending && <div className="leading-5">{d.dueDate ? `Hẹn giao ${date(d.dueDate)}` : 'Chưa hẹn ngày giao'}</div>}
       <div className="flex flex-wrap items-center gap-1">
         {badge && <Chip tone={badge.tone}>{badge.label}</Chip>}
         {d.shortDelivered && <Chip tone="amber">Giao thiếu</Chip>}
-        {moved && <span className="leading-5">Dời hẹn {d.rescheduleCount} lần</span>}
         {hasDetail && (
           <InfoTip label={`Giao hàng phiếu ${r.code}`}>
-            {d.dueDate && <span className="block">Hẹn giao ban đầu: {date(d.dueDate)}</span>}
-            {moved && r.expectedDate && <span className="block">Hẹn mới: {date(r.expectedDate)} (dời {d.rescheduleCount} lần)</span>}
-            {moved && d.rescheduleNote && <span className="block">Lý do dời gần nhất: {d.rescheduleNote}</span>}
+            {d.dueDate && <span className="block">Hẹn giao: {date(d.dueDate)}</span>}
             {d.deliveredOn && <span className="block">Hàng về: {date(d.deliveredOn)}</span>}
             {d.shortDelivered && <span className="block">Có món nhận ít hơn số đã đặt.</span>}
             {pending && <span className="block">Đây mới là số dự kiến, chưa cộng vào kho. Khi hàng về, bấm “Nhập kho” để ghi số hàng thật.</span>}
-            {moved && <span className="block">Sớm / trễ luôn tính theo ngày hẹn ban đầu.</span>}
           </InfoTip>
         )}
       </div>

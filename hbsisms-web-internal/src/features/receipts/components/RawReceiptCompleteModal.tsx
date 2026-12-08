@@ -12,12 +12,11 @@ import type { ReceiptListItem } from '../types';
 interface Row {
   lineId: number;
   qtyReceived: string;
-  lotCode: string;
   mfgDate: string;
   expDate: string;
   unitPrice: string;
 }
-type RowErrors = Partial<Record<'qtyReceived' | 'unitPrice' | 'expDate', string>>;
+type RowErrors = Partial<Record<'qtyReceived' | 'unitPrice' | 'mfgDate' | 'expDate', string>>;
 
 const priceOf = (r: Row) => Number(parseThousands(r.unitPrice));
 /** Ngày (yyyy-mm-dd) theo giờ Việt Nam của một mốc thời gian. */
@@ -28,7 +27,8 @@ const cleanQty = (raw: string, piece: boolean) =>
     ? raw.replace(/[.,].*$/, '').replace(/\D/g, '')
     : raw.replace(/,/g, '.').replace(/[^\d.]/g, '').replace(/(\..*)\./g, '$1');
 
-function errorsOf(r: Row, today: string, unit: string): RowErrors {
+/** deliveredOn: ngày hàng về; NSX phải bằng hoặc trước ngày này (hàng chưa sản xuất thì không thể về kho). */
+function errorsOf(r: Row, today: string, unit: string, deliveredOn: string): RowErrors {
   const qty = Number(r.qtyReceived);
   if (r.qtyReceived.trim() === '' || !(qty >= 0)) return { qtyReceived: 'Nhập số ≥ 0' };
   if (qty === 0) return {};
@@ -37,6 +37,7 @@ function errorsOf(r: Row, today: string, unit: string): RowErrors {
     errors.qtyReceived = 'Đơn vị đếm cái — nhập số nguyên (không thập phân)';
   }
   if (!(priceOf(r) > 0)) errors.unitPrice = 'Nhập đơn giá > 0';
+  if (r.mfgDate && deliveredOn && r.mfgDate > deliveredOn) errors.mfgDate = `Ngày sản xuất sau ngày hàng về (${date(deliveredOn)})`;
   if (r.mfgDate && r.expDate && r.expDate < r.mfgDate) errors.expDate = 'Hạn sử dụng trước ngày sản xuất';
   else if (r.expDate && r.expDate < today) errors.expDate = 'Đã quá hạn sử dụng';
   return errors;
@@ -64,7 +65,6 @@ export function RawReceiptCompleteModal({ receipt, onClose }: { receipt: Receipt
       receipt.lines.map((l) => ({
         lineId: l.id,
         qtyReceived: String(l.qtyExpected),
-        lotCode: '',
         mfgDate: '',
         expDate: '',
         unitPrice: '',
@@ -87,13 +87,12 @@ export function RawReceiptCompleteModal({ receipt, onClose }: { receipt: Receipt
         : undefined;
   const dueDate = receipt?.delivery?.dueDate ?? receipt?.expectedDate ?? null;
   const preview = !deliveredError && dueDate ? judgeDelivery(deliveredOn, dueDate) : null;
-  const rescheduled = receipt?.delivery?.rescheduleCount ?? 0;
   const receivedCount = rows.filter((r) => Number(r.qtyReceived) > 0).length;
   const valid =
     rows.length > 0 &&
     !!receipt &&
     !deliveredError &&
-    rows.every((r, i) => Object.keys(errorsOf(r, today, receipt.lines[i]?.unit ?? '')).length === 0) &&
+    rows.every((r, i) => Object.keys(errorsOf(r, today, receipt.lines[i]?.unit ?? '', deliveredOn)).length === 0) &&
     receivedCount > 0;
   const total = rows.reduce((sum, r) => sum + (Number(r.qtyReceived) > 0 ? Number(r.qtyReceived) * priceOf(r) : 0), 0);
 
@@ -103,7 +102,7 @@ export function RawReceiptCompleteModal({ receipt, onClose }: { receipt: Receipt
         lines: rows.map((r) => ({
           lineId: r.lineId,
           qtyReceived: Number(r.qtyReceived),
-          lotCode: r.lotCode.trim() || null,
+          lotCode: null,
           mfgDate: r.mfgDate || null,
           expDate: r.expDate || null,
           unitPrice: Number(r.qtyReceived) > 0 ? priceOf(r) : null,
@@ -143,8 +142,8 @@ export function RawReceiptCompleteModal({ receipt, onClose }: { receipt: Receipt
               {
                 icon: <CalendarClock size={17} />,
                 label: 'Hẹn giao',
-                value: receipt.expectedDate ? date(receipt.expectedDate) : 'Chưa hẹn',
-                sub: rescheduled > 0 && dueDate ? `Hẹn ban đầu ${date(dueDate)} · dời ${rescheduled} lần` : null,
+                value: dueDate ? date(dueDate) : 'Chưa hẹn',
+                sub: null,
               },
               { icon: <UserRound size={17} />, label: 'Người tạo phiếu', value: receipt.receiverName ?? '-', sub: `Lúc ${dateTimeFull(receipt.receivedAt)}` },
             ].map((item) => (
@@ -171,7 +170,7 @@ export function RawReceiptCompleteModal({ receipt, onClose }: { receipt: Receipt
             </Field>
             {preview && dueDate && (
               <p className="flex h-9 items-center gap-1.5 text-small text-ink-muted" aria-live="polite">
-                So với ngày hẹn{rescheduled > 0 ? ' ban đầu' : ''} {date(dueDate)}: <Chip tone={preview.tone}>{preview.label}</Chip>
+                So với ngày hẹn {date(dueDate)}: <Chip tone={preview.tone}>{preview.label}</Chip>
               </p>
             )}
           </div>
@@ -193,10 +192,12 @@ export function RawReceiptCompleteModal({ receipt, onClose }: { receipt: Receipt
               const r = rows[i];
               if (!r) return null;
               const patch = (p: Partial<Row>) => setRows(rows.map((x) => (x.lineId === r.lineId ? { ...x, ...p } : x)));
-              const allErrors = errorsOf(r, today, line.unit);
+              const allErrors = errorsOf(r, today, line.unit, deliveredOn);
               const errors: RowErrors = {
                 qtyReceived: showErr(`qty-${r.lineId}`) ? allErrors.qtyReceived : undefined,
                 unitPrice: showErr(`price-${r.lineId}`) ? allErrors.unitPrice : undefined,
+                // Lỗi NSX hiện ngay cả khi chỉ đổi ngày hàng về (NSX đã nhập trước đó trở thành sai).
+                mfgDate: r.mfgDate ? allErrors.mfgDate : undefined,
                 expDate: showErr(`exp-${r.lineId}`) || showErr(`mfg-${r.lineId}`) ? allErrors.expDate : undefined,
               };
               const hasError = Object.values(errors).some(Boolean);
@@ -247,15 +248,16 @@ export function RawReceiptCompleteModal({ receipt, onClose }: { receipt: Receipt
                         onBlur={() => see(`price-${r.lineId}`)}
                       />
                     </Field>
+                    {/* Mã lô nguyên liệu luôn do máy tự đặt khi lưu, không nhập tay. */}
                     <Field
                       label="Mã lô"
-                      tip={<><span className="block">Không có mã lô thì để trống, máy tự đặt.</span><span className="block">Ví dụ: <b>NVL-261123-01</b> = lô thứ 1 của ngày 23/11/2026.</span></>}
+                      tip={<><span className="block">Máy tự đặt khi xác nhận nhập kho.</span><span className="block">Ví dụ: <b>NVL-261123-01</b> = lô thứ 1 của ngày 23/11/2026.</span></>}
                     >
-                      <Input placeholder="Tự sinh" disabled={skipped} value={r.lotCode} onChange={(e) => patch({ lotCode: e.target.value })} />
+                      <div aria-readonly className="field-control flex cursor-not-allowed select-none items-center bg-rowalt text-ink-faint">Tự sinh khi lưu</div>
                     </Field>
-                    <Field label="Ngày sản xuất">
+                    <Field label="Ngày sản xuất" error={errors.mfgDate}>
                       <DateInput
-                        max={today}
+                        max={deliveredOn && deliveredOn < today ? deliveredOn : today}
                         disabled={skipped}
                         value={r.mfgDate}
                         onChange={(v) => {

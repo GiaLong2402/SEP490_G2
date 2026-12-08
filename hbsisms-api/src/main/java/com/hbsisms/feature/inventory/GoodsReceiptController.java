@@ -10,7 +10,6 @@ import com.hbsisms.feature.inventory.dto.GoodsReceiptRequest;
 import com.hbsisms.feature.inventory.dto.GoodsReceiptResponse;
 import com.hbsisms.feature.inventory.dto.RawReceiptCompleteRequest;
 import com.hbsisms.feature.inventory.dto.ReceiptCancelRequest;
-import com.hbsisms.feature.inventory.dto.ReceiptRescheduleRequest;
 import com.hbsisms.feature.inventory.dto.ReceiptTotalResponse;
 import com.hbsisms.security.AuthUser;
 import jakarta.validation.ConstraintViolation;
@@ -24,7 +23,6 @@ import org.springframework.http.HttpStatus;
 import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.security.core.annotation.AuthenticationPrincipal;
 import org.springframework.web.bind.annotation.GetMapping;
-import org.springframework.web.bind.annotation.PatchMapping;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestBody;
@@ -121,15 +119,6 @@ public class GoodsReceiptController {
                 request == null ? null : request.reason(),
                 request != null && Boolean.TRUE.equals(request.supplierNoShow()),
                 actor == null ? null : actor.id());
-    }
-
-    /** Nhà cung cấp hẹn lại ngày giao (phiếu nguyên liệu còn chờ nhập). */
-    @PatchMapping("/{id}/expected-date")
-    public GoodsReceiptResponse reschedule(
-            @PathVariable Long id,
-            @Valid @RequestBody ReceiptRescheduleRequest request,
-            @AuthenticationPrincipal AuthUser actor) {
-        return goodsReceiptService.reschedule(id, request, actor == null ? null : actor.id());
     }
 
     private <T> T read(JsonNode body, Class<T> type) {

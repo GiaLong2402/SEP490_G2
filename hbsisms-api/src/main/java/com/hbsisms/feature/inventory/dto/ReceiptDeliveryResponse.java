@@ -16,7 +16,5 @@ public record ReceiptDeliveryResponse(
         Integer days,
         LocalDate dueDate,
         LocalDate deliveredOn,
-        int rescheduleCount,
-        String rescheduleNote,
         boolean shortDelivered) {
 }
