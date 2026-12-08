@@ -1,22 +1,14 @@
 package com.hbsisms.feature.inventory;
 
-import com.hbsisms.security.AuthUser;
 import com.hbsisms.feature.costing.CostingService;
-import com.hbsisms.feature.inventory.dto.PurchasePriceApplyRequest;
-import com.hbsisms.feature.inventory.dto.PurchasePriceApplyResponse;
-import com.hbsisms.feature.inventory.dto.PurchasePriceAsOfResponse;
-import com.hbsisms.feature.inventory.dto.PurchasePriceHistoryResponse;
 import com.hbsisms.feature.inventory.dto.RawMaterialAvgCostResponse;
 import com.hbsisms.feature.inventory.dto.RawMaterialLotResponse;
 import com.hbsisms.feature.inventory.dto.RawMaterialRequest;
 import com.hbsisms.feature.inventory.dto.RawMaterialResponse;
 import jakarta.validation.Valid;
-import java.time.LocalDate;
 import java.util.List;
-import org.springframework.format.annotation.DateTimeFormat;
 import org.springframework.http.HttpStatus;
 import org.springframework.security.access.prepost.PreAuthorize;
-import org.springframework.security.core.annotation.AuthenticationPrincipal;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
@@ -35,17 +27,14 @@ public class RawMaterialController {
     private final RawMaterialService rawMaterialService;
     private final RawMaterialStockService rawMaterialStockService;
     private final CostingService costingService;
-    private final PurchasePriceService purchasePriceService;
 
     public RawMaterialController(
             RawMaterialService rawMaterialService,
             RawMaterialStockService rawMaterialStockService,
-            CostingService costingService,
-            PurchasePriceService purchasePriceService) {
+            CostingService costingService) {
         this.rawMaterialService = rawMaterialService;
         this.rawMaterialStockService = rawMaterialStockService;
         this.costingService = costingService;
-        this.purchasePriceService = purchasePriceService;
     }
 
     @GetMapping
@@ -77,31 +66,6 @@ public class RawMaterialController {
                 .currentRawAvgUnitCost(id)
                 .map(c -> new RawMaterialAvgCostResponse(id, c, "WAC"))
                 .orElseGet(() -> new RawMaterialAvgCostResponse(id, null, "NONE"));
-    }
-
-    /** Lịch sử giá mua NVL theo ngày hiệu lực. */
-    @GetMapping("/{id}/purchase-price-history")
-    public List<PurchasePriceHistoryResponse> purchasePriceHistory(@PathVariable Long id) {
-        return purchasePriceService.history(id);
-    }
-
-    /** Giá mua áp dụng tại ngày (mặc định hôm nay) — gợi ý đơn giá khi nhập kho. */
-    @GetMapping("/{id}/purchase-price")
-    public PurchasePriceAsOfResponse purchasePriceAsOf(
-            @PathVariable Long id,
-            @RequestParam(required = false) @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate date) {
-        return purchasePriceService.asOf(id, date);
-    }
-
-    /** Áp giá mua mới (+ revalue WAC tồn mở nếu còn SL). */
-    @PostMapping("/{id}/purchase-price")
-    @ResponseStatus(HttpStatus.CREATED)
-    public PurchasePriceApplyResponse applyPurchasePrice(
-            @PathVariable Long id,
-            @Valid @RequestBody PurchasePriceApplyRequest request,
-            @AuthenticationPrincipal AuthUser actor) {
-        Long actorId = actor == null ? null : actor.id();
-        return purchasePriceService.apply(id, request, actorId);
     }
 
     @PostMapping

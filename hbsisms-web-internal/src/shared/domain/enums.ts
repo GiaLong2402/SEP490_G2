@@ -226,6 +226,19 @@ export const ledgerEntryMeta: Meta<LedgerEntryType> = {
   return: { label: 'Trả hàng', tone: 'green' },
 };
 
+export type SupplierType = 'vessel' | 'market' | 'company' | 'other';
+export const supplierTypeMeta: Meta<SupplierType> = {
+  vessel: { label: 'Tàu / đội tàu', tone: 'blue' }, market: { label: 'Chợ', tone: 'amber' },
+  company: { label: 'Đại lý / công ty', tone: 'green' }, other: { label: 'Khác', tone: 'neutral' },
+};
+/** Nhóm hàng nhà cung cấp bán: Kho lạnh (mọi hải sản) / Kho khô: Khay, Túi, Gia vị. Thứ tự hiển thị cố định. */
+export type GoodsGroup = 'cold' | 'tray' | 'bag' | 'spice';
+export const goodsGroupMeta: Meta<GoodsGroup> = {
+  cold: { label: 'Kho lạnh', tone: 'blue' }, tray: { label: 'Khay', tone: 'amber' },
+  bag: { label: 'Túi', tone: 'green' }, spice: { label: 'Gia vị', tone: 'red' },
+};
+export const GOODS_GROUPS = Object.keys(goodsGroupMeta) as GoodsGroup[];
+
 export type ReceiptType = 'finished' | 'raw';
 export const receiptTypeLabels: Record<ReceiptType, string> = { finished: 'Thành phẩm', raw: 'Nguyên liệu' };
 /** Phiếu NVL: tạo → Chờ nhập (chưa cộng tồn); xác nhận nhập kho → Hoàn thành; phiếu chờ có thể Hủy. */

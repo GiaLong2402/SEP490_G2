@@ -43,8 +43,8 @@ export default function ProductionOrdersPage() {
     { key: 'code', header: <span className="inline-flex items-center gap-1">Mã lệnh <ArrowDown size={13} aria-label="mới nhất trước" /></span>, cell: (o) => <Link to={`/production-orders/${o.id}`} className="whitespace-nowrap font-mono text-primary hover:underline">{o.code}</Link> },
     { key: 'product', header: 'Sản phẩm', cell: (o) => <div className="min-w-[160px]"><div>{o.productName}</div><div className="text-small text-ink-faint">{o.productCode}</div></div> },
     { key: 'qty', header: 'Số lượng', align: 'right', cell: (o) => <span className="num whitespace-nowrap">{formatPlannedQty(o)}</span> },
-    { key: 'due', header: 'Hạn hoàn thành', hideOnMobile: true, cell: (o) => <span className="whitespace-nowrap">{date(o.plannedDueDate)}</span> },
-    { key: 'step', header: 'Tiến trình', hideOnMobile: true, cell: (o) => <StepDots status={o.status} /> },
+    { key: 'due', header: 'Hạn hoàn thành', cell: (o) => <span className="whitespace-nowrap">{date(o.plannedDueDate)}</span> },
+    { key: 'step', header: 'Tiến trình', cell: (o) => <StepDots status={o.status} /> },
     {
       key: 'status', header: 'Trạng thái',
       cell: (o) => (
@@ -55,7 +55,7 @@ export default function ProductionOrdersPage() {
       ),
     },
     {
-      key: 'at', header: 'Cập nhật', hideOnMobile: true,
+      key: 'at', header: 'Cập nhật',
       cell: (o) => {
         const a = lastAction(o);
         return (

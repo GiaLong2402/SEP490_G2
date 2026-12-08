@@ -86,10 +86,12 @@ export interface StockLedger {
   balanceAfter: number | null; refType: string | null; refId: ID | null; note: string | null; createdBy: ID | null; createdAt: ISODateTime;
 }
 
-/** Chưa có trong database/schema.sql, xem đề xuất DDL ở spec mục 5 #12. */
+/** Nhà cung cấp nguyên liệu (bảng supplier). Không xóa, chỉ ngừng hợp tác. */
 export interface Supplier {
-  id: ID; code: string; name: string; taxCode: string | null; contactName: string | null; phone: string | null; email: string | null;
+  id: ID; code: string; name: string; supplierType: E.SupplierType; taxCode: string | null; contactName: string | null; phone: string | null; email: string | null;
   address: string | null; note: string | null; isActive: boolean; createdAt: ISODateTime; updatedAt: ISODateTime;
+  /** Nhóm hàng nhà cung cấp bán (rỗng = chưa phân nhóm). */
+  goodsGroups: E.GoodsGroup[];
 }
 
 export interface GoodsReceipt {

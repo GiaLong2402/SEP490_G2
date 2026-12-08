@@ -108,23 +108,6 @@ public class CostRunningWacService {
     }
 
     /**
-     * Đánh giá lại WAC chạy theo ĐG mới (giữ SL). Trả về chênh lệch GT (mới − cũ); 0 nếu không còn tồn.
-     */
-    @Transactional
-    public BigDecimal revalueTo(CostItemType itemType, Long itemId, BigDecimal newAvgUnitCost) {
-        if (itemId == null || newAvgUnitCost == null || newAvgUnitCost.signum() < 0) {
-            return BigDecimal.ZERO.setScale(MONEY_SCALE, RoundingMode.HALF_UP);
-        }
-        CostRunningBalance row = getOrCreateForUpdate(itemType, itemId);
-        if (row.getQtyOnHand() == null || row.getQtyOnHand().signum() <= 0) {
-            return BigDecimal.ZERO.setScale(MONEY_SCALE, RoundingMode.HALF_UP);
-        }
-        BigDecimal delta = row.revalueTo(newAvgUnitCost);
-        runningRepository.save(row);
-        return delta;
-    }
-
-    /**
      * Trừ tồn theo ĐG WAC hiện hành. Trả về đơn giá dùng (để mirror sổ kỳ).
      */
     @Transactional

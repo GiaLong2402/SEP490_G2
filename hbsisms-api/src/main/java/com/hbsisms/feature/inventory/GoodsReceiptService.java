@@ -15,14 +15,20 @@ import com.hbsisms.feature.inventory.dto.GoodsReceiptResponse;
 import com.hbsisms.feature.inventory.dto.RawReceiptCompleteLineRequest;
 import com.hbsisms.feature.inventory.dto.RawReceiptCompleteRequest;
 import com.hbsisms.feature.inventory.dto.RawReceiptLineRequest;
+import com.hbsisms.feature.inventory.dto.ReceiptDeliveryResponse;
 import com.hbsisms.feature.inventory.dto.ReceiptItemResponse;
 import com.hbsisms.feature.inventory.dto.ReceiptLineResponse;
+import com.hbsisms.feature.inventory.dto.ReceiptRescheduleRequest;
+import com.hbsisms.feature.inventory.dto.ReceiptTotalResponse;
 import com.hbsisms.feature.production.ProductionOrder;
 import com.hbsisms.feature.production.ProductionOrderRepository;
 import com.hbsisms.feature.production.ProductionOrderStatus;
 import com.hbsisms.feature.realtime.RealtimeEventService;
 import com.hbsisms.feature.sales.PreorderFulfillmentService;
 import com.hbsisms.feature.system.AppConfigService;
+import com.hbsisms.feature.supplier.GoodsGroup;
+import com.hbsisms.feature.supplier.Supplier;
+import com.hbsisms.feature.supplier.SupplierService;
 import com.hbsisms.feature.system.AuditLogService;
 import com.hbsisms.feature.user.AppUser;
 import com.hbsisms.feature.user.UserRepository;
@@ -36,6 +42,7 @@ import java.time.LocalDate;
 import java.time.ZoneId;
 import java.time.ZoneOffset;
 import java.time.format.DateTimeFormatter;
+import java.time.temporal.ChronoUnit;
 import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.HashMap;
@@ -102,6 +109,7 @@ public class GoodsReceiptService {
     private final PreorderFulfillmentService preorderFulfillmentService;
     private final AppConfigService appConfigService;
     private final AuditLogService auditLogService;
+    private final SupplierService supplierService;
     private final Clock clock;
     private RealtimeEventService realtimeEvents;
 
@@ -125,6 +133,7 @@ public class GoodsReceiptService {
             PreorderFulfillmentService preorderFulfillmentService,
             AppConfigService appConfigService,
             AuditLogService auditLogService,
+            SupplierService supplierService,
             Clock clock) {
         this.goodsReceiptRepository = goodsReceiptRepository;
         this.goodsReceiptLineRepository = goodsReceiptLineRepository;
@@ -140,6 +149,7 @@ public class GoodsReceiptService {
         this.preorderFulfillmentService = preorderFulfillmentService;
         this.appConfigService = appConfigService;
         this.auditLogService = auditLogService;
+        this.supplierService = supplierService;
         this.clock = clock;
     }
 
@@ -160,16 +170,136 @@ public class GoodsReceiptService {
         return list(q, receiptType, status, null, page, pageSize);
     }
 
-    /** @param sort "asc" = mã phiếu tăng dần (cũ nhất trước); còn lại (mặc định) = mã giảm dần (mới nhất trước) */
     public PageResponse<GoodsReceiptResponse> list(
             String q, String receiptType, String status, String sort, int page, int pageSize) {
+        return list(q, receiptType, status, sort, null, page, pageSize);
+    }
+
+    /**
+     * @param sort "asc" = mã phiếu tăng dần (cũ nhất trước); còn lại (mặc định) = mã giảm dần (mới nhất trước)
+     * @param supplierId chỉ phiếu của nhà cung cấp này (bỏ trống = tất cả)
+     */
+    public PageResponse<GoodsReceiptResponse> list(
+            String q, String receiptType, String status, String sort, Long supplierId, int page, int pageSize) {
+        return list(q, receiptType, status, sort, supplierId, null, page, pageSize);
+    }
+
+    /**
+     * @param delivery tình trạng giao hàng ({@link DeliveryStatus#code()}), hoặc {@code short} = đã nhập nhưng
+     *     giao thiếu
+     */
+    public PageResponse<GoodsReceiptResponse> list(
+            String q,
+            String receiptType,
+            String status,
+            String sort,
+            Long supplierId,
+            String delivery,
+            int page,
+            int pageSize) {
+        return list(q, receiptType, status, sort, supplierId, delivery, null, null, page, pageSize);
+    }
+
+    /**
+     * @param from / to lọc theo ngày của phiếu (cả hai đầu tính cả ngày đó): phiếu đã nhập kho theo ngày hàng
+     *     về, phiếu đã hủy theo ngày hủy, phiếu đang chờ theo ngày lập phiếu
+     */
+    public PageResponse<GoodsReceiptResponse> list(
+            String q,
+            String receiptType,
+            String status,
+            String sort,
+            Long supplierId,
+            String delivery,
+            LocalDate from,
+            LocalDate to,
+            int page,
+            int pageSize) {
+        LocalDate today = LocalDate.now(clock.withZone(VN));
         Sort listSort = "asc".equalsIgnoreCase(sort == null ? "" : sort.trim()) ? LIST_SORT_OLDEST : LIST_SORT_NEWEST;
+        Specification<GoodsReceipt> spec = listSpec(q, receiptType, status, supplierId, delivery, from, to, today);
+        Page<GoodsReceipt> receipts = goodsReceiptRepository.findAll(spec, PageRequests.of(page, pageSize, listSort));
+        Map<Long, List<GoodsReceiptLine>> linesByReceipt = rawLinesOf(receipts.getContent());
+        return PageResponse.from(receipts.map(receipt ->
+                toResponse(receipt, linesByReceipt.getOrDefault(receipt.getId(), List.of()), today)));
+    }
+
+    /**
+     * Cộng tiền (thực nhận × đơn giá) các phiếu nguyên liệu đã nhập kho khớp cùng bộ lọc với {@link #list} —
+     * phiếu đang chờ / đã hủy không có tiền nên không cộng.
+     */
+    public ReceiptTotalResponse total(
+            String q,
+            String receiptType,
+            String status,
+            Long supplierId,
+            String delivery,
+            LocalDate from,
+            LocalDate to) {
+        LocalDate today = LocalDate.now(clock.withZone(VN));
+        Specification<GoodsReceipt> spec = listSpec(q, receiptType, status, supplierId, delivery, from, to, today)
+                .and((root, query, cb) -> cb.and(
+                        cb.equal(root.get("receiptType"), ReceiptType.RAW),
+                        cb.or(cb.equal(root.get("status"), ReceiptStatus.COMPLETED), cb.isNull(root.get("status")))));
+        List<GoodsReceipt> receipts = goodsReceiptRepository.findAll(spec);
+        BigDecimal amount = BigDecimal.ZERO;
+        long count = 0;
+        for (List<GoodsReceiptLine> lines : rawLinesOf(receipts).values()) {
+            boolean counted = false;
+            for (GoodsReceiptLine line : lines) {
+                if (line.getRawMaterial() != null && line.getQtyReceived() != null && line.getUnitPrice() != null) {
+                    amount = amount.add(line.getQtyReceived().multiply(line.getUnitPrice()));
+                    counted = true;
+                }
+            }
+            count += counted ? 1 : 0;
+        }
+        return new ReceiptTotalResponse(amount.setScale(0, RoundingMode.HALF_UP), count);
+    }
+
+    private Specification<GoodsReceipt> listSpec(
+            String q,
+            String receiptType,
+            String status,
+            Long supplierId,
+            String delivery,
+            LocalDate from,
+            LocalDate to,
+            LocalDate today) {
+        String deliveryCode = Strings.trimToNull(delivery);
+        boolean shortOnly = "short".equalsIgnoreCase(deliveryCode);
+        DeliveryStatus deliveryFilter = shortOnly ? null : DeliveryStatus.fromCode(deliveryCode);
+        if (from != null && to != null && to.isBefore(from)) {
+            throw ApiException.badRequest("Ngày kết thúc phải từ ngày bắt đầu trở đi");
+        }
         ReceiptType typeFilter = parseReceiptType(receiptType);
         ReceiptStatus statusFilter = parseStatus(status);
-        Specification<GoodsReceipt> spec = (root, query, cb) -> {
+        return (root, query, cb) -> {
             List<Predicate> predicates = new ArrayList<>();
             if (typeFilter != null) {
                 predicates.add(cb.equal(root.get("receiptType"), typeFilter));
+            }
+            if (supplierId != null) {
+                predicates.add(cb.equal(root.get("supplier").get("id"), supplierId));
+            }
+            if (deliveryFilter == DeliveryStatus.WAITING || deliveryFilter == DeliveryStatus.OVERDUE) {
+                predicates.add(cb.equal(root.get("receiptType"), ReceiptType.RAW));
+                predicates.add(cb.equal(root.get("status"), ReceiptStatus.PENDING));
+                predicates.add(deliveryFilter == DeliveryStatus.OVERDUE
+                        ? cb.lessThan(root.get("expectedDate"), today)
+                        : cb.greaterThanOrEqualTo(root.get("expectedDate"), today));
+            } else if (deliveryFilter != null) {
+                predicates.add(cb.equal(root.get("deliveryStatus"), deliveryFilter));
+            } else if (shortOnly) {
+                var sub = query.subquery(Long.class);
+                var line = sub.from(GoodsReceiptLine.class);
+                sub.select(line.get("id")).where(
+                        cb.equal(line.get("receipt"), root),
+                        cb.isNotNull(line.get("qtyReceived")),
+                        cb.lessThan(line.get("qtyReceived"), line.<BigDecimal>get("qtyExpected")));
+                predicates.add(cb.equal(root.get("receiptType"), ReceiptType.RAW));
+                predicates.add(cb.equal(root.get("status"), ReceiptStatus.COMPLETED));
+                predicates.add(cb.exists(sub));
             }
             if (statusFilter == ReceiptStatus.COMPLETED) {
                 // Phiếu tạo trước khi có trạng thái (status trống) = đã hoàn thành.
@@ -180,16 +310,73 @@ public class GoodsReceiptService {
             String needle = Strings.trimToNull(q);
             if (needle != null) {
                 String pattern = "%" + needle.toLowerCase(Locale.ROOT) + "%";
+                var supplier = root.join("supplier", jakarta.persistence.criteria.JoinType.LEFT);
                 predicates.add(cb.or(
                         cb.like(cb.lower(root.get("code")), pattern),
-                        cb.like(cb.lower(root.get("source")), pattern)));
+                        cb.like(cb.lower(root.get("source")), pattern),
+                        cb.like(cb.lower(supplier.get("name")), pattern),
+                        cb.like(cb.lower(supplier.get("code")), pattern),
+                        cb.like(cb.lower(root.get("forProductionOrderCode")), pattern)));
+            }
+            if (from != null || to != null) {
+                predicates.add(dateRange(root, cb, from, to));
             }
             return cb.and(predicates.toArray(Predicate[]::new));
         };
-        Page<GoodsReceipt> receipts = goodsReceiptRepository.findAll(spec, PageRequests.of(page, pageSize, listSort));
-        Map<Long, List<GoodsReceiptLine>> linesByReceipt = rawLinesOf(receipts.getContent());
-        return PageResponse.from(receipts.map(
-                receipt -> toResponse(receipt, linesByReceipt.getOrDefault(receipt.getId(), List.of()))));
+    }
+
+    /**
+     * Ngày của phiếu khớp cột "Ngày" trên giao diện: đã nhập kho → ngày hàng về (phiếu cũ chưa có thì ngày
+     * hoàn tất); đã hủy → ngày hủy; đang chờ (hoặc phiếu cũ thiếu ngày hoàn tất) → ngày lập phiếu.
+     */
+    private static Predicate dateRange(
+            jakarta.persistence.criteria.Root<GoodsReceipt> root,
+            jakarta.persistence.criteria.CriteriaBuilder cb,
+            LocalDate from,
+            LocalDate to) {
+        jakarta.persistence.criteria.Path<ReceiptStatus> status = root.get("status");
+        jakarta.persistence.criteria.Path<LocalDate> deliveredOn = root.get("deliveredOn");
+        jakarta.persistence.criteria.Path<Instant> completedAt = root.get("completedAt");
+        Predicate completed = cb.or(cb.equal(status, ReceiptStatus.COMPLETED), cb.isNull(status));
+        Predicate closed = cb.or(completed, cb.equal(status, ReceiptStatus.CANCELLED));
+        Predicate byDeliveredOn = cb.and(completed, cb.isNotNull(deliveredOn), betweenDays(cb, deliveredOn, from, to));
+        Predicate byCompletedAt = cb.and(
+                closed, cb.isNull(deliveredOn), cb.isNotNull(completedAt), betweenTimes(cb, completedAt, from, to));
+        Predicate byReceivedAt = cb.and(
+                cb.or(cb.equal(status, ReceiptStatus.PENDING), cb.and(closed, cb.isNull(deliveredOn), cb.isNull(completedAt))),
+                betweenTimes(cb, root.<Instant>get("receivedAt"), from, to));
+        return cb.or(byDeliveredOn, byCompletedAt, byReceivedAt);
+    }
+
+    private static Predicate betweenDays(
+            jakarta.persistence.criteria.CriteriaBuilder cb,
+            jakarta.persistence.criteria.Path<LocalDate> day,
+            LocalDate from,
+            LocalDate to) {
+        List<Predicate> bounds = new ArrayList<>();
+        if (from != null) {
+            bounds.add(cb.greaterThanOrEqualTo(day, from));
+        }
+        if (to != null) {
+            bounds.add(cb.lessThanOrEqualTo(day, to));
+        }
+        return cb.and(bounds.toArray(Predicate[]::new));
+    }
+
+    /** Mốc thời gian theo giờ Việt Nam: từ 0h ngày {@code from} tới trước 0h ngày sau {@code to}. */
+    private static Predicate betweenTimes(
+            jakarta.persistence.criteria.CriteriaBuilder cb,
+            jakarta.persistence.criteria.Expression<Instant> at,
+            LocalDate from,
+            LocalDate to) {
+        List<Predicate> bounds = new ArrayList<>();
+        if (from != null) {
+            bounds.add(cb.greaterThanOrEqualTo(at, from.atStartOfDay(VN).toInstant()));
+        }
+        if (to != null) {
+            bounds.add(cb.lessThan(at, to.plusDays(1).atStartOfDay(VN).toInstant()));
+        }
+        return cb.and(bounds.toArray(Predicate[]::new));
     }
 
     /** Chi tiết phiếu (kèm các dòng NVL). */
@@ -202,10 +389,30 @@ public class GoodsReceiptService {
 
     @Transactional
     public GoodsReceiptResponse create(GoodsReceiptRequest request, Long actorId) {
-        String source = Strings.trimToNull(request.source());
-        if (source == null) {
-            throw ApiException.badRequest("Vui lòng nhập nguồn hàng");
+        if (request.receiptType() == ReceiptType.FINISHED) {
+            // Thành phẩm chỉ nhập qua lệnh sản xuất — phiếu nhập kho cửa hàng chỉ nhận nguyên liệu.
+            throw ApiException.badRequest(
+                    "Không tạo phiếu nhập thành phẩm tại đây. Thành phẩm nhập qua lệnh sản xuất.");
         }
+        if (request.receiptType() != ReceiptType.RAW) {
+            throw ApiException.badRequest("Loại phiếu không hỗ trợ");
+        }
+        // Phiếu NVL: chọn nhà cung cấp từ danh mục (không gõ tay nguồn hàng nữa).
+        Supplier supplier = supplierService.requireActive(request.supplierId());
+        if (request.expectedDate() == null) {
+            throw ApiException.badRequest("Vui lòng chọn ngày nhà cung cấp hẹn giao");
+        }
+        ProductionOrder forOrder = null;
+        if (request.forProductionOrderId() != null) {
+            forOrder = productionOrderRepository
+                    .findById(request.forProductionOrderId())
+                    .orElseThrow(() -> ApiException.notFound("Không tìm thấy lệnh sản xuất"));
+            if (forOrder.getStatus() == ProductionOrderStatus.CANCELLED
+                    || forOrder.getStatus() == ProductionOrderStatus.COMPLETED) {
+                throw ApiException.badRequest("Lệnh " + forOrder.getCode() + " đã kết thúc, không nhập thêm nguyên liệu cho lệnh này");
+            }
+        }
+        String source = supplier.getName();
 
         AppUser actor = actorId == null
                 ? null
@@ -221,36 +428,42 @@ public class GoodsReceiptService {
         receipt.setNote(Strings.trimToNull(request.note()));
         receipt.setReceivedBy(actor);
         receipt.setReceivedAt(now);
+        receipt.setSupplier(supplier);
+        if (forOrder != null) {
+            receipt.setForProductionOrderId(forOrder.getId());
+            receipt.setForProductionOrderCode(forOrder.getCode());
+        }
 
-        if (request.receiptType() == ReceiptType.FINISHED) {
-            // Thành phẩm chỉ nhập qua lệnh sản xuất — phiếu nhập kho cửa hàng chỉ nhận nguyên liệu.
-            throw ApiException.badRequest(
-                    "Không tạo phiếu nhập thành phẩm tại đây. Thành phẩm nhập qua lệnh sản xuất.");
+        // Inter 1 dòng 46: phiếu NVL chờ nhập — chưa cộng tồn.
+        receipt.setStatus(ReceiptStatus.PENDING);
+        receipt.setExpectedDate(request.expectedDate());
+        receipt.setOriginalExpectedDate(request.expectedDate());
+        List<RawMaterial> materials = validateRawLines(request.rawLines());
+        requireSupplierSells(supplier, materials);
+        receipt = goodsReceiptRepository.saveAndFlush(receipt);
+        List<GoodsReceiptLine> lines = new ArrayList<>();
+        for (int i = 0; i < materials.size(); i++) {
+            GoodsReceiptLine line = new GoodsReceiptLine();
+            line.setReceipt(receipt);
+            line.setRawMaterial(materials.get(i));
+            line.setLineNo(i + 1);
+            line.setQtyExpected(request.rawLines().get(i).qty());
+            lines.add(line);
         }
-        if (request.receiptType() == ReceiptType.RAW) {
-            // Inter 1 dòng 46: phiếu NVL chờ nhập — chưa cộng tồn.
-            receipt.setStatus(ReceiptStatus.PENDING);
-            receipt.setExpectedDate(request.expectedDate());
-            List<RawMaterial> materials = validateRawLines(request.rawLines());
-            receipt = goodsReceiptRepository.saveAndFlush(receipt);
-            List<GoodsReceiptLine> lines = new ArrayList<>();
-            for (int i = 0; i < materials.size(); i++) {
-                GoodsReceiptLine line = new GoodsReceiptLine();
-                line.setReceipt(receipt);
-                line.setRawMaterial(materials.get(i));
-                line.setLineNo(i + 1);
-                line.setQtyExpected(request.rawLines().get(i).qty());
-                lines.add(line);
-            }
-            lines = goodsReceiptLineRepository.saveAll(lines);
-            auditLogService.record(actorId, "create", REF_TYPE, receipt.getId(), Map.of(
-                    "code", receipt.getCode(),
-                    "receiptType", ReceiptType.RAW.code(),
-                    "status", ReceiptStatus.PENDING.code(),
-                    "lines", lines.size()));
-            return toResponse(receipt, lines);
+        lines = goodsReceiptLineRepository.saveAll(lines);
+        Map<String, Object> audit = new LinkedHashMap<>();
+        audit.put("code", receipt.getCode());
+        audit.put("receiptType", ReceiptType.RAW.code());
+        audit.put("status", ReceiptStatus.PENDING.code());
+        audit.put("lines", lines.size());
+        audit.put("supplierId", supplier.getId());
+        audit.put("supplierCode", supplier.getCode());
+        audit.put("expectedDate", request.expectedDate().toString());
+        if (forOrder != null) {
+            audit.put("forProductionOrderCode", forOrder.getCode());
         }
-        throw ApiException.badRequest("Loại phiếu không hỗ trợ");
+        auditLogService.record(actorId, "create", REF_TYPE, receipt.getId(), audit);
+        return toResponse(receipt, lines);
     }
 
     /**
@@ -363,6 +576,15 @@ public class GoodsReceiptService {
             throw ApiException.badRequest(
                     "Phải có ít nhất một dòng thực nhận lớn hơn 0 - nếu hàng không về, hãy hủy phiếu");
         }
+        LocalDate deliveredOn = request.deliveredOn() == null ? today : request.deliveredOn();
+        if (deliveredOn.isAfter(today)) {
+            throw ApiException.badRequest("Ngày hàng về không được sau hôm nay");
+        }
+        LocalDate createdOn = receipt.getReceivedAt() == null ? null : LocalDate.ofInstant(receipt.getReceivedAt(), VN);
+        if (createdOn != null && deliveredOn.isBefore(createdOn)) {
+            throw ApiException.badRequest("Ngày hàng về không được trước ngày lập phiếu ("
+                    + createdOn.format(DateTimeFormatter.ofPattern("dd/MM/yyyy")) + ")");
+        }
 
         AppUser actor = actorId == null ? null : userRepository.findById(actorId).orElse(null);
         // Khóa NVL theo thứ tự id để 2 phiếu cùng NVL không khóa chéo nhau.
@@ -410,6 +632,12 @@ public class GoodsReceiptService {
         if (note != null) {
             receipt.setNote(receipt.getNote() == null ? note : receipt.getNote() + " - " + note);
         }
+        receipt.setDeliveredOn(deliveredOn);
+        LocalDate due = receipt.getDueDate();
+        if (due != null) {
+            receipt.setDeliveryStatus(DeliveryStatus.judge(deliveredOn, due));
+            receipt.setDeliveryDays((int) Math.abs(ChronoUnit.DAYS.between(due, deliveredOn)));
+        }
         goodsReceiptRepository.save(receipt);
 
         Map<String, Object> detail = new LinkedHashMap<>();
@@ -417,6 +645,11 @@ public class GoodsReceiptService {
         detail.put("status", ReceiptStatus.COMPLETED.code());
         detail.put("lines", lines.size());
         detail.put("qtyReceived", totalReceived);
+        detail.put("deliveredOn", deliveredOn.toString());
+        if (receipt.getDeliveryStatus() != null) {
+            detail.put("deliveryStatus", receipt.getDeliveryStatus().code());
+            detail.put("deliveryDays", receipt.getDeliveryDays());
+        }
         auditLogService.record(actorId, "complete", REF_TYPE, receipt.getId(), detail);
         return toResponse(receipt, lines);
     }
@@ -719,33 +952,102 @@ public class GoodsReceiptService {
                 now,
                 actor == null ? null : actor.getFullName(),
                 totalAmount,
-                List.of());
+                List.of(),
+                null,
+                null,
+                null,
+                null,
+                null);
     }
 
     /** Hủy phiếu còn chờ nhập (chưa cộng tồn nên không phải hoàn tồn). */
     @Transactional
     public GoodsReceiptResponse cancel(Long id, String reason, Long actorId) {
+        return cancel(id, reason, false, actorId);
+    }
+
+    /**
+     * Hủy phiếu còn chờ nhập.
+     *
+     * @param supplierNoShow phiếu NVL hủy vì nhà cung cấp không giao → ghi "Không giao" vào lịch sử giao hàng
+     */
+    @Transactional
+    public GoodsReceiptResponse cancel(Long id, String reason, boolean supplierNoShow, Long actorId) {
         GoodsReceipt receipt = goodsReceiptRepository
                 .findByIdForUpdate(id)
                 .orElseThrow(() -> ApiException.notFound("Không tìm thấy phiếu nhập"));
         assertPending(receipt);
+        boolean noShow = supplierNoShow && receipt.getReceiptType() == ReceiptType.RAW;
         AppUser actor = actorId == null ? null : userRepository.findById(actorId).orElse(null);
         String why = Strings.trimToNull(reason);
         receipt.setStatus(ReceiptStatus.CANCELLED);
         receipt.setCompletedAt(Instant.now(clock));
         receipt.setCompletedBy(actor);
-        if (why != null) {
-            String cancelNote = "Hủy: " + why;
+        if (noShow) {
+            receipt.setDeliveryStatus(DeliveryStatus.NOT_DELIVERED);
+            receipt.setDeliveryDays(null);
+        }
+        if (why != null || noShow) {
+            String cancelNote = noShow
+                    ? "Hủy (nhà cung cấp không giao)" + (why == null ? "" : ": " + why)
+                    : "Hủy: " + why;
             receipt.setNote(receipt.getNote() == null ? cancelNote : receipt.getNote() + " - " + cancelNote);
         }
         goodsReceiptRepository.save(receipt);
         Map<String, Object> detail = new LinkedHashMap<>();
         detail.put("code", receipt.getCode());
         detail.put("status", ReceiptStatus.CANCELLED.code());
+        if (noShow) {
+            detail.put("deliveryStatus", DeliveryStatus.NOT_DELIVERED.code());
+        }
         if (why != null) {
             detail.put("reason", why);
         }
         auditLogService.record(actorId, "cancel", REF_TYPE, receipt.getId(), detail);
+        return toResponse(receipt, goodsReceiptLineRepository.findByReceipt_IdOrderByLineNoAsc(id));
+    }
+
+    /**
+     * Nhà cung cấp hẹn lại ngày giao (phiếu NVL còn chờ). Giữ ngày hẹn ban đầu để vẫn tính trễ so với lời hẹn đầu
+     * tiên; đếm số lần dời và lưu lý do lần gần nhất.
+     */
+    @Transactional
+    public GoodsReceiptResponse reschedule(Long id, ReceiptRescheduleRequest request, Long actorId) {
+        GoodsReceipt receipt = goodsReceiptRepository
+                .findByIdForUpdate(id)
+                .orElseThrow(() -> ApiException.notFound("Không tìm thấy phiếu nhập"));
+        if (receipt.getReceiptType() != ReceiptType.RAW) {
+            throw ApiException.conflict("Chỉ phiếu nhập nguyên liệu mới dời được ngày hẹn giao");
+        }
+        assertPending(receipt);
+        LocalDate today = LocalDate.now(clock.withZone(VN));
+        LocalDate newDate = request.expectedDate();
+        if (newDate.isBefore(today)) {
+            throw ApiException.badRequest("Ngày hẹn mới không được trước hôm nay");
+        }
+        LocalDate oldDate = receipt.getExpectedDate();
+        if (newDate.equals(oldDate)) {
+            throw ApiException.badRequest("Ngày hẹn mới trùng ngày hẹn hiện tại");
+        }
+        String why = Strings.trimToNull(request.reason());
+        if (why == null) {
+            throw ApiException.badRequest("Vui lòng nhập lý do dời hẹn");
+        }
+        if (receipt.getOriginalExpectedDate() == null) {
+            receipt.setOriginalExpectedDate(oldDate);
+        }
+        receipt.setExpectedDate(newDate);
+        receipt.setRescheduleCount((receipt.getRescheduleCount() == null ? 0 : receipt.getRescheduleCount()) + 1);
+        receipt.setRescheduleNote(why);
+        goodsReceiptRepository.save(receipt);
+
+        Map<String, Object> detail = new LinkedHashMap<>();
+        detail.put("code", receipt.getCode());
+        detail.put("from", oldDate == null ? null : oldDate.toString());
+        detail.put("to", newDate.toString());
+        detail.put("reason", why);
+        detail.put("rescheduleCount", receipt.getRescheduleCount());
+        auditLogService.record(actorId, "reschedule", REF_TYPE, receipt.getId(), detail);
         return toResponse(receipt, goodsReceiptLineRepository.findByReceipt_IdOrderByLineNoAsc(id));
     }
 
@@ -783,6 +1085,29 @@ public class GoodsReceiptService {
             }
         }
         return inputs;
+    }
+
+    /**
+     * Nhà cung cấp phải được đánh dấu bán đúng nhóm hàng của mọi nguyên liệu trong phiếu (Hải sản / Khay / Túi /
+     * Gia vị). Món không đoán được nhóm thì bỏ qua.
+     */
+    private static void requireSupplierSells(Supplier supplier, List<RawMaterial> materials) {
+        java.util.Set<GoodsGroup> sells = supplier.getGoodsGroups() == null ? java.util.Set.of() : supplier.getGoodsGroups();
+        List<String> wrong = new ArrayList<>();
+        java.util.Set<GoodsGroup> missing = new java.util.LinkedHashSet<>();
+        for (RawMaterial m : materials) {
+            String loc = m.getStorageLocation() == null ? null : m.getStorageLocation().getCode();
+            GoodsGroup group = GoodsGroup.ofMaterial(m.getName(), loc);
+            if (group != null && !sells.contains(group)) {
+                wrong.add(m.getName());
+                missing.add(group);
+            }
+        }
+        if (!wrong.isEmpty()) {
+            String groups = missing.stream().map(GoodsGroup::label).collect(java.util.stream.Collectors.joining(", "));
+            throw ApiException.badRequest(supplier.getName() + " chưa được đánh dấu bán " + groups + " ("
+                    + String.join(", ", wrong) + "). Vào trang Nhà cung cấp tick thêm nhóm hàng, hoặc chọn nhà cung cấp khác.");
+        }
     }
 
     private List<RawMaterial> validateRawLines(List<RawReceiptLineRequest> lines) {
@@ -881,6 +1206,44 @@ public class GoodsReceiptService {
     }
 
     private GoodsReceiptResponse toResponse(GoodsReceipt receipt, List<GoodsReceiptLine> rawLines) {
+        return toResponse(receipt, rawLines, LocalDate.now(clock.withZone(VN)));
+    }
+
+    private GoodsReceiptResponse toResponse(GoodsReceipt receipt, List<GoodsReceiptLine> rawLines, LocalDate today) {
+        GoodsReceiptResponse response = toBaseResponse(receipt, rawLines);
+        return receipt.getReceiptType() == ReceiptType.RAW
+                ? response.withDelivery(deliveryOf(receipt, rawLines, today))
+                : response;
+    }
+
+    /**
+     * Tình trạng giao hàng: kết quả đã chốt (sớm / đúng hẹn / trễ / không giao); phiếu còn chờ thì so ngày hẹn
+     * hiện tại với hôm nay (chờ giao / quá hẹn).
+     */
+    static ReceiptDeliveryResponse deliveryOf(GoodsReceipt receipt, List<GoodsReceiptLine> lines, LocalDate today) {
+        DeliveryStatus status = receipt.getDeliveryStatus();
+        Integer days = receipt.getDeliveryDays();
+        if (status == null && receipt.getStatus() == ReceiptStatus.PENDING && receipt.getExpectedDate() != null) {
+            long diff = ChronoUnit.DAYS.between(today, receipt.getExpectedDate());
+            status = diff < 0 ? DeliveryStatus.OVERDUE : DeliveryStatus.WAITING;
+            days = (int) Math.abs(diff);
+        }
+        boolean shortDelivered = receipt.getStatus() == ReceiptStatus.COMPLETED
+                && lines.stream().anyMatch(line -> line.getRawMaterial() != null
+                        && line.getQtyReceived() != null
+                        && line.getQtyExpected() != null
+                        && line.getQtyReceived().compareTo(line.getQtyExpected()) < 0);
+        return new ReceiptDeliveryResponse(
+                status,
+                days,
+                receipt.getDueDate(),
+                receipt.getDeliveredOn(),
+                receipt.getRescheduleCount() == null ? 0 : receipt.getRescheduleCount(),
+                receipt.getRescheduleNote(),
+                shortDelivered);
+    }
+
+    private GoodsReceiptResponse toBaseResponse(GoodsReceipt receipt, List<GoodsReceiptLine> rawLines) {
         if (receipt.getReceiptType() == ReceiptType.FINISHED) {
             BigDecimal finishedAmount = finishedReceiptAmount(rawLines);
             List<ReceiptItemResponse> ledgerItems = stockLedgerRepository

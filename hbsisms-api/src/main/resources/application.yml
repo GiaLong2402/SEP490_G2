@@ -104,6 +104,10 @@ app:
       enabled: ${EXPIRE_JOB_ENABLED:true}
       cron: ${EXPIRE_JOB_CRON:0 5 0 * * *}
       zone: ${EXPIRE_JOB_ZONE:Asia/Ho_Chi_Minh}
+  supplier-suggestion:
+    # Gợi ý nhà cung cấp khi lập phiếu nhập: xếp theo tỷ lệ giao không trễ, bằng nhau thì giá bình quân rẻ hơn trước.
+    # Dưới số phiếu này với món đó = "Chưa đủ dữ liệu" (xếp cuối).
+    min-receipts: ${SUPPLIER_SUGGEST_MIN_RECEIPTS:3}
   goong:
     # Empty api-key = skip geocode; FE may still send distanceKm manually.
     api-key: ${GOONG_API_KEY:}

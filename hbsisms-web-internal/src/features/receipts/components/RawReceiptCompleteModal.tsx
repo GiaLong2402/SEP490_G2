@@ -5,6 +5,7 @@ import { date, dateTimeFull, formatThousands, money, num, parseThousands, todayI
 import { isPieceUnit } from '@/shared/lib/units';
 import { Button, Chip, DateInput, Field, InfoTip, Input, Modal } from '@/shared/ui';
 import { receiptsApi } from '../api';
+import { judgeDelivery } from './DeliveryInfo';
 import { useUnitLabel } from '../hooks';
 import type { ReceiptListItem } from '../types';
 
@@ -15,12 +16,12 @@ interface Row {
   mfgDate: string;
   expDate: string;
   unitPrice: string;
-  /** Đã điền sẵn từ giá mua hiệu lực (vẫn sửa được). */
-  priceSuggested: boolean;
 }
 type RowErrors = Partial<Record<'qtyReceived' | 'unitPrice' | 'expDate', string>>;
 
 const priceOf = (r: Row) => Number(parseThousands(r.unitPrice));
+/** Ngày (yyyy-mm-dd) theo giờ Việt Nam của một mốc thời gian. */
+const vnDay = (iso: string) => new Date(iso).toLocaleDateString('en-CA', { timeZone: 'Asia/Ho_Chi_Minh' });
 /** Lọc ô số lượng: đồ đếm cái chỉ chữ số; còn lại số thập phân (phẩy → chấm, một dấu chấm). */
 const cleanQty = (raw: string, piece: boolean) =>
   piece
@@ -48,6 +49,8 @@ function errorsOf(r: Row, today: string, unit: string): RowErrors {
 export function RawReceiptCompleteModal({ receipt, onClose }: { receipt: ReceiptListItem | null; onClose: () => void }) {
   const [rows, setRows] = useState<Row[]>([]);
   const [note, setNote] = useState('');
+  /** Ngày hàng thực tế về (mặc định hôm nay) → tính sớm / đúng hẹn / trễ. */
+  const [deliveredOn, setDeliveredOn] = useState('');
   const [touched, setTouched] = useState(false);
   /** Ô đã gõ / rời khỏi → hiện lỗi ngay ô đó, không chờ bấm xác nhận. */
   const [seen, setSeen] = useState<Set<string>>(() => new Set());
@@ -65,47 +68,31 @@ export function RawReceiptCompleteModal({ receipt, onClose }: { receipt: Receipt
         mfgDate: '',
         expDate: '',
         unitPrice: '',
-        priceSuggested: false,
       })),
     );
     setNote('');
+    setDeliveredOn(todayISO());
     setTouched(false);
     setSeen(new Set());
-    const asOf = todayISO();
-    let cancelled = false;
-    void (async () => {
-      const suggested = await Promise.all(
-        receipt.lines.map(async (l) => {
-          try {
-            const r = await receiptsApi.purchasePriceAsOf(l.rawMaterialId, asOf);
-            if (r.found && r.unitPrice != null && r.unitPrice > 0) {
-              return { price: formatThousands(String(Math.round(r.unitPrice))), suggested: true };
-            }
-          } catch {
-            /* ignore */
-          }
-          return { price: '', suggested: false };
-        }),
-      );
-      if (cancelled) return;
-      setRows((prev) =>
-        prev.map((row, i) =>
-          row.unitPrice === '' && suggested[i].suggested
-            ? { ...row, unitPrice: suggested[i].price, priceSuggested: true }
-            : row,
-        ),
-      );
-    })();
-    return () => {
-      cancelled = true;
-    };
   }, [receipt]);
 
   const today = todayISO();
+  const createdOn = receipt ? vnDay(receipt.receivedAt) : '';
+  const deliveredError = !deliveredOn
+    ? 'Vui lòng chọn ngày hàng về'
+    : deliveredOn > today
+      ? 'Không được sau hôm nay'
+      : deliveredOn < createdOn
+        ? `Không được trước ngày lập phiếu (${date(createdOn)})`
+        : undefined;
+  const dueDate = receipt?.delivery?.dueDate ?? receipt?.expectedDate ?? null;
+  const preview = !deliveredError && dueDate ? judgeDelivery(deliveredOn, dueDate) : null;
+  const rescheduled = receipt?.delivery?.rescheduleCount ?? 0;
   const receivedCount = rows.filter((r) => Number(r.qtyReceived) > 0).length;
   const valid =
     rows.length > 0 &&
     !!receipt &&
+    !deliveredError &&
     rows.every((r, i) => Object.keys(errorsOf(r, today, receipt.lines[i]?.unit ?? '')).length === 0) &&
     receivedCount > 0;
   const total = rows.reduce((sum, r) => sum + (Number(r.qtyReceived) > 0 ? Number(r.qtyReceived) * priceOf(r) : 0), 0);
@@ -122,6 +109,7 @@ export function RawReceiptCompleteModal({ receipt, onClose }: { receipt: Receipt
           unitPrice: Number(r.qtyReceived) > 0 ? priceOf(r) : null,
         })),
         note: note.trim() || null,
+        deliveredOn,
       }),
     { success: (r) => `Đã nhập kho ${r.code}`, onDone: onClose },
   );
@@ -151,20 +139,42 @@ export function RawReceiptCompleteModal({ receipt, onClose }: { receipt: Receipt
         <>
           <dl className="grid gap-px overflow-hidden rounded-md border border-line bg-line sm:grid-cols-3">
             {[
-              { icon: <Truck size={17} />, label: 'Nguồn hàng', value: receipt.source, sub: null },
-              { icon: <CalendarClock size={17} />, label: 'Dự kiến về', value: receipt.expectedDate ? date(receipt.expectedDate) : 'Chưa hẹn', sub: null },
-              { icon: <UserRound size={17} />, label: 'Người tạo phiếu', value: receipt.receiverName ?? '-', sub: dateTimeFull(receipt.receivedAt) },
+              { icon: <Truck size={17} />, label: 'Nhà cung cấp', value: receipt.supplierName || receipt.source || '-', sub: receipt.supplierCode },
+              {
+                icon: <CalendarClock size={17} />,
+                label: 'Hẹn giao',
+                value: receipt.expectedDate ? date(receipt.expectedDate) : 'Chưa hẹn',
+                sub: rescheduled > 0 && dueDate ? `Hẹn ban đầu ${date(dueDate)} · dời ${rescheduled} lần` : null,
+              },
+              { icon: <UserRound size={17} />, label: 'Người tạo phiếu', value: receipt.receiverName ?? '-', sub: `Lúc ${dateTimeFull(receipt.receivedAt)}` },
             ].map((item) => (
               <div key={item.label} className="flex items-center gap-3 bg-card px-3 py-3">
                 <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-primary-soft text-primary" aria-hidden>{item.icon}</span>
                 <div className="min-w-0">
                   <dt className="text-small text-ink-muted">{item.label}</dt>
                   <dd className="break-words text-h2 text-ink">{item.value}</dd>
-                  {item.sub && <dd className="text-small text-ink-faint">Lúc {item.sub}</dd>}
+                  {item.sub && <dd className="text-small text-ink-faint">{item.sub}</dd>}
                 </div>
               </div>
             ))}
           </dl>
+
+          <div className="mt-4 flex flex-wrap items-end gap-x-4 gap-y-2">
+            <Field
+              label="Ngày hàng về"
+              required
+              className="w-full sm:w-52"
+              error={deliveredError}
+              tip="Ngày nhà cung cấp giao hàng tới cửa hàng. Mặc định là hôm nay; hàng về từ hôm trước mà giờ mới nhập thì chọn lại ngày."
+            >
+              <DateInput value={deliveredOn} onChange={setDeliveredOn} min={createdOn} max={today} />
+            </Field>
+            {preview && dueDate && (
+              <p className="flex h-9 items-center gap-1.5 text-small text-ink-muted" aria-live="polite">
+                So với ngày hẹn{rescheduled > 0 ? ' ban đầu' : ''} {date(dueDate)}: <Chip tone={preview.tone}>{preview.label}</Chip>
+              </p>
+            )}
+          </div>
 
           <div className="mb-2 mt-4 flex items-center gap-1.5">
             <h3 className="text-h2 text-ink">Hàng thực nhận</h3>
@@ -223,24 +233,15 @@ export function RawReceiptCompleteModal({ receipt, onClose }: { receipt: Receipt
                         onBlur={() => see(`qty-${r.lineId}`)}
                       />
                     </Field>
-                    <Field
-                      label="Đơn giá (₫)"
-                      required={!skipped}
-                      error={errors.unitPrice}
-                      tip={
-                        r.priceSuggested ? (
-                          <span className="block">Gợi ý theo giá mua hiệu lực — sửa được nếu giá hóa đơn khác.</span>
-                        ) : undefined
-                      }
-                    >
+                    <Field label="Đơn giá (₫)" required={!skipped} error={errors.unitPrice}>
                       <Input
                         inputMode="numeric"
                         className="text-right"
-                        placeholder="0"
+                        placeholder="Theo hóa đơn"
                         disabled={skipped}
                         value={r.unitPrice}
                         onChange={(e) => {
-                          patch({ unitPrice: formatThousands(e.target.value.replace(/\D/g, '')), priceSuggested: false });
+                          patch({ unitPrice: formatThousands(e.target.value.replace(/\D/g, '')) });
                           see(`price-${r.lineId}`);
                         }}
                         onBlur={() => see(`price-${r.lineId}`)}

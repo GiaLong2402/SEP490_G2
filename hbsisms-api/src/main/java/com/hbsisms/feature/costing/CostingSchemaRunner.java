@@ -71,7 +71,7 @@ public class CostingSchemaRunner implements ApplicationRunner {
         }
     }
 
-    /** Hibernate tạo check IN/OUT; revalue giá mua cần thêm ADJUST. */
+    /** Hibernate tạo check IN/OUT; giữ ADJUST cho dòng lịch sử cũ (nếu còn). */
     private void patchCostMovementDirectionCheck() {
         try {
             jdbc.execute(

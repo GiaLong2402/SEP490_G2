@@ -58,6 +58,7 @@ export function StatCard({
   hint,
   tone,
   to,
+  onClick,
 }: {
   label: string;
   value: ReactNode;
@@ -65,6 +66,8 @@ export function StatCard({
   tone?: 'danger' | 'warning';
   /** Optional link — e.g. jump from alert stats to filtered inventory. */
   to?: string;
+  /** Bấm để xem chi tiết ngay trong trang (vd. mở thẻ / lọc bảng bên dưới). */
+  onClick?: () => void;
 }) {
   const valueClass = tone === 'danger' ? 'text-red-fg' : tone === 'warning' ? 'text-amber-fg' : 'text-ink';
   const body = (
@@ -79,6 +82,13 @@ export function StatCard({
     </>
   );
   const cls = 'min-w-0 rounded-md border border-line bg-card p-3 shadow-card sm:p-4';
+  if (onClick) {
+    return (
+      <button type="button" onClick={onClick} className={`${cls} block w-full text-left transition hover:border-primary/40 hover:bg-rowalt focus-visible:outline focus-visible:outline-2 focus-visible:outline-primary`}>
+        {body}
+      </button>
+    );
+  }
   if (to) {
     return (
       <Link to={to} className={`${cls} block transition hover:border-primary/40 hover:bg-rowalt`}>
