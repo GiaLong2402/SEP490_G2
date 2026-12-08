@@ -11,6 +11,8 @@ export interface GeoLocate {
   longitude: number;
   distanceKm: number;
   inDeliveryRadius: boolean;
+  /** true khi Direction lỗi / fallback chim bay. */
+  distanceEstimated?: boolean;
 }
 
 export interface GeoReverse {

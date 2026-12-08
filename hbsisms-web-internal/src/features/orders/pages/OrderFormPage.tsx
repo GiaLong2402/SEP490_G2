@@ -293,7 +293,7 @@ export default function OrderFormPage() {
         if (q.customerPaysCarrier) {
           setShippingNotice(
             q.notice
-              || 'Bạn chỉ thanh toán tiền hàng trên web; cước nhà xe thanh toán trực tiếp khi nhận hàng.',
+              || 'Bạn chỉ thanh toán tiền hàng trên web, cước nhà xe thanh toán trực tiếp khi nhận hàng.',
           );
         } else {
           setShippingNotice(

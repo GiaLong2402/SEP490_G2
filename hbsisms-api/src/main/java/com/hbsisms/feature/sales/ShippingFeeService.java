@@ -26,7 +26,7 @@ public class ShippingFeeService {
 
     /** Hint checkout: web chỉ thu tiền hàng; cước nhà xe trả ngoài. */
     static final String BUS_PAY_OUTSIDE_NOTICE =
-            "Bạn chỉ thanh toán tiền hàng trên web; cước nhà xe thanh toán trực tiếp khi nhận hàng.";
+            "Bạn chỉ thanh toán tiền hàng trên web, cước nhà xe thanh toán trực tiếp khi nhận hàng.";
 
     private final DeliveryFeeRuleRepository feeRuleRepository;
     private final CustomerAddressRepository customerAddressRepository;

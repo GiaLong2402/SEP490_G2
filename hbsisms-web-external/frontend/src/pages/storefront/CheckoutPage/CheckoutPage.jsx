@@ -82,7 +82,7 @@ export default function CheckoutPage() {
   const carrierFeeRef = Number(shippingQuote?.feeBeforeWaiver ?? 0)
   const busNotice =
     shippingQuote?.notice
-    || 'Bạn chỉ thanh toán tiền hàng trên web; cước nhà xe thanh toán trực tiếp khi nhận hàng.'
+    || 'Bạn chỉ thanh toán tiền hàng trên web, cước nhà xe thanh toán trực tiếp khi nhận hàng.'
 
   const canPlace = (!isDelivery || Boolean(selectedAddress)) && !placing && !shippingBlocked
   const blockHint = !canPlace

@@ -14,5 +14,6 @@ export function applyReverseAddress(hit) {
     latitude: Number(hit.latitude),
     longitude: Number(hit.longitude),
     distanceKm: Number(hit.distanceKm),
+    inDeliveryRadius: hit.inDeliveryRadius !== false,
   }
 }

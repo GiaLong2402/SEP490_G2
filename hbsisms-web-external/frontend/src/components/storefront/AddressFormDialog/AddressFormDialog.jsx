@@ -20,6 +20,8 @@ const EMPTY = {
   latitude: null,
   longitude: null,
   distanceKm: null,
+  inDeliveryRadius: null,
+  distanceEstimated: false,
   isDefault: false,
 }
 
@@ -50,12 +52,15 @@ export default function AddressFormDialog({ open, onClose, address, forceDefault
     latitude: address?.latitude ?? null,
     longitude: address?.longitude ?? null,
     distanceKm: address?.distanceKm ?? null,
+    inDeliveryRadius: address?.inDeliveryRadius ?? null,
+    distanceEstimated: false,
     isDefault: forceDefault || Boolean(address?.isDefault),
   }))
   const [errors, setErrors] = useState({})
   const [saving, setSaving] = useState(false)
   const [formError, setFormError] = useState('')
   const [shop, setShop] = useState(FALLBACK_SHOP)
+  const [radiusKm, setRadiusKm] = useState(8)
   const [locating, setLocating] = useState(false)
   const [applyingMap, setApplyingMap] = useState(false)
   /** User kéo ghim → tạm không auto-geocode ghi đè đến khi đổi text địa chỉ. */
@@ -84,6 +89,8 @@ export default function AddressFormDialog({ open, onClose, address, forceDefault
       latitude: address?.latitude ?? null,
       longitude: address?.longitude ?? null,
       distanceKm: address?.distanceKm ?? null,
+      inDeliveryRadius: address?.inDeliveryRadius ?? null,
+      distanceEstimated: false,
       isDefault: forceDefault || Boolean(address?.isDefault),
     })
     setErrors({})
@@ -97,7 +104,10 @@ export default function AddressFormDialog({ open, onClose, address, forceDefault
     geoApi
       .shop()
       .then((s) => {
-        if (!cancelled) setShop({ lat: Number(s.latitude), lng: Number(s.longitude) })
+        if (cancelled) return
+        setShop({ lat: Number(s.latitude), lng: Number(s.longitude) })
+        const r = Number(s.deliveryRadiusKm)
+        if (Number.isFinite(r) && r > 0) setRadiusKm(r)
       })
       .catch(() => {})
     return () => {
@@ -124,6 +134,8 @@ export default function AddressFormDialog({ open, onClose, address, forceDefault
           latitude: Number(hit.latitude),
           longitude: Number(hit.longitude),
           distanceKm: Number(hit.distanceKm),
+          inDeliveryRadius: hit.inDeliveryRadius !== false,
+          distanceEstimated: Boolean(hit.distanceEstimated),
         }))
       } catch (err) {
         // Không chặn lưu — API vẫn geocode lúc save nếu cần.
@@ -156,6 +168,7 @@ export default function AddressFormDialog({ open, onClose, address, forceDefault
         ...prev,
         ...next,
         district: '',
+        distanceEstimated: false,
         recipientName: prev.recipientName,
         phone: prev.phone,
         isDefault: prev.isDefault,
@@ -301,7 +314,12 @@ export default function AddressFormDialog({ open, onClose, address, forceDefault
             {!locating && !applyingMap && form.distanceKm != null && (
               <span className="addr-map-distance is-ready">
                 ~{Number(form.distanceKm).toLocaleString('vi-VN')} km tới cửa hàng
-                {form.distanceKm <= 8 ? ' · trong bán kính' : ' · ngoài bán kính'}
+                {form.distanceEstimated ? ' (ước tính)' : ' (đường đi)'}
+                {(form.inDeliveryRadius != null
+                  ? form.inDeliveryRadius
+                  : form.distanceKm <= radiusKm)
+                  ? ' · trong bán kính'
+                  : ' · ngoài bán kính'}
               </span>
             )}
             {!locating && !applyingMap && form.distanceKm == null && (
@@ -323,6 +341,8 @@ export default function AddressFormDialog({ open, onClose, address, forceDefault
                 latitude: pos.lat,
                 longitude: pos.lng,
                 distanceKm: null,
+                inDeliveryRadius: null,
+                distanceEstimated: false,
               }))
             }}
           />

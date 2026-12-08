@@ -37,10 +37,20 @@ public class GeoController {
         GeoPoint point = goongGeocodeService
                 .geocode(address.trim())
                 .orElseThrow(() -> ApiException.badRequest("Không tìm thấy tọa độ cho địa chỉ này"));
-        BigDecimal km = GeoDistance.kmBetween(goongGeocodeService.shopLocation(), point);
+        // Khớp checkout quote: ưu tiên đường đi Goong; lỗi → chim bay.
+        DistanceResult dist = goongGeocodeService.distanceTo(point);
+        boolean estimated;
+        BigDecimal km;
+        if (dist != null && dist.distanceKm() != null) {
+            km = dist.distanceKm();
+            estimated = dist.estimated();
+        } else {
+            km = GeoDistance.kmBetween(goongGeocodeService.shopLocation(), point);
+            estimated = true;
+        }
         BigDecimal radius = goongGeocodeService.deliveryRadiusKm();
         boolean inRadius = km != null && radius != null && km.compareTo(radius) <= 0;
-        return new GeoLocateResponse(point.latitude(), point.longitude(), km, inRadius);
+        return new GeoLocateResponse(point.latitude(), point.longitude(), km, inRadius, estimated);
     }
 
     @GetMapping("/reverse")
