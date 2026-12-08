@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
-import { ArrowDown, ArrowUp, CalendarClock, Lightbulb, ChevronDown, ChevronUp, Layers, Lock, PackageCheck, Pencil, Plus, Trash2, X, XCircle } from 'lucide-react';
+import { ArrowDown, ArrowUp, Lightbulb, ChevronDown, ChevronUp, Layers, Lock, PackageCheck, Pencil, Plus, Trash2, X, XCircle } from 'lucide-react';
 import { useNavigate, useSearchParams } from 'react-router-dom';
 import { SupplierFormModal, SupplierPicker, buildPickerSuggestions, goodsGroupLabel, materialGoodsGroup, suppliersApi, useSupplierOptions, useSupplierSuggestionsFor, type SupplierSuggestionList } from '@/features/suppliers';
 import { useQueryClient } from '@tanstack/react-query';
@@ -17,7 +17,6 @@ import { RawMaterialFormModal } from '../components/RawMaterialFormModal';
 import { RawMaterialLotsModal } from '../components/RawMaterialLotsModal';
 import { FinishedReceiptCompleteModal } from '../components/FinishedReceiptCompleteModal';
 import { RawReceiptCompleteModal } from '../components/RawReceiptCompleteModal';
-import { RescheduleReceiptModal } from '../components/RescheduleReceiptModal';
 import { useRawMaterials, useReceipts, useUnitLabel } from '../hooks';
 import type { RawMaterial, ReceiptListItem } from '../types';
 
@@ -123,7 +122,6 @@ export default function ReceiptsPage() {
   const [completing, setCompleting] = useState<ReceiptListItem | null>(null);
   const [completingFinished, setCompletingFinished] = useState<ReceiptListItem | null>(null);
   const [cancelling, setCancelling] = useState<ReceiptListItem | null>(null);
-  const [rescheduling, setRescheduling] = useState<ReceiptListItem | null>(null);
   const [lotsOf, setLotsOf] = useState<RawMaterial | null>(null);
   /** Highlight phiếu khi nhảy từ Nhật ký (?id= / ?q= mã PN). */
   const [focusCode, setFocusCode] = useState<string | null>(params.get('q') || null);
@@ -428,11 +426,6 @@ export default function ReceiptsPage() {
             <RowAction primary label="Nhập kho" aria-label={`Nhập kho phiếu ${r.code}`} onClick={() => (r.receiptType === 'raw' ? setCompleting(r) : setCompletingFinished(r))}>
               <PackageCheck size={15} aria-hidden />
             </RowAction>
-            {r.receiptType === 'raw' && (
-              <RowAction label="Đổi ngày hẹn giao" aria-label={`Đổi ngày hẹn giao phiếu ${r.code}`} onClick={() => setRescheduling(r)}>
-                <CalendarClock size={15} aria-hidden />
-              </RowAction>
-            )}
             <RowAction danger label="Hủy phiếu" aria-label={`Hủy phiếu ${r.code}`} onClick={() => setCancelling(r)}>
               <XCircle size={15} aria-hidden />
             </RowAction>
@@ -837,7 +830,6 @@ export default function ReceiptsPage() {
       <FinishedReceiptCompleteModal receipt={completingFinished} context={null} onClose={() => setCompletingFinished(null)} />
       <RawMaterialLotsModal material={lotsOf} onClose={() => setLotsOf(null)} />
       <CancelReceiptModal receipt={cancelling} onClose={() => setCancelling(null)} />
-      <RescheduleReceiptModal receipt={rescheduling} onClose={() => setRescheduling(null)} />
 
       <RawMaterialFormModal
         open={!!materialForm}

@@ -42,9 +42,9 @@ const lineView = (line: MockLine) => {
 /** Mock: nhà cung cấp / lệnh sản xuất gắn với phiếu nguyên liệu (bảng chung chưa có cột này). */
 const links = new Map<number, { supplierId: number; forProductionOrderId: number | null }>();
 
-/** Mock: theo dõi giao hàng của phiếu nguyên liệu (ngày hẹn ban đầu, ngày hàng về, dời hẹn, kết quả đã chốt). */
+/** Mock: theo dõi giao hàng của phiếu nguyên liệu (ngày hẹn, ngày hàng về, kết quả đã chốt). */
 type MockDeliveryStatus = 'waiting' | 'overdue' | 'early' | 'on_time' | 'late' | 'not_delivered';
-const deliveries = new Map<number, { original: string | null; deliveredOn: string | null; count: number; note: string | null; status: MockDeliveryStatus | null; days: number | null }>();
+const deliveries = new Map<number, { original: string | null; deliveredOn: string | null; status: MockDeliveryStatus | null; days: number | null }>();
 const vnToday = () => new Date().toLocaleDateString('en-CA', { timeZone: 'Asia/Ho_Chi_Minh' });
 const dayDiff = (from: string, to: string) => Math.round((Date.parse(to) - Date.parse(from)) / 86_400_000);
 
@@ -63,8 +63,6 @@ function deliveryOf(r: ReceiptRow, status: ReceiptStatus, expectedDate: string |
     days,
     dueDate: d?.original ?? expectedDate,
     deliveredOn: d?.deliveredOn ?? null,
-    rescheduleCount: d?.count ?? 0,
-    rescheduleNote: d?.note ?? null,
     shortDelivered: status === 'completed' && lines.some((l) => l.qtyReceived !== null && l.qtyReceived < l.qtyExpected),
   };
 }
@@ -251,7 +249,7 @@ mock('POST', '/goods-receipts', ({ body, userId }) => {
   db.receipts.push(row);
   links.set(id, { supplierId: supplier.id, forProductionOrderId: body.forProductionOrderId ?? null });
   extras.set(id, { status: 'pending', expectedDate: body.expectedDate ?? null, completedAt: null, completedBy: null, lines });
-  deliveries.set(id, { original: body.expectedDate, deliveredOn: null, count: 0, note: null, status: null, days: null });
+  deliveries.set(id, { original: body.expectedDate, deliveredOn: null, status: null, days: null });
   audit(userId, 'create', 'goods_receipt', id);
   return toItem(row);
 });
@@ -371,7 +369,7 @@ mock('POST', '/goods-receipts/:id/complete', ({ params, body, userId }) => {
   extra.status = 'completed';
   extra.completedAt = now;
   extra.completedBy = userId;
-  const track = deliveries.get(row.id) ?? { original: extra.expectedDate, deliveredOn: null, count: 0, note: null, status: null, days: null };
+  const track = deliveries.get(row.id) ?? { original: extra.expectedDate, deliveredOn: null, status: null, days: null };
   const due = track.original ?? extra.expectedDate;
   track.deliveredOn = deliveredOn;
   if (due) {
@@ -395,28 +393,12 @@ mock('POST', '/goods-receipts/:id/cancel', ({ params, body, userId }) => {
   const reason = String(body?.reason ?? '').trim();
   const noShow = !!body?.supplierNoShow && row.receiptType === 'raw';
   if (noShow) {
-    const track = deliveries.get(row.id) ?? { original: extra.expectedDate, deliveredOn: null, count: 0, note: null, status: null, days: null };
+    const track = deliveries.get(row.id) ?? { original: extra.expectedDate, deliveredOn: null, status: null, days: null };
     deliveries.set(row.id, { ...track, status: 'not_delivered', days: null });
   }
   const cancelNote = noShow ? `Hủy (nhà cung cấp không giao)${reason ? `: ${reason}` : ''}` : reason ? `Hủy: ${reason}` : '';
   if (cancelNote) row.note = row.note ? `${row.note} - ${cancelNote}` : cancelNote;
   audit(userId, 'cancel', 'goods_receipt', row.id);
-  return toItem(row);
-});
-
-mock('PATCH', '/goods-receipts/:id/expected-date', ({ params, body, userId }) => {
-  const { row, extra } = pendingRow(Number(params.id));
-  if (row.receiptType !== 'raw') fail(409, 'Chỉ phiếu nhập nguyên liệu mới dời được ngày hẹn giao');
-  const next = String(body?.expectedDate ?? '');
-  const reason = String(body?.reason ?? '').trim();
-  if (!next) fail(400, 'Vui lòng chọn ngày hẹn mới');
-  if (next < vnToday()) fail(400, 'Ngày hẹn mới không được trước hôm nay');
-  if (next === extra.expectedDate) fail(400, 'Ngày hẹn mới trùng ngày hẹn hiện tại');
-  if (!reason) fail(400, 'Vui lòng nhập lý do dời hẹn');
-  const track = deliveries.get(row.id) ?? { original: null, deliveredOn: null, count: 0, note: null, status: null, days: null };
-  deliveries.set(row.id, { ...track, original: track.original ?? extra.expectedDate, count: track.count + 1, note: reason });
-  extra.expectedDate = next;
-  audit(userId, 'reschedule', 'goods_receipt', row.id);
   return toItem(row);
 });
 

@@ -24,7 +24,6 @@ import com.hbsisms.feature.inventory.dto.RawReceiptCompleteLineRequest;
 import com.hbsisms.feature.inventory.dto.RawReceiptCompleteRequest;
 import com.hbsisms.feature.inventory.dto.RawReceiptLineRequest;
 import com.hbsisms.feature.inventory.dto.ReceiptItemResponse;
-import com.hbsisms.feature.inventory.dto.ReceiptRescheduleRequest;
 import com.hbsisms.feature.production.ProductionOrder;
 import com.hbsisms.feature.production.ProductionOrderRepository;
 import com.hbsisms.feature.production.ProductionOrderStatus;
@@ -375,10 +374,10 @@ class GoodsReceiptServiceTest {
         when(userRepository.findById(1L)).thenReturn(Optional.of(actor));
         when(rawMaterialRepository.findByIdForUpdate(3L)).thenReturn(Optional.of(ice));
         when(rawMaterialRepository.findByIdForUpdate(4L)).thenReturn(Optional.of(salt));
-        when(rawMaterialStockService.receive(eq(ice), eq("DA-01"), any(), any(), any(), any(), eq(receipt), eq(actor), anyString()))
-                .thenReturn(lot(300L, ice, "DA-01"));
+        when(rawMaterialStockService.receive(eq(ice), isNull(), any(), any(), any(), any(), eq(receipt), eq(actor), anyString()))
+                .thenReturn(lot(300L, ice, "NVL-261123-01"));
         when(rawMaterialStockService.receive(eq(salt), isNull(), any(), any(), any(), any(), eq(receipt), eq(actor), anyString()))
-                .thenReturn(lot(301L, salt, "NVL-261123-01"));
+                .thenReturn(lot(301L, salt, "NVL-261123-02"));
 
         GoodsReceiptResponse done = service.complete(20L, new RawReceiptCompleteRequest(List.of(
                         new RawReceiptCompleteLineRequest(200L, new BigDecimal("9.5"), "DA-01",
@@ -392,11 +391,12 @@ class GoodsReceiptServiceTest {
         assertThat(done.note()).isEqualTo("Thiếu 0.5kg đá");
         // 9.5 × 4.000 + 5 × 15.000 = 113.000
         assertThat(done.totalAmount()).isEqualByComparingTo("113000");
-        assertThat(done.lines()).extracting(l -> l.lotCode()).containsExactly("DA-01", "NVL-261123-01");
+        assertThat(done.lines()).extracting(l -> l.lotCode()).containsExactly("NVL-261123-01", "NVL-261123-02");
         assertThat(done.items().get(0).qty()).isEqualTo(9.5);
         assertThat(iceLine.getQtyReceived()).isEqualByComparingTo("9.5");
         assertThat(iceLine.getRawLot().getId()).isEqualTo(300L);
-        verify(rawMaterialStockService).receive(eq(ice), eq("DA-01"), eq(LocalDate.of(2026, 11, 22)),
+        // Mã lô gõ tay "DA-01" bị bỏ qua: luôn tự sinh.
+        verify(rawMaterialStockService).receive(eq(ice), isNull(), eq(LocalDate.of(2026, 11, 22)),
                 eq(LocalDate.of(2026, 12, 5)), eq(new BigDecimal("4000")), eq(new BigDecimal("9.5")),
                 eq(receipt), eq(actor), anyString());
         verify(auditLogService).record(eq(1L), eq("complete"), eq("goods_receipt"), eq(20L), anyMap());
@@ -529,11 +529,11 @@ class GoodsReceiptServiceTest {
 
     @Test
     void complete_deliveredOnDefaultsToday_andJudgesAgainstOriginalPromise() {
-        // Hẹn ban đầu 20/11, đã dời sang 25/11, hàng về hôm nay 23/11 → vẫn tính trễ 3 ngày so với hẹn đầu.
+        // Phiếu cũ từng dời hẹn (trước khi bỏ chức năng dời): hẹn gốc 20/11, hẹn hiện tại 25/11, hàng về hôm nay
+        // 23/11 → vẫn tính trễ 3 ngày so với hẹn gốc.
         GoodsReceipt receipt = pendingReceipt(40L);
         receipt.setOriginalExpectedDate(LocalDate.of(2026, 11, 20));
         receipt.setExpectedDate(LocalDate.of(2026, 11, 25));
-        receipt.setRescheduleCount(1);
         GoodsReceiptResponse done = completeDelivered(receipt, null, "10");
 
         assertThat(receipt.getDeliveredOn()).isEqualTo(LocalDate.of(2026, 11, 23));
@@ -542,8 +542,32 @@ class GoodsReceiptServiceTest {
         assertThat(done.delivery().status()).isEqualTo(DeliveryStatus.LATE);
         assertThat(done.delivery().days()).isEqualTo(3);
         assertThat(done.delivery().dueDate()).isEqualTo(LocalDate.of(2026, 11, 20));
-        assertThat(done.delivery().rescheduleCount()).isEqualTo(1);
         assertThat(done.delivery().shortDelivered()).isFalse();
+    }
+
+    @Test
+    void complete_mfgDateAfterDeliveredOn_isRejected_sameDayAllowed() {
+        GoodsReceipt receipt = pendingReceipt(44L);
+        receipt.setExpectedDate(LocalDate.of(2026, 11, 22));
+        RawMaterial ice = material(3L, "Đá lạnh", "kg");
+        GoodsReceiptLine iceLine = line(440L, receipt, ice, 1, "10");
+        when(goodsReceiptRepository.findByIdForUpdate(44L)).thenReturn(Optional.of(receipt));
+        when(goodsReceiptLineRepository.findByReceipt_IdOrderByLineNoAsc(44L)).thenReturn(List.of(iceLine));
+        lenient().when(rawMaterialRepository.findByIdForUpdate(3L)).thenReturn(Optional.of(ice));
+        lenient().when(rawMaterialStockService.receive(eq(ice), any(), any(), any(), any(), any(), eq(receipt), any(), anyString()))
+                .thenReturn(lot(4400L, ice, "NVL-44"));
+        LocalDate delivered = LocalDate.of(2026, 11, 22);
+
+        // Hàng về 22/11 nhưng NSX 23/11 (vẫn trước hôm nay) → chặn.
+        assertStatus(() -> service.complete(44L, new RawReceiptCompleteRequest(List.of(new RawReceiptCompleteLineRequest(
+                        440L, BigDecimal.TEN, null, LocalDate.of(2026, 11, 23), null, new BigDecimal("4000"))), null, delivered), null),
+                HttpStatus.BAD_REQUEST, "không được sau ngày hàng về");
+        verify(rawMaterialStockService, never()).receive(any(), any(), any(), any(), any(), any(), any(), any(), any());
+
+        // NSX trùng ngày hàng về → hợp lệ.
+        service.complete(44L, new RawReceiptCompleteRequest(List.of(new RawReceiptCompleteLineRequest(
+                440L, BigDecimal.TEN, null, delivered, null, new BigDecimal("4000"))), null, delivered), null);
+        assertThat(receipt.getStatus()).isEqualTo(ReceiptStatus.COMPLETED);
     }
 
     @Test
@@ -612,53 +636,6 @@ class GoodsReceiptServiceTest {
         assertThat(service.get(46L).delivery().status()).isEqualTo(DeliveryStatus.OVERDUE);
         assertThat(service.get(46L).delivery().days()).isEqualTo(3);
         assertThat(service.get(47L).delivery().status()).isNull();
-    }
-
-    @Test
-    void reschedule_keepsOriginalDate_countsEachTime_andAudits() {
-        GoodsReceipt receipt = pendingReceipt(48L);
-        receipt.setExpectedDate(LocalDate.of(2026, 11, 24));
-        when(goodsReceiptRepository.findByIdForUpdate(48L)).thenReturn(Optional.of(receipt));
-
-        service.reschedule(48L, new ReceiptRescheduleRequest(LocalDate.of(2026, 11, 26), "  Tàu về muộn "), 1L);
-        GoodsReceiptResponse res = service.reschedule(
-                48L, new ReceiptRescheduleRequest(LocalDate.of(2026, 11, 28), "Biển động"), 1L);
-
-        // Phiếu cũ chưa có ngày hẹn ban đầu → lấy ngày hẹn trước lần dời đầu tiên.
-        assertThat(receipt.getOriginalExpectedDate()).isEqualTo(LocalDate.of(2026, 11, 24));
-        assertThat(receipt.getExpectedDate()).isEqualTo(LocalDate.of(2026, 11, 28));
-        assertThat(receipt.getRescheduleCount()).isEqualTo(2);
-        assertThat(receipt.getRescheduleNote()).isEqualTo("Biển động");
-        assertThat(res.delivery().rescheduleCount()).isEqualTo(2);
-        assertThat(res.delivery().dueDate()).isEqualTo(LocalDate.of(2026, 11, 24));
-        verify(auditLogService, times(2)).record(eq(1L), eq("reschedule"), eq("goods_receipt"), eq(48L), anyMap());
-    }
-
-    @Test
-    void reschedule_rejectsPastOrSameDate_blankReason_andNonPendingOrFinished() {
-        GoodsReceipt receipt = pendingReceipt(49L);
-        receipt.setExpectedDate(LocalDate.of(2026, 11, 25));
-        GoodsReceipt completed = pendingReceipt(50L);
-        completed.setStatus(ReceiptStatus.COMPLETED);
-        GoodsReceipt finished = pendingReceipt(51L);
-        finished.setReceiptType(ReceiptType.FINISHED);
-        when(goodsReceiptRepository.findByIdForUpdate(49L)).thenReturn(Optional.of(receipt));
-        when(goodsReceiptRepository.findByIdForUpdate(50L)).thenReturn(Optional.of(completed));
-        when(goodsReceiptRepository.findByIdForUpdate(51L)).thenReturn(Optional.of(finished));
-
-        assertStatus(() -> service.reschedule(49L, new ReceiptRescheduleRequest(LocalDate.of(2026, 11, 22), "x"), null),
-                HttpStatus.BAD_REQUEST, "trước hôm nay");
-        assertStatus(() -> service.reschedule(49L, new ReceiptRescheduleRequest(LocalDate.of(2026, 11, 25), "x"), null),
-                HttpStatus.BAD_REQUEST, "trùng");
-        assertStatus(() -> service.reschedule(49L, new ReceiptRescheduleRequest(LocalDate.of(2026, 11, 26), "  "), null),
-                HttpStatus.BAD_REQUEST, "lý do");
-        assertStatus(() -> service.reschedule(50L, new ReceiptRescheduleRequest(LocalDate.of(2026, 11, 26), "x"), null),
-                HttpStatus.CONFLICT, "đã nhập kho");
-        assertStatus(() -> service.reschedule(51L, new ReceiptRescheduleRequest(LocalDate.of(2026, 11, 26), "x"), null),
-                HttpStatus.CONFLICT, "nguyên liệu");
-        assertThat(receipt.getExpectedDate()).isEqualTo(LocalDate.of(2026, 11, 25));
-        assertThat(receipt.getRescheduleCount()).isNull();
-        verify(auditLogService, never()).record(any(), eq("reschedule"), any(), any(), anyMap());
     }
 
     @Test

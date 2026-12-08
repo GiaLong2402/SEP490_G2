@@ -18,7 +18,6 @@ import com.hbsisms.feature.inventory.dto.RawReceiptLineRequest;
 import com.hbsisms.feature.inventory.dto.ReceiptDeliveryResponse;
 import com.hbsisms.feature.inventory.dto.ReceiptItemResponse;
 import com.hbsisms.feature.inventory.dto.ReceiptLineResponse;
-import com.hbsisms.feature.inventory.dto.ReceiptRescheduleRequest;
 import com.hbsisms.feature.inventory.dto.ReceiptTotalResponse;
 import com.hbsisms.feature.production.ProductionOrder;
 import com.hbsisms.feature.production.ProductionOrderRepository;
@@ -585,6 +584,15 @@ public class GoodsReceiptService {
             throw ApiException.badRequest("Ngày hàng về không được trước ngày lập phiếu ("
                     + createdOn.format(DateTimeFormatter.ofPattern("dd/MM/yyyy")) + ")");
         }
+        // Ngày sản xuất phải bằng hoặc trước ngày hàng về: hàng chưa sản xuất thì không thể về kho.
+        for (GoodsReceiptLine line : lines) {
+            RawReceiptCompleteLineRequest input = inputs.get(line.getId());
+            if (input.qtyReceived().signum() > 0 && input.mfgDate() != null && input.mfgDate().isAfter(deliveredOn)) {
+                throw ApiException.badRequest("Ngày sản xuất của " + line.getRawMaterial().getName()
+                        + " không được sau ngày hàng về ("
+                        + deliveredOn.format(DateTimeFormatter.ofPattern("dd/MM/yyyy")) + ")");
+            }
+        }
 
         AppUser actor = actorId == null ? null : userRepository.findById(actorId).orElse(null);
         // Khóa NVL theo thứ tự id để 2 phiếu cùng NVL không khóa chéo nhau.
@@ -609,7 +617,8 @@ public class GoodsReceiptService {
             }
             RawMaterialLot lot = rawMaterialStockService.receive(
                     locked.get(line.getRawMaterial().getId()),
-                    input.lotCode(),
+                    // Mã lô nguyên liệu luôn tự sinh (NVL-yyMMdd-NN), bỏ qua mã gửi lên.
+                    null,
                     input.mfgDate(),
                     input.expDate(),
                     input.unitPrice(),
@@ -1007,50 +1016,6 @@ public class GoodsReceiptService {
         return toResponse(receipt, goodsReceiptLineRepository.findByReceipt_IdOrderByLineNoAsc(id));
     }
 
-    /**
-     * Nhà cung cấp hẹn lại ngày giao (phiếu NVL còn chờ). Giữ ngày hẹn ban đầu để vẫn tính trễ so với lời hẹn đầu
-     * tiên; đếm số lần dời và lưu lý do lần gần nhất.
-     */
-    @Transactional
-    public GoodsReceiptResponse reschedule(Long id, ReceiptRescheduleRequest request, Long actorId) {
-        GoodsReceipt receipt = goodsReceiptRepository
-                .findByIdForUpdate(id)
-                .orElseThrow(() -> ApiException.notFound("Không tìm thấy phiếu nhập"));
-        if (receipt.getReceiptType() != ReceiptType.RAW) {
-            throw ApiException.conflict("Chỉ phiếu nhập nguyên liệu mới dời được ngày hẹn giao");
-        }
-        assertPending(receipt);
-        LocalDate today = LocalDate.now(clock.withZone(VN));
-        LocalDate newDate = request.expectedDate();
-        if (newDate.isBefore(today)) {
-            throw ApiException.badRequest("Ngày hẹn mới không được trước hôm nay");
-        }
-        LocalDate oldDate = receipt.getExpectedDate();
-        if (newDate.equals(oldDate)) {
-            throw ApiException.badRequest("Ngày hẹn mới trùng ngày hẹn hiện tại");
-        }
-        String why = Strings.trimToNull(request.reason());
-        if (why == null) {
-            throw ApiException.badRequest("Vui lòng nhập lý do dời hẹn");
-        }
-        if (receipt.getOriginalExpectedDate() == null) {
-            receipt.setOriginalExpectedDate(oldDate);
-        }
-        receipt.setExpectedDate(newDate);
-        receipt.setRescheduleCount((receipt.getRescheduleCount() == null ? 0 : receipt.getRescheduleCount()) + 1);
-        receipt.setRescheduleNote(why);
-        goodsReceiptRepository.save(receipt);
-
-        Map<String, Object> detail = new LinkedHashMap<>();
-        detail.put("code", receipt.getCode());
-        detail.put("from", oldDate == null ? null : oldDate.toString());
-        detail.put("to", newDate.toString());
-        detail.put("reason", why);
-        detail.put("rescheduleCount", receipt.getRescheduleCount());
-        auditLogService.record(actorId, "reschedule", REF_TYPE, receipt.getId(), detail);
-        return toResponse(receipt, goodsReceiptLineRepository.findByReceipt_IdOrderByLineNoAsc(id));
-    }
-
     private static void assertPending(GoodsReceipt receipt) {
         if (receipt.getStatus() == ReceiptStatus.COMPLETED) {
             throw ApiException.conflict("Phiếu " + receipt.getCode() + " đã nhập kho");
@@ -1238,8 +1203,6 @@ public class GoodsReceiptService {
                 days,
                 receipt.getDueDate(),
                 receipt.getDeliveredOn(),
-                receipt.getRescheduleCount() == null ? 0 : receipt.getRescheduleCount(),
-                receipt.getRescheduleNote(),
                 shortDelivered);
     }
 
