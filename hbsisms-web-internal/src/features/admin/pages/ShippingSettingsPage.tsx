@@ -32,7 +32,6 @@ const CONFIG_KEYS = [
   'always_free_ship_max_km',
   'free_ship_max_km',
   'free_ship_threshold',
-  'bus_fee_notice',
 ] as const;
 
 const CONFIG_COPY: Record<string, { title: string; hint: string; unit?: string }> = {
@@ -43,7 +42,7 @@ const CONFIG_COPY: Record<string, { title: string; hint: string; unit?: string }
   },
   bus_handoff_km: {
     title: 'Xa hơn mức này thì gửi nhà xe',
-    hint: 'Từ mức này trở đi: Nhà xe, phí shop 0đ, Đến km = Giao xa nhất.',
+    hint: 'Từ mức này trở đi: Nhà xe; web chỉ thu tiền hàng; cước tham chiếu lấy từ bảng phí.',
     unit: 'km',
   },
   always_free_ship_max_km: {
@@ -60,10 +59,6 @@ const CONFIG_COPY: Record<string, { title: string; hint: string; unit?: string }
     title: 'Miễn phí giao khi đơn từ',
     hint: 'Tạm tính ≥ mức này trong bán kính free_ship_max_km → miễn phí.',
     unit: '₫',
-  },
-  bus_fee_notice: {
-    title: 'Câu báo cước nhà xe cho khách',
-    hint: 'Hiện khi đơn thuộc bậc nhà xe.',
   },
 };
 
@@ -122,7 +117,7 @@ function ruleToForm(rule: DeliveryFeeRule, maxKm: number | null, handoffKm: numb
   return {
     fromKm: String(rule.fromKm ?? 0),
     toKm: bus && maxKm != null ? String(maxKm) : rule.toKm == null ? '' : String(rule.toKm),
-    fee: bus ? '0' : String(rule.fee ?? 0),
+    fee: String(rule.fee ?? 0),
     handler: bus ? 'bus' : 'shop',
     note: rule.note ?? '',
   };
@@ -135,7 +130,7 @@ function formToInput(form: RuleForm, maxKm: number | null, handoffKm: number): D
   return {
     fromKm: far ? fromKm || handoffKm : fromKm,
     toKm: far ? maxKm : form.toKm.trim() === '' ? null : Number(form.toKm),
-    fee: far ? 0 : Number(form.fee) || 0,
+    fee: Number(form.fee) || 0,
     perKmOver: 0,
     handler,
     customerPaysCarrier: far,
@@ -249,7 +244,7 @@ export default function ShippingSettingsPage() {
   const formFromKm = Number(form.fromKm) || 0;
   const formIsBus = form.handler === 'bus' || isFarTier(formFromKm, busHandoffKm);
 
-  // Bậc từ ngưỡng nhà xe: khóa Đến km = Giao xa nhất + handler Nhà xe.
+  // Bậc từ ngưỡng nhà xe: khóa Đến km = Giao xa nhất + handler Nhà xe (giữ fee tham chiếu).
   useEffect(() => {
     if (editing == null) return;
     if (!formIsBus || maxDeliveryKm == null) return;
@@ -257,13 +252,11 @@ export default function ShippingSettingsPage() {
       const next = {
         ...f,
         handler: 'bus' as const,
-        fee: '0',
         toKm: String(maxDeliveryKm),
         fromKm: isFarTier(Number(f.fromKm) || 0, busHandoffKm) ? f.fromKm : String(busHandoffKm),
       };
       if (
         next.handler === f.handler
-        && next.fee === f.fee
         && next.toKm === f.toKm
         && next.fromKm === f.fromKm
       ) {
@@ -409,8 +402,9 @@ export default function ShippingSettingsPage() {
         >
           <p className="mb-3 text-small text-ink-muted">
             Dòng từ {busHandoffKm} km trở đi tự gắn Nhà xe và «Đến km» = Giao xa nhất
-            {maxDeliveryKm != null ? ` (${maxDeliveryKm} km)` : ''}. Không cần dòng 0–{alwaysFreeKm ?? 3} km
-            phí 0 — free gần lấy từ cấu hình phía trên.
+            {maxDeliveryKm != null ? ` (${maxDeliveryKm} km)` : ''}. Phí bậc nhà xe là cước tham chiếu
+            (khách trả ngoài; web không thu). Không cần dòng 0–{alwaysFreeKm ?? 3} km phí 0 — free gần lấy từ
+            cấu hình phía trên.
           </p>
           <div className="overflow-x-auto">
             <table className="w-full min-w-[640px] text-left text-small">
@@ -418,7 +412,7 @@ export default function ShippingSettingsPage() {
                 <tr>
                   <th className="py-2 pr-3 font-medium">Từ km</th>
                   <th className="py-2 pr-3 font-medium">Đến km</th>
-                  <th className="py-2 pr-3 font-medium">Phí khách trả shop</th>
+                  <th className="py-2 pr-3 font-medium">Phí / cước tham chiếu</th>
                   <th className="py-2 pr-3 font-medium">Người giao</th>
                   <th className="py-2 pr-3 font-medium">Ghi chú</th>
                   <th className="py-2 font-medium" />
@@ -434,8 +428,8 @@ export default function ShippingSettingsPage() {
                       <td className="py-2.5 pr-3">
                         {bus ? (
                           <span>
-                            0đ
-                            <span className="ml-1 text-micro text-ink-muted">(trả nhà xe)</span>
+                            {money(rule.fee)}
+                            <span className="ml-1 text-micro text-ink-muted">(trả nhà xe ngoài)</span>
                           </span>
                         ) : (
                           money(rule.fee)
@@ -566,7 +560,6 @@ export default function ShippingSettingsPage() {
                     ...(far
                       ? {
                           handler: 'bus' as const,
-                          fee: '0',
                           toKm: String(maxDeliveryKm ?? ''),
                         }
                       : {}),
@@ -608,7 +601,6 @@ export default function ShippingSettingsPage() {
                 setForm((f) => ({
                   ...f,
                   handler,
-                  fee: handler === 'bus' ? '0' : f.fee,
                   fromKm: handler === 'bus' ? String(busHandoffKm) : f.fromKm,
                   toKm: handler === 'bus' ? String(maxDeliveryKm ?? '') : f.toKm,
                   note:
@@ -627,28 +619,29 @@ export default function ShippingSettingsPage() {
               </p>
             )}
           </label>
-          {!formIsBus && (
-            <label className="block text-small">
-              <span className="text-ink-muted">Phí cửa hàng thu (₫)</span>
-              <Input
-                className="mt-1"
-                type="number"
-                min={0}
-                step="1000"
-                value={form.fee}
-                onChange={(e) => setForm((f) => ({ ...f, fee: e.target.value }))}
-                required
-              />
-            </label>
-          )}
-          {formIsBus && (
-            <p className="rounded-md bg-amber-50 px-3 py-2 text-small text-amber-900">
-              Bậc nhà xe: cửa hàng thu 0đ. Khách trả cước thẳng nhà xe. «Đến km» = Giao xa nhất
-              {maxDeliveryKm != null ? ` (${maxDeliveryKm} km)` : ''}.
-            </p>
-          )}
           <label className="block text-small">
-            <span className="text-ink-muted">Ghi chú (hiện khách / sales)</span>
+            <span className="text-ink-muted">
+              {formIsBus ? 'Cước tham chiếu nhà xe (₫)' : 'Phí cửa hàng thu (₫)'}
+            </span>
+            <Input
+              className="mt-1"
+              type="number"
+              min={0}
+              step="1000"
+              value={form.fee}
+              onChange={(e) => setForm((f) => ({ ...f, fee: e.target.value }))}
+              required
+            />
+            {formIsBus && (
+              <p className="mt-1 text-micro text-ink-muted">
+                Hiện cho khách trước khi đặt. Web không thu — khách trả nhà xe khi nhận hàng. «Đến km» =
+                Giao xa nhất
+                {maxDeliveryKm != null ? ` (${maxDeliveryKm} km)` : ''}.
+              </p>
+            )}
+          </label>
+          <label className="block text-small">
+            <span className="text-ink-muted">Ghi chú nội bộ</span>
             <Input className="mt-1" value={form.note} onChange={(e) => setForm((f) => ({ ...f, note: e.target.value }))} />
           </label>
           <div className="flex justify-end gap-2 pt-2">

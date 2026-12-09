@@ -465,7 +465,7 @@ export default function OrderDetailPage() {
             <DataTable columns={lineColumns} rows={order.lines} rowKey={(l) => l.id} />
             {/* Tổng ngoài <table>: tránh colSpan lệch vì cột hideBelow vẫn có trong DOM. */}
             <div className="space-y-1 border-t border-line px-3 py-2.5 text-small">
-              {([['Tạm tính', order.subtotal], ['Chiết khấu', order.discountTotal ? -order.discountTotal : 0], ['Phí giao', order.shippingFee]] as const).map(([label, value]) => (
+              {([['Tạm tính', order.subtotal], ['Phí giao', order.shippingFee]] as const).map(([label, value]) => (
                 <div key={label} className="flex items-center justify-end gap-6 text-ink-muted">
                   <span>{label}</span>
                   <span className="num w-[7.5rem] text-right">{money(value)}</span>

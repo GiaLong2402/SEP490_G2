@@ -68,14 +68,13 @@ mock('PUT', '/admin/config/:key', ({ params, body, userId }) => {
   row.updatedBy = userId;
   row.updatedAt = new Date().toISOString();
   audit(userId, 'update', 'app_config', null, { key: row.key, value: row.value });
-  // Bậc nhà xe: «Đến km» = Giao xa nhất
+  // Bậc nhà xe: «Đến km» = Giao xa nhất (giữ fee = cước tham chiếu đã config)
   if (params.key === 'max_delivery_km' && db.deliveryFeeRules) {
     const maxKm = Number(row.value);
     if (Number.isFinite(maxKm) && maxKm > 0) {
       for (const rule of db.deliveryFeeRules) {
         if (rule.handler === 'bus' || rule.customerPaysCarrier) {
           rule.toKm = maxKm;
-          rule.fee = 0;
           rule.perKmOver = 0;
           rule.handler = 'bus';
           rule.customerPaysCarrier = true;
@@ -98,7 +97,8 @@ mock('GET', '/shipping/fee-rules', () => {
       if (from >= handoffKm || rule.handler === 'bus' || rule.customerPaysCarrier) {
         rule.fromKm = from >= handoffKm ? from : handoffKm;
         rule.toKm = maxKm;
-        rule.fee = 0;
+        // Giữ fee đã config (cước tham chiếu); chỉ chuẩn hóa handler / toKm.
+        if (rule.fee == null) rule.fee = 0;
         rule.perKmOver = 0;
         rule.handler = 'bus';
         rule.customerPaysCarrier = true;
@@ -117,7 +117,7 @@ mock('POST', '/shipping/fee-rules', ({ body }) => {
     id: nextId(db.deliveryFeeRules),
     fromKm: Number(body.fromKm) || 0,
     toKm: body.toKm == null || body.toKm === '' ? null : Number(body.toKm),
-    fee: pays ? 0 : Number(body.fee) || 0,
+    fee: Number(body.fee) || 0,
     perKmOver: pays ? 0 : Number(body.perKmOver) || 0,
     handler: pays ? 'bus' as const : 'shop' as const,
     customerPaysCarrier: pays,
@@ -138,7 +138,7 @@ mock('PUT', '/shipping/fee-rules/:id', ({ params, body }) => {
   Object.assign(row, {
     fromKm: Number(body.fromKm) || 0,
     toKm: body.toKm == null || body.toKm === '' ? null : Number(body.toKm),
-    fee: pays ? 0 : Number(body.fee) || 0,
+    fee: Number(body.fee) || 0,
     perKmOver: pays ? 0 : Number(body.perKmOver) || 0,
     handler: pays ? 'bus' : 'shop',
     customerPaysCarrier: pays,

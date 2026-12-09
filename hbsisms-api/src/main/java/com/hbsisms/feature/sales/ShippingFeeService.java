@@ -24,6 +24,10 @@ public class ShippingFeeService {
 
     private static final BigDecimal ZERO = BigDecimal.ZERO.setScale(2, RoundingMode.HALF_UP);
 
+    /** Hint checkout: web chỉ thu tiền hàng; cước nhà xe trả ngoài. */
+    static final String BUS_PAY_OUTSIDE_NOTICE =
+            "Bạn chỉ thanh toán tiền hàng trên web, cước nhà xe thanh toán trực tiếp khi nhận hàng.";
+
     private final DeliveryFeeRuleRepository feeRuleRepository;
     private final CustomerAddressRepository customerAddressRepository;
     private final AppConfigService appConfigService;
@@ -98,17 +102,24 @@ public class ShippingFeeService {
                     false);
         }
 
-        DeliveryFeeRule matched = findMatchingRule(km);
+        int handoff = appConfigService.busHandoffKm();
+        boolean atOrBeyondHandoff =
+                handoff > 0 && km.compareTo(BigDecimal.valueOf(handoff)) >= 0;
+        DeliveryFeeRule matched = atOrBeyondHandoff ? findBusRule(km) : findMatchingRule(km);
+        if (matched == null) {
+            matched = findMatchingRule(km);
+        }
         DeliveryFeeHandler handler = matched != null && matched.getHandler() != null
                 ? matched.getHandler()
                 : DeliveryFeeHandler.SHOP;
-        boolean customerPaysCarrier = matched != null
-                && (matched.isCustomerPaysCarrier() || handler == DeliveryFeeHandler.BUS);
+        boolean customerPaysCarrier = atOrBeyondHandoff
+                || (matched != null
+                        && (matched.isCustomerPaysCarrier() || handler == DeliveryFeeHandler.BUS));
 
-        // Nhà xe: cửa hàng thu 0đ; khách trả cước ngoài đơn.
+        // Nhà xe: web thu 0đ; feeBeforeWaiver = cước tham chiếu config (khách trả ngoài).
         if (customerPaysCarrier) {
-            String notice = firstNonBlank(
-                    matched != null ? matched.getNote() : null, appConfigService.busFeeNotice());
+            DeliveryFeeRule busRule = isBusTier(matched) ? matched : findBusRule(km);
+            BigDecimal carrierFee = busRule != null ? moneyOrZero(busRule.getFee()) : ZERO;
             return new ShippingQuoteResponse(
                     km,
                     distanceEstimated,
@@ -116,11 +127,11 @@ public class ShippingFeeService {
                     true,
                     null,
                     ZERO,
-                    ZERO,
+                    carrierFee,
                     false,
                     ZERO,
                     ShippingFeePayer.CUSTOMER,
-                    notice,
+                    BUS_PAY_OUTSIDE_NOTICE,
                     DeliveryFeeHandler.BUS,
                     true);
         }
@@ -141,12 +152,6 @@ public class ShippingFeeService {
         BigDecimal waivedAmount = waived ? feeBefore : ZERO;
         ShippingFeePayer payer = waived ? ShippingFeePayer.SHOP : ShippingFeePayer.CUSTOMER;
 
-        String notice = null;
-        int handoff = appConfigService.busHandoffKm();
-        if (handoff > 0 && km.compareTo(BigDecimal.valueOf(handoff)) > 0) {
-            notice = "Giao xa, thời gian giao có thể lâu hơn.";
-        }
-
         return new ShippingQuoteResponse(
                 km,
                 distanceEstimated,
@@ -158,7 +163,7 @@ public class ShippingFeeService {
                 waived,
                 waivedAmount,
                 payer,
-                notice,
+                null,
                 handler,
                 false);
     }
@@ -182,6 +187,17 @@ public class ShippingFeeService {
                 .orElse(null);
     }
 
+    /** Bậc nhà xe khớp km (from inclusive — ≥ ngưỡng handoff). */
+    DeliveryFeeRule findBusRule(BigDecimal distanceKm) {
+        List<DeliveryFeeRule> rules = feeRuleRepository.findByActiveTrueOrderBySortOrderAscIdAsc();
+        return rules.stream()
+                .filter(ShippingFeeService::isBusTier)
+                .filter(r -> matchesBus(r, distanceKm))
+                .max(Comparator.comparingInt(DeliveryFeeRule::getSortOrder)
+                        .thenComparing(DeliveryFeeRule::getId, Comparator.nullsLast(Long::compareTo)))
+                .orElse(null);
+    }
+
     /** Tính phí theo bảng bậc; không rule → flat config. */
     BigDecimal computeTierFee(BigDecimal distanceKm) {
         return feeFromRule(findMatchingRule(distanceKm), distanceKm);
@@ -191,8 +207,9 @@ public class ShippingFeeService {
         if (matched == null) {
             return BigDecimal.valueOf(appConfigService.shippingFeeDelivery()).setScale(2, RoundingMode.HALF_UP);
         }
-        if (matched.isCustomerPaysCarrier() || matched.getHandler() == DeliveryFeeHandler.BUS) {
-            return ZERO;
+        // Cước tham chiếu nhà xe (không thu trên đơn — dùng qua quote feeBeforeWaiver).
+        if (isBusTier(matched)) {
+            return moneyOrZero(matched.getFee());
         }
         BigDecimal fee = moneyOrZero(matched.getFee());
         BigDecimal perKm = moneyOrZero(matched.getPerKmOver());
@@ -207,11 +224,13 @@ public class ShippingFeeService {
     }
 
     /**
-     * Bậc [from, to]: from ≤ km ≤ to (to inclusive).
-     * Bậc mở to=null: km &gt; from (hoặc ≥ from nếu là bậc đầu).
-     * Ranh giới: 8 km thuộc bậc 0–8; &gt;8 thuộc 8–15.
+     * Bậc shop [from, to]: ranh giới to inclusive; from &gt; 0 thì exclusive
+     * (8 km thuộc 0–8; &gt;8 thuộc 8–15). Bậc nhà xe: xem {@link #matchesBus}.
      */
     static boolean matches(DeliveryFeeRule rule, BigDecimal km) {
+        if (isBusTier(rule)) {
+            return matchesBus(rule, km);
+        }
         BigDecimal from = rule.getFromKm() == null ? ZERO : rule.getFromKm();
         BigDecimal to = rule.getToKm();
         if (to == null) {
@@ -221,6 +240,21 @@ public class ShippingFeeService {
             return km.compareTo(from) >= 0 && km.compareTo(to) <= 0;
         }
         return km.compareTo(from) > 0 && km.compareTo(to) <= 0;
+    }
+
+    /** Bậc nhà xe: from ≤ km ≤ to (from inclusive — «30 trở lên»). */
+    static boolean matchesBus(DeliveryFeeRule rule, BigDecimal km) {
+        BigDecimal from = rule.getFromKm() == null ? ZERO : rule.getFromKm();
+        BigDecimal to = rule.getToKm();
+        if (to == null) {
+            return km.compareTo(from) >= 0;
+        }
+        return km.compareTo(from) >= 0 && km.compareTo(to) <= 0;
+    }
+
+    static boolean isBusTier(DeliveryFeeRule rule) {
+        return rule != null
+                && (rule.getHandler() == DeliveryFeeHandler.BUS || rule.isCustomerPaysCarrier());
     }
 
     private static ShippingQuoteResponse blocked(BigDecimal km, boolean estimated, String reason) {
@@ -238,16 +272,6 @@ public class ShippingFeeService {
                 null,
                 null,
                 false);
-    }
-
-    private static String firstNonBlank(String a, String b) {
-        if (a != null && !a.isBlank()) {
-            return a.trim();
-        }
-        if (b != null && !b.isBlank()) {
-            return b.trim();
-        }
-        return null;
     }
 
     private static BigDecimal moneyOrZero(BigDecimal value) {

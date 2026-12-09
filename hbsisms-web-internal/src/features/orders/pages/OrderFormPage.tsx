@@ -11,7 +11,7 @@ import { geoApi } from '@/shared/api/geo';
 import { shippingApi } from '@/shared/api/shipping';
 import { fulfillmentSelectMeta, paymentMethodLabels, saleChannelLabels, staffSaleChannelLabels, staffSaleChannels, type FulfillmentMethod, type PaymentMethod, type SaleChannel } from '@/shared/domain/enums';
 import { AdminUnitFields } from '@/shared/geo/AdminUnitFields';
-import { formatThousands, money, parseThousands } from '@/shared/lib/format';
+import { formatThousands, money } from '@/shared/lib/format';
 import { Alert, Button, Card, Chip, Field, Input, PageHeader, Select, Textarea, enumOptions } from '@/shared/ui';
 import { ordersApi } from '../api';
 import { PaymentQrDialog, orderInfoFromDetail, pendingPayosFromOrder } from '../components/PaymentQrDialog';
@@ -67,14 +67,14 @@ export default function OrderFormPage() {
   const [addressModalOpen, setAddressModalOpen] = useState(false);
   const [addressInitial, setAddressInitial] = useState<AddressInput | null>(null);
   const [shippingFee, setShippingFee] = useState('0');
-  const [shippingOverride, setShippingOverride] = useState(false);
-  const [shippingOverrideReason, setShippingOverrideReason] = useState('');
   const [shippingNotice, setShippingNotice] = useState<string | null>(null);
   const [shippingBlock, setShippingBlock] = useState<string | null>(null);
   /** Km từ /shipping/quote (ưu tiên đường Goong) — khớp kiểm tra giới hạn giao. */
   const [quoteDistanceKm, setQuoteDistanceKm] = useState<number | null>(null);
   const [quoteDistanceEstimated, setQuoteDistanceEstimated] = useState(false);
   const [quoteInFreeZone, setQuoteInFreeZone] = useState<boolean | null>(null);
+  const [customerPaysCarrier, setCustomerPaysCarrier] = useState(false);
+  const [carrierFeeRef, setCarrierFeeRef] = useState(0);
   const [note, setNote] = useState('');
   const [lines, setLines] = useState<EditableLine[]>([newLine()]);
   const [touched, setTouched] = useState(false);
@@ -229,12 +229,14 @@ export default function OrderFormPage() {
 
   useEffect(() => {
     if (fulfillment === 'pickup') {
-      if (!shippingOverride) setShippingFee('0');
+      setShippingFee('0');
       setShippingNotice(null);
       setShippingBlock(null);
       setQuoteDistanceKm(null);
       setQuoteDistanceEstimated(false);
       setQuoteInFreeZone(null);
+      setCustomerPaysCarrier(false);
+      setCarrierFeeRef(0);
       return;
     }
     const addressIdParam = !walkIn && addressId ? addressId : undefined;
@@ -246,18 +248,22 @@ export default function OrderFormPage() {
       || (walkInLat != null && walkInLng != null)
       || distanceParam != null;
     if (!canQuote) {
-      if (!shippingOverride) setShippingFee('0');
+      setShippingFee('0');
       setShippingNotice(null);
       setShippingBlock(null);
       setQuoteDistanceKm(null);
       setQuoteDistanceEstimated(false);
       setQuoteInFreeZone(null);
+      setCustomerPaysCarrier(false);
+      setCarrierFeeRef(0);
       return;
     }
     // Tránh hiện km cũ trong lúc chờ quote mới.
     setQuoteDistanceKm(null);
     setQuoteDistanceEstimated(false);
     setQuoteInFreeZone(null);
+    setCustomerPaysCarrier(false);
+    setCarrierFeeRef(0);
     const subtotal = pricedSubtotal.data?.subtotal ?? subtotalForQuote;
     const ac = new AbortController();
     shippingApi
@@ -275,17 +281,26 @@ export default function OrderFormPage() {
         setQuoteDistanceKm(q.distanceKm != null ? Number(q.distanceKm) : null);
         setQuoteDistanceEstimated(Boolean(q.distanceEstimated));
         setQuoteInFreeZone(q.inFreeShipZone);
+        setCustomerPaysCarrier(Boolean(q.customerPaysCarrier));
+        setCarrierFeeRef(Number(q.feeBeforeWaiver ?? 0));
         if (!q.allowed) {
           setShippingBlock(q.blockReason);
-          if (!shippingOverride) setShippingFee('0');
+          setShippingFee('0');
           setShippingNotice(null);
           return;
         }
         setShippingBlock(null);
-        setShippingNotice(
-          q.waived ? `Miễn phí — cửa hàng chịu ${money(q.waivedAmount)}` : q.notice,
-        );
-        if (!shippingOverride) setShippingFee(String(q.fee ?? 0));
+        if (q.customerPaysCarrier) {
+          setShippingNotice(
+            q.notice
+              || 'Bạn chỉ thanh toán tiền hàng trên web, cước nhà xe thanh toán trực tiếp khi nhận hàng.',
+          );
+        } else {
+          setShippingNotice(
+            q.waived ? `Miễn phí — cửa hàng chịu ${money(q.waivedAmount)}` : q.notice,
+          );
+        }
+        setShippingFee(String(q.fee ?? 0));
       })
       .catch(() => {
         /* giữ fee hiện tại khi quote lỗi */
@@ -301,7 +316,6 @@ export default function OrderFormPage() {
     selectedAddress?.distanceKm,
     pricedSubtotal.data?.subtotal,
     subtotalForQuote,
-    shippingOverride,
   ]);
 
   const pricing = usePricing({
@@ -345,7 +359,7 @@ export default function OrderFormPage() {
         }
       : null,
     shippingFee: Number(shippingFee) || 0,
-    shippingFeeOverrideReason: shippingOverride ? (shippingOverrideReason.trim() || null) : null,
+    shippingFeeOverrideReason: null,
     discountTotal: 0,
     voucherCode: null,
     note: note.trim() || null,
@@ -588,32 +602,23 @@ export default function OrderFormPage() {
                 </Select>
               </Field>
               <div>
-                <Field label="Phí giao (₫)">
+                <Field label={customerPaysCarrier ? 'Phí thu trên đơn (₫)' : 'Phí giao (₫)'}>
                   <Input
                     type="text"
                     inputMode="numeric"
                     autoComplete="off"
                     className="text-right"
                     value={formatThousands(shippingFee)}
-                    readOnly={!shippingOverride}
-                    onChange={(e) => setShippingFee(parseThousands(e.target.value))}
+                    readOnly
                   />
                 </Field>
-                <label className="mt-1 flex items-center gap-2 text-small text-ink-muted">
-                  <input
-                    type="checkbox"
-                    checked={shippingOverride}
-                    onChange={(e) => setShippingOverride(e.target.checked)}
-                  />
-                  Sửa phí (bắt buộc lý do)
-                </label>
-                {shippingOverride && (
-                  <Input
-                    className="mt-1"
-                    placeholder="Lý do sửa phí giao"
-                    value={shippingOverrideReason}
-                    onChange={(e) => setShippingOverrideReason(e.target.value)}
-                  />
+                <p className="mt-1 text-micro text-ink-muted">
+                  Tự tính theo bảng phí giao hàng (cấu hình admin).
+                </p>
+                {customerPaysCarrier && (
+                  <p className="mt-1 text-small text-ink-muted">
+                    Cước nhà xe tham chiếu: {money(carrierFeeRef)} (khách trả ngoài)
+                  </p>
                 )}
               </div>
               <Field label="Ghi chú"><Textarea rows={2} value={note} onChange={(e) => setNote(e.target.value)} /></Field>
@@ -623,9 +628,15 @@ export default function OrderFormPage() {
                   <dd className="num">{money(pricing.data?.subtotal ?? 0)}</dd>
                 </div>
                 <div className="flex justify-between">
-                  <dt className="text-ink-muted">Phí giao</dt>
+                  <dt className="text-ink-muted">Phí giao (thu trên đơn)</dt>
                   <dd className="num">{money(shippingAmount)}</dd>
                 </div>
+                {customerPaysCarrier && (
+                  <div className="flex justify-between">
+                    <dt className="text-ink-muted">Cước nhà xe (ngoài)</dt>
+                    <dd className="num">{money(carrierFeeRef)}</dd>
+                  </div>
+                )}
                 <div className="flex justify-between text-h2">
                   <dt>Tổng cộng</dt>
                   <dd className="tabular-nums">{money(pricing.data?.total ?? 0)}</dd>

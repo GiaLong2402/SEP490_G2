@@ -76,6 +76,13 @@ export default function CheckoutPage() {
   const shipping = isDelivery ? Number(shippingQuote?.fee ?? 0) : 0
   const total = totalAmount + shipping
   const shippingBlocked = isDelivery && shippingQuote && shippingQuote.allowed === false
+  const paysCarrier = Boolean(
+    shippingQuote?.customerPaysCarrier || String(shippingQuote?.handler || '').toLowerCase() === 'bus',
+  )
+  const carrierFeeRef = Number(shippingQuote?.feeBeforeWaiver ?? 0)
+  const busNotice =
+    shippingQuote?.notice
+    || 'Bạn chỉ thanh toán tiền hàng trên web, cước nhà xe thanh toán trực tiếp khi nhận hàng.'
 
   const canPlace = (!isDelivery || Boolean(selectedAddress)) && !placing && !shippingBlocked
   const blockHint = !canPlace
@@ -370,23 +377,26 @@ export default function CheckoutPage() {
               <strong>{formatPrice(totalAmount)}</strong>
             </p>
             <p>
-              <span>Phí giao hàng</span>
+              <span>{isDelivery && paysCarrier ? 'Cước nhà xe (tham chiếu)' : 'Phí giao hàng'}</span>
               <strong>
-                {isDelivery
-                  ? shippingQuote?.waived
-                    ? 'Miễn phí'
-                    : shipping
-                      ? formatPrice(shipping)
-                      : shippingQuote
+                {!isDelivery
+                  ? 'Miễn phí'
+                  : !shippingQuote
+                    ? 'Đang tính…'
+                    : paysCarrier
+                      ? formatPrice(carrierFeeRef)
+                      : shippingQuote.waived
                         ? 'Miễn phí'
-                        : 'Đang tính…'
-                  : 'Miễn phí'}
+                        : shipping
+                          ? formatPrice(shipping)
+                          : 'Miễn phí'}
               </strong>
             </p>
-            {isDelivery && shippingQuote?.waived && (
+            {isDelivery && shippingQuote?.waived && !paysCarrier && (
               <p className="checkout-sum__hint">Cửa hàng chịu {formatPrice(shippingQuote.waivedAmount)}</p>
             )}
-            {isDelivery && shippingQuote?.notice && (
+            {isDelivery && paysCarrier && <p className="checkout-sum__hint">{busNotice}</p>}
+            {isDelivery && shippingQuote?.notice && !paysCarrier && (
               <p className="checkout-sum__hint">{shippingQuote.notice}</p>
             )}
           </div>

@@ -67,6 +67,9 @@ export function AddressFormModal({
   const [locating, setLocating] = useState(false);
   const [applyingMap, setApplyingMap] = useState(false);
   const [locateError, setLocateError] = useState<string | null>(null);
+  const [radiusKm, setRadiusKm] = useState(8);
+  const [inDeliveryRadius, setInDeliveryRadius] = useState<boolean | null>(null);
+  const [distanceEstimated, setDistanceEstimated] = useState(false);
   /** User kéo ghim → tạm không auto-geocode ghi đè đến khi đổi text địa chỉ. */
   const pinLockedRef = useRef(false);
   /** Chỉ reverse khi user click/kéo map — không chạy khi mở form / geocode từ text. */
@@ -82,6 +85,8 @@ export function AddressFormModal({
     mapDrivenRef.current = false;
     lastQueryRef.current = '';
     setForm(initial ?? emptyAddress);
+    setInDeliveryRadius(null);
+    setDistanceEstimated(false);
     // eslint-disable-next-line react-hooks/exhaustive-deps -- intentional
   }, [open, addressId]);
 
@@ -91,7 +96,10 @@ export function AddressFormModal({
     geoApi
       .shop()
       .then((s) => {
-        if (!cancelled) setShop({ lat: Number(s.latitude), lng: Number(s.longitude) });
+        if (cancelled) return;
+        setShop({ lat: Number(s.latitude), lng: Number(s.longitude) });
+        const r = Number(s.deliveryRadiusKm);
+        if (Number.isFinite(r) && r > 0) setRadiusKm(r);
       })
       .catch(() => {});
     return () => {
@@ -144,6 +152,8 @@ export function AddressFormModal({
           longitude: Number(hit.longitude),
           distanceKm: Number(hit.distanceKm),
         }));
+        setInDeliveryRadius(hit.inDeliveryRadius !== false);
+        setDistanceEstimated(Boolean(hit.distanceEstimated));
       } catch (err) {
         setLocateError(err instanceof Error ? err.message : 'Chưa định vị được — vẫn có thể bấm map hoặc lưu');
       } finally {
@@ -174,6 +184,8 @@ export function AddressFormModal({
         longitude: next.longitude,
         distanceKm: next.distanceKm,
       }));
+      setInDeliveryRadius(hit.inDeliveryRadius !== false);
+      setDistanceEstimated(false);
     } catch (err) {
       setLocateError(err instanceof Error ? err.message : 'Không đọc được địa chỉ từ bản đồ');
     } finally {
@@ -248,7 +260,12 @@ export function AddressFormModal({
             {form.distanceKm != null ? (
               <span className="text-small font-medium text-ink">
                 ~{form.distanceKm} km
-                {form.distanceKm <= 8 ? ' · trong bán kính' : ' · ngoài bán kính'}
+                {distanceEstimated ? ' (ước tính)' : ' (đường đi)'}
+                {(inDeliveryRadius != null
+                  ? inDeliveryRadius
+                  : form.distanceKm <= radiusKm)
+                  ? ' · trong bán kính'
+                  : ' · ngoài bán kính'}
               </span>
             ) : (
               !locating && !applyingMap && (
@@ -267,6 +284,8 @@ export function AddressFormModal({
             onChange={(pos) => {
               pinLockedRef.current = true;
               mapDrivenRef.current = true;
+              setInDeliveryRadius(null);
+              setDistanceEstimated(false);
               setForm((prev) => ({
                 ...prev,
                 latitude: pos.lat,
