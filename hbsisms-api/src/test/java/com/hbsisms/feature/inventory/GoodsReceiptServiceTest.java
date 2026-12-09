@@ -559,14 +559,16 @@ class GoodsReceiptServiceTest {
 
         // Hàng về 22/11 nhưng NSX 23/11 (vẫn trước hôm nay) → chặn.
         assertStatus(() -> service.complete(44L, new RawReceiptCompleteRequest(List.of(new RawReceiptCompleteLineRequest(
-                        440L, BigDecimal.TEN, null, LocalDate.of(2026, 11, 23), null, new BigDecimal("4000"))), null, delivered), null),
+                        440L, BigDecimal.TEN, null, LocalDate.of(2026, 11, 23), null, new BigDecimal("4000"))), "Về hôm qua, nay mới kiểm", delivered), null),
                 HttpStatus.BAD_REQUEST, "không được sau ngày hàng về");
         verify(rawMaterialStockService, never()).receive(any(), any(), any(), any(), any(), any(), any(), any(), any());
 
         // NSX trùng ngày hàng về → hợp lệ.
         service.complete(44L, new RawReceiptCompleteRequest(List.of(new RawReceiptCompleteLineRequest(
-                440L, BigDecimal.TEN, null, delivered, null, new BigDecimal("4000"))), null, delivered), null);
+                440L, BigDecimal.TEN, null, delivered, null, new BigDecimal("4000"))), "Về hôm qua, nay mới kiểm", delivered), null);
         assertThat(receipt.getStatus()).isEqualTo(ReceiptStatus.COMPLETED);
+        // Hàng về trước hôm nay → ghi chú được đánh dấu là lý do nhập muộn.
+        assertThat(receipt.getNote()).endsWith("Lý do nhập muộn: Về hôm qua, nay mới kiểm");
     }
 
     @Test
@@ -615,6 +617,25 @@ class GoodsReceiptServiceTest {
                 HttpStatus.BAD_REQUEST, "trước ngày lập phiếu");
         verify(rawMaterialStockService, never()).receive(any(), any(), any(), any(), any(), any(), any(), any(), any());
         assertThat(receipt.getDeliveryStatus()).isNull();
+    }
+
+    @Test
+    void complete_deliveredBeforeToday_requiresNote() {
+        GoodsReceipt receipt = pendingReceipt(44L);
+        receipt.setExpectedDate(LocalDate.of(2026, 11, 22));
+        RawMaterial ice = material(3L, "Đá lạnh", "kg");
+        when(goodsReceiptRepository.findByIdForUpdate(44L)).thenReturn(Optional.of(receipt));
+        when(goodsReceiptLineRepository.findByReceipt_IdOrderByLineNoAsc(44L))
+                .thenReturn(List.of(line(440L, receipt, ice, 1, "10")));
+        List<RawReceiptCompleteLineRequest> lines =
+                List.of(new RawReceiptCompleteLineRequest(440L, BigDecimal.TEN, null, null, null, BigDecimal.TEN));
+
+        // Hàng về 22/11, hôm nay 23/11: không ghi lý do (trống hoặc toàn dấu cách) → chặn.
+        assertStatus(() -> service.complete(44L, new RawReceiptCompleteRequest(lines, null, LocalDate.of(2026, 11, 22)), null),
+                HttpStatus.BAD_REQUEST, "lý do nhập kho muộn");
+        assertStatus(() -> service.complete(44L, new RawReceiptCompleteRequest(lines, "   ", LocalDate.of(2026, 11, 22)), null),
+                HttpStatus.BAD_REQUEST, "lý do nhập kho muộn");
+        verify(rawMaterialStockService, never()).receive(any(), any(), any(), any(), any(), any(), any(), any(), any());
     }
 
     @Test
@@ -667,7 +688,8 @@ class GoodsReceiptServiceTest {
         when(rawMaterialStockService.receive(eq(ice), any(), any(), any(), any(), any(), eq(receipt), any(), anyString()))
                 .thenReturn(lot(id * 100, ice, "NVL-" + id));
         return service.complete(id, new RawReceiptCompleteRequest(List.of(new RawReceiptCompleteLineRequest(
-                id * 10, new BigDecimal(received), null, null, null, new BigDecimal("4000"))), null, deliveredOn), null);
+                id * 10, new BigDecimal(received), null, null, null, new BigDecimal("4000"))),
+                deliveredOn == null ? null : "Hàng về ngày " + deliveredOn, deliveredOn), null);
     }
 
     // ---- Danh sách ----

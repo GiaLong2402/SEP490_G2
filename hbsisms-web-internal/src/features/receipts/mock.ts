@@ -341,6 +341,8 @@ mock('POST', '/goods-receipts/:id/complete', ({ params, body, userId }) => {
   if (deliveredOn > vnToday()) fail(400, 'Ngày hàng về không được sau hôm nay');
   const createdOn = new Date(row.receivedAt).toLocaleDateString('en-CA', { timeZone: 'Asia/Ho_Chi_Minh' });
   if (deliveredOn < createdOn) fail(400, 'Ngày hàng về không được trước ngày lập phiếu');
+  const lateEntry = deliveredOn < vnToday();
+  if (lateEntry && !String(body.note ?? '').trim()) fail(400, 'Hàng về trước hôm nay - vui lòng ghi lý do nhập kho muộn');
   ensureOpeningLots();
   const now = new Date().toISOString();
   extra.lines.forEach((line) => {
@@ -380,7 +382,8 @@ mock('POST', '/goods-receipts/:id/complete', ({ params, body, userId }) => {
   deliveries.set(row.id, track);
   row.receivedAt = now;
   row.items = extra.lines.map((l) => ({ name: lineView(l).rawMaterialName, qty: l.qtyReceived ?? 0, unit: lineView(l).unit }));
-  if (body.note) row.note = row.note ? `${row.note} - ${body.note}` : body.note;
+  const note = body.note ? (lateEntry ? `Lý do nhập muộn: ${body.note}` : body.note) : null;
+  if (note) row.note = row.note ? `${row.note} - ${note}` : note;
   audit(userId, 'complete', 'goods_receipt', row.id);
   return toItem(row);
 });
