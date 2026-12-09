@@ -67,6 +67,29 @@ public final class DeliverySpecifications {
     }
 
     /**
+     * Khi lọc theo ngày (nút «Hôm nay»): xếp Chờ giao / Đang giao trước, rồi Đã giao / Thất bại.
+     * Chỉ gắn orderBy trên query lấy dữ liệu — bỏ qua count query của {@code Page}.
+     */
+    static Specification<Delivery> boardOrder(boolean oldestFirst) {
+        return (root, query, cb) -> {
+            if (query != null
+                    && query.getResultType() != Long.class
+                    && query.getResultType() != long.class) {
+                var stateRank = cb.selectCase(root.get("state"))
+                        .when(DeliveryState.READY, 0)
+                        .when(DeliveryState.GOING, 1)
+                        .when(DeliveryState.DELIVERED, 2)
+                        .when(DeliveryState.FAILED, 3)
+                        .otherwise(9);
+                query.orderBy(
+                        cb.asc(stateRank),
+                        oldestFirst ? cb.asc(root.get("id")) : cb.desc(root.get("id")));
+            }
+            return cb.conjunction();
+        };
+    }
+
+    /**
      * Chỉ đợt giao của đơn đã được xác nhận và đã thanh toán đủ:
      * (Đã xác nhận / Đang chuẩn bị / Chờ giao + (PAID hoặc COD)) HOẶC (Giao một phần / Đã giao / Hoàn tất).
      * <ul>

@@ -117,7 +117,7 @@ public class Delivery {
     @Column(nullable = false, length = 20)
     private DeliveryState state = DeliveryState.READY;
 
-    /** Lúc bấm "Bắt đầu giao" (Sẵn sàng → Đang giao); lấy tại quầy không có bước này. */
+    /** Lúc bấm "Bắt đầu giao" (Chờ giao → Đang giao); lấy tại quầy không có bước này. */
     private Instant startedAt;
 
     private Instant deliveredAt;

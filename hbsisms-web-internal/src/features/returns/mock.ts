@@ -38,8 +38,17 @@ function returnableLinesForDelivery(deliveryId: number) {
     .flatMap((r) => r.items ?? [])
     .forEach((i) => returned.set(i.variantId, (returned.get(i.variantId) ?? 0) + i.qty));
 
+  // Đợt «Trọn đơn» checkout (items rỗng) = giao cả đơn → lấy đủ dòng đơn.
+  const rawItems = delivery.items ?? [];
+  const items =
+    rawItems.length > 0
+      ? rawItems
+      : db.orderLines
+          .filter((l) => l.orderId === delivery.orderId)
+          .map((l) => ({ orderLineId: l.id, qtyKhay: l.qtyKhay }));
+
   const byVariant = new Map<number, { maxQty: number; unitPrice: number }>();
-  for (const item of delivery.items ?? []) {
+  for (const item of items) {
     const line = db.orderLines.find((l) => l.id === item.orderLineId);
     if (!line) continue;
     const remain = item.qtyKhay - (returned.get(line.variantId) ?? 0);

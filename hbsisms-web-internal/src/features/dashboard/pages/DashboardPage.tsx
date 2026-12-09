@@ -3,7 +3,7 @@ import { useQuery } from '@tanstack/react-query';
 import { Link } from 'react-router-dom';
 import { isOwnerOrAdmin, useAuth } from '@/features/auth';
 import { orderStateMeta } from '@/shared/domain/enums';
-import { money, moneyShort, num } from '@/shared/lib/format';
+import { money, moneyShort, num, todayISO } from '@/shared/lib/format';
 import { BarChart, Card, ErrorState, PageHeader, PageLoading, StatCard, StatusChip } from '@/shared/ui';
 import { dashboardApi } from '../api';
 import { PendingTasksCard } from '../components/PendingTasksCard';
@@ -155,7 +155,7 @@ export default function DashboardPage() {
   }
   if (kpis.length < 3 && deliveries) {
     kpis.push(
-      <StatCard key="deliveries" label="Đợt giao hôm nay" value={num(deliveries.today)} to="/deliveries" />,
+      <StatCard key="deliveries" label="Đợt giao hôm nay" value={num(deliveries.today)} to={`/deliveries?date=${todayISO()}`} />,
     );
     promoted.add('deliveries');
   }
@@ -189,7 +189,7 @@ export default function DashboardPage() {
       key: 'deliveries',
       label: 'Giao hôm nay',
       value: `${num(deliveries.today)} đợt`,
-      to: '/deliveries',
+      to: `/deliveries?date=${todayISO()}`,
     });
   }
 

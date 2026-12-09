@@ -486,7 +486,7 @@ export default function ReturnsPage() {
           setTouched(true);
           if (selected && reason.trim() && qtyValid) create.mutate();
         }}
-        footer={<><span className="mr-auto self-center text-h2 tabular-nums">{money(amount)}</span><Button onClick={() => { setOpen(false); resetForm(); }}>{loadError ? 'Đóng' : 'Hủy bỏ'}</Button><Button type="submit" variant="primary" loading={create.isPending} disabled={!!loadError || !selected}>{receiveBack ? 'Tạo phiếu nhận về' : 'Tạo phiếu'}</Button></>}
+        footer={<><span className="mr-auto self-center text-h2 tabular-nums">{money(amount)}</span><Button onClick={() => { setOpen(false); resetForm(); }}>{loadError ? 'Đóng' : 'Hủy bỏ'}</Button><Button type="submit" variant="primary" loading={create.isPending} disabled={!!loadError || !selected || !qtyValid || !reason.trim()}>{receiveBack ? 'Tạo phiếu nhận về' : 'Tạo phiếu'}</Button></>}
       >
         <div className="space-y-3">
           {loadError && <p className="text-small text-red-fg">{loadError}</p>}
@@ -524,12 +524,31 @@ export default function ReturnsPage() {
               {selected.lines.map((l) => (
                 <li key={l.variantId} className="flex items-center gap-3">
                   <span className="min-w-0 flex-1">{l.productName} · {l.packLabel} <span className="text-small text-ink-faint">tối đa {l.maxQty} khay · {money(l.unitPrice)}</span></span>
-                  <Input aria-label={`Số khay ${receiveBack ? 'nhận về' : 'trả'} ${l.sku}`} type="number" min={0} max={l.maxQty} className="!w-24 text-right" value={quantities[l.variantId] ?? ''} onChange={(e) => setQuantities({ ...quantities, [l.variantId]: e.target.value })} />
+                  <Input
+                    aria-label={`Số khay ${receiveBack ? 'nhận về' : 'trả'} ${l.sku}`}
+                    type="number"
+                    min={0}
+                    max={l.maxQty}
+                    step={1}
+                    className="!w-24 text-right"
+                    value={quantities[l.variantId] ?? ''}
+                    onChange={(e) => {
+                      const raw = e.target.value;
+                      if (raw === '') {
+                        setQuantities({ ...quantities, [l.variantId]: '' });
+                        return;
+                      }
+                      const n = Number(raw);
+                      if (!Number.isFinite(n)) return;
+                      const clamped = Math.min(l.maxQty, Math.max(0, Math.trunc(n)));
+                      setQuantities({ ...quantities, [l.variantId]: String(clamped) });
+                    }}
+                  />
                 </li>
               ))}
             </ul>
           )}
-          {touched && selected && !qtyValid && <p className="text-small text-red-fg">Nhập số khay là số nguyên, không vượt tối đa và có ít nhất một dòng.</p>}
+          {touched && selected && !qtyValid && <p className="text-small text-red-fg">Nhập số khay là số nguyên từ 0 đến tối đa đã gửi, ít nhất một dòng &gt; 0.</p>}
         </div>
       </Modal>
     </>

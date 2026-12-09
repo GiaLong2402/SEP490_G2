@@ -1,7 +1,7 @@
 import { ChevronRight } from 'lucide-react';
 import { Link } from 'react-router-dom';
 import { deliveryStateMeta } from '@/shared/domain/enums';
-import { num } from '@/shared/lib/format';
+import { num, todayISO } from '@/shared/lib/format';
 import { Card, StatusChip } from '@/shared/ui';
 import type { DashboardSummary } from '../types';
 
@@ -11,12 +11,13 @@ export function DeliveriesTodayCard({
 }: {
   deliveries: NonNullable<DashboardSummary['deliveries']>;
 }) {
+  const todayBoard = `/deliveries?date=${todayISO()}`;
   return (
     <Card
       title={`Giao hôm nay · ${num(deliveries.today)}`}
       flush
       actions={
-        <Link to="/deliveries" className="text-small text-primary hover:underline">
+        <Link to={todayBoard} className="text-small text-primary hover:underline">
           Tất cả
         </Link>
       }
@@ -30,7 +31,7 @@ export function DeliveriesTodayCard({
           {deliveries.items.map((d) => (
             <li key={d.id} className="border-t border-line first:border-t-0">
               <Link
-                to={d.code ? `/deliveries?q=${d.code}` : '/deliveries'}
+                to={d.code ? `${todayBoard}&q=${encodeURIComponent(d.code)}` : todayBoard}
                 className="flex items-center gap-2 px-3 py-2 hover:bg-rowalt"
               >
                 <span className="min-w-0 flex-1">
