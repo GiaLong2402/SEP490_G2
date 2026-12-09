@@ -115,7 +115,7 @@ function orderInGroup(o: (typeof db.orders)[number], group: string) {
     case 'awaiting_payment':
       return (o.paymentStatus === 'unpaid' || o.paymentStatus === 'waiting') && o.state !== 'cancelled';
     case 'awaiting_prepare':
-      return o.state === 'confirmed' && (o.paymentStatus === 'paid' || o.paymentStatus === 'debt') && o.allocationStatus === 'full';
+      return o.state === 'confirmed' && o.paymentStatus === 'paid' && o.allocationStatus === 'full';
     case 'preparing':
       return o.state === 'preparing';
     case 'ready':
@@ -392,7 +392,6 @@ mock('PUT', '/orders/:id', ({ params, body, userId }) => {
   const shipAddressId = resolveShipAddressId(customer, body);
 
   const wasConfirmed = order.state === 'confirmed';
-  const wasDebt = order.paymentStatus === 'debt';
   if (wasConfirmed) releaseOrder(order, userId);
 
   const priced = priceLines(customer.id, body.lines);
@@ -420,7 +419,6 @@ mock('PUT', '/orders/:id', ({ params, body, userId }) => {
     overLimitAmount: 0,
     updatedAt: now,
   });
-  if (wasDebt) order.paymentStatus = 'unpaid';
 
   db.orderLines = db.orderLines.filter((l) => l.orderId !== order.id);
   priced.forEach(({ available: _available, shortfall: _shortfall, ...line }) => db.orderLines.push({ ...line, id: nextId(db.orderLines), orderId: order.id, outstandingQty: 0, note: null }));
