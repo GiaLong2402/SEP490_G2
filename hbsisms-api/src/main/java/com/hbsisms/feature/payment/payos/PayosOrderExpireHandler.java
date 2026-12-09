@@ -151,15 +151,19 @@ public class PayosOrderExpireHandler {
         String note = salesChannel
                 ? "Hết hạn giữ hàng Sales (" + appConfigService.salesUnpaidHoldHours() + " giờ)"
                 : "Hết hạn thanh toán (" + appConfigService.paymentHoldMinutes() + " phút)";
+        Long orderId = order.getId();
         orderAllocationService.releaseForOrder(order, null, note);
 
+        // releaseForOrder đã save + bump @Version — load lại trước CANCELLED/EXPIRED.
+        SalesOrder fresh = salesOrderRepository.findWithDetailsById(orderId).orElse(order);
+
         // Online PayOS: CANCELLED (giữ hành vi cũ). Sales unpaid: EXPIRED.
-        order.setState(salesChannel ? OrderState.EXPIRED : OrderState.CANCELLED);
-        order.setPaymentStatus(PaymentStatus.UNPAID);
-        order.setHoldExpiresAt(null);
-        salesOrderRepository.save(order);
+        fresh.setState(salesChannel ? OrderState.EXPIRED : OrderState.CANCELLED);
+        fresh.setPaymentStatus(PaymentStatus.UNPAID);
+        fresh.setHoldExpiresAt(null);
+        salesOrderRepository.save(fresh);
         if (!salesChannel) {
-            closeOpenDeliveries(order);
+            closeOpenDeliveries(fresh);
         }
 
         for (Payment payment : pendingPayos) {
@@ -178,14 +182,14 @@ public class PayosOrderExpireHandler {
         }
 
         OrderEvent event = new OrderEvent();
-        event.setOrder(order);
+        event.setOrder(fresh);
         event.setEventType("expired");
         event.setDescription(note + " — hủy đơn và giải phóng hold");
         orderEventRepository.save(event);
         if (customerOrderNotifier != null) {
-            String code = order.getCode() == null ? "" : order.getCode();
+            String code = fresh.getCode() == null ? "" : fresh.getCode();
             customerOrderNotifier.notify(
-                    order,
+                    fresh,
                     "order-cancelled",
                     salesChannel ? "Đơn hết hạn giữ hàng" : "Đơn hết hạn thanh toán",
                     "Đơn #" + code + " đã hủy: " + note + ".");

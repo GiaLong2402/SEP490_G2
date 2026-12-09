@@ -2,12 +2,15 @@ package com.hbsisms.feature.sales;
 
 import com.hbsisms.common.exception.ApiException;
 import com.hbsisms.common.text.Strings;
+import com.hbsisms.feature.role.DefaultRoles;
 import com.hbsisms.feature.sales.dto.ShippingCarrierInputRequest;
 import com.hbsisms.feature.sales.dto.StaffShipperOptionResponse;
 import com.hbsisms.feature.user.AppUser;
 import com.hbsisms.feature.user.UserRepository;
-import com.hbsisms.feature.user.UserType;
+import java.text.Collator;
+import java.util.Comparator;
 import java.util.List;
+import java.util.Locale;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -57,9 +60,16 @@ public class ShippingCarrierService {
         carrierRepository.delete(carrier);
     }
 
+    /**
+     * Người giao loại «Nhân viên»: chỉ role sales (Nhân viên bán hàng).
+     * Không lấy owner / admin / warehouse / tài khoản nội bộ khác.
+     */
     @Transactional(readOnly = true)
     public List<StaffShipperOptionResponse> staffOptions() {
-        return userRepository.findByUserTypeAndActiveTrueOrderByFullNameAsc(UserType.STAFF).stream()
+        Collator nameOrder = Collator.getInstance(Locale.forLanguageTag("vi"));
+        return userRepository.findByRole_CodeAndActiveTrue(DefaultRoles.SALES).stream()
+                .sorted(Comparator.comparing(
+                        u -> u.getFullName() == null ? "" : u.getFullName(), nameOrder))
                 .map(ShippingCarrierService::toStaffOption)
                 .toList();
     }

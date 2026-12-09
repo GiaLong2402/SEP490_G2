@@ -123,6 +123,11 @@ function ruleToForm(rule: DeliveryFeeRule, maxKm: number | null, handoffKm: numb
   };
 }
 
+function parseFeeVnd(raw: string): number {
+  const n = Number(String(raw).replace(/[^\d.]/g, ''));
+  return Number.isFinite(n) && n >= 0 ? n : 0;
+}
+
 function formToInput(form: RuleForm, maxKm: number | null, handoffKm: number): DeliveryFeeRuleInput {
   const fromKm = Number(form.fromKm) || 0;
   const far = isFarTier(fromKm, handoffKm) || form.handler === 'bus';
@@ -130,7 +135,7 @@ function formToInput(form: RuleForm, maxKm: number | null, handoffKm: number): D
   return {
     fromKm: far ? fromKm || handoffKm : fromKm,
     toKm: far ? maxKm : form.toKm.trim() === '' ? null : Number(form.toKm),
-    fee: Number(form.fee) || 0,
+    fee: parseFeeVnd(form.fee),
     perKmOver: 0,
     handler,
     customerPaysCarrier: far,
@@ -287,7 +292,10 @@ export default function ShippingSettingsPage() {
     },
     {
       success: editing === 'new' ? 'Đã thêm bậc phí' : 'Đã cập nhật bậc phí',
-      onDone: () => setEditing(null),
+      onDone: () => {
+        setEditing(null);
+        void rulesQ.refetch();
+      },
     },
   );
 

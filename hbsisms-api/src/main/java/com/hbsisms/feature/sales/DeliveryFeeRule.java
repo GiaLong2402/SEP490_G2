@@ -33,7 +33,10 @@ public class DeliveryFeeRule {
     @Column(name = "to_km", precision = 8, scale = 2)
     private BigDecimal toKm;
 
-    /** Phí cửa hàng thu (VND). Bậc nhà xe thường = 0. */
+    /**
+     * Phí theo bậc (VND). Bậc shop = phí cửa hàng thu trên đơn; bậc nhà xe = cước tham chiếu
+     * (khách trả ngoài, web không thu — dùng qua quote {@code feeBeforeWaiver}).
+     */
     @Column(nullable = false, precision = 14, scale = 2)
     private BigDecimal fee = BigDecimal.ZERO;
 
