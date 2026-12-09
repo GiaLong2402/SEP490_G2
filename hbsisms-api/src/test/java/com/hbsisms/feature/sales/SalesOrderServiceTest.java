@@ -179,9 +179,6 @@ class SalesOrderServiceTest {
         retailCustomer.setName("An");
         retailCustomer.setCustomerType(CustomerType.B2C);
         retailCustomer.setActive(true);
-        retailCustomer.setCreditLimit(BigDecimal.ZERO);
-        retailCustomer.setCurrentDebt(BigDecimal.ZERO);
-        retailCustomer.setNetDays((short) 0);
 
         Product product = new Product();
         product.setName("Tôm");
@@ -715,21 +712,6 @@ class SalesOrderServiceTest {
                     ApiException api = (ApiException) ex;
                     assertThat(api.getStatus()).isEqualTo(HttpStatus.CONFLICT);
                     assertThat(api.getMessage()).contains("thanh toán");
-                });
-    }
-
-    @Test
-    void transition_preparingWhenDebt_returns409() {
-        SalesOrder order = baseOrder(12L, OrderState.CONFIRMED, PaymentStatus.DEBT, AllocationStatus.FULL);
-        when(salesOrderRepository.findWithDetailsById(12L)).thenReturn(Optional.of(order));
-        when(userRepository.findById(9L)).thenReturn(Optional.of(actor));
-
-        assertThatThrownBy(() -> service.transition(12L, OrderState.PREPARING, 9L))
-                .isInstanceOf(ApiException.class)
-                .satisfies(ex -> {
-                    ApiException api = (ApiException) ex;
-                    assertThat(api.getStatus()).isEqualTo(HttpStatus.CONFLICT);
-                    assertThat(api.getMessage()).contains("thanh toán đủ");
                 });
     }
 

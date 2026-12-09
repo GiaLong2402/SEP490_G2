@@ -90,7 +90,6 @@ export type PaymentStatus =
   | 'deposited'
   | 'paid'
   | 'partial'
-  | 'debt'
   | 'diff'
   | 'refund_pending'
   | 'refunded';
@@ -101,7 +100,6 @@ export const paymentStatusMeta: Meta<PaymentStatus> = {
   paid: { label: 'Đã thu', tone: 'green' },
   // Legacy DB vẫn có partial; UI không còn “thu một phần” — hiện như chưa thu đủ.
   partial: { label: 'Chưa thu', tone: 'neutral' },
-  debt: { label: 'Công nợ', tone: 'blue' },
   diff: { label: 'Lệch tiền', tone: 'red' },
   refund_pending: { label: 'Chờ hoàn tiền', tone: 'amber' },
   refunded: { label: 'Đã hoàn', tone: 'neutral' },
@@ -111,7 +109,7 @@ export const paymentStatusMeta: Meta<PaymentStatus> = {
  * Giữ waiting/debt/refund_* vì vẫn phát sinh từ web, nợ cũ, hủy/hoàn.
  */
 export const orderListPaymentStatuses: PaymentStatus[] = [
-  'unpaid', 'waiting', 'deposited', 'paid', 'debt', 'refund_pending', 'refunded',
+  'unpaid', 'waiting', 'deposited', 'paid', 'refund_pending', 'refunded',
 ];
 export const orderListPaymentStatusMeta: Record<string, { label: string; tone: Tone }> = Object.fromEntries(
   orderListPaymentStatuses.map((s) => [s, paymentStatusMeta[s]]),

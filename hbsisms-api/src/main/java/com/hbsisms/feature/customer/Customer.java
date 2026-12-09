@@ -15,25 +15,15 @@ import jakarta.persistence.JoinColumn;
 import jakarta.persistence.ManyToOne;
 import jakarta.persistence.Table;
 import jakarta.persistence.Version;
-import java.math.BigDecimal;
 import lombok.Getter;
 import lombok.NoArgsConstructor;
 import lombok.Setter;
-import org.hibernate.annotations.Check;
 import org.hibernate.annotations.DynamicUpdate;
 
-/**
- * A buyer: B2C individual or B2B business.
- * Đã bỏ công nợ: các cột hạn mức / nợ ({@code creditLimit}, {@code netDays}, {@code creditEnabled},
- * {@code currentDebt}, {@code pending*}) chỉ còn để khớp DB, luôn 0 / false với khách mới, không còn dùng.
- */
+/** A buyer: B2C individual or B2B business. Không còn công nợ / hạn mức. */
 @Entity
 @DynamicUpdate
 @Table(name = "customer", indexes = @Index(name = "idx_customer_account", columnList = "account_user_id"))
-@Check(
-        name = "chk_b2b_terms",
-        constraints =
-                "customer_type = 'B2B' OR credit_enabled OR (credit_limit = 0 AND net_days = 0)")
 @Getter
 @Setter
 @NoArgsConstructor
@@ -74,31 +64,6 @@ public class Customer extends AuditableEntity {
     @ManyToOne(fetch = FetchType.LAZY)
     @JoinColumn(name = "account_user_id")
     private AppUser accountUser;
-
-    @Column(nullable = false, precision = 14, scale = 2)
-    private BigDecimal creditLimit = BigDecimal.ZERO;
-
-    @Column(nullable = false)
-    private short netDays;
-
-    /**
-     * Cho phép khách lẻ (B2C) mua nợ khi Chủ bật. B2B luôn được dùng hạn mức / kỳ hạn.
-     */
-    @Column(name = "credit_enabled", nullable = false)
-    private boolean creditEnabled = false;
-
-    /** Đề xuất chờ Chủ duyệt (task 72) — null = không có đề xuất. */
-    @Column(name = "pending_credit_enabled")
-    private Boolean pendingCreditEnabled;
-
-    @Column(name = "pending_credit_limit", precision = 14, scale = 2)
-    private BigDecimal pendingCreditLimit;
-
-    @Column(name = "pending_net_days")
-    private Short pendingNetDays;
-
-    @Column(nullable = false, precision = 14, scale = 2)
-    private BigDecimal currentDebt = BigDecimal.ZERO;
 
     /**
      * {@code false} = khách đã khóa. Module bán hàng phải từ chối tạo đơn mới / báo giá

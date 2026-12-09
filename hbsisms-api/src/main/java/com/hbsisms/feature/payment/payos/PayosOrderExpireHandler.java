@@ -88,7 +88,7 @@ public class PayosOrderExpireHandler {
         if (order.getState() == OrderState.CANCELLED || order.getState() == OrderState.EXPIRED) {
             return true;
         }
-        if (order.getPaymentStatus() == PaymentStatus.PAID || order.getPaymentStatus() == PaymentStatus.DEBT) {
+        if (order.getPaymentStatus() == PaymentStatus.PAID) {
             order.setHoldExpiresAt(null);
             salesOrderRepository.save(order);
             return true;

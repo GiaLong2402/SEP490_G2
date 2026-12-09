@@ -514,7 +514,6 @@ public class SalesOrderService {
 
         boolean wasHeld = state == OrderState.CONFIRMED
                 || (state == OrderState.PENDING && order.getHoldExpiresAt() != null);
-        boolean wasDebt = order.getPaymentStatus() == PaymentStatus.DEBT;
 
         // Đổi nội dung đơn → khóa QR PayOS cũ (nếu có) rồi tạo lại sau khi hold.
         payosLinkCanceller.cancelPendingLinks(order, "Sửa đơn");
@@ -522,10 +521,6 @@ public class SalesOrderService {
         if (wasHeld) {
             orderAllocationService.releaseForOrder(order, actorId, "Sửa đơn — giải phóng hold cũ");
             salesOrderRepository.saveAndFlush(order);
-        }
-        if (wasDebt) {
-            // Đơn công nợ cũ (đã bỏ công nợ): sửa đơn thì chuyển về chưa thu như đơn thường.
-            order.setPaymentStatus(PaymentStatus.UNPAID);
         }
 
         PricingResultResponse pricedLines = pricingService.resolve(new PricingRequest(
@@ -809,7 +804,7 @@ public class SalesOrderService {
         return payosLinkService.createOrGetForSalesOrder(order, order.getCustomer());
     }
 
-    /** Xác nhận đơn + giữ hàng FEFO. Không bán nợ — không ghi DEBT. */
+    /** Xác nhận đơn + giữ hàng FEFO. Không bán nợ. */
     private void confirmOrder(SalesOrder order, AppUser actor, boolean allowOutstandingShortage) {
         order.setState(OrderState.CONFIRMED);
 
@@ -1023,9 +1018,6 @@ public class SalesOrderService {
         created.setName(name);
         created.setPhone(phone);
         created.setAccountUser(null);
-        created.setCreditLimit(BigDecimal.ZERO);
-        created.setNetDays((short) 0);
-        created.setCurrentDebt(BigDecimal.ZERO);
         created.setActive(true);
         return customerRepository.save(created);
     }

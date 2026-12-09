@@ -377,9 +377,6 @@ class CustomerAddressPricingApiIntegrationTest {
         c.setName("IT B2B " + prefix + " " + n);
         c.setPhone("09" + String.format("%08d", n));
         c.setTaxCode(String.format("%010d", 2000000000L + n));
-        c.setCreditLimit(new BigDecimal("10000000"));
-        c.setNetDays((short) 15);
-        c.setCurrentDebt(BigDecimal.ZERO);
         c.setActive(true);
         return customerRepository.save(c);
     }
