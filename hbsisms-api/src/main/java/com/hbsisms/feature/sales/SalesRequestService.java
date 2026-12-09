@@ -17,10 +17,12 @@ import com.hbsisms.feature.sales.dto.SalesRequestInputRequest;
 import com.hbsisms.feature.sales.dto.SalesRequestLineInput;
 import com.hbsisms.feature.sales.dto.SalesRequestRejectRequest;
 import com.hbsisms.feature.sales.dto.SalesRequestResponse;
+import com.hbsisms.feature.sales.dto.ShippingQuoteResponse;
 import com.hbsisms.feature.system.BusinessCodeService;
 import com.hbsisms.feature.system.CustomerRequestNotifier;
 import com.hbsisms.feature.user.AppUser;
 import com.hbsisms.feature.user.UserRepository;
+import java.math.BigDecimal;
 import java.time.Clock;
 import java.time.Instant;
 import java.time.LocalDate;
@@ -46,6 +48,8 @@ public class SalesRequestService {
     private final UserRepository userRepository;
     private final SalesOrderService salesOrderService;
     private final BusinessCodeService businessCodeService;
+    private final ShippingFeeService shippingFeeService;
+    private final QuoteRepository quoteRepository;
     private final Clock clock;
     private CustomerRequestNotifier customerRequestNotifier;
 
@@ -63,6 +67,8 @@ public class SalesRequestService {
             UserRepository userRepository,
             SalesOrderService salesOrderService,
             BusinessCodeService businessCodeService,
+            ShippingFeeService shippingFeeService,
+            QuoteRepository quoteRepository,
             Clock clock) {
         this.salesRequestRepository = salesRequestRepository;
         this.customerRepository = customerRepository;
@@ -70,6 +76,8 @@ public class SalesRequestService {
         this.userRepository = userRepository;
         this.salesOrderService = salesOrderService;
         this.businessCodeService = businessCodeService;
+        this.shippingFeeService = shippingFeeService;
+        this.quoteRepository = quoteRepository;
         this.clock = clock;
     }
 
@@ -98,7 +106,14 @@ public class SalesRequestService {
 
     @Transactional(readOnly = true)
     public SalesRequestResponse get(Long id) {
-        return SalesRequestResponse.from(require(id));
+        SalesRequest row = require(id);
+        BigDecimal subtotal = quoteRepository
+                .findFirstByRequest_IdOrderByIdDesc(id)
+                .map(Quote::getTotal)
+                .orElse(BigDecimal.ZERO);
+        ShippingQuoteResponse shipping = shippingFeeService.quoteForSalesRequest(row, subtotal);
+        return SalesRequestResponse.from(
+                row, row.getLines().stream().map(com.hbsisms.feature.sales.dto.SalesRequestLineResponse::from).toList(), shipping);
     }
 
     @Transactional
@@ -134,6 +149,7 @@ public class SalesRequestService {
         // Portal có thể gửi SĐT khác hồ sơ; staff chỉ gửi khi khách vãng lai.
         row.setContactPhone(Strings.trimToNull(request.contactPhone()));
         row.setContactAddress(Strings.trimToNull(request.contactAddress()));
+        row.setShipAddressId(request.shipAddressId());
         row.setChannel(request.channel());
         row.setSummary(summary);
         row.setStatus(RequestStatus.NEW);

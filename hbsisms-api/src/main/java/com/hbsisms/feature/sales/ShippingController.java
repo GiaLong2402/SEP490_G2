@@ -75,6 +75,17 @@ public class ShippingController {
                 .toList();
     }
 
+    /**
+     * Bảng phí/cước tham chiếu (chỉ dòng active) — staff báo giá & portal khách xem trước khi cọc.
+     * Không chạy sync admin.
+     */
+    @GetMapping("/fee-rules/reference")
+    public List<DeliveryFeeRuleResponse> referenceRules() {
+        return feeRuleRepository.findByActiveTrueOrderBySortOrderAscIdAsc().stream()
+                .map(DeliveryFeeRuleResponse::from)
+                .toList();
+    }
+
     @PostMapping("/fee-rules")
     @PreAuthorize("hasAuthority('admin')")
     public DeliveryFeeRuleResponse createRule(@Valid @RequestBody DeliveryFeeRuleInputRequest request) {

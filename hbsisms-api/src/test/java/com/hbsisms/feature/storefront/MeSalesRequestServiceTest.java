@@ -25,6 +25,7 @@ import com.hbsisms.feature.sales.SalesRequest;
 import com.hbsisms.feature.sales.SalesRequestRepository;
 import com.hbsisms.feature.sales.SalesRequestService;
 import com.hbsisms.feature.sales.SellUnit;
+import com.hbsisms.feature.sales.ShippingFeeService;
 import com.hbsisms.feature.sales.dto.OrderDetailResponse;
 import com.hbsisms.feature.storefront.dto.MeSalesRequestRejectRequest;
 import com.hbsisms.feature.storefront.dto.MeSalesRequestResponse;
@@ -55,13 +56,20 @@ class MeSalesRequestServiceTest {
     private QuoteRepository quoteRepository;
     @Mock
     private SalesOrderService salesOrderService;
+    @Mock
+    private ShippingFeeService shippingFeeService;
 
     private MeSalesRequestService service;
 
     @BeforeEach
     void setUp() {
         service = new MeSalesRequestService(
-                salesRequestRepository, salesRequestService, quoteRepository, salesOrderService, CLOCK);
+                salesRequestRepository,
+                salesRequestService,
+                quoteRepository,
+                salesOrderService,
+                shippingFeeService,
+                CLOCK);
     }
 
     @Test

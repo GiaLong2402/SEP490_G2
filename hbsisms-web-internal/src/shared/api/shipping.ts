@@ -95,6 +95,10 @@ export const shippingApi = {
   feeRules(signal?: AbortSignal) {
     return api.get<DeliveryFeeRule[]>('/shipping/fee-rules', undefined, signal);
   },
+  /** Bảng phí active — xem trên báo giá / portal (không cần quyền admin). */
+  feeRulesReference(signal?: AbortSignal) {
+    return api.get<DeliveryFeeRule[]>('/shipping/fee-rules/reference', undefined, signal);
+  },
   createFeeRule(body: DeliveryFeeRuleInput) {
     return api.post<DeliveryFeeRule>('/shipping/fee-rules', body);
   },

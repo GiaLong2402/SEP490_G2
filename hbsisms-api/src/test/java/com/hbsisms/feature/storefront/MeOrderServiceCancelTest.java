@@ -65,6 +65,7 @@ class MeOrderServiceCancelTest {
                 paymentRepository,
                 orderEventRepository,
                 orderAllocationService,
+                org.mockito.Mockito.mock(com.hbsisms.feature.sales.ShippingFeeService.class),
                 payosClient,
                 payosLinkService);
     }
@@ -205,7 +206,7 @@ class MeOrderServiceCancelTest {
         order.setPaymentStatus(PaymentStatus.UNPAID);
         order.setPaymentMethod(PaymentMethod.BANK_TRANSFER);
         order.setTotal(new BigDecimal("3300000"));
-        Instant hold = Instant.parse("2026-12-01T12:00:00Z");
+        Instant hold = Instant.now().plusSeconds(3600);
         order.setHoldExpiresAt(hold);
 
         Payment created = pendingPayos(order, 77L, "plink-full");

@@ -19,6 +19,7 @@ import com.hbsisms.feature.payment.payos.PayosLinkService;
 import com.hbsisms.feature.payment.payos.dto.PayosLinkResponse;
 import com.hbsisms.feature.sales.Delivery;
 import com.hbsisms.feature.sales.DeliveryRepository;
+import com.hbsisms.feature.sales.FulfillmentMethod;
 import com.hbsisms.feature.sales.OrderAllocationService;
 import com.hbsisms.feature.sales.OrderEvent;
 import com.hbsisms.feature.sales.OrderEventRepository;
@@ -26,6 +27,8 @@ import com.hbsisms.feature.sales.OrderState;
 import com.hbsisms.feature.sales.SalesOrder;
 import com.hbsisms.feature.sales.SalesOrderLine;
 import com.hbsisms.feature.sales.SalesOrderRepository;
+import com.hbsisms.feature.sales.ShippingFeeService;
+import com.hbsisms.feature.sales.dto.ShippingQuoteResponse;
 import com.hbsisms.feature.storefront.dto.MeOrderDetailResponse;
 import com.hbsisms.feature.storefront.dto.MeOrderDetailResponse.MeCustomer;
 import com.hbsisms.feature.storefront.dto.MeOrderDetailResponse.MeDelivery;
@@ -57,6 +60,7 @@ public class MeOrderService {
     private final PaymentRepository paymentRepository;
     private final OrderEventRepository orderEventRepository;
     private final OrderAllocationService orderAllocationService;
+    private final ShippingFeeService shippingFeeService;
     private final PayosClient payosClient;
     private final PayosLinkService payosLinkService;
     private RealtimeEventService realtimeEvents;
@@ -72,12 +76,14 @@ public class MeOrderService {
             PaymentRepository paymentRepository,
             OrderEventRepository orderEventRepository,
             OrderAllocationService orderAllocationService,
+            ShippingFeeService shippingFeeService,
             PayosClient payosClient,
             PayosLinkService payosLinkService) {
         this.salesOrderRepository = salesOrderRepository;
         this.deliveryRepository = deliveryRepository;
         this.paymentRepository = paymentRepository;
         this.orderEventRepository = orderEventRepository;
+        this.shippingFeeService = shippingFeeService;
         this.orderAllocationService = orderAllocationService;
         this.payosClient = payosClient;
         this.payosLinkService = payosLinkService;
@@ -163,8 +169,6 @@ public class MeOrderService {
             throw ApiException.conflict("Đơn không thể thanh toán ở trạng thái hiện tại");
         }
 
-        Long accountUserId =
-                customer.getAccountUser() == null ? null : customer.getAccountUser().getId();
         Payment existing = paymentRepository.findByOrder_IdOrderByPaidAtAscIdAsc(order.getId()).stream()
                 .filter(p -> p.getMethod() == PaymentMethod.PAYOS
                         && p.getStatus() == PayTxnStatus.PENDING
@@ -173,12 +177,8 @@ public class MeOrderService {
                         && !p.getCheckoutUrl().isBlank())
                 .reduce((first, second) -> second)
                 .orElse(null);
-        if (existing != null && existing.getPayosOrderCode() != null) {
-            try {
-                return payosLinkService.getActiveLink(existing.getPayosOrderCode(), accountUserId);
-            } catch (ApiException ignored) {
-                // Link hết hạn → tạo mới
-            }
+        if (existing != null && payosLinkService.isCheckoutLinkActive(existing)) {
+            return payosLinkService.toActiveLinkResponse(existing);
         }
 
         Instant holdExpires = order.getHoldExpiresAt();
@@ -239,14 +239,9 @@ public class MeOrderService {
                         && !p.getCheckoutUrl().isBlank())
                 .reduce((first, second) -> second)
                 .orElse(null);
-        Long accountUserId =
-                customer.getAccountUser() == null ? null : customer.getAccountUser().getId();
-        if (existing != null && existing.getPayosOrderCode() != null) {
-            try {
-                return payosLinkService.getActiveLink(existing.getPayosOrderCode(), accountUserId);
-            } catch (ApiException ignored) {
-                // Link hết hạn / không còn PENDING → tạo mới bên dưới
-            }
+        // Không try/catch ApiException trong @Transactional — exception Runtime đánh dấu rollback-only.
+        if (existing != null && payosLinkService.isCheckoutLinkActive(existing)) {
+            return payosLinkService.toActiveLinkResponse(existing);
         }
 
         Payment payment = payosLinkService.createBalanceLink(order, outstanding);
@@ -405,6 +400,8 @@ public class MeOrderService {
                 .map(d -> new MeDelivery(d.getScheduledDate(), d.getTimeWindow()))
                 .toList();
 
+        ShippingDisplay shippingDisplay = resolveShippingDisplay(order);
+
         return new MeOrderDetailResponse(
                 order.getId(),
                 order.getCode(),
@@ -414,6 +411,10 @@ public class MeOrderService {
                 order.getSubtotal(),
                 order.getDiscountTotal(),
                 order.getShippingFee(),
+                shippingDisplay.feeReference(),
+                shippingDisplay.payOnDelivery(),
+                order.getDistanceKm(),
+                order.isDistanceEstimated(),
                 order.getTotal(),
                 paidAmount,
                 order.getPlacedAt(),
@@ -432,6 +433,38 @@ public class MeOrderService {
                 payments,
                 events);
     }
+
+    /**
+     * Phí hiển thị cho khách: ship cửa hàng trên đơn; nhà xe → cước tham chiếu + thanh toán khi nhận.
+     */
+    private ShippingDisplay resolveShippingDisplay(SalesOrder order) {
+        FulfillmentMethod method =
+                order.getFulfillmentMethod() == null ? null : order.getFulfillmentMethod().normalized();
+        if (method == null || method == FulfillmentMethod.PICKUP) {
+            return new ShippingDisplay(ZERO, false);
+        }
+        BigDecimal charged = order.getShippingFee() == null ? ZERO : order.getShippingFee();
+        if (order.getDistanceKm() != null) {
+            try {
+                ShippingQuoteResponse quote = shippingFeeService.quote(
+                        order.getDistanceKm(), order.isDistanceEstimated(), order.getSubtotal());
+                if (quote.customerPaysCarrier()) {
+                    BigDecimal ref = quote.feeBeforeWaiver() == null ? ZERO : quote.feeBeforeWaiver();
+                    return new ShippingDisplay(ref, true);
+                }
+                if (quote.waived()) {
+                    return new ShippingDisplay(ZERO, false);
+                }
+                BigDecimal fee = quote.fee() == null ? charged : quote.fee();
+                return new ShippingDisplay(fee, false);
+            } catch (RuntimeException ignored) {
+                // fall through — dùng phí đã lưu trên đơn
+            }
+        }
+        return new ShippingDisplay(charged, false);
+    }
+
+    private record ShippingDisplay(BigDecimal feeReference, boolean payOnDelivery) {}
 
     private MeLine toLine(SalesOrderLine line) {
         var variant = line.getVariant();

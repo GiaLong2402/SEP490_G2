@@ -375,8 +375,16 @@ function OrderDetail({ order, onChanged }) {
               </div>
             )}
             <div>
-              <dt>Phí giao hàng</dt>
-              <dd>{order.shippingFee ? formatPrice(order.shippingFee) : 'Miễn phí'}</dd>
+              <dt>{order.shippingPayOnDelivery ? 'Cước nhà xe (tham chiếu)' : 'Phí giao hàng'}</dt>
+              <dd>
+                {order.shippingPayOnDelivery
+                  ? order.shippingFeeReference > 0
+                    ? `${formatPrice(order.shippingFeeReference)} · thanh toán khi nhận`
+                    : 'Thanh toán khi nhận'
+                  : order.shippingFee
+                    ? formatPrice(order.shippingFee)
+                    : 'Miễn phí'}
+              </dd>
             </div>
             <div>
               <dt>Tổng đơn</dt>

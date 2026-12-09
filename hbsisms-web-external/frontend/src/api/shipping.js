@@ -15,4 +15,8 @@ export const shippingApi = {
       signal,
     )
   },
+  /** GET /shipping/fee-rules/reference — bảng phí active để khách tham khảo trước khi cọc. */
+  feeRulesReference(signal) {
+    return api.get('/shipping/fee-rules/reference', undefined, signal)
+  },
 }

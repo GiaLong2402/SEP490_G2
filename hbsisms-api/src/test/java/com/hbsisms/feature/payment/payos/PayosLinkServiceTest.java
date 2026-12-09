@@ -156,6 +156,16 @@ class PayosLinkServiceTest {
     }
 
     @Test
+    void isCheckoutLinkActive_prefersPayloadExpiresOverPastHold() {
+        Payment payment = pendingOwnedPayment(42L, 9L, NOW.minusSeconds(3600), "https://pay.payos.vn/web/bal");
+        payment.setRawPayload(Map.of(
+                "qrCode", "QR",
+                "expiresAt", NOW.plusSeconds(900).toString()));
+
+        assertThat(service.isCheckoutLinkActive(payment)).isTrue();
+    }
+
+    @Test
     void createForCheckout_whenDisabled_returns503() {
         properties = new PayosProperties("off", "", "", "", "https://api-merchant.payos.vn", "", "");
         service = new PayosLinkService(

@@ -84,6 +84,14 @@ mock('PUT', '/admin/config/:key', ({ params, body, userId }) => {
   }
 });
 
+mock('GET', '/shipping/fee-rules/reference', () => {
+  if (!db.deliveryFeeRules) db.deliveryFeeRules = [];
+  return db.deliveryFeeRules
+    .filter((r) => r.active !== false)
+    .slice()
+    .sort((a, b) => (a.sortOrder - b.sortOrder) || (a.id - b.id));
+});
+
 mock('GET', '/shipping/fee-rules', () => {
   if (!db.deliveryFeeRules) db.deliveryFeeRules = [];
   const maxRaw = db.config.find((c) => c.key === 'max_delivery_km')?.value?.trim();

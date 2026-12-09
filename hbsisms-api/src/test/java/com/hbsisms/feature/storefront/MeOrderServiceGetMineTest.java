@@ -54,6 +54,7 @@ class MeOrderServiceGetMineTest {
                 paymentRepository,
                 orderEventRepository,
                 orderAllocationService,
+                org.mockito.Mockito.mock(com.hbsisms.feature.sales.ShippingFeeService.class),
                 payosClient,
                 org.mockito.Mockito.mock(com.hbsisms.feature.payment.payos.PayosLinkService.class));
     }

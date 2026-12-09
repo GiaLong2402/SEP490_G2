@@ -269,19 +269,37 @@ public class PayosLinkService {
 
         PayosPaymentAccess.assertOwner(payment, userId);
 
-        if (payment.getStatus() != PayTxnStatus.PENDING) {
-            throw ApiException.conflict("Thanh toán không còn ở trạng thái chờ");
-        }
-        Instant expiresAt = resolveExpiresAt(payment);
-        Instant now = Instant.now(clock);
-        if (expiresAt == null || !now.isBefore(expiresAt)) {
+        if (!isCheckoutLinkActive(payment)) {
+            if (payment.getStatus() != PayTxnStatus.PENDING) {
+                throw ApiException.conflict("Thanh toán không còn ở trạng thái chờ");
+            }
+            if (payment.getCheckoutUrl() == null || payment.getCheckoutUrl().isBlank()) {
+                throw ApiException.conflict("Link thanh toán không còn hiệu lực");
+            }
             throw ApiException.conflict("Link thanh toán đã hết hạn");
         }
-        if (payment.getCheckoutUrl() == null || payment.getCheckoutUrl().isBlank()) {
-            throw ApiException.conflict("Link thanh toán không còn hiệu lực");
-        }
 
-        return toLinkResponse(payment, expiresAt);
+        return toLinkResponse(payment, resolveExpiresAt(payment));
+    }
+
+    /**
+     * Link PayOS còn dùng được (PENDING + có URL + chưa hết hạn theo payload / hold).
+     * Dùng thay cho try/catch {@link ApiException} trong cùng transaction (tránh rollback-only).
+     */
+    public boolean isCheckoutLinkActive(Payment payment) {
+        if (payment == null || payment.getStatus() != PayTxnStatus.PENDING) {
+            return false;
+        }
+        if (payment.getCheckoutUrl() == null || payment.getCheckoutUrl().isBlank()) {
+            return false;
+        }
+        Instant expiresAt = resolveExpiresAt(payment);
+        return expiresAt != null && Instant.now(clock).isBefore(expiresAt);
+    }
+
+    /** Response từ phiếu PENDING còn hạn — không gọi PayOS lại. */
+    public PayosLinkResponse toActiveLinkResponse(Payment payment) {
+        return toLinkResponse(payment, resolveExpiresAt(payment));
     }
 
     public CheckoutPaymentResponse toCheckoutPayment(Payment payment, Instant fallbackExpires) {
@@ -325,16 +343,20 @@ public class PayosLinkService {
                 salesOrderService.getDetail(payment.getOrder().getId()));
     }
 
-    private static Instant resolveExpiresAt(Payment payment) {
-        if (payment.getOrder() != null && payment.getOrder().getHoldExpiresAt() != null) {
-            return payment.getOrder().getHoldExpiresAt();
-        }
+    /**
+     * Hạn link: ưu tiên {@code rawPayload.expiresAt} (PayOS / cọc / tất toán), sau đó
+     * {@code order.holdExpiresAt} (đơn thường giữ hàng). Không lấy hold cũ đè lên hạn link tất toán.
+     */
+    static Instant resolveExpiresAt(Payment payment) {
         if (payment.getRawPayload() != null && payment.getRawPayload().get("expiresAt") != null) {
             try {
                 return Instant.parse(String.valueOf(payment.getRawPayload().get("expiresAt")));
             } catch (Exception ignored) {
-                return null;
+                // fall through
             }
+        }
+        if (payment.getOrder() != null && payment.getOrder().getHoldExpiresAt() != null) {
+            return payment.getOrder().getHoldExpiresAt();
         }
         return null;
     }

@@ -58,6 +58,100 @@ public class ShippingFeeService {
     }
 
     /**
+     * Phí ship tham chiếu theo địa chỉ gắn yêu cầu (portal) — hoặc khớp text địa chỉ / địa chỉ mặc định.
+     * Trả {@code null} nếu không suy ra được địa chỉ.
+     */
+    public ShippingQuoteResponse quoteForSalesRequest(SalesRequest request, BigDecimal subtotal) {
+        if (request == null) {
+            return null;
+        }
+        BigDecimal sub = moneyOrZero(subtotal);
+        if (request.getShipAddressId() != null) {
+            try {
+                return quoteForAddress(request.getShipAddressId(), sub);
+            } catch (ApiException ignored) {
+                // fall through — địa chỉ đã xóa / không hợp lệ
+            }
+        }
+        var customer = request.getCustomer();
+        if (customer == null || customer.getId() == null) {
+            return null;
+        }
+        List<CustomerAddress> addresses =
+                customerAddressRepository.findByCustomerIdOrderByDefaultAddressDescIdAsc(customer.getId());
+        if (addresses.isEmpty()) {
+            return null;
+        }
+        String contact = normalizeAddress(request.getContactAddress());
+        CustomerAddress matched = null;
+        if (contact != null) {
+            matched = addresses.stream()
+                    .filter(a -> addressTextMatches(a, contact))
+                    .findFirst()
+                    .orElse(null);
+        }
+        if (matched == null) {
+            matched = addresses.stream()
+                    .filter(CustomerAddress::isDefaultAddress)
+                    .findFirst()
+                    .orElse(addresses.get(0));
+        }
+        try {
+            return quoteForAddress(matched.getId(), sub);
+        } catch (ApiException ignored) {
+            return null;
+        }
+    }
+
+    static boolean addressTextMatches(CustomerAddress address, String contactNormalized) {
+        if (address == null || contactNormalized == null || contactNormalized.isEmpty()) {
+            return false;
+        }
+        String formatted = normalizeAddress(formatAddressText(address));
+        String line1 = normalizeAddress(address.getLine1());
+        if (formatted != null
+                && (formatted.equals(contactNormalized)
+                        || formatted.contains(contactNormalized)
+                        || contactNormalized.contains(formatted))) {
+            return true;
+        }
+        return line1 != null
+                && !line1.isEmpty()
+                && (contactNormalized.contains(line1) || line1.contains(contactNormalized));
+    }
+
+    static String formatAddressText(CustomerAddress address) {
+        if (address == null) {
+            return null;
+        }
+        StringBuilder sb = new StringBuilder();
+        appendPart(sb, address.getLine1());
+        appendPart(sb, address.getWard());
+        appendPart(sb, address.getDistrict());
+        appendPart(sb, address.getProvince());
+        return sb.length() == 0 ? null : sb.toString();
+    }
+
+    private static void appendPart(StringBuilder sb, String part) {
+        String t = part == null ? null : part.trim();
+        if (t == null || t.isEmpty()) {
+            return;
+        }
+        if (sb.length() > 0) {
+            sb.append(", ");
+        }
+        sb.append(t);
+    }
+
+    static String normalizeAddress(String raw) {
+        if (raw == null) {
+            return null;
+        }
+        String t = raw.trim().toLowerCase().replaceAll("\\s+", " ");
+        return t.isEmpty() ? null : t;
+    }
+
+    /**
      * Quote theo tọa độ giao — ưu tiên quãng đường Goong (khớp kiểm tra giới hạn km trên form).
      */
     public ShippingQuoteResponse quoteForPoint(
@@ -118,8 +212,7 @@ public class ShippingFeeService {
 
         // Nhà xe: web thu 0đ; feeBeforeWaiver = cước tham chiếu config (khách trả ngoài).
         if (customerPaysCarrier) {
-            DeliveryFeeRule busRule = isBusTier(matched) ? matched : findBusRule(km);
-            BigDecimal carrierFee = busRule != null ? moneyOrZero(busRule.getFee()) : ZERO;
+            BigDecimal carrierFee = resolveCarrierFeeReference(matched, km);
             return new ShippingQuoteResponse(
                     km,
                     distanceEstimated,
@@ -190,12 +283,56 @@ public class ShippingFeeService {
     /** Bậc nhà xe khớp km (from inclusive — ≥ ngưỡng handoff). */
     DeliveryFeeRule findBusRule(BigDecimal distanceKm) {
         List<DeliveryFeeRule> rules = feeRuleRepository.findByActiveTrueOrderBySortOrderAscIdAsc();
-        return rules.stream()
+        DeliveryFeeRule exact = rules.stream()
                 .filter(ShippingFeeService::isBusTier)
                 .filter(r -> matchesBus(r, distanceKm))
                 .max(Comparator.comparingInt(DeliveryFeeRule::getSortOrder)
                         .thenComparing(DeliveryFeeRule::getId, Comparator.nullsLast(Long::compareTo)))
                 .orElse(null);
+        if (exact != null) {
+            return exact;
+        }
+        // toKm hẹp / chưa sync: lấy bậc BUS gần nhất có from ≤ km.
+        return rules.stream()
+                .filter(ShippingFeeService::isBusTier)
+                .filter(r -> {
+                    BigDecimal from = r.getFromKm() == null ? ZERO : r.getFromKm();
+                    return distanceKm.compareTo(from) >= 0;
+                })
+                .max(Comparator.comparing(
+                                (DeliveryFeeRule r) -> r.getFromKm() == null ? ZERO : r.getFromKm())
+                        .thenComparingInt(DeliveryFeeRule::getSortOrder)
+                        .thenComparing(DeliveryFeeRule::getId, Comparator.nullsLast(Long::compareTo)))
+                .orElse(null);
+    }
+
+    /**
+     * Cước nhà xe khách trả khi nhận: ưu tiên bậc BUS khớp km; nếu fee=0 / thiếu BUS
+     * thì lấy fee bậc đang khớp (kể cả SHOP bị handoff) hoặc bậc BUS active bất kỳ.
+     */
+    BigDecimal resolveCarrierFeeReference(DeliveryFeeRule matched, BigDecimal distanceKm) {
+        DeliveryFeeRule busRule = isBusTier(matched) ? matched : findBusRule(distanceKm);
+        BigDecimal fromBus = busRule != null ? moneyOrZero(busRule.getFee()) : ZERO;
+        if (fromBus.signum() > 0) {
+            return fromBus;
+        }
+        if (matched != null) {
+            BigDecimal fromMatched = moneyOrZero(matched.getFee());
+            if (fromMatched.signum() > 0) {
+                return fromMatched;
+            }
+        }
+        List<DeliveryFeeRule> rules = feeRuleRepository.findByActiveTrueOrderBySortOrderAscIdAsc();
+        return rules.stream()
+                .filter(ShippingFeeService::isBusTier)
+                .map(r -> moneyOrZero(r.getFee()))
+                .filter(fee -> fee.signum() > 0)
+                .max(Comparator.naturalOrder())
+                .orElseGet(() -> rules.stream()
+                        .map(r -> moneyOrZero(r.getFee()))
+                        .filter(fee -> fee.signum() > 0)
+                        .max(Comparator.naturalOrder())
+                        .orElse(ZERO));
     }
 
     /** Tính phí theo bảng bậc; không rule → flat config. */

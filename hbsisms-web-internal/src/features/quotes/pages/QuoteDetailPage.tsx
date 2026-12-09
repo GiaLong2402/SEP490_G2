@@ -152,13 +152,44 @@ export default function QuoteDetailPage() {
               Chi tiết công khai trên web khách: đường dẫn <code className="text-ink">/chinh-sach</code>{' '}
               (mục Đặt cọc, Giao hàng, Hủy đơn).
             </p>
-            <ul className="list-disc space-y-1 pl-5 text-small text-ink">
-              <li>≤ 2 km (freeship): cọc 30% tiền hàng.</li>
-              <li>2–30 km: phí ship cửa hàng tính vào đơn; cọc 30% (tiền hàng + phí ship cửa hàng).</li>
-              <li>Trên 30 km (≤ 150 km): báo giá ship nhà xe — khách trả nhà xe; cọc 30% chỉ tiền hàng.</li>
-              <li>Trên 150 km: không giao.</li>
-              <li>Hủy trước cọc: không mất tiền (theo trạng thái). Đã cọc mà hủy theo yêu cầu khách: mất toàn bộ tiền cọc.</li>
-            </ul>
+            {requestQuery.data?.shipping?.distanceKm != null && (
+              <div className="mb-3 rounded-md border border-green-200 bg-green-50 px-3 py-2.5 text-small">
+                <div className="flex flex-wrap items-baseline justify-between gap-2">
+                  <span className="text-ink-muted">Khoảng cách giao ước tính</span>
+                  <span className="font-semibold tabular-nums text-ink">
+                    {num(requestQuery.data.shipping.distanceKm)} km
+                    {requestQuery.data.shipping.distanceEstimated ? ' (ước tính)' : ''}
+                  </span>
+                </div>
+                <div className="mt-1 flex flex-wrap items-baseline justify-between gap-2">
+                  <span className="text-ink-muted">
+                    {requestQuery.data.shipping.customerPaysCarrier || requestQuery.data.shipping.handler === 'bus'
+                      ? 'Cước nhà xe tham chiếu'
+                      : 'Phí ship cửa hàng'}
+                  </span>
+                  <span className="font-semibold tabular-nums text-ink">
+                    {requestQuery.data.shipping.waived &&
+                    !(requestQuery.data.shipping.customerPaysCarrier || requestQuery.data.shipping.handler === 'bus')
+                      ? `${money(0)} (miễn phí)`
+                      : money(
+                          requestQuery.data.shipping.customerPaysCarrier || requestQuery.data.shipping.handler === 'bus'
+                            ? requestQuery.data.shipping.feeBeforeWaiver
+                            : requestQuery.data.shipping.fee,
+                        )}
+                    {(requestQuery.data.shipping.customerPaysCarrier || requestQuery.data.shipping.handler === 'bus') && (
+                      <span className="ml-1 text-micro font-normal text-ink-muted">(trả nhà xe ngoài)</span>
+                    )}
+                  </span>
+                </div>
+                {requestQuery.data.shipping.notice && (
+                  <p className="mt-1.5 text-micro text-ink-muted">{requestQuery.data.shipping.notice}</p>
+                )}
+              </div>
+            )}
+            <p className="mb-2 text-small text-ink-muted">
+              Bảng phí / cước theo km xem chi tiết ở chính sách trên web khách (
+              <code className="text-ink">/chinh-sach</code>, mục Giao hàng).
+            </p>
           </Card>
         </div>
         <Card title="Thông tin">

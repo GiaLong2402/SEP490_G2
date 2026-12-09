@@ -30,6 +30,23 @@ export function fromSalesRequestDto(dto) {
         })),
       }
     : null
+  const shipping = dto.shipping
+    ? {
+        distanceKm: dto.shipping.distanceKm ?? null,
+        distanceEstimated: Boolean(dto.shipping.distanceEstimated),
+        inFreeShipZone: Boolean(dto.shipping.inFreeShipZone),
+        allowed: dto.shipping.allowed !== false,
+        blockReason: dto.shipping.blockReason || null,
+        fee: Number(dto.shipping.fee ?? 0),
+        feeBeforeWaiver: Number(dto.shipping.feeBeforeWaiver ?? 0),
+        waived: Boolean(dto.shipping.waived),
+        waivedAmount: Number(dto.shipping.waivedAmount ?? 0),
+        payer: dto.shipping.payer || null,
+        notice: dto.shipping.notice || null,
+        handler: dto.shipping.handler || null,
+        customerPaysCarrier: Boolean(dto.shipping.customerPaysCarrier),
+      }
+    : null
   return {
     id: dto.id,
     code: dto.code,
@@ -46,6 +63,10 @@ export function fromSalesRequestDto(dto) {
     rejectReason: dto.rejectReason || '',
     note: dto.note || '',
     orderCode: dto.orderCode || null,
+    contactPhone: dto.contactPhone || null,
+    contactAddress: dto.contactAddress || null,
+    shipAddressId: dto.shipAddressId ?? null,
+    shipping,
     lines: Array.isArray(dto.lines)
       ? dto.lines.map((l) => ({
           id: l.id,
