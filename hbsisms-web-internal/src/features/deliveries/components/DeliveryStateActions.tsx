@@ -168,7 +168,15 @@ export function DeliveryStateActions({
     if (existingReceive) {
       return <span className="whitespace-nowrap text-small text-ink-faint">Đã nhận về</span>;
     }
-    return <span className="whitespace-nowrap text-small text-ink-faint">—</span>;
+    // Chuyến fail chưa có phiếu: luôn cho «Nhận về» (kể cả đợt Trọn đơn items rỗng —
+    // BE fallback dòng đơn; form /returns sẽ load lại returnable).
+    return (
+      <div className="flex justify-end gap-1.5">
+        <LinkButton className={ROW_BTN} to={receiveHref} variant="primary" title="Tạo phiếu nhận hàng về">
+          Nhận về
+        </LinkButton>
+      </div>
+    );
   }
 
   if (orderState != null && !SHIPPING_ORDER_STATES.includes(orderState)) {

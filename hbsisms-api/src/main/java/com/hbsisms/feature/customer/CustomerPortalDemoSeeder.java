@@ -14,6 +14,7 @@ import com.hbsisms.feature.role.DefaultRoles;
 import com.hbsisms.feature.role.RoleRepository;
 import com.hbsisms.feature.sales.AllocationStatus;
 import com.hbsisms.feature.sales.Delivery;
+import com.hbsisms.feature.sales.DeliveryItem;
 import com.hbsisms.feature.sales.DeliveryRepository;
 import com.hbsisms.feature.sales.DeliveryState;
 import com.hbsisms.feature.sales.FulfillmentMethod;
@@ -205,7 +206,10 @@ public class CustomerPortalDemoSeeder implements ApplicationRunner {
             delivery.setInRadius(true);
         }
         delivery.setState(DeliveryState.READY);
-        delivery.setItems(List.of());
+        delivery.setItems(order.getLines().stream()
+                .filter(l -> l.getQtyKhay() > 0 && l.getId() != null)
+                .map(l -> new DeliveryItem(l.getId(), l.getQtyKhay()))
+                .toList());
         deliveryRepository.save(delivery);
 
         Payment payment = new Payment();

@@ -18,6 +18,7 @@ import com.hbsisms.feature.payment.PaymentStatus;
 import com.hbsisms.feature.payment.payos.PayosLinkService;
 import com.hbsisms.feature.sales.AllocationStatus;
 import com.hbsisms.feature.sales.Delivery;
+import com.hbsisms.feature.sales.DeliveryItem;
 import com.hbsisms.feature.sales.DeliveryTimeWindows;
 import com.hbsisms.feature.sales.DeliveryRepository;
 import com.hbsisms.feature.sales.DeliveryState;
@@ -274,7 +275,11 @@ public class CheckoutService {
         }
         ShippingSnapshots.applyDelivery(delivery, order, shipAddress);
         delivery.setState(DeliveryState.READY);
-        delivery.setItems(List.of());
+        // Gắn đủ dòng đơn — nhận về sau giao thất bại cần items (không để rỗng «Trọn đơn»).
+        delivery.setItems(order.getLines().stream()
+                .filter(line -> line.getQtyKhay() > 0 && line.getId() != null)
+                .map(line -> new DeliveryItem(line.getId(), line.getQtyKhay()))
+                .toList());
         deliveryRepository.save(delivery);
 
         orderAllocationService.holdForOrder(order, userId);

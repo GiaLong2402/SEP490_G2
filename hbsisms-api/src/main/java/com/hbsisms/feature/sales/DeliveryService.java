@@ -144,17 +144,20 @@ public class DeliveryService {
             String sort,
             int page,
             int pageSize) {
-        Sort listSort = "asc".equalsIgnoreCase(sort == null ? "" : sort.trim())
-                ? LIST_SORT_OLDEST
-                : LIST_SORT_NEWEST;
-        Page<Delivery> deliveries = deliveryRepository.findAll(
-                DeliverySpecifications.search(
-                        q,
-                        parseState(state),
-                        parseDate(date),
-                        timeWindow,
-                        parseFulfillmentMethod(fulfillmentMethod)),
-                PageRequests.of(page, pageSize, listSort));
+        boolean oldestFirst = "asc".equalsIgnoreCase(sort == null ? "" : sort.trim());
+        LocalDate day = parseDate(date);
+        // Lọc ngày (Hôm nay): ưu tiên Chờ giao / Đang giao — Sort.unsorted để Criteria orderBy không bị đè.
+        Sort listSort = day != null ? Sort.unsorted() : (oldestFirst ? LIST_SORT_OLDEST : LIST_SORT_NEWEST);
+        var spec = DeliverySpecifications.search(
+                q,
+                parseState(state),
+                day,
+                timeWindow,
+                parseFulfillmentMethod(fulfillmentMethod));
+        if (day != null) {
+            spec = spec.and(DeliverySpecifications.boardOrder(oldestFirst));
+        }
+        Page<Delivery> deliveries = deliveryRepository.findAll(spec, PageRequests.of(page, pageSize, listSort));
         Map<Long, Integer> orderKhay = orderKhayForWholeOrderLegs(deliveries.getContent());
         return PageResponse.from(deliveries.map(
                 delivery -> DeliveryListItemResponse.from(delivery, orderKhay.get(delivery.getOrder().getId()))));

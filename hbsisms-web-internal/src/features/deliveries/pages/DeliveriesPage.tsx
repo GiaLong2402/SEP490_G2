@@ -8,11 +8,37 @@ import { DeliveryStateActions } from '../components/DeliveryStateActions';
 import { useDeliveries } from '../hooks';
 import { failureReasonLabels, shipperTypeLabels, type DeliveryListItem } from '../types';
 
+/** `date=all` = xem mọi ngày; thiếu `date` trên URL = mặc định hôm nay (gồm cả đợt chờ giao). */
+function resolveDateFilter(raw: string, today: string) {
+  if (raw === 'all') return '';
+  return raw || today;
+}
+
 export default function DeliveriesPage() {
   const { user } = useAuth();
   const list = useListParams(['state', 'method', 'date', 'sort'] as const);
   const oldestFirst = list.filters.sort === 'asc';
-  const { data, isLoading, error, refetch } = useDeliveries({ q: list.q, page: list.page, state: list.filters.state, fulfillmentMethod: list.filters.method, date: list.filters.date, sort: list.filters.sort });
+  const today = todayISO();
+  const dateFilter = resolveDateFilter(list.filters.date, today);
+  const viewingToday = dateFilter === today;
+
+  const { data, isLoading, error, refetch } = useDeliveries({
+    q: list.q,
+    page: list.page,
+    state: list.filters.state,
+    fulfillmentMethod: list.filters.method,
+    date: dateFilter,
+    sort: list.filters.sort,
+  });
+
+  const toggleToday = () => {
+    if (viewingToday) {
+      list.setFilter('date', 'all');
+      return;
+    }
+    // Bật «Hôm nay»: lọc đúng ngày + bỏ lọc trạng thái để hiện cả Chờ giao / Đang giao / Đã giao.
+    list.setFilters({ date: today, state: '' });
+  };
 
   const columns: Column<DeliveryListItem>[] = [
     {
@@ -155,17 +181,23 @@ export default function DeliveriesPage() {
 
   return (
     <>
-      <PageHeader title="Giao hàng" subtitle="Lịch giao và cập nhật trạng thái (một lần / đơn) · Giao tận nơi / Nhận tại cửa hàng" />
+      <PageHeader title="Giao hàng" subtitle="Lịch giao và cập nhật trạng thái (một lần / đơn) · Hôm nay gồm cả đợt chờ giao" />
       <Card flush>
         <FilterBar
           actions={
-            <Button onClick={() => list.setFilter('date', list.filters.date === todayISO() ? '' : todayISO())} variant={list.filters.date === todayISO() ? 'primary' : 'secondary'}>Hôm nay</Button>
+            <Button onClick={toggleToday} variant={viewingToday ? 'primary' : 'secondary'}>Hôm nay</Button>
           }
         >
           <SearchBox value={list.q} onChange={list.setQ} placeholder="Tìm mã, đơn, khách..." />
           <FilterSelect label="Trạng thái" value={list.filters.state} onChange={(v) => list.setFilter('state', v)}>{enumOptions(deliveryStateMeta)}</FilterSelect>
           <FilterSelect label="Cách giao" value={list.filters.method} onChange={(v) => list.setFilter('method', v)}>{enumOptions(fulfillmentMeta)}</FilterSelect>
-          <Input aria-label="Ngày giao" type="date" className="!w-[150px]" value={list.filters.date} onChange={(e) => list.setFilter('date', e.target.value)} />
+          <Input
+            aria-label="Ngày giao"
+            type="date"
+            className="!w-[150px]"
+            value={dateFilter}
+            onChange={(e) => list.setFilter('date', e.target.value || 'all')}
+          />
         </FilterBar>
         <DataTable columns={columns} rows={data?.items} rowKey={(d) => d.id} loading={isLoading} error={error} onRetry={refetch} emptyText="Không có giao hàng phù hợp" />
         {data && <Pagination page={data.page} pageSize={data.pageSize} total={data.total} onChange={list.setPage} />}

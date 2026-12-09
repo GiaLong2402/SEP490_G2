@@ -56,9 +56,8 @@ export function daysUntil(value: string | null | undefined) {
   return Math.round((new Date(`${value.slice(0, 10)}T00:00:00`).getTime() - today.getTime()) / 86_400_000);
 }
 
+/** Ngày lịch theo Asia/Ho_Chi_Minh — khớp nút «Hôm nay» / lọc `scheduledDate` với BE. */
 export function todayISO(offsetDays = 0) {
-  const d = new Date();
-  d.setDate(d.getDate() + offsetDays);
-  const pad = (n: number) => String(n).padStart(2, '0');
-  return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
+  const ms = Date.now() + offsetDays * 86_400_000;
+  return new Date(ms).toLocaleDateString('en-CA', { timeZone: 'Asia/Ho_Chi_Minh' });
 }

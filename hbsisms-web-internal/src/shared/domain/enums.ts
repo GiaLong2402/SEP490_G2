@@ -179,7 +179,8 @@ export const priceBasisMeta: Meta<PriceBasis> = {
 
 export type DeliveryState = 'ready' | 'going' | 'delivered' | 'failed';
 export const deliveryStateMeta: Meta<DeliveryState> = {
-  ready: { label: 'Sẵn sàng', tone: 'neutral' }, going: { label: 'Đang giao', tone: 'blue' }, delivered: { label: 'Đã giao', tone: 'green' }, failed: { label: 'Thất bại', tone: 'red' },
+  /** Khớp export BE + ngôn ngữ màn Giao hàng: đợt chưa xuất phát. */
+  ready: { label: 'Chờ giao', tone: 'amber' }, going: { label: 'Đang giao', tone: 'blue' }, delivered: { label: 'Đã giao', tone: 'green' }, failed: { label: 'Thất bại', tone: 'red' },
 };
 
 export type ReturnStatus = 'pending' | 'received' | 'discarded' | 'refunded' | 'rejected';

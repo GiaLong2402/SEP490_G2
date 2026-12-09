@@ -34,14 +34,24 @@ function syncOrderState(orderId: number, userId: number | null) {
   }
 }
 
+const STATE_BOARD_ORDER: Record<string, number> = { ready: 0, going: 1, delivered: 2, failed: 3 };
+
 mock('GET', '/deliveries', ({ query }) => {
+  const dateFilter = typeof query.date === 'string' ? query.date.slice(0, 10) : '';
   const rows = db.deliveries
     .map(toItem)
     .filter((d) => matches(query.q, d.code, d.orderCode, d.customerName))
     .filter((d) => !query.state || d.state === query.state)
     .filter((d) => !query.fulfillmentMethod || d.fulfillmentMethod === query.fulfillmentMethod)
-    .filter((d) => !query.date || d.scheduledDate === query.date)
-    .sort((a, b) => (query.sort === 'asc' ? a.id - b.id : b.id - a.id));
+    .filter((d) => !dateFilter || (d.scheduledDate ?? '').slice(0, 10) === dateFilter)
+    .sort((a, b) => {
+      // Lọc theo ngày (vd. Hôm nay): ưu tiên Chờ giao / Đang giao trước lịch sử đã xong.
+      if (dateFilter) {
+        const byState = (STATE_BOARD_ORDER[a.state] ?? 9) - (STATE_BOARD_ORDER[b.state] ?? 9);
+        if (byState !== 0) return byState;
+      }
+      return query.sort === 'asc' ? a.id - b.id : b.id - a.id;
+    });
   return paginate(rows, query);
 });
 
