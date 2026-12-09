@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react';
+﻿import { useEffect, useMemo, useState } from 'react';
 import { ArrowDownWideNarrow, CalendarClock } from 'lucide-react';
 import { canWarehouseOps, useAuth } from '@/features/auth';
 import { date, daysUntil, money, num } from '@/shared/lib/format';
@@ -49,7 +49,7 @@ export function RawMaterialLotsModal({ material, onClose }: { material: LotsModa
         return <div><div className="num">{l.lotCode}</div>{from ? <div className="text-micro text-ink-faint">Trả lại · {from}</div> : l.receiptCode && <div className="text-micro text-ink-faint">{l.receiptCode}</div>}</div>;
       },
     },
-    { key: 'mfg', header: 'Ngày sản xuất', hideOnMobile: true, cell: (l) => date(l.mfgDate) },
+    { key: 'mfg', header: 'Ngày sản xuất', cell: (l) => date(l.mfgDate) },
     {
       key: 'exp', header: 'Hạn sử dụng',
       cell: (l) => {
@@ -59,7 +59,7 @@ export function RawMaterialLotsModal({ material, onClose }: { material: LotsModa
       },
     },
     { key: 'price', header: 'Đơn giá', align: 'right', cell: (l) => (l.unitPrice === null ? <span className="text-ink-faint">Tồn đầu kỳ</span> : <span className="num">{money(l.unitPrice)}</span>) },
-    { key: 'in', header: 'Đã nhập', align: 'right', hideOnMobile: true, cell: (l) => <span className="num">{num(l.qtyReceived)} {unit}</span> },
+    { key: 'in', header: 'Đã nhập', align: 'right', cell: (l) => <span className="num">{num(l.qtyReceived)} {unit}</span> },
     { key: 'left', header: 'Còn', align: 'right', cell: (l) => <span className={`num ${l.qtyRemaining > 0 ? 'font-medium' : 'text-ink-faint'}`}>{num(l.qtyRemaining)} {unit}</span> },
     {
       key: 'discard', header: '', align: 'right',

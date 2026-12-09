@@ -1,4 +1,4 @@
-import { useState } from 'react';
+﻿import { useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { CircleDollarSign, Pencil, Plus } from 'lucide-react';
 import { Link, useParams } from 'react-router-dom';
@@ -45,7 +45,7 @@ export default function ProductDetailPage() {
     { key: 'pack', header: 'Quy cách', cell: (v) => v.packLabel },
     { key: 'price', header: 'Giá niêm yết', align: 'right', cell: (v) => <span className="num">{money(v.listPrice)}</span> },
     { key: 'case', header: 'Khay / thùng', align: 'right', cell: (v) => <span className="num">{v.packPerCase}</span> },
-    { key: 'tiers', header: 'Bậc số lượng', hideOnMobile: true, cell: (v) => (v.tiers.length ? v.tiers.map((t) => `≥${t.minQtyKhay}: −${t.discountPercent}%`).join(' · ') : '—') },
+    { key: 'tiers', header: 'Bậc số lượng', cell: (v) => (v.tiers.length ? v.tiers.map((t) => `≥${t.minQtyKhay}: −${t.discountPercent}%`).join(' · ') : '—') },
     { key: 'avail', header: 'Khả dụng', align: 'right', cell: (v) => <span className="num">{num(v.available)}</span> },
     {
       key: 'active',
@@ -105,7 +105,7 @@ export default function ProductDetailPage() {
   const lotColumns: Column<ProductLotRow>[] = [
     { key: 'lot', header: 'Mã lô', cell: (l) => <span className="num">{l.lotCode}</span> },
     { key: 'sku', header: 'SKU', cell: (l) => <span className="num">{l.sku}</span> },
-    { key: 'mfg', header: 'NSX', hideOnMobile: true, cell: (l) => <span className="num">{l.mfgDate ?? '—'}</span> },
+    { key: 'mfg', header: 'NSX', cell: (l) => <span className="num">{l.mfgDate ?? '—'}</span> },
     { key: 'exp', header: 'HSD', cell: (l) => <span className="num">{l.expDate ?? '—'}</span> },
     { key: 'left', header: 'Thời hạn', cell: (l) => <ExpiryChip daysLeft={l.daysLeft} /> },
     { key: 'avail', header: 'Khả dụng', align: 'right', cell: (l) => <span className="num">{num(l.available)}</span> },
@@ -122,7 +122,6 @@ export default function ProductDetailPage() {
     {
       key: 'to',
       header: 'Đến',
-      hideOnMobile: true,
       cell: (r) =>
         r.current ? (
           <Chip tone="green">Đang dùng</Chip>
@@ -134,7 +133,6 @@ export default function ProductDetailPage() {
       key: 'old',
       header: 'Giá trước',
       align: 'right',
-      hideOnMobile: true,
       cell: (r) => <span className="num">{r.previousListPrice == null ? '—' : money(r.previousListPrice)}</span>,
     },
     { key: 'price', header: 'Giá mới', align: 'right', cell: (r) => <span className="num font-medium">{money(r.listPrice)}</span> },
@@ -142,20 +140,17 @@ export default function ProductDetailPage() {
       key: 'wac',
       header: 'WAC',
       align: 'right',
-      hideOnMobile: true,
       cell: (r) => <span className="num">{r.unitCost == null ? '—' : money(r.unitCost)}</span>,
     },
     {
       key: 'markup',
       header: '% lời',
       align: 'right',
-      hideOnMobile: true,
       cell: (r) => <span className="num">{r.markupPercent}%</span>,
     },
     {
       key: 'by',
       header: 'Người chốt',
-      hideOnMobile: true,
       cell: (r) => r.createdByName ?? '—',
     },
   ];

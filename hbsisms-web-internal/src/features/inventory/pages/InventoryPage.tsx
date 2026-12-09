@@ -1,4 +1,4 @@
-import { useState } from 'react';
+﻿import { useState } from 'react';
 import { ArrowRightLeft, Factory, PackagePlus, PackageX, SlidersHorizontal, TimerReset } from 'lucide-react';
 import { useNavigate, useSearchParams } from 'react-router-dom';
 import { useAction } from '@/shared/api/useAction';
@@ -117,7 +117,6 @@ export default function InventoryPage() {
       key: 'cost',
       header: 'Vốn / khay',
       align: 'right',
-      hideOnMobile: true,
       cell: (l) => (
         <span className="num" title={l.unitCostFinal != null ? `Tạm ${money(l.unitCost)}` : 'Giá vốn tạm lúc nhập'}>
           {l.unitCostFinal != null
@@ -132,7 +131,7 @@ export default function InventoryPage() {
       ),
     },
     { key: 'held', header: 'Đang giữ', align: 'right', cell: (l) => <span className="num">{num(l.held)}</span> },
-    { key: 'expQty', header: 'Hết hạn', align: 'right', hideOnMobile: true, cell: (l) => <span className="num">{num(l.expired)}</span> },
+    { key: 'expQty', header: 'Hết hạn', align: 'right', cell: (l) => <span className="num">{num(l.expired)}</span> },
     { key: 'actions', header: '', align: 'right', cell: (l) => lotActions(l) },
   ];
 
@@ -194,12 +193,12 @@ export default function InventoryPage() {
     { key: 'at', header: 'Thời gian', cell: (e) => <span className="whitespace-nowrap">{dateTime(e.createdAt)}</span> },
     { key: 'type', header: 'Loại', cell: (e) => <StatusChip meta={ledgerEntryMeta} value={e.entryType} /> },
     { key: 'product', header: 'Sản phẩm', cell: (e) => <div><div>{e.productName}</div><div className="num text-ink-faint">{e.sku}</div></div> },
-    { key: 'lot', header: 'Lô', hideOnMobile: true, cell: (e) => <span className="num">{e.lotCode ?? '—'}</span> },
-    { key: 'loc', header: 'Vị trí', hideOnMobile: true, cell: (e) => <span className="num whitespace-nowrap">{e.locationCode ?? '—'}{e.toLocationCode ? ` → ${e.toLocationCode}` : ''}</span> },
+    { key: 'lot', header: 'Lô', cell: (e) => <span className="num">{e.lotCode ?? '—'}</span> },
+    { key: 'loc', header: 'Vị trí', cell: (e) => <span className="num whitespace-nowrap">{e.locationCode ?? '—'}{e.toLocationCode ? ` → ${e.toLocationCode}` : ''}</span> },
     { key: 'qty', header: 'Biến động', align: 'right', cell: (e) => <span className="num">{e.qtyDelta > 0 ? '+' : ''}{num(e.qtyDelta)}</span> },
-    { key: 'bal', header: 'Số dư', align: 'right', hideOnMobile: true, cell: (e) => <span className="num">{num(e.balanceAfter)}</span> },
-    { key: 'note', header: 'Ghi chú', hideOnMobile: true, cell: (e) => e.note ?? '—' },
-    { key: 'by', header: 'Người ghi', hideOnMobile: true, cell: (e) => e.creatorName ?? '—' },
+    { key: 'bal', header: 'Số dư', align: 'right', cell: (e) => <span className="num">{num(e.balanceAfter)}</span> },
+    { key: 'note', header: 'Ghi chú', cell: (e) => e.note ?? '—' },
+    { key: 'by', header: 'Người ghi', cell: (e) => e.creatorName ?? '—' },
   ];
 
   const active = { variants, lots, expiry, expired, ledger }[tab];

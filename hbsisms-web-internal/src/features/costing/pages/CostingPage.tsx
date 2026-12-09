@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react';
+﻿import { useEffect, useMemo, useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { Link } from 'react-router-dom';
 import { CalendarPlus, ChevronDown, ChevronUp, Lock, RotateCcw, Trash2 } from 'lucide-react';
@@ -244,8 +244,8 @@ export default function CostingPage() {
       header: 'Trạng thái',
       cell: (p) => <Chip tone={statusMeta[p.status].tone}>{statusMeta[p.status].label}</Chip>,
     },
-    { key: 'opened', header: 'Mở lúc', hideOnMobile: true, cell: (p) => dateTime(p.openedAt) },
-    { key: 'closed', header: 'Khóa lúc', hideOnMobile: true, cell: (p) => dateTime(p.closedAt) },
+    { key: 'opened', header: 'Mở lúc', cell: (p) => dateTime(p.openedAt) },
+    { key: 'closed', header: 'Khóa lúc', cell: (p) => dateTime(p.closedAt) },
   ];
 
   const ohColumns: Column<OverheadAllocationLine>[] = [

@@ -1,4 +1,4 @@
-import { useMemo, useState } from 'react';
+﻿import { useMemo, useState } from 'react';
 import { Plus } from 'lucide-react';
 import { Link, useNavigate } from 'react-router-dom';
 import { useLocations } from '@/features/inventory';
@@ -59,10 +59,10 @@ export default function StocktakesPage() {
     { key: 'scope', header: 'Phạm vi', cell: (s) => s.scope ?? '—' },
     { key: 'progress', header: 'Tiến độ', align: 'right', cell: (s) => <span className="num">{num(s.countedCount)} / {num(s.lineCount)}</span> },
     { key: 'diff', header: 'Chênh lệch', align: 'right', cell: (s) => <span className={`num ${s.diffTotal !== 0 ? 'font-semibold text-red-fg' : ''}`}>{s.diffTotal > 0 ? '+' : ''}{num(s.diffTotal)}</span> },
-    { key: 'creator', header: 'Người tạo', hideOnMobile: true, cell: (s) => s.creatorName ?? '—' },
-    { key: 'by', header: 'Người đếm', hideOnMobile: true, cell: (s) => s.counterName ?? '—' },
-    { key: 'note', header: 'Ghi chú', hideOnMobile: true, cell: (s) => (s.note?.trim() ? s.note : '—') },
-    { key: 'at', header: 'Bắt đầu', hideOnMobile: true, cell: (s) => dateTime(s.startedAt) },
+    { key: 'creator', header: 'Người tạo', cell: (s) => s.creatorName ?? '—' },
+    { key: 'by', header: 'Người đếm', cell: (s) => s.counterName ?? '—' },
+    { key: 'note', header: 'Ghi chú', cell: (s) => (s.note?.trim() ? s.note : '—') },
+    { key: 'at', header: 'Bắt đầu', cell: (s) => dateTime(s.startedAt) },
     { key: 'status', header: 'Trạng thái', cell: (s) => <StatusChip meta={stocktakeStatusMeta} value={s.status === 'counting' && s.pendingApproval ? 'pending_approval' : s.status} /> },
   ];
 

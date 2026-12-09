@@ -1,4 +1,4 @@
-import { keepPreviousData, useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+﻿import { keepPreviousData, useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { ArrowDown, ArrowUp, ChevronDown } from 'lucide-react';
 import { useMemo, useState } from 'react';
 import { Link } from 'react-router-dom';
@@ -135,7 +135,6 @@ export default function PaymentsPage() {
     {
       key: 'order',
       header: 'Đơn hàng',
-      hideOnMobile: true,
       cell: (p) =>
         p.orderId ? (
           <Link to={`/orders/${p.orderId}`} className="num whitespace-nowrap text-primary hover:underline">
@@ -148,11 +147,10 @@ export default function PaymentsPage() {
     {
       key: 'channel',
       header: 'Kênh',
-      hideOnMobile: true,
       cell: (p) => (p.channel ? saleChannelLabels[p.channel] : '—'),
     },
     { key: 'method', header: 'Phương thức', cell: (p) => paymentMethodLabels[p.method] },
-    { key: 'ref', header: 'Tham chiếu', hideOnMobile: true, cell: (p) => <span className="num">{p.reference ?? p.payosOrderCode ?? '—'}</span> },
+    { key: 'ref', header: 'Tham chiếu', cell: (p) => <span className="num">{p.reference ?? p.payosOrderCode ?? '—'}</span> },
     { key: 'direction', header: 'Loại', cell: (p) => <Chip tone={p.direction === 'in' ? 'green' : 'amber'}>{payDirectionLabels[p.direction]}</Chip> },
     {
       key: 'amount',

@@ -1,4 +1,4 @@
-import { useState } from 'react';
+﻿import { useState } from 'react';
 import { Plus } from 'lucide-react';
 import { Link, useNavigate } from 'react-router-dom';
 import { customerTypeMeta } from '@/shared/domain/enums';
@@ -25,8 +25,8 @@ export default function CustomersPage() {
     { key: 'code', header: 'Mã', cell: (c) => <Link to={`/customers/${c.id}`} className="num text-primary hover:underline">{c.code}</Link> },
     { key: 'name', header: 'Tên khách', cell: (c) => <span className="font-medium">{c.name}</span> },
     { key: 'type', header: 'Loại', cell: (c) => <StatusChip meta={customerTypeMeta} value={c.customerType} /> },
-    { key: 'phone', header: 'Điện thoại', hideOnMobile: true, cell: (c) => c.phone ?? '—' },
-    { key: 'orders', header: 'Số đơn', align: 'right', hideOnMobile: true, cell: (c) => <span className="num">{num(c.orderCount)}</span> },
+    { key: 'phone', header: 'Điện thoại', cell: (c) => c.phone ?? '—' },
+    { key: 'orders', header: 'Số đơn', align: 'right', cell: (c) => <span className="num">{num(c.orderCount)}</span> },
     { key: 'active', header: 'Trạng thái', cell: (c) => <Chip tone={c.isActive ? 'green' : 'neutral'}>{c.isActive ? 'Hoạt động' : 'Ngừng'}</Chip> },
   ];
 

@@ -1,4 +1,4 @@
-import { useState } from 'react';
+﻿import { useState } from 'react';
 import { keepPreviousData, useQuery } from '@tanstack/react-query';
 import { Pencil, Plus } from 'lucide-react';
 import { useAuth } from '@/features/auth';
@@ -104,11 +104,11 @@ export default function UsersPage() {
   );
 
   const columns: Column<UserListItem>[] = [
-    { key: 'code', header: 'Mã NV', hideOnMobile: true, cell: (u) => <span className="num">{u.employeeCode ?? '—'}</span> },
+    { key: 'code', header: 'Mã NV', cell: (u) => <span className="num">{u.employeeCode ?? '—'}</span> },
     { key: 'name', header: 'Họ tên', cell: (u) => <div><div className="font-medium">{u.fullName}</div><div className="text-ink-faint">{u.username}</div></div> },
-    { key: 'email', header: 'Email', hideOnMobile: true, cell: (u) => u.email ?? '—' },
+    { key: 'email', header: 'Email', cell: (u) => u.email ?? '—' },
     { key: 'role', header: 'Vai trò', cell: (u) => u.roleName ?? '—' },
-    { key: 'login', header: 'Đăng nhập gần nhất', hideOnMobile: true, cell: (u) => dateTime(u.lastLoginAt) },
+    { key: 'login', header: 'Đăng nhập gần nhất', cell: (u) => dateTime(u.lastLoginAt) },
     { key: 'active', header: 'Trạng thái', cell: (u) => <Chip tone={u.isActive ? 'green' : 'neutral'}>{u.isActive ? 'Hoạt động' : 'Đã khóa'}</Chip> },
     { key: 'edit', header: '', align: 'right', cell: (u) => <IconButton label={`Sửa ${u.fullName}`} onClick={() => openForm(u)}><Pencil size={14} /></IconButton> },
   ];
