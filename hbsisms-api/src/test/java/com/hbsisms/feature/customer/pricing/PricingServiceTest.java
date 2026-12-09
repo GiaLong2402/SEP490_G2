@@ -7,7 +7,6 @@ import static org.mockito.Mockito.when;
 
 import com.hbsisms.feature.catalog.ProductVariant;
 import com.hbsisms.feature.catalog.ProductVariantRepository;
-import com.hbsisms.feature.customer.CustomerRepository;
 import com.hbsisms.feature.customer.pricing.dto.PricedLineResponse;
 import com.hbsisms.feature.customer.pricing.dto.PricingLineInput;
 import com.hbsisms.feature.customer.pricing.dto.PricingRequest;
@@ -34,8 +33,6 @@ class PricingServiceTest {
     @Mock
     private ProductVariantRepository productVariantRepository;
     @Mock
-    private CustomerRepository customerRepository;
-    @Mock
     private StockRepository stockRepository;
 
     private PricingService pricingService;
@@ -43,7 +40,7 @@ class PricingServiceTest {
     @BeforeEach
     void setUp() {
         pricingService = new PricingService(
-                priceResolver, productVariantRepository, customerRepository, stockRepository);
+                priceResolver, productVariantRepository, stockRepository);
     }
 
     @Test

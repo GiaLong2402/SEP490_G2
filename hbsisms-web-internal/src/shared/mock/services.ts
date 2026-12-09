@@ -127,16 +127,6 @@ export function releaseOrder(order: SalesOrder, userId: ID | null) {
   order.allocationStatus = 'none';
 }
 
-export function postDebtEntry(customerId: ID, entry: { orderId?: ID | null; paymentId?: ID | null; entryType: 'charge' | 'payment' | 'adjust' | 'writeoff'; amount: number; dueDate?: string | null; note: string }) {
-  const customer = db.customers.find((c) => c.id === customerId);
-  if (!customer) fail(400, 'Khách hàng không tồn tại');
-  customer.currentDebt += entry.amount;
-  db.debtLedger.push({
-    id: nextId(db.debtLedger), customerId, orderId: entry.orderId ?? null, paymentId: entry.paymentId ?? null, entryType: entry.entryType, amount: entry.amount,
-    balanceAfter: customer.currentDebt, dueDate: entry.dueDate ?? null, createdAt: new Date().toISOString(), note: entry.note,
-  });
-}
-
 export function addOrderEvent(orderId: ID, eventType: string, description: string, createdBy: ID | null) {
   db.orderEvents.push({ id: nextId(db.orderEvents), orderId, eventType, description, createdBy, createdAt: new Date().toISOString() });
 }
@@ -201,14 +191,6 @@ export function priceLines(customerId: ID | null, lines: LineInput[]) {
   });
 }
 
-/** Vượt hạn mức khi nợ hiện tại + giá trị đơn công nợ > hạn mức. */
-export function creditCheck(customerId: ID | null, paymentMethod: string, total: number) {
-  const customer = db.customers.find((c) => c.id === customerId);
-  if (!customer || paymentMethod !== 'credit_net') return { isOverLimit: false, overLimitAmount: 0 };
-  const overLimitAmount = Math.max(0, customer.currentDebt + total - customer.creditLimit);
-  return { isOverLimit: overLimitAmount > 0, overLimitAmount };
-}
-
 /** Xuất kho khi giao: trừ phần đang giữ theo lô HSD sớm nhất. */
 export function shipHeld(variantId: ID, qty: number, refId: ID, userId: ID | null) {
   const rows = db.stock
@@ -232,25 +214,3 @@ export function confirmOrder(order: SalesOrder, userId: ID | null) {
   order.updatedAt = new Date().toISOString();
 }
 
-/** Tuổi nợ: phân bổ phần đã trả vào khoản đến hạn sớm nhất rồi mới chia nhóm (sửa lỗi view v_debt_aging, spec mục 5 #1-2). */
-export function debtAging(customerId: ID) {
-  const rows = db.debtLedger.filter((d) => d.customerId === customerId);
-  let credit = -rows.filter((d) => d.amount < 0).reduce((sum, d) => sum + d.amount, 0);
-  const buckets = { d0: 0, d1_30: 0, d31_60: 0, d60: 0 };
-  const now = new Date(today()).getTime();
-  rows
-    .filter((d) => d.amount > 0)
-    .sort((a, b) => (a.dueDate ?? '').localeCompare(b.dueDate ?? ''))
-    .forEach((charge) => {
-      const applied = Math.min(credit, charge.amount);
-      credit -= applied;
-      const open = charge.amount - applied;
-      if (open <= 0) return;
-      const overdue = charge.dueDate ? Math.round((now - new Date(charge.dueDate).getTime()) / 86_400_000) : 0;
-      if (overdue <= 0) buckets.d0 += open;
-      else if (overdue <= 30) buckets.d1_30 += open;
-      else if (overdue <= 60) buckets.d31_60 += open;
-      else buckets.d60 += open;
-    });
-  return buckets;
-}

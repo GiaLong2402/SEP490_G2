@@ -11,7 +11,6 @@ public enum Permission {
     INVENTORY,
     CUSTOMERS,
     PRODUCTS,
-    DEBT,
     REPORTS,
     APPROVE,
     ADMIN;

@@ -1,6 +1,6 @@
 import { fail, matches, mock, paginate } from '@/shared/api/mockServer';
 import { db, nextCode, nextId } from '@/shared/mock/db';
-import { addOrderEvent, audit, confirmOrder, creditCheck, createApproval, customerName, priceLines, userName, variantLabel } from '@/shared/mock/services';
+import { addOrderEvent, audit, confirmOrder, customerName, priceLines, userName, variantLabel } from '@/shared/mock/services';
 
 const today = () => new Date().toISOString().slice(0, 10);
 
@@ -108,15 +108,14 @@ mock('POST', '/quotes/:id/convert', ({ params, userId }) => {
   if (db.orders.some((o) => o.sourceQuoteId === quote.id)) fail(409, 'Báo giá này đã có đơn hàng');
   const customer = db.customers.find((c) => c.id === quote.customerId)!;
   const isB2b = customer.customerType === 'b2b';
-  const paymentMethod = isB2b ? ('credit_net' as const) : ('bank_transfer' as const);
+  const paymentMethod = 'bank_transfer' as const;
   const now = new Date().toISOString();
   const id = nextId(db.orders);
   const address = db.addresses.find((a) => a.customerId === customer.id && a.isDefault);
-  const check = creditCheck(customer.id, paymentMethod, quote.total);
   const order: (typeof db.orders)[number] = {
-    id, code: nextCode('SO-2026', db.orders), customerId: customer.id, orderType: isB2b ? 'b2b' : 'retail', channel: 'phone', sourceQuoteId: quote.id, paymentMethod, paymentTermDays: isB2b ? customer.netDays : 0,
+    id, code: nextCode('SO-2026', db.orders), customerId: customer.id, orderType: isB2b ? 'b2b' : 'retail', channel: 'phone', sourceQuoteId: quote.id, paymentMethod, paymentTermDays: 0,
     paymentStatus: 'unpaid', allocationStatus: 'none', fulfillmentMethod: address?.inDeliveryRadius === false ? 'partner_delivery' : 'shop_delivery', shipAddressId: address?.id ?? null, state: 'pending', subtotal: quote.subtotal, discountTotal: 0, shippingFee: 0,
-    total: quote.total, voucherCode: null, ...check, approvedBy: null, placedBy: userId, placedAt: now, holdExpiresAt: null, note: `Từ báo giá ${quote.code}`, createdAt: now, updatedAt: now,
+    total: quote.total, voucherCode: null, isOverLimit: false, overLimitAmount: 0, approvedBy: null, placedBy: userId, placedAt: now, holdExpiresAt: null, note: `Từ báo giá ${quote.code}`, createdAt: now, updatedAt: now,
   };
   db.orders.push(order);
   // Giữ nguyên giá đã chốt trong báo giá (snapshot), nguồn giá = 'quote'.
@@ -124,10 +123,6 @@ mock('POST', '/quotes/:id/convert', ({ params, userId }) => {
   addOrderEvent(id, 'created', `Tạo đơn từ báo giá ${quote.code}`, userId);
   const request = db.requests.find((r) => r.id === quote.requestId);
   if (request) request.status = 'ordered';
-  if (order.isOverLimit) {
-    createApproval('over_limit_order', 'sales_order', id, `Đơn ${order.code} của ${customer.name} vượt hạn mức ${order.overLimitAmount.toLocaleString('vi-VN')} ₫`, userId);
-  } else {
-    confirmOrder(order, userId);
-  }
+  confirmOrder(order, userId);
   return { orderId: id, orderCode: order.code };
 });

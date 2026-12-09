@@ -23,7 +23,6 @@ import com.hbsisms.feature.customer.pricing.dto.PricedLineResponse;
 import com.hbsisms.feature.customer.pricing.dto.PricingLineInput;
 import com.hbsisms.feature.customer.pricing.dto.PricingResultResponse;
 import com.hbsisms.feature.payment.payos.PayosLinkCanceller;
-import com.hbsisms.feature.payment.CustomerDebtLedgerRepository;
 import com.hbsisms.feature.payment.PaymentMethod;
 import com.hbsisms.feature.payment.PaymentRepository;
 import com.hbsisms.feature.sales.dto.OrderInputRequest;
@@ -70,8 +69,6 @@ class SalesOrderStockGuardTest {
     @Mock
     private ApprovalTaskRepository approvalTaskRepository;
     @Mock
-    private CustomerDebtLedgerRepository customerDebtLedgerRepository;
-    @Mock
     private QuoteRepository quoteRepository;
     @Mock
     private PricingService pricingService;
@@ -105,7 +102,6 @@ class SalesOrderStockGuardTest {
                 productVariantRepository,
                 userRepository,
                 approvalTaskRepository,
-                customerDebtLedgerRepository,
                 quoteRepository,
                 pricingService,
                 org.mockito.Mockito.mock(ShippingFeeService.class),
@@ -144,9 +140,7 @@ class SalesOrderStockGuardTest {
                                 5L,
                                 3L)),
                         new BigDecimal("800000.00"),
-                        new BigDecimal("800000.00"),
-                        false,
-                        BigDecimal.ZERO));
+                        new BigDecimal("800000.00")));
 
         Product product = new Product();
         product.setName("Chả mực");

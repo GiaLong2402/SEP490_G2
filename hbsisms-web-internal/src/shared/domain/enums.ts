@@ -2,10 +2,10 @@
 export type Tone = 'green' | 'amber' | 'red' | 'blue' | 'neutral';
 type Meta<K extends string> = Record<K, { label: string; tone: Tone }>;
 
-export type Permission = 'orders' | 'inventory' | 'customers' | 'products' | 'debt' | 'reports' | 'approve' | 'admin';
+export type Permission = 'orders' | 'inventory' | 'customers' | 'products' | 'reports' | 'approve' | 'admin';
 export const permissionLabels: Record<Permission, string> = {
   orders: 'Đơn hàng', inventory: 'Kho', customers: 'Khách hàng', products: 'Sản phẩm',
-  debt: 'Công nợ', reports: 'Báo cáo', approve: 'Phê duyệt', admin: 'Quản trị',
+  reports: 'Báo cáo', approve: 'Phê duyệt', admin: 'Quản trị',
 };
 
 export type UserType = 'staff' | 'customer';
@@ -215,9 +215,6 @@ export const paymentReconcileFlagMeta: Meta<PaymentReconcileFlag> = {
   over: { label: 'Thừa', tone: 'blue' },
   duplicate: { label: 'Trùng', tone: 'red' },
 };
-
-export type DebtEntryType = 'charge' | 'payment' | 'adjust' | 'writeoff';
-export const debtEntryLabels: Record<DebtEntryType, string> = { charge: 'Phát sinh nợ', payment: 'Thanh toán', adjust: 'Điều chỉnh', writeoff: 'Xóa nợ' };
 
 export type LedgerEntryType = 'in' | 'out' | 'hold' | 'release' | 'move' | 'adjust' | 'damage' | 'expire' | 'return';
 export const ledgerEntryMeta: Meta<LedgerEntryType> = {

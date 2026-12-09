@@ -43,21 +43,18 @@ public class CustomerService {
     private final CustomerPriceRepository customerPriceRepository;
     private final ApprovalTaskRepository approvalTaskRepository;
     private final SalesOrderRepository salesOrderRepository;
-    private final CustomerCreditService customerCreditService;
 
     public CustomerService(
             CustomerRepository customerRepository,
             CustomerAddressRepository addressRepository,
             CustomerPriceRepository customerPriceRepository,
             ApprovalTaskRepository approvalTaskRepository,
-            SalesOrderRepository salesOrderRepository,
-            CustomerCreditService customerCreditService) {
+            SalesOrderRepository salesOrderRepository) {
         this.customerRepository = customerRepository;
         this.addressRepository = addressRepository;
         this.customerPriceRepository = customerPriceRepository;
         this.approvalTaskRepository = approvalTaskRepository;
         this.salesOrderRepository = salesOrderRepository;
-        this.customerCreditService = customerCreditService;
     }
 
     public PageResponse<CustomerListItemResponse> search(
@@ -83,7 +80,7 @@ public class CustomerService {
         customer.setCode(nextCode(type));
         customer.setCurrentDebt(BigDecimal.ZERO);
         customer.setAccountUser(null);
-        applyProfile(customer, type, profile, true);
+        applyProfile(customer, type, profile);
         Customer saved = customerRepository.save(customer);
         return toDetail(saved);
     }
@@ -98,16 +95,8 @@ public class CustomerService {
         Customer customer = requireCustomer(id);
         CustomerType type = requireType(request);
 
-        if (customer.getCustomerType() == CustomerType.B2B
-                && type == CustomerType.B2C
-                && customer.getCurrentDebt().compareTo(BigDecimal.ZERO) > 0) {
-            throw ApiException.conflict("Khách đang có công nợ, không thể chuyển sang B2C");
-        }
-
         NormalizedProfile profile = normalizeAndValidate(request, type);
-        applyProfile(customer, type, profile, false);
-        customerCreditService.applyOrPropose(
-                customer, profile.creditEnabled(), profile.creditLimit(), profile.netDays(), actorUserId);
+        applyProfile(customer, type, profile);
         Customer saved = customerRepository.save(customer);
         return toDetail(saved);
     }
@@ -183,40 +172,12 @@ public class CustomerService {
         String note = Strings.trimToNull(request.note());
         String taxCode = Strings.trimToNull(request.taxCode());
 
-        BigDecimal creditLimit = request.creditLimit() == null ? BigDecimal.ZERO : request.creditLimit();
-        short netDays = request.netDays() == null ? 0 : request.netDays();
-        boolean creditEnabled = type == CustomerType.B2B
-                ? (request.creditEnabled() == null || Boolean.TRUE.equals(request.creditEnabled()))
-                : Boolean.TRUE.equals(request.creditEnabled());
-
         if (type == CustomerType.B2C) {
             if (taxCode != null) {
                 throw ApiException.badRequest("Khách B2C không được có mã số thuế");
             }
             taxCode = null;
-            if (!creditEnabled) {
-                if (creditLimit.compareTo(BigDecimal.ZERO) != 0 || netDays != 0) {
-                    throw ApiException.badRequest(
-                            "Khách B2C chưa bật mua nợ — không được có hạn mức / kỳ hạn");
-                }
-                creditLimit = BigDecimal.ZERO;
-                netDays = 0;
-            } else {
-                if (creditLimit.compareTo(BigDecimal.ZERO) < 0) {
-                    throw ApiException.badRequest("Hạn mức không được âm");
-                }
-                if (netDays < 0) {
-                    throw ApiException.badRequest("Số ngày nợ không hợp lệ");
-                }
-            }
         } else {
-            creditEnabled = true;
-            if (creditLimit.compareTo(BigDecimal.ZERO) < 0) {
-                throw ApiException.badRequest("Hạn mức không được âm");
-            }
-            if (netDays < 0) {
-                throw ApiException.badRequest("Số ngày nợ không hợp lệ");
-            }
             if (taxCode != null && !TAX_CODE.matcher(taxCode).matches()) {
                 throw ApiException.badRequest("Mã số thuế không hợp lệ (10–13 chữ số)");
             }
@@ -230,9 +191,6 @@ public class CustomerService {
                 taxCode,
                 contactName,
                 contactPhone,
-                creditLimit,
-                netDays,
-                creditEnabled,
                 active,
                 note);
     }
@@ -255,7 +213,7 @@ public class CustomerService {
     }
 
     private static void applyProfile(
-            Customer customer, CustomerType type, NormalizedProfile profile, boolean includeCredit) {
+            Customer customer, CustomerType type, NormalizedProfile profile) {
         customer.setCustomerType(type);
         customer.setName(profile.name());
         customer.setEmail(profile.email());
@@ -263,11 +221,13 @@ public class CustomerService {
         customer.setTaxCode(profile.taxCode());
         customer.setContactName(profile.contactName());
         customer.setContactPhone(profile.contactPhone());
-        if (includeCredit) {
-            customer.setCreditLimit(profile.creditLimit());
-            customer.setNetDays(profile.netDays());
-            customer.setCreditEnabled(profile.creditEnabled());
-        }
+        // Đã bỏ công nợ: hạn mức / kỳ hạn luôn 0, không cho mua nợ (khớp ràng buộc chk_b2b_terms khi đổi B2B → B2C).
+        customer.setCreditLimit(BigDecimal.ZERO);
+        customer.setNetDays((short) 0);
+        customer.setCreditEnabled(false);
+        customer.setPendingCreditEnabled(null);
+        customer.setPendingCreditLimit(null);
+        customer.setPendingNetDays(null);
         customer.setActive(profile.active());
         customer.setNote(profile.note());
     }
@@ -309,9 +269,6 @@ public class CustomerService {
             String taxCode,
             String contactName,
             String contactPhone,
-            BigDecimal creditLimit,
-            short netDays,
-            boolean creditEnabled,
             boolean active,
             String note) {
     }

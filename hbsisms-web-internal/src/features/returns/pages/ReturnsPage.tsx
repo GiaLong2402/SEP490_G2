@@ -44,7 +44,7 @@ function statusToast(status: ReturnStatus, receiveBack?: boolean) {
     case 'rejected':
       return 'Đã hủy phiếu — không thay đổi tồn kho.';
     case 'refunded':
-      return 'Đã ghi nhận hoàn tiền đủ giá trị phiếu (kèm bill CK). Tồn không đổi — F5 Thanh toán / Công nợ.';
+      return 'Đã ghi nhận hoàn tiền đủ giá trị phiếu (kèm bill CK). Tồn không đổi — F5 Thanh toán.';
     default:
       return 'Đã cập nhật phiếu trả';
   }

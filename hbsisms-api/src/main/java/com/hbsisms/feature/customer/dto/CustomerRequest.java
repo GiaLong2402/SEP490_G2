@@ -4,7 +4,6 @@ import com.hbsisms.feature.customer.CustomerType;
 import jakarta.validation.constraints.NotBlank;
 import jakarta.validation.constraints.NotNull;
 import jakarta.validation.constraints.Size;
-import java.math.BigDecimal;
 
 /** Body of POST/PUT /customers — matches FE {@code CustomerInput}. */
 public record CustomerRequest(
@@ -29,13 +28,6 @@ public record CustomerRequest(
 
         @Size(max = 20, message = "SĐT liên hệ tối đa 20 ký tự")
         String contactPhone,
-
-        BigDecimal creditLimit,
-
-        Short netDays,
-
-        /** Bật mua nợ cho B2C; B2B luôn được. Null → B2B true / B2C false. */
-        Boolean creditEnabled,
 
         @NotNull(message = "Trạng thái hoạt động là bắt buộc")
         Boolean isActive,

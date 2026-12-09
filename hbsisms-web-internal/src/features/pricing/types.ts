@@ -34,6 +34,4 @@ export interface PricingResult {
   lines: PricedLine[];
   subtotal: number;
   total: number;
-  isOverLimit: boolean;
-  overLimitAmount: number;
 }

@@ -2,7 +2,6 @@ package com.hbsisms.feature.sales.dto;
 
 import com.hbsisms.feature.customer.Customer;
 import com.hbsisms.feature.customer.CustomerType;
-import java.math.BigDecimal;
 import java.time.Instant;
 
 /** Nested customer on order detail. Matches FE {@code Customer}. */
@@ -17,9 +16,6 @@ public record OrderCustomerResponse(
         String contactName,
         String contactPhone,
         Long accountUserId,
-        BigDecimal creditLimit,
-        short netDays,
-        BigDecimal currentDebt,
         boolean isActive,
         String note,
         Instant createdAt,
@@ -37,9 +33,6 @@ public record OrderCustomerResponse(
                 customer.getContactName(),
                 customer.getContactPhone(),
                 customer.getAccountUser() == null ? null : customer.getAccountUser().getId(),
-                customer.getCreditLimit(),
-                customer.getNetDays(),
-                customer.getCurrentDebt(),
                 customer.isActive(),
                 customer.getNote(),
                 customer.getCreatedAt(),

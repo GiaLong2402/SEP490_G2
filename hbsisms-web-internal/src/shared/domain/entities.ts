@@ -17,10 +17,7 @@ export interface AppUser {
 export interface Customer {
   id: ID; code: string; customerType: E.CustomerType; name: string; email: string | null; phone: string | null;
   taxCode: string | null; contactName: string | null; contactPhone: string | null; accountUserId: ID | null;
-  creditLimit: number; netDays: number; creditEnabled: boolean;
-  pendingCreditEnabled?: boolean | null; pendingCreditLimit?: number | null; pendingNetDays?: number | null;
-  creditChangePending?: boolean;
-  currentDebt: number; isActive: boolean; note: string | null;
+  isActive: boolean; note: string | null;
   createdAt: ISODateTime; updatedAt: ISODateTime;
 }
 
@@ -247,11 +244,6 @@ export interface Payment {
   channel?: E.SaleChannel | null;
   reconcileFlag?: E.PaymentReconcileFlag;
   needsRefund?: boolean;
-}
-
-export interface CustomerDebtLedger {
-  id: ID; customerId: ID; orderId: ID | null; paymentId: ID | null; entryType: E.DebtEntryType; amount: number; balanceAfter: number | null;
-  dueDate: ISODate | null; createdAt: ISODateTime; note: string | null;
 }
 
 /** 1 lần thu → nhiều đơn (task 71). */

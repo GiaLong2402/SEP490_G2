@@ -824,16 +824,13 @@ public class SalesReturnService {
         return lines;
     }
 
-    /** COD legacy → false; credit_net → true; đã thu (paid/partial/refund_pending) → true. */
+    /** COD legacy → false; đã thu (paid/partial/refund_pending) → true. */
     boolean canRefundSalesReturn(SalesOrder order) {
         if (order == null) {
             return false;
         }
         if (CollectOnDelivery.matches(order)) {
             return false;
-        }
-        if (order.getPaymentMethod() == com.hbsisms.feature.payment.PaymentMethod.CREDIT_NET) {
-            return true;
         }
         PaymentStatus pay = order.getPaymentStatus();
         return pay == PaymentStatus.PAID

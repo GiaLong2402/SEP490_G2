@@ -1,6 +1,6 @@
 import { fail, matches, mock, paginate } from '@/shared/api/mockServer';
 import { db, nextCode, nextId } from '@/shared/mock/db';
-import { addOrderEvent, audit, customerName, postDebtEntry, userName } from '@/shared/mock/services';
+import { addOrderEvent, audit, customerName, userName } from '@/shared/mock/services';
 import type { PaymentReconcileFlag } from '@/shared/domain/enums';
 
 const toItem = (p: (typeof db.payments)[number]) => {
@@ -34,23 +34,18 @@ mock('POST', '/payments', ({ body, userId }) => {
   const amount = Number(body.amount);
   if (!(amount > 0)) fail(400, 'Số tiền phải lớn hơn 0');
   const order = db.orders.find((o) => o.id === body.orderId);
-  const customer = db.customers.find((c) => c.id === (body.customerId ?? order?.customerId));
-  if (order) {
-    if (order.state === 'cancelled') fail(409, 'Đơn đã hủy');
-    if (order.paymentMethod === 'credit_net' && order.state === 'pending') fail(409, 'Đơn công nợ chưa được xác nhận, chưa phát sinh nợ');
-    const paid = db.payments.filter((p) => p.orderId === order.id && p.status === 'success').reduce((s, p) => s + (p.direction === 'in' ? p.amount : -p.amount), 0);
-    const outstanding = order.total - paid;
-    if (outstanding <= 0) fail(409, 'Đơn đã thu đủ');
-    if (amount !== outstanding) fail(409, `Phải thu đủ phần còn lại của đơn (${outstanding})`);
-  } else {
-    if (!customer) fail(400, 'Vui lòng chọn khách hàng');
-    if (amount > customer.currentDebt) fail(409, 'Số tiền vượt quá công nợ hiện tại');
-  }
+  if (!order) fail(400, 'Vui lòng chọn đơn hàng cần thu');
+  const customer = db.customers.find((c) => c.id === order.customerId);
+  if (order.state === 'cancelled') fail(409, 'Đơn đã hủy');
+  const paidBefore = db.payments.filter((p) => p.orderId === order.id && p.status === 'success').reduce((s, p) => s + (p.direction === 'in' ? p.amount : -p.amount), 0);
+  const outstanding = order.total - paidBefore;
+  if (outstanding <= 0) fail(409, 'Đơn đã thu đủ');
+  if (amount !== outstanding) fail(409, `Phải thu đủ phần còn lại của đơn (${outstanding})`);
   const id = nextId(db.payments);
   const row = {
     id,
     code: nextCode('TT', db.payments),
-    orderId: order?.id ?? null,
+    orderId: order.id,
     customerId: customer?.id ?? null,
     method: body.method,
     direction: 'in' as const,
@@ -67,14 +62,10 @@ mock('POST', '/payments', ({ body, userId }) => {
     needsRefund: false,
   };
   db.payments.push(row);
-  const isDebtPayment = !order || order.paymentMethod === 'credit_net';
-  if (isDebtPayment && customer) postDebtEntry(customer.id, { orderId: order?.id, paymentId: id, entryType: 'payment', amount: -amount, note: `Thanh toán ${row.code}` });
-  if (order) {
-    const paid = db.payments.filter((p) => p.orderId === order.id && p.status === 'success').reduce((s, p) => s + (p.direction === 'in' ? p.amount : -p.amount), 0);
-    order.paymentStatus = paid >= order.total ? 'paid' : 'partial';
-    order.updatedAt = row.paidAt;
-    addOrderEvent(order.id, 'payment', `Thu ${amount.toLocaleString('vi-VN')} ₫ (${row.code})`, userId);
-  }
+  const paid = db.payments.filter((p) => p.orderId === order.id && p.status === 'success').reduce((s, p) => s + (p.direction === 'in' ? p.amount : -p.amount), 0);
+  order.paymentStatus = paid >= order.total ? 'paid' : 'partial';
+  order.updatedAt = row.paidAt;
+  addOrderEvent(order.id, 'payment', `Thu ${amount.toLocaleString('vi-VN')} ₫ (${row.code})`, userId);
   audit(userId, 'create', 'payment', id, { amount });
   return toItem(row);
 });

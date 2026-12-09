@@ -3,7 +3,7 @@ import type { CustomerListItem } from '@/features/customers';
 import type { PricingResult } from '@/features/pricing';
 import { priceBasisMeta, sellUnitLabels, type SellUnit } from '@/shared/domain/enums';
 import { money, num } from '@/shared/lib/format';
-import { Alert, Button, Field, IconButton, Input, Meter, Select, StatusChip, enumOptions } from '@/shared/ui';
+import { Alert, Button, Field, IconButton, Input, Select, StatusChip, enumOptions } from '@/shared/ui';
 import { posPaymentLabels, type CatalogItem, type PosPaymentMethod, type PosTab } from '../types';
 
 interface Props {
@@ -25,9 +25,7 @@ function quickAmounts(total: number) {
 }
 
 export function CartPanel({ tab, catalog, customers, pricing, pricingError, blockReason, busy, onChange, onCheckout }: Props) {
-  const customer = customers.find((c) => c.id === tab.customerId);
-  const isB2b = customer?.customerType === 'b2b';
-  const methods: PosPaymentMethod[] = isB2b ? ['cash', 'bank_transfer', 'credit_net'] : ['cash', 'bank_transfer'];
+  const methods: PosPaymentMethod[] = ['cash', 'bank_transfer'];
   const total = pricing?.total ?? 0;
   const tendered = tab.tendered === '' ? null : Number(tab.tendered);
   const change = tab.paymentMethod === 'cash' && tendered !== null ? tendered - total : null;
@@ -43,20 +41,13 @@ export function CartPanel({ tab, catalog, customers, pricing, pricingError, bloc
             value={tab.customerId ?? ''}
             onChange={(e) => {
               const id = e.target.value ? Number(e.target.value) : null;
-              const next = customers.find((c) => c.id === id);
-              onChange({ customerId: id, ...(tab.paymentMethod === 'credit_net' && next?.customerType !== 'b2b' ? { paymentMethod: 'cash' as const } : {}) });
+              onChange({ customerId: id });
             }}
           >
             <option value="">Khách lẻ</option>
             {customers.map((c) => <option key={c.id} value={c.id}>{c.name} ({c.phone ?? c.code})</option>)}
           </Select>
         </Field>
-        {isB2b && customer && (
-          <div className="mt-2">
-            <div className="mb-1 flex justify-between text-small text-ink-muted"><span>Nợ / hạn mức</span><span className="num">{money(customer.currentDebt)} / {money(customer.creditLimit)}</span></div>
-            <Meter value={customer.currentDebt} max={customer.creditLimit} label="Tỷ lệ sử dụng hạn mức" />
-          </div>
-        )}
       </div>
 
       <div className="min-h-[120px] flex-1 overflow-y-auto">
@@ -142,11 +133,10 @@ export function CartPanel({ tab, catalog, customers, pricing, pricingError, bloc
           </div>
         )}
 
-        {pricing?.isOverLimit && <Alert tone="danger" title={`Vượt hạn mức ${money(pricing.overLimitAmount)}`}>Hãy thu tiền, hoặc tạo đơn thường để xin Chủ cửa hàng duyệt.</Alert>}
         {pricingError && <Alert tone="danger">{pricingError.message}</Alert>}
 
         <Button variant="primary" className="!h-11 w-full !text-h2" loading={busy} disabled={!!blockReason} title={blockReason ?? undefined} onClick={onCheckout}>Thanh toán{total > 0 ? ` ${money(total)}` : ''} (F9)</Button>
-        {blockReason && tab.lines.length > 0 && !pricing?.isOverLimit && <p className="text-center text-small text-red-fg">{blockReason}</p>}
+        {blockReason && tab.lines.length > 0 && <p className="text-center text-small text-red-fg">{blockReason}</p>}
       </div>
     </aside>
   );

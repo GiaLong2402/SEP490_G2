@@ -2,7 +2,6 @@ package com.hbsisms.feature.customer.dto;
 
 import com.hbsisms.feature.customer.Customer;
 import com.hbsisms.feature.customer.CustomerType;
-import java.math.BigDecimal;
 import java.time.Instant;
 import java.util.List;
 
@@ -18,14 +17,6 @@ public record CustomerDetailResponse(
         String contactName,
         String contactPhone,
         Long accountUserId,
-        BigDecimal creditLimit,
-        short netDays,
-        boolean creditEnabled,
-        Boolean pendingCreditEnabled,
-        BigDecimal pendingCreditLimit,
-        Short pendingNetDays,
-        boolean creditChangePending,
-        BigDecimal currentDebt,
         boolean isActive,
         String note,
         Instant createdAt,
@@ -50,14 +41,6 @@ public record CustomerDetailResponse(
                 customer.getContactName(),
                 customer.getContactPhone(),
                 customer.getAccountUser() == null ? null : customer.getAccountUser().getId(),
-                customer.getCreditLimit(),
-                customer.getNetDays(),
-                customer.isCreditEnabled(),
-                customer.getPendingCreditEnabled(),
-                customer.getPendingCreditLimit(),
-                customer.getPendingNetDays(),
-                customer.hasPendingCreditTerms(),
-                customer.getCurrentDebt(),
                 customer.isActive(),
                 customer.getNote(),
                 customer.getCreatedAt(),
