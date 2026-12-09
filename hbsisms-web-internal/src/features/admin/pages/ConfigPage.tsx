@@ -141,10 +141,6 @@ const COPY: Record<string, { title: string; hint: string }> = {
     title: 'Hạn trả cọc',
     hint: 'Quá số giờ này mà chưa cọc → hủy đơn đặt trước.',
   },
-  net_default: {
-    title: 'Công nợ NET mặc định',
-    hint: 'Số ngày công nợ mặc định khi mở hạn mức khách.',
-  },
   delivery_radius_km: {
     title: 'Bán kính shop tự giao',
     hint: 'Khoảng cách tối đa shop tự giao (km).',
@@ -161,7 +157,6 @@ function unitFor(key: string): string | null {
   if (key.endsWith('_km')) return 'km';
   if (key === 'low_stock_threshold' || key === 'large_order_qty_threshold') return 'khay';
   if (key === 'large_order_value_threshold') return '₫';
-  if (key === 'net_default') return 'ngày';
   return null;
 }
 
@@ -216,7 +211,11 @@ function ConfigRow({ row }: { row: AppConfig }) {
   );
 }
 
-function groupSettings(settings: AppConfig[]) {
+/** Tham số còn trong DB nhưng tính năng đã bỏ (công nợ) — không hiện trên trang. */
+const RETIRED_KEYS = new Set(['net_default']);
+
+function groupSettings(all: AppConfig[]) {
+  const settings = all.filter((s) => !RETIRED_KEYS.has(s.key));
   const used = new Set<string>();
   const sections = GROUPS.map((g) => {
     const rows = g.keys.map((k) => settings.find((s) => s.key === k)).filter((r): r is AppConfig => Boolean(r));

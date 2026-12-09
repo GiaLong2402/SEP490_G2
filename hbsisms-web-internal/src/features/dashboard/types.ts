@@ -10,7 +10,6 @@ export interface DashboardSummary {
     daily: { date: string; revenue: number }[];
     recentOrders: { id: ID; code: string; customerName: string; total: number; state: OrderState }[];
   } | null;
-  debt: { overdue: number; total: number; overdueCustomers: { customerId: ID; name: string; overdue: number }[] } | null;
   approvals: { pending: number; items: { id: ID; title: string; link: string | null }[] } | null;
   inventory: {
     available: number;

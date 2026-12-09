@@ -11,7 +11,7 @@ import { ToastProvider } from '@/shared/ui';
 import { router } from './routes';
 import './index.css';
 
-// Nghiệp vụ liên thông (đơn → kho, công nợ, duyệt) nên sau mỗi thao tác ghi làm mới toàn bộ dữ liệu đang hiển thị.
+// Nghiệp vụ liên thông (đơn → kho, thanh toán, duyệt) nên sau mỗi thao tác ghi làm mới toàn bộ dữ liệu đang hiển thị.
 const queryClient: QueryClient = new QueryClient({
   defaultOptions: {
     queries: {

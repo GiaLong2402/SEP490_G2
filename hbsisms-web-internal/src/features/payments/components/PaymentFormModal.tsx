@@ -11,11 +11,10 @@ interface Props {
   onClose: () => void;
   customerId: ID | null;
   customerName: string | null;
-  /** Thu theo đơn; bỏ trống là thu vào công nợ chung của khách. */
-  order?: { id: ID; code: string; outstanding: number };
-  maxAmount?: number;
+  /** Mỗi lần thu luôn gắn với một đơn (không còn thu công nợ chung). */
+  order: { id: ID; code: string; outstanding: number };
   defaultMethod?: PaymentMethod;
-  /** Giao đi (shop/đối tác): chỉ CK. Pickup / thu công nợ: tiền mặt + CK. */
+  /** Giao đi (shop/đối tác): chỉ CK. Khách lấy tại quầy: tiền mặt + CK. */
   fulfillmentMethod?: FulfillmentMethod | null;
   /** Gọi sau khi ghi nhận thành công (trước khi đóng). */
   onSuccess?: () => void;
@@ -40,12 +39,11 @@ export function PaymentFormModal({
   customerId,
   customerName,
   order,
-  maxAmount,
   defaultMethod = 'bank_transfer',
   fulfillmentMethod = null,
   onSuccess,
 }: Props) {
-  const limit = order?.outstanding ?? maxAmount ?? 0;
+  const limit = order.outstanding;
   const allowed = useMemo(() => methodsForFulfillment(fulfillmentMethod), [fulfillmentMethod]);
   /** Chỉ chữ số; hiển thị qua formatThousands (139000 → 139.000). */
   const [digits, setDigits] = useState('');
@@ -62,12 +60,9 @@ export function PaymentFormModal({
   }, [open, limit, defaultMethod, allowed]);
 
   const value = Number(digits) || 0;
-  /** Thu theo đơn: một lần đủ phần còn lại. Thu công nợ khách (không gắn đơn) vẫn cho nhập số. */
-  const orderFullPay = order != null;
-  const valid = orderFullPay
-    ? value > 0 && value === limit
-    : value > 0 && value <= limit;
-  const create = useAction(() => paymentsApi.create({ customerId, orderId: order?.id ?? null, method, amount: value, reference: reference.trim() || null, note: null }), {
+  /** Thu theo đơn: một lần đủ phần còn lại. */
+  const valid = value > 0 && value === limit;
+  const create = useAction(() => paymentsApi.create({ customerId, orderId: order.id, method, amount: value, reference: reference.trim() || null, note: null }), {
     success: (p) => `Đã ghi nhận ${money(p.amount)} (${p.code})`,
     onDone: () => {
       onSuccess?.();
@@ -89,20 +84,19 @@ export function PaymentFormModal({
       <div className="space-y-3">
         <p className="text-ink-muted">
           {customerName}
-          {order ? ` · đơn ${order.code}` : ' · thu công nợ'}. Còn phải thu <span className="num font-semibold text-ink">{money(limit)}</span>.
-          {orderFullPay ? ' Thu đủ một lần.' : ''}
+          {` · đơn ${order.code}`}. Còn phải thu <span className="num font-semibold text-ink">{money(limit)}</span>. Thu đủ một lần.
         </p>
         <Field
           label="Số tiền (₫)"
           required
-          error={touched && !valid ? (orderFullPay ? `Phải thu đủ ${money(limit)}` : `Nhập số tiền từ 1 đến ${money(limit)}`) : undefined}
+          error={touched && !valid ? `Phải thu đủ ${money(limit)}` : undefined}
         >
           <Input
             inputMode="numeric"
             autoComplete="off"
             className="num text-right"
             value={formatThousands(digits)}
-            readOnly={orderFullPay}
+            readOnly
             onChange={(e) => setDigits(parseThousands(e.target.value))}
           />
         </Field>

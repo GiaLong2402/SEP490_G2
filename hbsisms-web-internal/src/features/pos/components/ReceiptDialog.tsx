@@ -73,7 +73,6 @@ export function ReceiptDialog({ receipt, onClose }: { receipt: Receipt | null; o
               <div className="flex justify-between"><dt className="text-ink-muted">Thanh toán</dt><dd>{posPaymentLabels[receipt.paymentMethod] ?? receipt.paymentMethod}</dd></div>
               {receipt.tendered !== null && <div className="flex justify-between"><dt className="text-ink-muted">Khách đưa</dt><dd className="num">{money(receipt.tendered)}</dd></div>}
               {receipt.change !== null && <div className="flex justify-between font-semibold"><dt>Tiền thối</dt><dd className="num text-body">{money(receipt.change)}</dd></div>}
-              {receipt.debtAfter !== null && <div className="flex justify-between"><dt className="text-ink-muted">Nợ sau đơn này</dt><dd className="num">{money(receipt.debtAfter)}</dd></div>}
             </dl>
             <p className="mt-3 text-center text-micro text-ink-faint">Biên lai bán hàng — không phải hóa đơn điện tử</p>
           </div>

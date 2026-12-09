@@ -16,9 +16,9 @@ export interface CatalogItem {
   available: number;
 }
 
-export type PosPaymentMethod = 'cash' | 'bank_transfer' | 'credit_net';
+export type PosPaymentMethod = 'cash' | 'bank_transfer';
 
-export const posPaymentLabels: Record<PosPaymentMethod, string> = { cash: 'Tiền mặt', bank_transfer: 'Chuyển khoản', credit_net: 'Công nợ' };
+export const posPaymentLabels: Record<PosPaymentMethod, string> = { cash: 'Tiền mặt', bank_transfer: 'Chuyển khoản' };
 
 /** Mỗi quy cách chỉ có một dòng; qty giữ dạng chuỗi để nhập dở vẫn hiển thị đúng. */
 export interface PosLine {
@@ -74,6 +74,4 @@ export interface Receipt {
   total: number;
   tendered: number | null;
   change: number | null;
-  /** Nợ sau đơn này, chỉ có với đơn công nợ. */
-  debtAfter: number | null;
 }

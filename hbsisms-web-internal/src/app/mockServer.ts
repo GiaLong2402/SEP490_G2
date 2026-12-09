@@ -9,7 +9,6 @@ import '@/features/production-overhead/mock';
 import '@/features/customers/mock';
 import '@/features/damage/mock';
 import '@/features/dashboard/mock';
-import '@/features/debt/mock';
 import '@/features/deliveries/mock';
 import '@/features/inventory/mock';
 import '@/features/marketing/mock';
