@@ -71,5 +71,8 @@ public record OrderDetailResponse(
         boolean distanceEstimated,
         ShippingFeePayer shippingFeePayer,
         BigDecimal shippingFeeWaived,
-        String shippingFeeOverrideReason) {
+        String shippingFeeOverrideReason,
+        /** Cước tham chiếu (bậc km / nhà xe) — không thu trên đơn khi {@link #shippingPayOnDelivery}. */
+        BigDecimal shippingFeeReference,
+        boolean shippingPayOnDelivery) {
 }

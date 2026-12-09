@@ -21,12 +21,18 @@ const EMPTY_FORM = {
  * Kiểm tra dữ liệu form. Trả về object lỗi, ví dụ { phone: 'Số điện thoại chưa hợp lệ.' }
  * Không có lỗi => trả về {}
  */
-function validate(form, addresses) {
+function validate(form, addresses, availableQty = 0) {
   const errors = {}
+  const stock = Math.max(0, Number(availableQty) || 0)
 
   const trays = Number(form.trays)
   if (!Number.isInteger(trays) || trays < 1) {
     errors.trays = 'Nhập số khay nguyên dương.'
+  } else if (trays <= stock) {
+    errors.trays =
+      stock > 0
+        ? `Đủ hàng trên web (${stock.toLocaleString('vi-VN')} khay). Mua online như bình thường — Thêm vào giỏ / Mua ngay.`
+        : 'Nhập số khay lớn hơn tồn hiện có.'
   }
 
   if (!addresses.length) {
@@ -79,7 +85,7 @@ function addressOptionLabel(a) {
  *
  * props:
  * - productName, variantLabel, variantId
- * - availableQty: tồn khay hiện tại (để lưu kèm; không bắt vượt tồn)
+ * - availableQty: tồn khay hiện tại — số khay gửi yêu cầu phải lớn hơn tồn này
  * - defaultOpen: mở sẵn form + cuộn tới (bấm "Đặt số lượng lớn" trong thông báo vượt tồn)
  */
 export default function BulkOrderForm({ productName, variantLabel, variantId, availableQty = 0, defaultOpen = false }) {
@@ -151,12 +157,12 @@ export default function BulkOrderForm({ productName, variantLabel, variantId, av
 
     if (!requireLogin('Vui lòng đăng nhập để đặt số lượng lớn.')) return
 
-    const newErrors = validate(form, addresses)
+    const stock = Math.max(0, Number(availableQty) || 0)
+    const newErrors = validate(form, addresses, stock)
     setErrors(newErrors)
     if (Object.keys(newErrors).length > 0) return
 
     const trays = Number(form.trays)
-    const stock = Math.max(0, Number(availableQty) || 0)
     const selected = addresses.find((a) => String(a.id) === String(form.addressId))
     const addressText = selected ? selected.fullText || formatAddress(selected) : ''
     const payload = {
@@ -169,16 +175,13 @@ export default function BulkOrderForm({ productName, variantLabel, variantId, av
         note: form.note,
       }),
       requestedQty: trays,
+      availableQty: stock,
       contactPhone: form.phone.replace(/\s/g, ''),
       contactAddress: addressText || null,
       shipAddressId: form.addressId ? Number(form.addressId) : null,
       lines: variantId
         ? [{ variantId: Number(variantId), unit: 'pack', qty: trays }]
         : undefined,
-    }
-    // Khi khách chọn nhiều hơn tồn, gắn availableQty để Sales thấy thiếu hàng (checkout-shortage style).
-    if (trays > stock) {
-      payload.availableQty = stock
     }
 
     setStatus('sending')
@@ -228,47 +231,53 @@ export default function BulkOrderForm({ productName, variantLabel, variantId, av
             {productName} &nbsp;-&nbsp; {variantLabel}
           </p>
 
-          <div className="bulk-order__row">
-            <label className="bulk-order__field">
-              Số khay dự kiến
-              <span className="bulk-order__input-suffix">
-                <input
-                  type="number"
-                  min="1"
-                  placeholder="Nhập số khay"
-                  value={form.trays}
-                  onChange={(e) => updateField('trays', e.target.value)}
-                />
-                <span>khay</span>
+          <label className="bulk-order__field">
+            Số khay dự kiến
+            <span className="bulk-order__input-suffix">
+              <input
+                type="number"
+                min={Math.max(1, Math.max(0, Number(availableQty) || 0) + 1)}
+                placeholder="Nhập số khay"
+                value={form.trays}
+                onChange={(e) => {
+                  updateField('trays', e.target.value)
+                  if (errors.trays) setErrors((prev) => ({ ...prev, trays: undefined }))
+                }}
+              />
+              <span>khay</span>
+            </span>
+            {Number(availableQty) > 0 ? (
+              <span className="bulk-order__stock-hint">
+                Phải lớn hơn {Number(availableQty).toLocaleString('vi-VN')} khay đang có trên web.
               </span>
-              {errors.trays && <span className="field-error">{errors.trays}</span>}
-            </label>
+            ) : null}
+            {errors.trays && <span className="field-error">{errors.trays}</span>}
+          </label>
 
-            <label className="bulk-order__field">
-              Địa chỉ nhận hàng
-              {addressesLoading ? (
-                <span className="bulk-order__muted">Đang tải sổ địa chỉ…</span>
-              ) : addresses.length === 0 ? (
-                <span className="bulk-order__muted">
-                  Chưa có địa chỉ.{' '}
-                  <Link to={ROUTES.ADDRESSES}>Thêm địa chỉ</Link>
-                </span>
-              ) : (
-                <select
-                  value={form.addressId}
-                  onChange={(e) => updateField('addressId', e.target.value)}
-                >
-                  <option value="">Chọn địa chỉ</option>
-                  {addresses.map((a) => (
-                    <option key={a.id} value={String(a.id)}>
-                      {addressOptionLabel(a)}
-                    </option>
-                  ))}
-                </select>
-              )}
-              {errors.addressId && <span className="field-error">{errors.addressId}</span>}
-            </label>
-          </div>
+          <label className="bulk-order__field">
+            Địa chỉ nhận hàng
+            {addressesLoading ? (
+              <span className="bulk-order__muted">Đang tải sổ địa chỉ…</span>
+            ) : addresses.length === 0 ? (
+              <span className="bulk-order__muted">
+                Chưa có địa chỉ.{' '}
+                <Link to={ROUTES.ADDRESSES}>Thêm địa chỉ</Link>
+              </span>
+            ) : (
+              <select
+                value={form.addressId}
+                onChange={(e) => updateField('addressId', e.target.value)}
+              >
+                <option value="">Chọn địa chỉ</option>
+                {addresses.map((a) => (
+                  <option key={a.id} value={String(a.id)}>
+                    {addressOptionLabel(a)}
+                  </option>
+                ))}
+              </select>
+            )}
+            {errors.addressId && <span className="field-error">{errors.addressId}</span>}
+          </label>
 
           <label className="bulk-order__field">
             Số điện thoại liên hệ

@@ -1,11 +1,5 @@
-import { useMemo } from 'react'
 import { Link } from 'react-router-dom'
-import {
-  DEPOSIT_CANCEL_SUMMARY_BULLETS,
-  POLICY_ANCHORS,
-  buildDepositZoneBullets,
-  policyHash,
-} from '@/content/storePolicies'
+import { POLICY_PATH } from '@/content/storePolicies'
 import { useStorePolicySettings } from '@/hooks/useStorePolicySettings'
 import { formatPrice } from '@/utils/formatPrice'
 import './DepositTermsCard.css'
@@ -26,12 +20,11 @@ function displayShipFee(shipping) {
 }
 
 /**
- * Điều kiện đặt cọc & giao hàng — số liệu policy-settings + khoảng cách/phí địa chỉ yêu cầu.
+ * Chính sách cửa hàng — số liệu policy-settings + khoảng cách/phí địa chỉ yêu cầu.
  * @param {{ compact?: boolean, className?: string, shipping?: object | null }} props
  */
 export default function DepositTermsCard({ compact = false, className = '', shipping = null }) {
   const { settings } = useStorePolicySettings()
-  const zoneBullets = useMemo(() => buildDepositZoneBullets(settings), [settings])
   const pct = settings.depositPercent
   const hours = settings.depositPaymentHours
   const shipFee = displayShipFee(shipping)
@@ -41,10 +34,10 @@ export default function DepositTermsCard({ compact = false, className = '', ship
 
   return (
     <aside className={`deposit-terms ${compact ? 'deposit-terms--compact' : ''} ${className}`.trim()}>
-      <h3 className="deposit-terms__title">Điều kiện đặt cọc & giao hàng</h3>
+      <h3 className="deposit-terms__title">Chính sách cửa hàng</h3>
       <p className="deposit-terms__lead">
-        Cọc mặc định <strong>{pct}%</strong> theo khoảng cách giao. Hạn nộp khoảng{' '}
-        <strong>{hours} giờ</strong> sau khi tạo đơn.
+        Cọc mặc định <strong>{pct}%</strong> theo khoảng cách giao. Hạn nộp <strong>{hours}h</strong> sau khi
+        tạo đơn.
       </p>
 
       {shipping && shipping.distanceKm != null && (
@@ -72,36 +65,9 @@ export default function DepositTermsCard({ compact = false, className = '', ship
         </div>
       )}
 
-      <p className="deposit-terms__label">Cách tính cọc theo vùng</p>
-      <ul className="deposit-terms__list">
-        {zoneBullets.map((b) => (
-          <li key={b.slice(0, 32)}>{b}</li>
-        ))}
-      </ul>
-      <p className="deposit-terms__label">Khi hủy</p>
-      <ul className="deposit-terms__list">
-        {DEPOSIT_CANCEL_SUMMARY_BULLETS.map((b) => (
-          <li key={b.slice(0, 32)}>{b}</li>
-        ))}
-      </ul>
-      <p className="deposit-terms__hint">
-        Bảng phí / cước theo km xem chi tiết tại{' '}
-        <Link to={policyHash(POLICY_ANCHORS.delivery)} target="_blank" rel="noopener noreferrer">
-          chính sách giao hàng
-        </Link>
-        .
-      </p>
       <p className="deposit-terms__links">
-        <Link to={policyHash(POLICY_ANCHORS.deposit)} target="_blank" rel="noopener noreferrer">
-          Đặt cọc
-        </Link>
-        {' · '}
-        <Link to={policyHash(POLICY_ANCHORS.delivery)} target="_blank" rel="noopener noreferrer">
-          Giao hàng
-        </Link>
-        {' · '}
-        <Link to={policyHash(POLICY_ANCHORS.cancel)} target="_blank" rel="noopener noreferrer">
-          Hủy đơn
+        <Link to={POLICY_PATH} target="_blank" rel="noopener noreferrer">
+          * Chính sách cửa hàng
         </Link>
       </p>
     </aside>
