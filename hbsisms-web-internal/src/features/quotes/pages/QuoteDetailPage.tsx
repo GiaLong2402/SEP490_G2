@@ -1,6 +1,8 @@
+import { useQuery } from '@tanstack/react-query';
 import { ArrowRightCircle, Pencil, Send } from 'lucide-react';
 import { Link, useNavigate, useParams } from 'react-router-dom';
 import { useRequest } from '@/features/requests';
+import { api } from '@/shared/api/client';
 import { useAction } from '@/shared/api/useAction';
 import { priceBasisMeta, quoteStatusMeta, saleChannelLabels, sellUnitLabels } from '@/shared/domain/enums';
 import { date, money, num } from '@/shared/lib/format';
@@ -9,11 +11,33 @@ import { quotesApi } from '../api';
 import { useQuote } from '../hooks';
 import type { QuoteLineView, QuoteStatus } from '../types';
 
+type PolicySettings = {
+  alwaysFreeShipMaxKm: number;
+  busHandoffKm: number;
+  maxDeliveryKm: number;
+  depositPercent: number;
+  depositPaymentHours: number;
+};
+
+const POLICY_FALLBACK: PolicySettings = {
+  alwaysFreeShipMaxKm: 3,
+  busHandoffKm: 30,
+  maxDeliveryKm: 150,
+  depositPercent: 30,
+  depositPaymentHours: 24,
+};
+
 export default function QuoteDetailPage() {
   const id = Number(useParams().id);
   const navigate = useNavigate();
   const { data: quote, isLoading, error, refetch } = useQuote(id);
   const requestQuery = useRequest(quote?.requestId);
+  const policyQ = useQuery({
+    queryKey: ['storefront-policy-settings'],
+    queryFn: () => api.get<PolicySettings>('/storefront/policy-settings'),
+    staleTime: 60_000,
+  });
+  const policy = { ...POLICY_FALLBACK, ...(policyQ.data ?? {}) };
   const setStatus = useAction(
     async (status: QuoteStatus) => {
       await quotesApi.setStatus(id, status);
@@ -148,9 +172,10 @@ export default function QuoteDetailPage() {
           <Card title="Điều kiện đặt cọc & giao hàng">
             <p className="mb-2 text-small text-ink-muted">
               Nội dung khách thấy trên portal khi đơn thuộc nhánh cọc (thiếu hàng / đơn lớn). Cọc mặc định{' '}
-              <strong className="text-ink">30%</strong>, hạn nộp khoảng <strong className="text-ink">24 giờ</strong>.
+              <strong className="text-ink">{policy.depositPercent}%</strong>, hạn nộp khoảng{' '}
+              <strong className="text-ink">{policy.depositPaymentHours} giờ</strong>.
               Chi tiết công khai trên web khách: đường dẫn <code className="text-ink">/chinh-sach</code>{' '}
-              (mục Đặt cọc, Giao hàng, Hủy đơn).
+              (mục Đặt cọc, Giao hàng, Hủy đơn) — lấy từ Cài đặt giao hàng / cấu hình cọc.
             </p>
             {requestQuery.data?.shipping?.distanceKm != null && (
               <div className="mb-3 rounded-md border border-green-200 bg-green-50 px-3 py-2.5 text-small">
@@ -186,10 +211,29 @@ export default function QuoteDetailPage() {
                 )}
               </div>
             )}
-            <p className="mb-2 text-small text-ink-muted">
+            <ul className="mb-2 list-disc space-y-1 pl-5 text-small text-ink">
+              <li>
+                ≤ {policy.alwaysFreeShipMaxKm} km (freeship): cọc {policy.depositPercent}% tiền hàng.
+              </li>
+              <li>
+                {policy.alwaysFreeShipMaxKm}–{policy.busHandoffKm} km: phí ship cửa hàng tính vào đơn; cọc{' '}
+                {policy.depositPercent}% (tiền hàng + phí ship cửa hàng).
+              </li>
+              <li>
+                Trên {policy.busHandoffKm} km (≤ {policy.maxDeliveryKm} km): báo giá ship nhà xe — khách trả nhà xe;
+                cọc {policy.depositPercent}% chỉ tiền hàng.
+              </li>
+              <li>Trên {policy.maxDeliveryKm} km: không giao.</li>
+              <li>
+                Hủy trước cọc: không mất tiền (theo trạng thái). Đã cọc mà hủy theo yêu cầu khách: mất toàn bộ tiền
+                cọc.
+              </li>
+            </ul>
+            <p className="mb-0 text-small text-ink-muted">
               Bảng phí / cước theo km xem chi tiết ở chính sách trên web khách (
               <code className="text-ink">/chinh-sach</code>, mục Giao hàng).
             </p>
+
           </Card>
         </div>
         <Card title="Thông tin">

@@ -73,6 +73,7 @@ export const SALES_READY_HTTP_PATH_PREFIXES = [
   '/analytics',
   '/shipping',
   '/deliveries',
+  '/storefront',
 ] as const;
 
 /** Giá trị gợi ý cho `.env` khi gắn Sales (không gồm /pos — vẫn mock). */
