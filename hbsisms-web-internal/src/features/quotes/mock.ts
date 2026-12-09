@@ -16,7 +16,21 @@ function toDetail(id: number) {
   if (!quote) fail(404, 'Không tìm thấy báo giá');
   return {
     ...toItem(quote),
-    lines: db.quoteLines.filter((l) => l.quoteId === id).map((l) => ({ ...l, ...variantLabel(l.variantId) })),
+    lines: db.quoteLines.filter((l) => l.quoteId === id).map((l) => {
+      const variant = db.variants.find((v) => v.id === l.variantId);
+      const tier =
+        l.priceBasis === 'tier'
+          ? db.tiers
+              .filter((t) => t.variantId === l.variantId && t.minQtyKhay <= l.qtyKhay)
+              .sort((a, b) => b.minQtyKhay - a.minQtyKhay)[0]
+          : undefined;
+      return {
+        ...l,
+        ...variantLabel(l.variantId),
+        listUnitPrice: l.priceBasis === 'tier' ? variant?.listPrice ?? null : null,
+        discountPercent: tier?.discountPercent ?? null,
+      };
+    }),
     requestCode: db.requests.find((r) => r.id === quote.requestId)?.code ?? null,
     convertedOrderCode: db.orders.find((o) => o.sourceQuoteId === id)?.code ?? null,
   };

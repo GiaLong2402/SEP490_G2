@@ -9,7 +9,7 @@ import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.stereotype.Component;
 
 /**
- * Best-effort DDL for COGS snapshot columns when {@code ddl-auto=validate} (Inter 4 — Doanh).
+ * Best-effort DDL for COGS snapshot columns when {@code ddl-auto=validate} 
  */
 @Component
 @Order(45)

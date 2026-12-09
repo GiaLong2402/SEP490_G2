@@ -37,7 +37,16 @@ const today = () => {
 };
 
 /** Giá: giá riêng đã duyệt còn hiệu lực → bậc số lượng theo khay → niêm yết. */
-export function resolvePrice(customerId: ID | null, variantId: ID, qtyKhay: number): { unitPrice: number; priceBasis: PriceBasis } {
+export function resolvePrice(
+  customerId: ID | null,
+  variantId: ID,
+  qtyKhay: number,
+): {
+  unitPrice: number;
+  priceBasis: PriceBasis;
+  listUnitPrice?: number | null;
+  discountPercent?: number | null;
+} {
   const variant = db.variants.find((v) => v.id === variantId);
   if (!variant) fail(400, 'Quy cách không tồn tại');
   const special = db.customerPrices.find(
@@ -47,7 +56,12 @@ export function resolvePrice(customerId: ID | null, variantId: ID, qtyKhay: numb
   const tier = db.tiers.filter((t) => t.variantId === variantId && t.minQtyKhay <= qtyKhay).sort((a, b) => b.minQtyKhay - a.minQtyKhay)[0];
   if (tier) {
     const unitPrice = Math.round((variant.listPrice * (1 - tier.discountPercent / 100)) / 1000) * 1000;
-    return { unitPrice, priceBasis: 'tier' };
+    return {
+      unitPrice,
+      priceBasis: 'tier',
+      listUnitPrice: variant.listPrice,
+      discountPercent: tier.discountPercent,
+    };
   }
   return { unitPrice: variant.listPrice, priceBasis: 'list' };
 }
@@ -187,6 +201,8 @@ export function priceLines(customerId: ID | null, lines: LineInput[]) {
       lineTotal: Math.round(unitPrice * qtyKhay * (1 - discountPct / 100)),
       available,
       shortfall: Math.max(0, qtyKhay - available),
+      listUnitPrice: manual ? null : resolved.listUnitPrice ?? null,
+      discountPercent: manual ? null : resolved.discountPercent ?? null,
     };
   });
 }

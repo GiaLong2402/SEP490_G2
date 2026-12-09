@@ -19,11 +19,20 @@ public record QuoteLineViewResponse(
         PriceBasis priceBasis,
         String sku,
         String productName,
-        String packLabel) {
+        String packLabel,
+        /** Niêm yết / khay khi nguồn giá là bậc số lượng. */
+        BigDecimal listUnitPrice,
+        /** % giảm bậc đã áp vào {@code unitPrice}. */
+        BigDecimal discountPercent) {
 
     public static QuoteLineViewResponse from(QuoteLine line) {
+        return from(line, null);
+    }
+
+    public static QuoteLineViewResponse from(QuoteLine line, BigDecimal discountPercent) {
         ProductVariant variant = line.getVariant();
         String productName = variant.getProduct() == null ? null : variant.getProduct().getName();
+        boolean tier = line.getPriceBasis() == PriceBasis.TIER;
         return new QuoteLineViewResponse(
                 line.getId(),
                 line.getQuote() == null ? null : line.getQuote().getId(),
@@ -36,6 +45,8 @@ public record QuoteLineViewResponse(
                 line.getPriceBasis(),
                 variant.getSku(),
                 productName,
-                variant.getPackLabel());
+                variant.getPackLabel(),
+                tier ? variant.getListPrice() : null,
+                tier ? discountPercent : null);
     }
 }

@@ -1,8 +1,11 @@
 import { useId, useMemo, useState } from 'react'
+import { Link } from 'react-router-dom'
 import Button from '@/components/ui/Button'
 import { CheckIcon, LockIcon } from '@/components/icons/Icons'
 import { formatPhoneDisplay } from '@/utils/phone'
 import { listProvinces, listWardsByProvinceCode, provinceCodeOf } from '@/shared/geo/vnAdmin'
+import { ROUTES } from '@/constants/routes'
+import { POLICY_REGISTER_SUMMARY } from '@/content/storePolicies'
 
 const PROVINCES = listProvinces()
 
@@ -17,6 +20,7 @@ export default function CompleteProfileForm({ phone, submitting, onComplete }) {
   const wardId = useId()
   const provinceId = useId()
   const defaultId = useId()
+  const policyId = useId()
 
   const [fullName, setFullName] = useState('')
   const [email, setEmail] = useState('')
@@ -24,6 +28,7 @@ export default function CompleteProfileForm({ phone, submitting, onComplete }) {
   const [ward, setWard] = useState('')
   const [province, setProvince] = useState('')
   const [isDefaultAddress, setIsDefaultAddress] = useState(true)
+  const [acceptedPolicy, setAcceptedPolicy] = useState(false)
   const [error, setError] = useState('')
 
   const provinceCode = provinceCodeOf(province)
@@ -39,6 +44,10 @@ export default function CompleteProfileForm({ phone, submitting, onComplete }) {
     }
     if (!street.trim() || !ward.trim() || !province.trim()) {
       setError('Vui lòng chọn đủ tỉnh/thành, phường/xã và số nhà.')
+      return
+    }
+    if (!acceptedPolicy) {
+      setError('Vui lòng đọc và đồng ý với Chính sách cửa hàng trước khi hoàn tất.')
       return
     }
 
@@ -197,6 +206,32 @@ export default function CompleteProfileForm({ phone, submitting, onComplete }) {
           <span>Đặt làm địa chỉ mặc định</span>
         </label>
 
+        <div className="auth-policy">
+          <h3 className="auth-profile__section">Chính sách cửa hàng</h3>
+          <ul className="auth-policy__list">
+            {POLICY_REGISTER_SUMMARY.map((line) => (
+              <li key={line.slice(0, 40)}>{line}</li>
+            ))}
+          </ul>
+          <p className="auth-policy__more">
+            <Link to={ROUTES.POLICY} target="_blank" rel="noopener noreferrer">
+              Xem đầy đủ chính sách
+            </Link>
+          </p>
+          <label className="auth-keep auth-policy__agree" htmlFor={policyId}>
+            <input
+              id={policyId}
+              type="checkbox"
+              checked={acceptedPolicy}
+              onChange={(e) => {
+                setAcceptedPolicy(e.target.checked)
+                setError('')
+              }}
+            />
+            <span>Tôi đã đọc và đồng ý với Chính sách cửa hàng Hòa Bình</span>
+          </label>
+        </div>
+
         {error && (
           <p className="auth-field__error" role="alert">
             {error}
@@ -208,7 +243,7 @@ export default function CompleteProfileForm({ phone, submitting, onComplete }) {
           variant="secondary"
           fullWidth
           className="auth-submit"
-          disabled={submitting}
+          disabled={submitting || !acceptedPolicy}
         >
           {submitting ? 'Đang lưu...' : 'Hoàn tất'}
         </Button>

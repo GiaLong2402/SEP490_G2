@@ -1,0 +1,121 @@
+.policy-page {
+  padding-bottom: 3rem;
+}
+
+.policy-page__hero {
+  margin: 0.5rem 0 1.5rem;
+  max-width: 42rem;
+}
+
+.policy-page__kicker {
+  margin: 0 0 0.35rem;
+  font-size: 0.78rem;
+  font-weight: 700;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: var(--color-muted, #5f6b6c);
+}
+
+.policy-page__hero h1 {
+  margin: 0 0 0.6rem;
+  font-size: clamp(1.6rem, 1.2rem + 1.5vw, 2.2rem);
+  line-height: 1.25;
+}
+
+.policy-page__lead {
+  margin: 0;
+  color: var(--color-muted, #5f6b6c);
+  line-height: 1.6;
+}
+
+.policy-page__toc {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+  margin-bottom: 2rem;
+  padding: 1rem;
+  border: 1px solid var(--color-border, #e5e0d6);
+  border-radius: 12px;
+  background: var(--color-surface, #fffdf8);
+}
+
+.policy-page__toc a {
+  font-size: 0.88rem;
+  padding: 0.35rem 0.75rem;
+  border-radius: 999px;
+  border: 1px solid var(--color-border, #e5e0d6);
+  text-decoration: none;
+  color: inherit;
+}
+
+.policy-page__toc a:hover {
+  border-color: var(--color-accent, #c45c26);
+}
+
+.policy-page__sections {
+  display: grid;
+  gap: 1.75rem;
+}
+
+.policy-page__section {
+  scroll-margin-top: 5.5rem;
+  padding: 1.25rem 1.35rem;
+  border: 1px solid var(--color-border, #e5e0d6);
+  border-radius: 12px;
+  background: var(--color-surface, #fffdf8);
+}
+
+.policy-page__section h2 {
+  margin: 0 0 0.75rem;
+  font-size: 1.2rem;
+}
+
+.policy-page__section p {
+  margin: 0 0 0.65rem;
+  line-height: 1.65;
+  color: var(--color-ink, #1f2a2c);
+}
+
+.policy-page__section ul {
+  margin: 0.5rem 0 0;
+  padding-left: 1.2rem;
+  line-height: 1.65;
+}
+
+.policy-page__section li + li {
+  margin-top: 0.35rem;
+}
+
+.policy-page__table-wrap {
+  overflow-x: auto;
+  margin-top: 0.85rem;
+  -webkit-overflow-scrolling: touch;
+}
+
+.policy-page__table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 0.9rem;
+}
+
+.policy-page__table th,
+.policy-page__table td {
+  padding: 0.55rem 0.65rem;
+  text-align: left;
+  border-bottom: 1px solid var(--color-border, #e5e0d6);
+  vertical-align: top;
+}
+
+.policy-page__table th {
+  font-size: 0.72rem;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+  color: var(--color-muted, #5f6b6c);
+}
+
+.policy-page__footnote {
+  margin: 2rem 0 0;
+  font-size: 0.86rem;
+  color: var(--color-muted, #5f6b6c);
+  line-height: 1.5;
+}

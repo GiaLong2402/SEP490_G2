@@ -108,7 +108,9 @@ public class PayosLinkService {
         if (!order.isPreorder()) {
             throw ApiException.badRequest("Đơn không phải đặt trước có cọc");
         }
-        if (order.getPaymentStatus() != PaymentStatus.UNPAID) {
+        // UNPAID = chưa phát hành link; WAITING = đang chờ khách trả (tạo lại / lần đầu sau chốt BG).
+        if (order.getPaymentStatus() != PaymentStatus.UNPAID
+                && order.getPaymentStatus() != PaymentStatus.WAITING) {
             throw ApiException.conflict("Đơn đã nhận cọc hoặc đã thanh toán");
         }
         if (order.getDepositAmount() == null || order.getDepositAmount().signum() <= 0) {

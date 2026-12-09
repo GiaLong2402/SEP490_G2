@@ -15,5 +15,9 @@ public record PricedLineResponse(
         BigDecimal lineTotal,
         long available,
         /** Số khay thiếu so với tồn khả dụng: max(0, qtyKhay - available). */
-        long shortfall) {
+        long shortfall,
+        /** Niêm yết / khay — có khi {@code priceBasis = TIER}. */
+        BigDecimal listUnitPrice,
+        /** % giảm bậc số lượng đã áp vào {@code unitPrice}. */
+        BigDecimal discountPercent) {
 }

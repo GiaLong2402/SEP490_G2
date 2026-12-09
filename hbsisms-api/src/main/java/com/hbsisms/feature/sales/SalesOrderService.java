@@ -1274,7 +1274,9 @@ public class SalesOrderService {
         order.setSourceQuote(quote);
         order.setPaymentMethod(paymentMethod);
         order.setPaymentTermDays((short) 0);
-        order.setPaymentStatus(PaymentStatus.WAITING);
+        // Preorder: giữ UNPAID tới khi tạo link cọc (createDepositLink chỉ nhận UNPAID/WAITING chờ trả).
+        // Đơn đủ hàng: WAITING ngay vì tạo link PayOS full trong cùng bước.
+        order.setPaymentStatus(preorder ? PaymentStatus.UNPAID : PaymentStatus.WAITING);
         order.setAllocationStatus(AllocationStatus.NONE);
         order.setFulfillmentMethod(fulfillment);
         order.setShipAddress(shipAddress);
@@ -1338,7 +1340,19 @@ public class SalesOrderService {
 
         if (preorder) {
             // Chờ cọc — chưa giữ hàng; sau cọc → hold phần có + LSX phần thiếu.
-            payosLinkService.createDepositLink(order);
+            // Link cọc lỗi (PayOS) không chặn chốt báo giá — khách tạo lại trên màn thanh toán.
+            try {
+                payosLinkService.createDepositLink(order);
+                order.setPaymentStatus(PaymentStatus.WAITING);
+                salesOrderRepository.save(order);
+            } catch (RuntimeException ex) {
+                addEvent(
+                        order,
+                        "payos_deferred",
+                        "Chưa tạo được link cọc PayOS khi chốt báo giá — khách tạo lại trên trang thanh toán. "
+                                + (ex.getMessage() == null ? "" : ex.getMessage()),
+                        placedBy);
+            }
         } else if (order.isOverLimit()) {
             createOverLimitApproval(order, customer, placedBy);
             addEvent(order, "approval", "Đơn vượt hạn mức, chờ Chủ cửa hàng duyệt", placedBy);

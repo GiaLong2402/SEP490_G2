@@ -94,7 +94,42 @@ public class MeSalesRequestService {
                         request.availableQty(),
                         request.lines()),
                 null);
+        notifyStaffOverstockRequest(customer, created, request);
         return toResponse(requireMine(customer, created.code()));
+    }
+
+    /**
+     * Khách đặt số lượng lớn vượt tồn (có {@code availableQty} &lt; {@code requestedQty}) →
+     * chuông + toast cho Sales và Chủ.
+     */
+    private void notifyStaffOverstockRequest(
+            Customer customer, SalesRequestResponse created, SalesRequestInputRequest request) {
+        if (staffNotifier == null || created == null) {
+            return;
+        }
+        Integer requested = request == null ? null : request.requestedQty();
+        Integer available = request == null ? null : request.availableQty();
+        if (requested == null || available == null || requested <= available) {
+            return;
+        }
+        int shortage = requested - available;
+        String code = created.code() == null ? "" : created.code();
+        String name = customerName(customer);
+        staffNotifier.notifySalesOps(
+                "sales-request-overstock",
+                "Yêu cầu vượt tồn",
+                "Khách "
+                        + name
+                        + " gửi yêu cầu #"
+                        + code
+                        + " — cần "
+                        + requested
+                        + " khay, tồn "
+                        + available
+                        + " (thiếu "
+                        + shortage
+                        + ").",
+                "/requests");
     }
 
     /**

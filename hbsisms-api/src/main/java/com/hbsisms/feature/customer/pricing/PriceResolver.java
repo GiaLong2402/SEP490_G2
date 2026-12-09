@@ -64,7 +64,10 @@ public class PriceResolver {
         List<VolumeTier> tiers = volumeTierRepository
                 .findByVariant_IdAndMinQtyKhayLessThanEqualOrderByMinQtyKhayDesc(variantId, qtyKhay);
         if (!tiers.isEmpty()) {
-            return new ResolvedPrice(applyDiscount(variant.getListPrice(), tiers.get(0).getDiscountPercent()), PriceBasis.TIER);
+            VolumeTier tier = tiers.get(0);
+            BigDecimal discounted = applyDiscount(variant.getListPrice(), tier.getDiscountPercent());
+            return new ResolvedPrice(
+                    discounted, PriceBasis.TIER, variant.getListPrice(), tier.getDiscountPercent());
         }
 
         return new ResolvedPrice(variant.getListPrice(), PriceBasis.LIST);
