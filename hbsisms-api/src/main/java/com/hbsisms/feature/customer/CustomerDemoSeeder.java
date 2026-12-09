@@ -109,10 +109,6 @@ public class CustomerDemoSeeder implements ApplicationRunner {
         c.setCustomerType(CustomerType.B2C);
         c.setName(name);
         c.setPhone(phone);
-        c.setCreditLimit(BigDecimal.ZERO);
-        c.setNetDays((short) 0);
-        c.setCreditEnabled(false);
-        c.setCurrentDebt(BigDecimal.ZERO);
         c.setActive(active);
         c.setNote(note);
         return customerRepository.save(c);
@@ -135,10 +131,6 @@ public class CustomerDemoSeeder implements ApplicationRunner {
         c.setContactName(contactName);
         c.setContactPhone(contactPhone);
         // Đã bỏ công nợ: hạn mức / nợ luôn 0.
-        c.setCreditLimit(BigDecimal.ZERO);
-        c.setNetDays((short) 0);
-        c.setCreditEnabled(false);
-        c.setCurrentDebt(BigDecimal.ZERO);
         c.setActive(true);
         c.setNote(note);
         return customerRepository.save(c);

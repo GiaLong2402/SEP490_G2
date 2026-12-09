@@ -91,7 +91,6 @@ class PaymentServiceTest {
         customer.setName("An");
         customer.setCustomerType(CustomerType.B2C);
         customer.setActive(true);
-        customer.setCurrentDebt(BigDecimal.ZERO);
 
         actor = new AppUser();
         setId(actor, 9L);
@@ -505,16 +504,14 @@ class PaymentServiceTest {
 
     @Test
     void recordRefundForSalesReturn_oldCreditOrderNotPaid_isNoOp() {
-        // Đơn công nợ cũ (đã bỏ công nợ), chưa thu đồng nào → không có gì để hoàn, không đụng công nợ.
-        customer.setCurrentDebt(new BigDecimal("500000.00"));
-        SalesOrder order = order(60L, OrderState.DELIVERED, PaymentStatus.DEBT, "200000.00");
+        // Đơn công nợ cũ (đã bỏ công nợ, nay là Chưa thu), chưa thu đồng nào → không có gì để hoàn.
+        SalesOrder order = order(60L, OrderState.DELIVERED, PaymentStatus.UNPAID, "200000.00");
         order.setPaymentMethod(PaymentMethod.CREDIT_NET);
         when(salesOrderRepository.findWithDetailsById(60L)).thenReturn(Optional.of(order));
         when(paymentRepository.sumSuccessfulInByOrderId(60L)).thenReturn(BigDecimal.ZERO);
 
         service.recordRefundForSalesReturn(60L, new BigDecimal("200000.00"), "TH-2026-0009", 9L);
 
-        assertThat(customer.getCurrentDebt()).isEqualByComparingTo("500000.00");
         verify(paymentRepository, never()).save(any(Payment.class));
     }
 

@@ -78,7 +78,6 @@ public class CustomerService {
 
         Customer customer = new Customer();
         customer.setCode(nextCode(type));
-        customer.setCurrentDebt(BigDecimal.ZERO);
         customer.setAccountUser(null);
         applyProfile(customer, type, profile);
         Customer saved = customerRepository.save(customer);
@@ -221,13 +220,6 @@ public class CustomerService {
         customer.setTaxCode(profile.taxCode());
         customer.setContactName(profile.contactName());
         customer.setContactPhone(profile.contactPhone());
-        // Đã bỏ công nợ: hạn mức / kỳ hạn luôn 0, không cho mua nợ (khớp ràng buộc chk_b2b_terms khi đổi B2B → B2C).
-        customer.setCreditLimit(BigDecimal.ZERO);
-        customer.setNetDays((short) 0);
-        customer.setCreditEnabled(false);
-        customer.setPendingCreditEnabled(null);
-        customer.setPendingCreditLimit(null);
-        customer.setPendingNetDays(null);
         customer.setActive(profile.active());
         customer.setNote(profile.note());
     }

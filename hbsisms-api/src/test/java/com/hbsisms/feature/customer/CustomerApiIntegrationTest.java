@@ -10,7 +10,6 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
-import java.math.BigDecimal;
 import java.util.LinkedHashMap;
 import java.util.Map;
 import java.util.concurrent.atomic.AtomicInteger;
@@ -61,7 +60,7 @@ class CustomerApiIntegrationTest {
     }
 
     @Test
-    void create_b2c_assignsKhCodeAndZeroDebt() throws Exception {
+    void create_b2c_assignsKhCode() throws Exception {
         int n = SEQ.getAndIncrement();
         MvcResult result = mockMvc.perform(post("/customers")
                         .contentType(MediaType.APPLICATION_JSON)
@@ -69,17 +68,16 @@ class CustomerApiIntegrationTest {
                         .content(objectMapper.writeValueAsString(b2cBody("IT B2C " + n, phone(n)))))
                 .andExpect(status().isCreated())
                 .andExpect(jsonPath("$.customerType").value("b2c"))
-                .andExpect(jsonPath("$.currentDebt").value(0))
                 .andExpect(jsonPath("$.code").value(org.hamcrest.Matchers.matchesPattern("KH-\\d{3}")))
                 .andReturn();
 
         JsonNode body = objectMapper.readTree(result.getResponse().getContentAsString());
-        assertThat(body.get("creditLimit").decimalValue()).isEqualByComparingTo(BigDecimal.ZERO);
-        assertThat(body.get("netDays").asInt()).isZero();
+        assertThat(body.has("creditLimit")).isFalse();
+        assertThat(body.has("currentDebt")).isFalse();
     }
 
     @Test
-    void create_b2b_keepsCreditTaxNetDays() throws Exception {
+    void create_b2b_keepsTaxCode() throws Exception {
         int n = SEQ.getAndIncrement();
         mockMvc.perform(post("/customers")
                         .contentType(MediaType.APPLICATION_JSON)
@@ -87,56 +85,11 @@ class CustomerApiIntegrationTest {
                         .content(objectMapper.writeValueAsString(b2bBody(
                                 "IT B2B " + n,
                                 phone(n),
-                                "0200" + String.format("%06d", n % 1_000_000),
-                                "5000000",
-                                15))))
+                                "0200" + String.format("%06d", n % 1_000_000)))))
                 .andExpect(status().isCreated())
                 .andExpect(jsonPath("$.customerType").value("b2b"))
                 .andExpect(jsonPath("$.code").value(org.hamcrest.Matchers.matchesPattern("KH-B\\d{3}")))
-                .andExpect(jsonPath("$.creditLimit").value(5_000_000))
-                .andExpect(jsonPath("$.netDays").value(15))
                 .andExpect(jsonPath("$.taxCode").value("0200" + String.format("%06d", n % 1_000_000)));
-    }
-
-    @Test
-    void create_b2c_withCreditLimit_returns400() throws Exception {
-        int n = SEQ.getAndIncrement();
-        Map<String, Object> body = b2cBody("IT B2C credit " + n, phone(n));
-        body.put("creditLimit", 1000);
-
-        mockMvc.perform(post("/customers")
-                        .contentType(MediaType.APPLICATION_JSON)
-                        .header(HttpHeaders.AUTHORIZATION, bearer(adminToken))
-                        .content(objectMapper.writeValueAsString(body)))
-                .andExpect(status().isBadRequest());
-    }
-
-    @Test
-    void update_b2bToB2c_withDebt_returns409() throws Exception {
-        int n = SEQ.getAndIncrement();
-        MvcResult created = mockMvc.perform(post("/customers")
-                        .contentType(MediaType.APPLICATION_JSON)
-                        .header(HttpHeaders.AUTHORIZATION, bearer(adminToken))
-                        .content(objectMapper.writeValueAsString(b2bBody(
-                                "IT B2B debt " + n,
-                                phone(n),
-                                "0300" + String.format("%06d", n % 1_000_000),
-                                "1000000",
-                                7))))
-                .andExpect(status().isCreated())
-                .andReturn();
-
-        long id = objectMapper.readTree(created.getResponse().getContentAsString()).get("id").asLong();
-        Customer customer = customerRepository.findById(id).orElseThrow();
-        customer.setCurrentDebt(new BigDecimal("2500000"));
-        customerRepository.saveAndFlush(customer);
-
-        mockMvc.perform(put("/customers/" + id)
-                        .contentType(MediaType.APPLICATION_JSON)
-                        .header(HttpHeaders.AUTHORIZATION, bearer(adminToken))
-                        .content(objectMapper.writeValueAsString(b2cBody("IT B2B debt " + n, phone(n)))))
-                .andExpect(status().isConflict())
-                .andExpect(jsonPath("$.message").value("Khách đang có công nợ, không thể chuyển sang B2C"));
     }
 
     @Test
@@ -156,7 +109,7 @@ class CustomerApiIntegrationTest {
                         .contentType(MediaType.APPLICATION_JSON)
                         .header(HttpHeaders.AUTHORIZATION, bearer(adminToken))
                         .content(objectMapper.writeValueAsString(
-                                b2bBody("IT bad tax " + n, phone(n), "ABC", "0", 0))))
+                                b2bBody("IT bad tax " + n, phone(n), "ABC"))))
                 .andExpect(status().isBadRequest());
     }
 
@@ -234,14 +187,12 @@ class CustomerApiIntegrationTest {
         body.put("customerType", "b2c");
         body.put("name", name);
         body.put("phone", phone);
-        body.put("creditLimit", 0);
-        body.put("netDays", 0);
         body.put("isActive", true);
         return body;
     }
 
     private static Map<String, Object> b2bBody(
-            String name, String phone, String taxCode, String creditLimit, int netDays) {
+            String name, String phone, String taxCode) {
         Map<String, Object> body = new LinkedHashMap<>();
         body.put("customerType", "b2b");
         body.put("name", name);
@@ -249,8 +200,6 @@ class CustomerApiIntegrationTest {
         body.put("taxCode", taxCode);
         body.put("contactName", "IT Contact");
         body.put("contactPhone", phone);
-        body.put("creditLimit", new BigDecimal(creditLimit));
-        body.put("netDays", netDays);
         body.put("isActive", true);
         return body;
     }

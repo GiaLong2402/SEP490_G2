@@ -13,7 +13,6 @@ public enum PaymentStatus {
     DEPOSITED,
     PAID,
     PARTIAL,
-    DEBT,
     DIFF,
     /** Đã hủy sau khi thu tiền — chờ hoàn. */
     REFUND_PENDING,

@@ -329,9 +329,6 @@ class StorefrontPurchaseApiIntegrationTest {
         customer.setCustomerType(CustomerType.B2C);
         customer.setName(fullName);
         customer.setPhone(phone);
-        customer.setCreditLimit(BigDecimal.ZERO);
-        customer.setNetDays((short) 0);
-        customer.setCurrentDebt(BigDecimal.ZERO);
         customer.setActive(true);
         customer.setAccountUser(user);
         customerRepository.save(customer);

@@ -354,8 +354,7 @@ public class OrderAllocationService {
         int count = 0;
         for (SalesOrder order : expired) {
             // Chỉ release khi chưa thu đủ — đơn Paid giữ hold đến lúc xuất.
-            if (order.getPaymentStatus() == PaymentStatus.PAID
-                    || order.getPaymentStatus() == PaymentStatus.DEBT) {
+            if (order.getPaymentStatus() == PaymentStatus.PAID) {
                 order.setHoldExpiresAt(null);
                 continue;
             }
@@ -667,7 +666,7 @@ public class OrderAllocationService {
     }
 
     private void applyHoldExpiry(SalesOrder order) {
-        // Chưa Paid/Debt + đã hold → hết hạn giữ theo app_config.
+        // Chưa Paid + đã hold → hết hạn giữ theo app_config.
         boolean unpaid = order.getPaymentStatus() == PaymentStatus.UNPAID
                 || order.getPaymentStatus() == PaymentStatus.WAITING;
         if (!unpaid || order.getAllocationStatus() == AllocationStatus.NONE) {

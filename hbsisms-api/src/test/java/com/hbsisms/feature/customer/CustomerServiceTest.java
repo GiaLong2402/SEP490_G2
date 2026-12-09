@@ -157,14 +157,13 @@ class CustomerServiceTest {
         ArgumentCaptor<Customer> captor = ArgumentCaptor.forClass(Customer.class);
         verify(customerRepository).save(captor.capture());
         assertThat(captor.getValue().getCode()).isEqualTo("KH-002");
-        assertThat(captor.getValue().getCurrentDebt()).isEqualByComparingTo(BigDecimal.ZERO);
         assertThat(captor.getValue().getCustomerType()).isEqualTo(CustomerType.B2C);
         assertThat(detail.id()).isEqualTo(42L);
         assertThat(detail.code()).isEqualTo("KH-002");
     }
 
     @Test
-    void createB2bHasNoCreditTerms() {
+    void createB2bKeepsTaxCode() {
         when(customerRepository.findCodesByPrefix("KH-B")).thenReturn(List.of());
         when(customerRepository.save(any(Customer.class))).thenAnswer(invocation -> {
             Customer c = invocation.getArgument(0);
@@ -182,10 +181,6 @@ class CustomerServiceTest {
         ArgumentCaptor<Customer> captor = ArgumentCaptor.forClass(Customer.class);
         verify(customerRepository).save(captor.capture());
         assertThat(captor.getValue().getCode()).isEqualTo("KH-B001");
-        // Đã bỏ công nợ: khách mới luôn hạn mức 0, không được mua nợ.
-        assertThat(captor.getValue().getCreditLimit()).isEqualByComparingTo("0");
-        assertThat(captor.getValue().getNetDays()).isEqualTo((short) 0);
-        assertThat(captor.getValue().isCreditEnabled()).isFalse();
         assertThat(captor.getValue().getTaxCode()).isEqualTo("0200555666");
         assertThat(detail.code()).isEqualTo("KH-B001");
     }
@@ -234,12 +229,9 @@ class CustomerServiceTest {
     }
 
     @Test
-    void updateB2bToB2cWithZeroDebtSucceeds() {
+    void updateB2bToB2cClearsTaxCode() {
         Customer existing = sample("KH-B001", CustomerType.B2B, "Hết nợ");
         ReflectionTestUtils.setField(existing, "id", 8L);
-        existing.setCurrentDebt(BigDecimal.ZERO);
-        existing.setCreditLimit(new BigDecimal("5000000"));
-        existing.setNetDays((short) 30);
         existing.setTaxCode("0200555666");
         when(customerRepository.findWithAccountById(8L)).thenReturn(Optional.of(existing));
         when(customerRepository.save(any(Customer.class))).thenAnswer(inv -> inv.getArgument(0));
@@ -251,8 +243,6 @@ class CustomerServiceTest {
         ArgumentCaptor<Customer> captor = ArgumentCaptor.forClass(Customer.class);
         verify(customerRepository).save(captor.capture());
         assertThat(captor.getValue().getCustomerType()).isEqualTo(CustomerType.B2C);
-        assertThat(captor.getValue().getCreditLimit()).isEqualByComparingTo(BigDecimal.ZERO);
-        assertThat(captor.getValue().getNetDays()).isZero();
         assertThat(captor.getValue().getTaxCode()).isNull();
         assertThat(detail.customerType()).isEqualTo(CustomerType.B2C);
     }
@@ -365,9 +355,6 @@ class CustomerServiceTest {
         c.setCustomerType(type);
         c.setName(name);
         c.setPhone("0912345678");
-        c.setCreditLimit(BigDecimal.ZERO);
-        c.setNetDays((short) 0);
-        c.setCurrentDebt(BigDecimal.ZERO);
         c.setActive(true);
         return c;
     }

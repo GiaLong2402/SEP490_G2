@@ -5,11 +5,10 @@ import com.fasterxml.jackson.annotation.JsonValue;
 import java.util.Arrays;
 import java.util.Locale;
 
-/** Mục đích phiếu thu/chi — cọc, tất toán, thu nợ, hoàn. */
+/** Mục đích phiếu thu/chi — cọc, tất toán, thu đơn, hoàn. */
 public enum PaymentPurpose {
     DEPOSIT,
     BALANCE,
-    DEBT_COLLECTION,
     REFUND,
     /** Phiếu thu đơn thường (full). */
     ORDER;
