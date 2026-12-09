@@ -140,8 +140,22 @@ export function SuffixInput({
 
 const asideTitle = 'mb-3 text-micro font-semibold uppercase tracking-wide text-ink-muted';
 
+/** Ô giá trị nhiều dòng trong Tổng quan: dòng chính + dòng phụ nhỏ. */
+export function Stacked({ main, sub, subTone }: { main: ReactNode; sub?: ReactNode; subTone?: 'green' | 'muted' }) {
+  return (
+    <span className="flex flex-col items-end">
+      <span>{main}</span>
+      {sub && (
+        <span className={`text-small font-normal ${subTone === 'green' ? 'text-green-fg' : 'text-ink-muted'}`}>
+          {sub}
+        </span>
+      )}
+    </span>
+  );
+}
+
 /** Cột phải: Tổng quan lệnh. `footer` = dòng nổi bật dưới vạch (ví dụ Giá vốn dự tính). */
-export function OverviewCard({ items, footer }: { items: [string, ReactNode][]; footer?: [string, ReactNode] }) {
+export function OverviewCard({ items, footer }: { items: [string, ReactNode][]; footer?: [ReactNode, ReactNode] }) {
   return (
     <section className="rounded-lg border border-line bg-card p-4 shadow-card">
       <div className={asideTitle}>Tổng quan lệnh</div>
@@ -155,7 +169,7 @@ export function OverviewCard({ items, footer }: { items: [string, ReactNode][]; 
       </dl>
       {footer && (
         <div className="mt-3 flex items-baseline justify-between gap-4 border-t border-line pt-3">
-          <span className="text-ink-muted">{footer[0]}</span>
+          <span className="inline-flex items-center gap-1 text-ink-muted">{footer[0]}</span>
           <span className="text-right">{footer[1]}</span>
         </div>
       )}

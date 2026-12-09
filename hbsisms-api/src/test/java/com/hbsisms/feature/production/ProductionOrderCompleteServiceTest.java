@@ -165,6 +165,85 @@ class ProductionOrderCompleteServiceTest {
     }
 
     @Test
+    void complete_rejectsFinishedDateBeforeMaterialIssue() {
+        ProductionOrder order = inProgressOrder(7L);
+        order.getMaterialIssue().setCompletedAt(Instant.parse("2026-11-22T10:00:00Z"));
+        when(productionOrderRepository.findByIdForUpdate(7L)).thenReturn(Optional.of(order));
+
+        assertThatThrownBy(() -> service.complete(
+                        7L,
+                        new ProductionOrderCompleteRequest(
+                                new BigDecimal("10"),
+                                null,
+                                null,
+                                LocalDate.of(2026, 11, 21),
+                                null,
+                                null,
+                                List.of(),
+                                null),
+                        1L))
+                .isInstanceOf(ApiException.class)
+                .satisfies(ex -> assertThat(((ApiException) ex).getStatus()).isEqualTo(HttpStatus.BAD_REQUEST));
+    }
+
+    @Test
+    void complete_rejectsFinishedDateAfterToday() {
+        ProductionOrder order = inProgressOrder(7L);
+        when(productionOrderRepository.findByIdForUpdate(7L)).thenReturn(Optional.of(order));
+
+        assertThatThrownBy(() -> service.complete(
+                        7L,
+                        new ProductionOrderCompleteRequest(
+                                new BigDecimal("10"),
+                                null,
+                                null,
+                                TODAY.plusDays(1),
+                                null,
+                                null,
+                                List.of(),
+                                null),
+                        1L))
+                .isInstanceOf(ApiException.class)
+                .satisfies(ex -> assertThat(((ApiException) ex).getStatus()).isEqualTo(HttpStatus.BAD_REQUEST));
+    }
+
+    @Test
+    void complete_packLocked_forcesFinishedDateToday() {
+        ProductionOrder order = inProgressOrder(7L);
+        order.getMaterialIssue().setCompletedAt(Instant.parse("2026-11-20T03:00:00Z"));
+        ProductVariant variant = variant(order.getProduct(), 33L);
+        order.setFinishedVariant(variant);
+        order.setSalesOrder(new com.hbsisms.feature.sales.SalesOrder());
+        when(productionOrderRepository.findByIdForUpdate(7L)).thenReturn(Optional.of(order));
+        GoodsReceipt receipt = new GoodsReceipt();
+        ReflectionTestUtils.setField(receipt, "id", 88L);
+        receipt.setCode("PN-88");
+        receipt.setReceiptType(ReceiptType.FINISHED);
+        receipt.setStatus(ReceiptStatus.PENDING);
+        when(goodsReceiptService.createPendingFinishedFromProduction(any(), any(), any(), any()))
+                .thenReturn(receipt);
+        when(productionOrderRepository.save(any())).thenAnswer(inv -> inv.getArgument(0));
+        when(productionOrderRepository.findWithHeaderById(7L)).thenReturn(Optional.of(order));
+        when(materialLineRepository.findByProductionOrder_IdOrderBySortOrderAscIdAsc(7L)).thenReturn(List.of());
+        when(leftoverRepository.findByProductionOrder_IdOrderByIdAsc(7L)).thenReturn(List.of());
+
+        service.complete(
+                7L,
+                new ProductionOrderCompleteRequest(
+                        new BigDecimal("10"),
+                        null,
+                        null,
+                        LocalDate.of(2026, 11, 20),
+                        null,
+                        null,
+                        List.of(),
+                        null),
+                1L);
+
+        assertThat(order.getFinishedDate()).isEqualTo(TODAY);
+    }
+
+    @Test
     void complete_withLeftover_createsTlLot_andCreditsMaterialCost() {
         ProductionOrder order = inProgressOrder(7L);
         order.setActualMaterialCost(new BigDecimal("10000.00"));

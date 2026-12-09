@@ -10,6 +10,34 @@ export function trayKgOf(o: Pick<ProductionOrder, 'finishedTrayKg' | 'plannedPac
   return 1;
 }
 
+/** Lệnh đóng ≥ 2 quy cách (1 kg + 0,5 kg…). */
+export function isMixedPack(o: Pick<ProductionOrder, 'plannedPacks'>) {
+  return (o.plannedPacks?.length ?? 0) >= 2;
+}
+
+/** Làm tròn tiền VND 2 số lẻ (đồng xu) — khớp tổng NVL trên UI. */
+export function money2(value: number) {
+  return Math.round(value * 100) / 100;
+}
+
+/**
+ * API `unitCost` / `unitCostFinal` = vốn / kg.
+ * UI một quy cách → × trayKg ra đ/khay; mix pack giữ /kg.
+ * Giữ 2 số lẻ (không làm tròn về đồng nguyên) để khớp tổng chi phí NVL.
+ */
+export function displayCostFromPerKg(
+  o: Pick<ProductionOrder, 'finishedTrayKg' | 'plannedPacks'>,
+  costPerKg: number | null | undefined,
+) {
+  if (costPerKg == null || !Number.isFinite(costPerKg)) return null;
+  if (isMixedPack(o)) return money2(costPerKg);
+  return money2(costPerKg * trayKgOf(o));
+}
+
+export function costUnitLabel(o: Pick<ProductionOrder, 'plannedPacks'>) {
+  return isMixedPack(o) ? ' / kg' : ' / khay';
+}
+
 function hasLockedPack(o: ProductionOrder) {
   return (
     !!o.packLocked
@@ -38,11 +66,20 @@ export function actualPhysicalQty(o: ProductionOrder, actualOneKg: number | null
   return Number(actualOneKg);
 }
 
-/** Nhãn quy cách: "Khay 0,5 kg" / "Khay 1 kg" — không bịa khi chưa khóa. */
+/** Nhãn cân nặng ngắn: "1 kg" / "0,5 kg". */
+function trayWeightShort(trayKg: number) {
+  if (trayKg === 0.5) return '0,5 kg';
+  if (trayKg === 1) return '1 kg';
+  return `${num(trayKg)} kg`;
+}
+
+/** Nhãn quy cách: "Khay 0,5 kg" / mix gọn "2×1 kg + 8×0,5 kg". */
 export function packLabelOf(o: ProductionOrder) {
   const packs = o.plannedPacks ?? [];
   if (packs.length >= 2) {
-    return packs.map((p) => `${num(p.qty)}×${p.packLabel || p.sku}`).join(' + ');
+    return packs
+      .map((p) => `${num(p.qty)}×${trayWeightShort(p.trayKg > 0 ? p.trayKg : 1)}`)
+      .join(' + ');
   }
   if (packs.length === 1) {
     const p = packs[0];
@@ -63,14 +100,29 @@ export function packLabelOf(o: ProductionOrder) {
   return null;
 }
 
-/** Ví dụ: "60 khay · Khay 0,5 kg" hoặc "10 khay · chưa khóa quy cách". */
-export function formatPlannedQty(o: ProductionOrder) {
+/** Tách số chính + dòng phụ cho cột danh sách (dễ quét hơn một chuỗi dài). */
+export function plannedQtyParts(o: ProductionOrder): { primary: string; secondary: string | null } {
   const label = packLabelOf(o);
   if (!hasLockedPack(o) || !label) {
-    return `${num(Number(o.plannedQty))} khay quy đổi 1 kg · chưa khóa quy cách`;
+    return {
+      primary: `${num(Number(o.plannedQty))} khay`,
+      secondary: 'Quy đổi 1 kg · chưa khóa quy cách',
+    };
   }
   if ((o.plannedPacks?.length ?? 0) >= 2) {
-    return `${num(Number(o.plannedQty))} kg quy đổi · ${label}`;
+    return {
+      primary: `${num(Number(o.plannedQty))} kg quy đổi`,
+      secondary: label,
+    };
   }
-  return `${num(plannedPhysicalQty(o))} khay · ${label}`;
+  return {
+    primary: `${num(plannedPhysicalQty(o))} khay`,
+    secondary: label,
+  };
+}
+
+/** Một dòng (info list / toast): ghép primary · secondary. */
+export function formatPlannedQty(o: ProductionOrder) {
+  const { primary, secondary } = plannedQtyParts(o);
+  return secondary ? `${primary} · ${secondary}` : primary;
 }

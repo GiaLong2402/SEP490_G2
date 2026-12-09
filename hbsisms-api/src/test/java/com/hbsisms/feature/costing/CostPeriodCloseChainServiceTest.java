@@ -96,7 +96,7 @@ class CostPeriodCloseChainServiceTest {
         ReflectionTestUtils.setField(material, "id", 1L);
 
         when(productionOrderRepository.findCompletedWithFinishedDateBetween(
-                        LocalDate.of(2026, 11, 1), LocalDate.of(2026, 11, 30)))
+                        LocalDate.of(2026, 10, 25), LocalDate.of(2026, 11, 24)))
                 .thenReturn(List.of(heavy, light));
         when(materialIssueLineRepository.findByMaterialIssue_IdOrderBySortOrderAscIdAsc(501L))
                 .thenReturn(List.of(issueLine(material, new BigDecimal("80"))));
@@ -132,6 +132,13 @@ class CostPeriodCloseChainServiceTest {
                         any(),
                         any(),
                         eq(new BigDecimal("10000.00")));
+        // Cách A: cửa sổ lệnh = chu kỳ 25→24, không phải 1→EOM tháng lịch
+        verify(productionOrderRepository)
+                .findCompletedWithFinishedDateBetween(
+                        LocalDate.of(2026, 10, 25), LocalDate.of(2026, 11, 24));
+        verify(productionOrderRepository, never())
+                .findCompletedWithFinishedDateBetween(
+                        LocalDate.of(2026, 11, 1), LocalDate.of(2026, 11, 30));
     }
 
     @Test

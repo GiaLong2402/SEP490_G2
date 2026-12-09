@@ -5,9 +5,9 @@ import { FinishedReceiptFields, receiptsApi, useFinishedReceiptForm, useUnitLabe
 import { money, num } from '@/shared/lib/format';
 import { Button, Chip, ErrorState, PageLoading } from '@/shared/ui';
 import { useMaterialIssue } from '../hooks';
-import { actualPhysicalQty, packLabelOf, plannedPhysicalQty } from '../qtyDisplay';
+import { actualPhysicalQty, displayCostFromPerKg, money2, packLabelOf, plannedPhysicalQty } from '../qtyDisplay';
 import type { ProductionOrder } from '../types';
-import { ActionBar, HistoryCard, OverviewCard, Section, StepLayout, orderHistory, type HistoryEvent } from './OrderShell';
+import { ActionBar, HistoryCard, OverviewCard, Section, Stacked, StepLayout, orderHistory, type HistoryEvent } from './OrderShell';
 
 /** Mốc "Báo làm xong" trong lịch sử: tiêu đề ngắn, mỗi việc kèm theo một dòng. */
 export function reportedEvent(o: ProductionOrder, unitLabel: (u: string) => string = (u) => u): HistoryEvent {
@@ -25,23 +25,18 @@ export function reportedEvent(o: ProductionOrder, unitLabel: (u: string) => stri
   };
 }
 
-/** Ô giá trị nhiều dòng trong Tổng quan: dòng chính + dòng phụ nhỏ. */
-export function Stacked({ main, sub, subTone }: { main: ReactNode; sub?: ReactNode; subTone?: 'green' | 'muted' }) {
-  return (
-    <span className="flex flex-col items-end">
-      <span>{main}</span>
-      {sub && <span className={`text-small font-normal ${subTone === 'green' ? 'text-green-fg' : 'text-ink-muted'}`}>{sub}</span>}
-    </span>
-  );
-}
-
 /** Tổng chi phí thật của lệnh: NVL đã xuất (backend trừ phần dư trả lại). */
 export const actualTotalCost = (o: ProductionOrder) =>
   o.actualMaterialCost === null ? null : o.actualMaterialCost;
 export const leftoverTotal = (o: ProductionOrder) => (o.leftovers ?? []).reduce((s, l) => s + l.amount, 0);
-/** Giá vốn tạm / khay kế hoạch — chỉ NVL (không dùng chi phí SX dự tính). */
+
+/** Vốn tạm kế hoạch / kg (plannedQty = quy đổi 1 kg khi khóa pack). */
+export const estimatedCostPerKg = (o: ProductionOrder) =>
+  o.plannedQty > 0 ? money2((o.estimatedMaterialCost ?? 0) / o.plannedQty) : null;
+
+/** UI: một quy cách → đ/khay; mix → đ/kg. */
 export const estimatedUnitCost = (o: ProductionOrder) =>
-  o.plannedQty > 0 ? Math.round((o.estimatedMaterialCost ?? 0) / o.plannedQty) : null;
+  displayCostFromPerKg(o, estimatedCostPerKg(o));
 
 function FormulaBox({ label, value, sub, highlight }: { label: string; value: ReactNode; sub?: ReactNode; highlight?: boolean }) {
   return (
@@ -63,16 +58,20 @@ export function ReceiptPanel({ order }: { order: ProductionOrder }) {
   });
   const productLabel = `${order.productName}${order.finishedVariantSku ? ` · ${order.finishedVariantSku}` : ''}`;
   const total = actualTotalCost(order);
+  const issue = useMaterialIssue(order.materialIssueId);
+  const issuedOn = issue.data?.completedAt
+    ? new Date(issue.data.completedAt).toLocaleDateString('en-CA', { timeZone: 'Asia/Ho_Chi_Minh' })
+    : null;
   const form = useFinishedReceiptForm(receipt.data, {
     productLabel,
     reportedQty: order.actualQty ?? 0,
     totalCost: total,
     mfgDate: order.finishedDate ?? null,
+    issuedOn,
     productCode: order.productCode,
     productName: order.productName,
     productionOrderId: order.id,
   });
-  const issue = useMaterialIssue(order.materialIssueId);
   const unitLabel = useUnitLabel();
   const leftover = leftoverTotal(order);
   const aside = (
@@ -116,9 +115,11 @@ export function ReceiptPanel({ order }: { order: ProductionOrder }) {
   if (receipt.error || !receipt.data) return <ErrorState error={receipt.error} onRetry={receipt.refetch} />;
 
   const pending = receipt.data.status === 'pending';
-  const est = estimatedUnitCost(order);
-  const unit = form.unitCost;
-  const diffPct = unit !== null && est ? ((unit - est) / est) * 100 : null;
+  const estPerKg = estimatedCostPerKg(order);
+  const costPerKg = form.unitCost;
+  const displayUnit = form.multiPack ? costPerKg : form.unitCostPerTray;
+  const estDisplay = form.multiPack ? estPerKg : estimatedUnitCost(order);
+  const diffPct = displayUnit !== null && estDisplay ? ((displayUnit - estDisplay) / estDisplay) * 100 : null;
 
   return (
     <StepLayout aside={aside}>
@@ -145,17 +146,25 @@ export function ReceiptPanel({ order }: { order: ProductionOrder }) {
           <FormulaBox
             label="Quy đổi khay 1 kg"
             value={form.qtyValid ? num(form.packWeightKg) : '—'}
-            sub={form.qtyValid && form.n !== form.packWeightKg ? `${num(form.n)} khay vật lý` : undefined}
+            sub={
+              form.qtyValid && form.n !== form.packWeightKg
+                ? `${num(form.n)} khay vật lý`
+                : undefined
+            }
           />
           <Op>=</Op>
           <FormulaBox
             highlight
-            label="Giá vốn / khay 1 kg"
-            value={money(unit)}
+            label={form.multiPack ? 'Giá vốn / kg' : 'Giá vốn / khay'}
+            value={money(displayUnit)}
             sub={
-              est && diffPct !== null
-                ? `${diffPct >= 0 ? '+' : ''}${diffPct.toFixed(1).replace('.', ',')}% so với tạm`
-                : undefined
+              form.multiPack
+                ? undefined
+                : costPerKg != null
+                  ? `${money(costPerKg)}/kg`
+                  : estDisplay && diffPct !== null
+                    ? `${diffPct >= 0 ? '+' : ''}${diffPct.toFixed(1).replace('.', ',')}% so với tạm`
+                    : undefined
             }
           />
         </div>
@@ -167,7 +176,10 @@ export function ReceiptPanel({ order }: { order: ProductionOrder }) {
         >
           <span className="text-body">
             Vào <b className="text-ink">{form.locationText ?? 'vị trí đã chọn'}</b>
-            {unit !== null && <> · {money(unit)}/khay 1 kg</>} · lệnh → Hoàn thành
+            {displayUnit !== null && (
+              <> · {money(displayUnit)}{form.multiPack ? '/kg' : '/khay'}</>
+            )}
+            {' '}· lệnh → Hoàn thành
           </span>
         </ActionBar>
       )}

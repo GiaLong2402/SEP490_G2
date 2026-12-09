@@ -6,6 +6,7 @@ import com.hbsisms.feature.costing.dto.CostMovementResponse;
 import com.hbsisms.feature.costing.dto.CostPeriodResponse;
 import com.hbsisms.feature.costing.dto.CostRunningBalanceResponse;
 import com.hbsisms.feature.costing.dto.OverheadAllocationResponse;
+import com.hbsisms.feature.costing.dto.CloseCostPeriodRequest;
 import com.hbsisms.feature.costing.dto.DiscardCostPeriodRequest;
 import com.hbsisms.feature.costing.dto.OpenCostPeriodRequest;
 import com.hbsisms.feature.costing.dto.ReopenCostPeriodRequest;
@@ -94,12 +95,14 @@ public class CostingController {
         return costingService.openPeriod(request, actor == null ? null : actor.id());
     }
 
-    /** Task 57 — Chủ khóa sổ cuối kỳ. */
+    /** Task 57 — Chủ khóa sổ cuối kỳ. Body tùy chọn: confirmZeroOverhead khi chưa nhập chi phí SX. */
     @PostMapping("/{id}/close")
     @PreAuthorize("hasAnyAuthority('admin', 'approve')")
     public CostPeriodResponse closePeriod(
-            @PathVariable Long id, @AuthenticationPrincipal AuthUser actor) {
-        return costingService.closePeriod(id, actor == null ? null : actor.id());
+            @PathVariable Long id,
+            @RequestBody(required = false) CloseCostPeriodRequest request,
+            @AuthenticationPrincipal AuthUser actor) {
+        return costingService.closePeriod(id, request, actor == null ? null : actor.id());
     }
 
     /** Task 58 — mở lại kỳ đã khóa. */

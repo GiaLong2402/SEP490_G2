@@ -1,15 +1,15 @@
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { Link } from 'react-router-dom';
 import { CalendarPlus, ChevronDown, ChevronUp, Lock, RotateCcw, Trash2 } from 'lucide-react';
 import { useAuth } from '@/features/auth';
+import { ApiError } from '@/shared/api/client';
 import { useAction } from '@/shared/api/useAction';
 import { dateTime, money, num } from '@/shared/lib/format';
 import {
   Button,
   Card,
   Chip,
-  ConfirmDialog,
   DataTable,
   ErrorState,
   Field,
@@ -25,6 +25,7 @@ import {
   Textarea,
   type Column,
 } from '@/shared/ui';
+import { productionOverheadApi } from '@/features/production-overhead/api';
 import { costingApi } from '../api';
 import type {
   CostItemBalance,
@@ -96,6 +97,7 @@ export default function CostingPage() {
   const [yearMonth, setYearMonth] = useState(currentYearMonth);
   const [closingId, setClosingId] = useState<number | null>(null);
   const closingPeriod = periodsQ.data?.find((p) => p.id === closingId) ?? null;
+  const [confirmZeroOh, setConfirmZeroOh] = useState(false);
   const [reopening, setReopening] = useState<CostPeriod | null>(null);
   const [reopenReason, setReopenReason] = useState('');
   const [discarding, setDiscarding] = useState<CostPeriod | null>(null);
@@ -127,6 +129,27 @@ export default function CostingPage() {
     enabled: selectedId != null && selected?.status === 'CLOSED',
   });
 
+  const closeOhBagQ = useQuery({
+    queryKey: ['production-overhead', closingPeriod?.yearMonth, 'close-gate'],
+    queryFn: async () => {
+      try {
+        return await productionOverheadApi.get(closingPeriod!.yearMonth);
+      } catch (e) {
+        if (e instanceof ApiError && e.status === 404) return null;
+        throw e;
+      }
+    },
+    enabled: closingId != null && !!closingPeriod?.yearMonth,
+    retry: false,
+  });
+  const closeOhReady =
+    !!closeOhBagQ.data?.lines?.length && (closeOhBagQ.data.totalAmount ?? 0) > 0;
+  const closeOhMissing = closeOhBagQ.isSuccess && !closeOhReady;
+
+  useEffect(() => {
+    if (closingId == null) setConfirmZeroOh(false);
+  }, [closingId]);
+
   const open = useAction((ym: string) => costingApi.openPeriod(ym), {
     success: (p) => `Đã mở kỳ ${p.yearMonth}`,
     onDone: (p) => {
@@ -136,10 +159,17 @@ export default function CostingPage() {
     },
   });
 
-  const close = useAction((id: number) => costingApi.closePeriod(id), {
-    success: (p) => `Đã khóa sổ kỳ ${p.yearMonth}`,
-    onDone: () => setClosingId(null),
-  });
+  const close = useAction(
+    ({ id, confirmZeroOverhead }: { id: number; confirmZeroOverhead?: boolean }) =>
+      costingApi.closePeriod(id, confirmZeroOverhead ? { confirmZeroOverhead: true } : {}),
+    {
+      success: (p) => `Đã khóa sổ kỳ ${p.yearMonth}`,
+      onDone: () => {
+        setClosingId(null);
+        setConfirmZeroOh(false);
+      },
+    },
+  );
 
   const reopen = useAction(
     ({ id, reason }: { id: number; reason: string }) => costingApi.reopenPeriod(id, reason),
@@ -214,12 +244,6 @@ export default function CostingPage() {
       header: 'Trạng thái',
       cell: (p) => <Chip tone={statusMeta[p.status].tone}>{statusMeta[p.status].label}</Chip>,
     },
-    {
-      key: 'items',
-      header: 'Mặt hàng',
-      align: 'right',
-      cell: (p) => <span className="num">{num(p.balanceCount)}</span>,
-    },
     { key: 'opened', header: 'Mở lúc', hideOnMobile: true, cell: (p) => dateTime(p.openedAt) },
     { key: 'closed', header: 'Khóa lúc', hideOnMobile: true, cell: (p) => dateTime(p.closedAt) },
   ];
@@ -258,7 +282,7 @@ export default function CostingPage() {
     {
       key: 'oh',
       header: (
-        <span title="Tổng chi phí SX tháng × (kg NVL lệnh ÷ tổng kg mọi lệnh)">Chi phí SX chia</span>
+        <span title="Túi chi phí SX (25→hết 24 cùng nhãn) × (kg NVL lệnh ÷ tổng kg mọi lệnh)">Chi phí SX chia</span>
       ),
       align: 'right',
       cell: (r) => <span className="num">{money(r.overheadAllocated)}</span>,
@@ -275,14 +299,18 @@ export default function CostingPage() {
     },
     {
       key: 'trays',
-      header: 'Số khay',
+      header: (
+        <span title="actualQty quy đổi khay 1 kg">Kg quy đổi</span>
+      ),
       align: 'right',
       cell: (r) => <span className="num">{r.actualQty == null ? '—' : num(r.actualQty)}</span>,
     },
     {
       key: 'unit',
       header: (
-        <span title="(NVL chốt + Chi phí SX chia) ÷ số khay">Vốn/khay chốt</span>
+        <span title="(NVL chốt + Chi phí SX chia) ÷ kg quy đổi. Đ/khay lô = × cân nặng khay.">
+          Vốn/kg chốt
+        </span>
       ),
       align: 'right',
       cell: (r) => (
@@ -297,7 +325,7 @@ export default function CostingPage() {
     <>
       <PageHeader
         title="Giá vốn theo kỳ"
-        subtitle="Khóa sổ theo tháng lịch: chốt ĐG mặt hàng, rồi phân bổ chi phí SX vào từng lệnh. Giá đang chạy xem mục Giá vốn tồn kho."
+        subtitle="ĐG mặt hàng theo tháng lịch (1→cuối tháng). Chi phí SX + lệnh xong cùng khung 25 tháng trước → hết 24 tháng nhãn. Khóa sổ cần đã nhập chi phí SX (hoặc xác nhận 0đ); sau khóa phải mở kỳ mới mới nhập/xuất."
         actions={
           canOpen ? (
             <div className="flex flex-wrap gap-2">
@@ -338,7 +366,7 @@ export default function CostingPage() {
 
       {openPeriod && (
         <StatGrid cols={2}>
-          <StatCard label="Kỳ đang mở" value={openPeriod.yearMonth} hint={`${num(openPeriod.balanceCount)} mặt hàng`} />
+          <StatCard label="Kỳ đang mở" value={openPeriod.yearMonth} />
           <StatCard label="Mở lúc" value={dateTime(openPeriod.openedAt)} />
         </StatGrid>
       )}
@@ -411,7 +439,7 @@ export default function CostingPage() {
                   ['Giá trị đầu', totals.openingValue],
                   ['Nhập trong kỳ', totals.inboundValue],
                   ['Xuất trong kỳ', totals.outboundValue],
-                  ['Giá trị cuối', totals.closingValue],
+                  [selected.status === 'OPEN' ? 'GT hiện tại' : 'Giá trị cuối', totals.closingValue],
                 ] as const
               ).map(([label, value]) => {
                 const display = money(value);
@@ -431,7 +459,8 @@ export default function CostingPage() {
                 <p className="text-micro font-medium uppercase tracking-wide text-ink-faint">Bước 1 · Mặt hàng</p>
                 <h3 className="text-body font-medium text-ink">Sổ ĐG bình quân trong kỳ</h3>
                 <p className="mt-0.5 text-small text-ink-muted">
-                  ĐG chốt = (GT đầu + GT nhập) ÷ (SL đầu + SL nhập).
+                  {selected.status === 'OPEN' ? 'ĐG tạm' : 'ĐG chốt'} = (GT đầu + GT nhập) ÷ (SL đầu + SL nhập)
+                  {selected.status === 'OPEN' ? ' — cập nhật khi nhập/xuất; khóa sổ mới chốt chính thức.' : '.'}
                 </p>
               </div>
               <FilterBar>
@@ -482,7 +511,7 @@ export default function CostingPage() {
                           </div>
                           <div className="rounded-md bg-primary-soft px-2.5 py-1 text-right">
                             <div className="text-micro font-semibold uppercase tracking-wide text-primary">
-                              ĐG chốt kỳ
+                              {selected.status === 'OPEN' ? 'ĐG tạm kỳ' : 'ĐG chốt kỳ'}
                             </div>
                             <div className="num text-small font-bold text-primary">
                               {r.avgUnitCost == null ? '—' : money(r.avgUnitCost)}
@@ -493,7 +522,12 @@ export default function CostingPage() {
                           <QtyValueCell label="Đầu" qty={r.openingQty} value={r.openingValue} tone="open" />
                           <QtyValueCell label="Nhập" qty={r.inboundQty} value={r.inboundValue} tone="in" />
                           <QtyValueCell label="Xuất" qty={r.outboundQty} value={r.outboundValue} tone="out" />
-                          <QtyValueCell label="Cuối" qty={r.closingQty} value={r.closingValue} tone="close" />
+                          <QtyValueCell
+                            label={selected.status === 'OPEN' ? 'Hiện tại' : 'Cuối'}
+                            qty={r.closingQty}
+                            value={r.closingValue}
+                            tone="close"
+                          />
                         </div>
                       </article>
                     );
@@ -527,7 +561,7 @@ export default function CostingPage() {
                         </p>
                         <h3 className="text-body font-medium text-ink">Phân bổ chi phí SX theo lệnh</h3>
                         <p className="mt-0.5 text-small text-ink-muted">
-                          Chi phí chung tháng (điện, nước…) chia vào từng lệnh theo kg NVL đã dùng.
+                          Túi chi phí SX cùng nhãn tháng (25 tháng trước → hết 24) chia vào lệnh xong trong cùng khung ngày, theo kg NVL.
                         </p>
                       </span>
                     </button>
@@ -545,7 +579,7 @@ export default function CostingPage() {
                         <li>
                           <span className="text-ink">Chi phí SX chia</span>
                           {' = '}
-                          Tổng chi phí SX tháng × (kg NVL lệnh ÷ tổng kg mọi lệnh)
+                          Túi chi phí SX (25→hết 24 cùng nhãn) × (kg NVL lệnh ÷ tổng kg mọi lệnh)
                         </li>
                         <li>
                           <span className="text-ink">NVL chốt</span>
@@ -677,19 +711,87 @@ export default function CostingPage() {
         </Field>
       </Modal>
 
-      <ConfirmDialog
+      <Modal
         open={closingId != null}
         title="Khóa sổ cuối kỳ"
-        message={
-          closingPeriod
-            ? `Khóa kỳ ${closingPeriod.yearMonth}? Hệ thống chốt ĐG bình quân (NVL → TP), tính lại vốn lệnh (NVL + chi phí SX chia theo kg), chốt lô/đơn bán, đồng bộ giá vốn tồn. Không đổi giá bán. Sau khi khóa không sửa phiếu của kỳ này.`
-            : undefined
+        onClose={() => {
+          setClosingId(null);
+          setConfirmZeroOh(false);
+        }}
+        onSubmit={() => {
+          if (closingId == null) return;
+          if (closeOhMissing && !confirmZeroOh) return;
+          close.mutate({
+            id: closingId,
+            confirmZeroOverhead: closeOhMissing ? true : undefined,
+          });
+        }}
+        footer={
+          <>
+            <Button
+              onClick={() => {
+                setClosingId(null);
+                setConfirmZeroOh(false);
+              }}
+            >
+              Hủy bỏ
+            </Button>
+            <Button
+              type="submit"
+              variant="primary"
+              loading={close.isPending}
+              disabled={
+                closeOhBagQ.isLoading || closeOhBagQ.isError || (closeOhMissing && !confirmZeroOh)
+              }
+            >
+              Khóa sổ
+            </Button>
+          </>
         }
-        confirmLabel="Khóa sổ"
-        loading={close.isPending}
-        onConfirm={() => closingId != null && close.mutate(closingId)}
-        onClose={() => setClosingId(null)}
-      />
+      >
+        {closingPeriod && (
+          <div className="space-y-3 text-body text-ink-muted">
+            <p>
+              Khóa kỳ <span className="font-medium text-ink">{closingPeriod.yearMonth}</span>? Hệ thống chốt
+              ĐG bình quân (NVL → TP) theo tháng lịch; chia chi phí SX cho lệnh xong trong khung{' '}
+              <span className="font-medium text-ink">25 tháng trước → hết 24 tháng nhãn</span>; chốt lô/đơn
+              bán; đồng bộ giá vốn tồn. Không đổi giá bán. Sau khóa phải{' '}
+              <span className="font-medium text-ink">mở kỳ mới</span> trước khi nhập/xuất tiếp.
+            </p>
+            {closeOhBagQ.isLoading && <p className="text-small">Đang kiểm tra chi phí SX tháng…</p>}
+            {closeOhBagQ.isError && (
+              <p className="text-small text-red-fg">
+                Không kiểm tra được chi phí SX — thử lại hoặc tải lại trang.
+              </p>
+            )}
+            {closeOhReady && (
+              <p className="text-small text-ink">
+                Đã có chi phí SX tháng {closingPeriod.yearMonth}: {money(closeOhBagQ.data?.totalAmount ?? 0)}.
+              </p>
+            )}
+            {closeOhMissing && (
+              <div className="rounded-md border border-line bg-card px-3 py-2 text-small text-ink">
+                <p>
+                  Chưa nhập chi phí SX chung cho tháng {closingPeriod.yearMonth}.{' '}
+                  <Link to="/production-overhead" className="font-medium text-brand underline-offset-2 hover:underline">
+                    Vào Chi phí sản xuất
+                  </Link>{' '}
+                  để nhập trước, hoặc xác nhận khóa với 0đ.
+                </p>
+                <label className="mt-2 flex cursor-pointer items-start gap-2">
+                  <input
+                    type="checkbox"
+                    className="mt-1"
+                    checked={confirmZeroOh}
+                    onChange={(e) => setConfirmZeroOh(e.target.checked)}
+                  />
+                  <span>Tôi xác nhận khóa kỳ này với chi phí SX = 0đ</span>
+                </label>
+              </div>
+            )}
+          </div>
+        )}
+      </Modal>
     </>
   );
 }

@@ -7,6 +7,7 @@ import com.hbsisms.feature.costing.dto.CostItemBalanceResponse;
 import com.hbsisms.feature.costing.dto.CostMovementResponse;
 import com.hbsisms.feature.costing.dto.CostPeriodResponse;
 import com.hbsisms.feature.costing.dto.CostRunningBalanceResponse;
+import com.hbsisms.feature.costing.dto.CloseCostPeriodRequest;
 import com.hbsisms.feature.costing.dto.DiscardCostPeriodRequest;
 import com.hbsisms.feature.costing.dto.OpenCostPeriodRequest;
 import com.hbsisms.feature.costing.dto.ReopenCostPeriodRequest;
@@ -56,6 +57,7 @@ public class CostingService {
     private final CostMovementRepository movementRepository;
     private final CostRunningWacService runningWacService;
     private final CostPeriodCloseChainService closeChainService;
+    private final ProductionOverheadMonthRepository overheadMonthRepository;
     private final ProductionOrderRepository productionOrderRepository;
     private final RawMaterialLotRepository rawMaterialLotRepository;
     private final RawMaterialRepository rawMaterialRepository;
@@ -71,6 +73,7 @@ public class CostingService {
             CostMovementRepository movementRepository,
             CostRunningWacService runningWacService,
             CostPeriodCloseChainService closeChainService,
+            ProductionOverheadMonthRepository overheadMonthRepository,
             ProductionOrderRepository productionOrderRepository,
             RawMaterialLotRepository rawMaterialLotRepository,
             RawMaterialRepository rawMaterialRepository,
@@ -84,6 +87,7 @@ public class CostingService {
         this.movementRepository = movementRepository;
         this.runningWacService = runningWacService;
         this.closeChainService = closeChainService;
+        this.overheadMonthRepository = overheadMonthRepository;
         this.productionOrderRepository = productionOrderRepository;
         this.rawMaterialLotRepository = rawMaterialLotRepository;
         this.rawMaterialRepository = rawMaterialRepository;
@@ -257,15 +261,17 @@ public class CostingService {
      * chốt giá trị xuất / tồn cuối, đánh dấu CLOSED. Tồn cuối dùng khi mở kỳ sau (carry-forward).
      */
     @Transactional
-    public CostPeriodResponse closePeriod(Long periodId, Long actorUserId) {
+    public CostPeriodResponse closePeriod(Long periodId, CloseCostPeriodRequest request, Long actorUserId) {
         CostPeriod period = requirePeriod(periodId);
         if (period.getStatus() != CostPeriodStatus.OPEN) {
             throw ApiException.conflict("Kỳ đã khóa — không khóa lại được");
         }
+        YearMonth ym = YearMonth.from(period.getPeriodStart());
+        assertOverheadReadyForClose(ym, request != null && request.confirmsZeroOverhead());
 
         List<CostItemBalance> rows =
                 balanceRepository.findByPeriod_IdOrderByItemTypeAscItemIdAsc(period.getId());
-        Map<String, BigDecimal> prevAvg = previousClosedAvgMap(YearMonth.from(period.getPeriodStart()));
+        Map<String, BigDecimal> prevAvg = previousClosedAvgMap(ym);
 
         // NVL trước, rồi thành phẩm (đúng thứ tự Inter 1 task 57).
         rows.stream()
@@ -287,7 +293,6 @@ public class CostingService {
         period.setClosedByUserId(actorUserId);
         periodRepository.save(period);
 
-        YearMonth ym = YearMonth.from(period.getPeriodStart());
         auditLogService.record(
                 actorUserId,
                 "close",
@@ -299,9 +304,29 @@ public class CostingService {
                         "ordersClosed", chain.orders(),
                         "lotsFinalized", chain.lots(),
                         "salesLinesFinalized", chain.salesLines(),
-                        "overheadTotal", chain.overheadTotal()));
+                        "overheadTotal", chain.overheadTotal(),
+                        "confirmZeroOverhead", request != null && request.confirmsZeroOverhead()));
 
         return CostPeriodResponse.of(period, rows.size());
+    }
+
+    /**
+     * Khóa sổ cần túi chi phí SX nhãn tháng (cùng chu kỳ 25→24), hoặc xác nhận rõ tháng này = 0đ.
+     */
+    private void assertOverheadReadyForClose(YearMonth ym, boolean confirmZeroOverhead) {
+        Optional<ProductionOverheadMonth> month =
+                overheadMonthRepository.findWithLinesByYearMonth(ym.toString());
+        boolean hasLines = month.isPresent() && !month.get().getLines().isEmpty();
+        if (hasLines) {
+            return;
+        }
+        if (confirmZeroOverhead) {
+            return;
+        }
+        throw ApiException.conflict(
+                "Chưa nhập chi phí SX chung cho tháng "
+                        + ym
+                        + " — vào Chi phí sản xuất để nhập, hoặc xác nhận khóa với chi phí SX = 0đ");
     }
 
     /**

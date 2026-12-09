@@ -24,6 +24,7 @@ import com.hbsisms.feature.inventory.dto.RawReceiptCompleteLineRequest;
 import com.hbsisms.feature.inventory.dto.RawReceiptCompleteRequest;
 import com.hbsisms.feature.inventory.dto.RawReceiptLineRequest;
 import com.hbsisms.feature.inventory.dto.ReceiptItemResponse;
+import com.hbsisms.feature.production.MaterialIssue;
 import com.hbsisms.feature.production.ProductionOrder;
 import com.hbsisms.feature.production.ProductionOrderRepository;
 import com.hbsisms.feature.production.ProductionOrderStatus;
@@ -765,7 +766,51 @@ class GoodsReceiptServiceTest {
         verify(productVariantRepository, never()).save(any(ProductVariant.class));
     }
 
-    private void stubFinishedReceipt(ProductVariant received, Product product, List<ProductVariant> variants) {
+    @Test
+    void completeFinished_rejectsMfgDateAfterToday() {
+        ProductVariant oneKg = tray(new Product(), 32L, 1000);
+        stubFinishedReceiptForMfgValidation(oneKg, null);
+
+        assertStatus(
+                () -> service.completeFinished(
+                        50L,
+                        new com.hbsisms.feature.inventory.dto.FinishedReceiptCompleteRequest(
+                                "LO-TP-1",
+                                LocalDate.of(2026, 11, 24),
+                                LocalDate.of(2027, 5, 24),
+                                10L,
+                                10,
+                                null),
+                        null),
+                HttpStatus.BAD_REQUEST,
+                "Ngày sản xuất không được sau hôm nay");
+    }
+
+    @Test
+    void completeFinished_rejectsMfgDateBeforeMaterialIssue() {
+        ProductVariant oneKg = tray(new Product(), 32L, 1000);
+        MaterialIssue issue = new MaterialIssue();
+        setId(issue, 5L);
+        issue.setCompletedAt(Instant.parse("2026-11-22T10:00:00Z"));
+        stubFinishedReceiptForMfgValidation(oneKg, issue);
+
+        assertStatus(
+                () -> service.completeFinished(
+                        50L,
+                        new com.hbsisms.feature.inventory.dto.FinishedReceiptCompleteRequest(
+                                "LO-TP-1",
+                                LocalDate.of(2026, 11, 21),
+                                LocalDate.of(2027, 5, 21),
+                                10L,
+                                10,
+                                null),
+                        null),
+                HttpStatus.BAD_REQUEST,
+                "Ngày sản xuất không được trước ngày xuất nguyên liệu");
+    }
+
+    /** Stub tối thiểu tới bước validate NSX (không cần giá / lô). */
+    private void stubFinishedReceiptForMfgValidation(ProductVariant received, MaterialIssue issue) {
         GoodsReceipt receipt = pendingReceipt(50L);
         receipt.setReceiptType(ReceiptType.FINISHED);
         receipt.setProductionOrderId(70L);
@@ -774,10 +819,32 @@ class GoodsReceiptServiceTest {
         line.setReceipt(receipt);
         line.setProductVariant(received);
         line.setLineNo(1);
-        com.hbsisms.feature.production.ProductionOrder order = new com.hbsisms.feature.production.ProductionOrder();
+        line.setQtyExpected(BigDecimal.TEN);
+        ProductionOrder order = new ProductionOrder();
         setId(order, 70L);
         order.setCode("LSX-2026-0070");
-        order.setStatus(com.hbsisms.feature.production.ProductionOrderStatus.AWAITING_RECEIPT);
+        order.setStatus(ProductionOrderStatus.AWAITING_RECEIPT);
+        order.setMaterialIssue(issue);
+        when(goodsReceiptRepository.findByIdForUpdate(50L)).thenReturn(Optional.of(receipt));
+        when(locationRepository.findById(10L)).thenReturn(Optional.of(location));
+        when(goodsReceiptLineRepository.findByReceipt_IdOrderByLineNoAsc(50L)).thenReturn(List.of(line));
+        when(productionOrderRepository.findById(70L)).thenReturn(Optional.of(order));
+    }
+
+    private ProductionOrder stubFinishedReceipt(ProductVariant received, Product product, List<ProductVariant> variants) {
+        GoodsReceipt receipt = pendingReceipt(50L);
+        receipt.setReceiptType(ReceiptType.FINISHED);
+        receipt.setProductionOrderId(70L);
+        GoodsReceiptLine line = new GoodsReceiptLine();
+        setId(line, 51L);
+        line.setReceipt(receipt);
+        line.setProductVariant(received);
+        line.setLineNo(1);
+        line.setQtyExpected(BigDecimal.TEN);
+        ProductionOrder order = new ProductionOrder();
+        setId(order, 70L);
+        order.setCode("LSX-2026-0070");
+        order.setStatus(ProductionOrderStatus.AWAITING_RECEIPT);
         order.setActualMaterialCost(new BigDecimal("100000"));
         order.setActualProductionCost(new BigDecimal("30000")); // ignored — OH tháng lúc khóa sổ
 
@@ -796,6 +863,7 @@ class GoodsReceiptServiceTest {
             return lot;
         });
         when(productionOrderRepository.markCompletedAfterFinishedReceipt(70L)).thenReturn(1);
+        return order;
     }
 
     private static com.hbsisms.feature.inventory.dto.FinishedReceiptCompleteRequest finishedRequest() {
