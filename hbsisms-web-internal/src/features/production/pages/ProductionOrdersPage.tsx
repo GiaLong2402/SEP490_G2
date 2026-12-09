@@ -2,12 +2,12 @@ import { ArrowDown, Plus } from 'lucide-react';
 import { useQueries } from '@tanstack/react-query';
 import { Link } from 'react-router-dom';
 import { productionOrderStatusMeta } from '@/shared/domain/enums';
-import { date, dateTimeFull, num } from '@/shared/lib/format';
+import { dateTimeFull, num } from '@/shared/lib/format';
 import { Card, DataTable, FilterBar, FilterSelect, InfoTip, LinkButton, PageHeader, Pagination, SearchBox, StatusChip, enumOptions, useListParams, type Column } from '@/shared/ui';
 import { StepDots } from '../components/StepTracker';
 import { productionApi } from '../api';
 import { useProductionOrders } from '../hooks';
-import { formatPlannedQty } from '../qtyDisplay';
+import { plannedQtyParts } from '../qtyDisplay';
 import type { ProductionOrder } from '../types';
 
 /** Người / thời điểm của thay đổi gần nhất theo trạng thái. */
@@ -40,27 +40,70 @@ export default function ProductionOrdersPage() {
   });
 
   const columns: Column<ProductionOrder>[] = [
-    { key: 'code', header: <span className="inline-flex items-center gap-1">Mã lệnh <ArrowDown size={13} aria-label="mới nhất trước" /></span>, cell: (o) => <Link to={`/production-orders/${o.id}`} className="whitespace-nowrap font-mono text-primary hover:underline">{o.code}</Link> },
-    { key: 'product', header: 'Sản phẩm', cell: (o) => <div className="min-w-[160px]"><div>{o.productName}</div><div className="text-small text-ink-faint">{o.productCode}</div></div> },
-    { key: 'qty', header: 'Số lượng', align: 'right', cell: (o) => <span className="num whitespace-nowrap">{formatPlannedQty(o)}</span> },
-    { key: 'due', header: 'Hạn hoàn thành', cell: (o) => <span className="whitespace-nowrap">{date(o.plannedDueDate)}</span> },
-    { key: 'step', header: 'Tiến trình', cell: (o) => <StepDots status={o.status} /> },
     {
-      key: 'status', header: 'Trạng thái',
+      key: 'code',
+      header: (
+        <span className="inline-flex items-center gap-1">
+          Mã lệnh <ArrowDown size={13} aria-label="mới nhất trước" />
+        </span>
+      ),
       cell: (o) => (
-        <div className="flex flex-col items-start gap-1">
-          <StatusChip meta={productionOrderStatusMeta} value={o.status} />
-          {o.status === 'draft' && !o.allMaterialsSufficient && <span className="text-small text-red-fg">Thiếu nguyên liệu</span>}
+        <Link
+          to={`/production-orders/${o.id}`}
+          className="whitespace-nowrap font-mono text-primary hover:underline"
+        >
+          {o.code}
+        </Link>
+      ),
+    },
+    {
+      key: 'product',
+      header: 'Sản phẩm',
+      cell: (o) => (
+        <div className="min-w-[160px]">
+          <div>{o.productName}</div>
+          <div className="text-small text-ink-faint">{o.productCode}</div>
         </div>
       ),
     },
     {
-      key: 'at', header: 'Cập nhật',
+      key: 'qty',
+      header: 'Số lượng',
+      cell: (o) => {
+        const q = plannedQtyParts(o);
+        return (
+          <div className="min-w-[8rem] max-w-[14rem]">
+            <div className="font-medium tabular-nums text-ink">{q.primary}</div>
+            {q.secondary ? (
+              <div className="text-small leading-snug text-ink-faint">{q.secondary}</div>
+            ) : null}
+          </div>
+        );
+      },
+    },
+    { key: 'step', header: 'Tiến trình', cell: (o) => <StepDots status={o.status} /> },
+    {
+      key: 'status',
+      header: 'Trạng thái',
+      cell: (o) => (
+        <div className="flex flex-col items-start gap-1">
+          <StatusChip meta={productionOrderStatusMeta} value={o.status} />
+          {o.status === 'draft' && !o.allMaterialsSufficient && (
+            <span className="text-small text-red-fg">Thiếu nguyên liệu</span>
+          )}
+        </div>
+      ),
+    },
+    {
+      key: 'at',
+      header: 'Cập nhật',
       cell: (o) => {
         const a = lastAction(o);
         return (
           <div className="whitespace-nowrap">
-            <div><span className="text-ink-muted">{a.verb}</span> {a.who ?? '—'}</div>
+            <div>
+              <span className="text-ink-muted">{a.verb}</span> {a.who ?? '—'}
+            </div>
             <div className="text-small tabular-nums text-ink-faint">{dateTimeFull(a.at)}</div>
           </div>
         );
@@ -76,6 +119,7 @@ export default function ProductionOrdersPage() {
             Lệnh sản xuất
             <InfoTip label="Ghi chú danh sách lệnh">
               <span className="block">Cột Tiến trình: 5 chấm theo 5 bước (xanh lá = xong, xanh = đang làm, xám = chưa tới). Bấm mã lệnh để mở đúng bước đang làm.</span>
+              <span className="block">Hạn hoàn thành lệnh đặt trước xem trong chi tiết lệnh (lập kế hoạch).</span>
               <span className="block">Lệnh chờ duyệt thiếu nguyên liệu hiện chữ đỏ ngay ở danh sách.</span>
             </InfoTip>
           </span>

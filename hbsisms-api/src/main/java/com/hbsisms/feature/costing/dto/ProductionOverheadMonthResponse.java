@@ -19,18 +19,23 @@ public record ProductionOverheadMonthResponse(
         LocalDate cycleStart,
         /** Ngày chốt exclusive (25 tháng nhãn). */
         LocalDate cycleEnd,
+        /** true nếu kỳ giá vốn cùng nhãn tháng đã khóa sổ — không sửa/xóa OH. */
+        boolean costPeriodClosed,
         Instant createdAt,
         Instant updatedAt) {
 
-    public static ProductionOverheadMonthResponse summary(ProductionOverheadMonth month) {
-        return of(month, false);
+    public static ProductionOverheadMonthResponse summary(
+            ProductionOverheadMonth month, boolean costPeriodClosed) {
+        return of(month, false, costPeriodClosed);
     }
 
-    public static ProductionOverheadMonthResponse detail(ProductionOverheadMonth month) {
-        return of(month, true);
+    public static ProductionOverheadMonthResponse detail(
+            ProductionOverheadMonth month, boolean costPeriodClosed) {
+        return of(month, true, costPeriodClosed);
     }
 
-    private static ProductionOverheadMonthResponse of(ProductionOverheadMonth month, boolean withLines) {
+    private static ProductionOverheadMonthResponse of(
+            ProductionOverheadMonth month, boolean withLines, boolean costPeriodClosed) {
         BigDecimal total = BigDecimal.ZERO;
         for (ProductionOverheadLine line : month.getLines()) {
             if (line.getAmount() != null) {
@@ -50,6 +55,7 @@ public record ProductionOverheadMonthResponse(
                 lines,
                 ProductionOverheadService.cycleStart(label),
                 ProductionOverheadService.cycleEndExclusive(label),
+                costPeriodClosed,
                 month.getCreatedAt(),
                 month.getUpdatedAt());
     }

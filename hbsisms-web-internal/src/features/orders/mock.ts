@@ -2,7 +2,7 @@ import { normalizeVnPhone } from '@/features/customers/customerValidation';
 import { fail, matches, mock, paginate } from '@/shared/api/mockServer';
 import type { OrderState } from '@/shared/domain/enums';
 import { db, nextCode, nextId } from '@/shared/mock/db';
-import { addOrderEvent, allocateOrder, audit, configInt, confirmOrder, postDebtEntry, priceLines, releaseOrder, userName, variantLabel } from '@/shared/mock/services';
+import { addOrderEvent, allocateOrder, audit, configInt, confirmOrder, priceLines, releaseOrder, userName, variantLabel } from '@/shared/mock/services';
 import { isCollectOnDelivery, normalizePaymentForFulfillment } from './cod';
 
 const MANUAL_NEXT: Partial<Record<OrderState, OrderState[]>> = {
@@ -115,7 +115,7 @@ function orderInGroup(o: (typeof db.orders)[number], group: string) {
     case 'awaiting_payment':
       return (o.paymentStatus === 'unpaid' || o.paymentStatus === 'waiting') && o.state !== 'cancelled';
     case 'awaiting_prepare':
-      return o.state === 'confirmed' && (o.paymentStatus === 'paid' || o.paymentStatus === 'debt') && o.allocationStatus === 'full';
+      return o.state === 'confirmed' && o.paymentStatus === 'paid' && o.allocationStatus === 'full';
     case 'preparing':
       return o.state === 'preparing';
     case 'ready':
@@ -320,10 +320,6 @@ function resolveCustomerForOrder(body: Record<string, unknown>) {
     contactName: null,
     contactPhone: null,
     accountUserId: null,
-    creditLimit: 0,
-    netDays: 0,
-    creditEnabled: false,
-    currentDebt: 0,
     isActive: true,
     note: null,
     createdAt: now,
@@ -396,9 +392,7 @@ mock('PUT', '/orders/:id', ({ params, body, userId }) => {
   const shipAddressId = resolveShipAddressId(customer, body);
 
   const wasConfirmed = order.state === 'confirmed';
-  const wasDebt = order.paymentStatus === 'debt';
   if (wasConfirmed) releaseOrder(order, userId);
-  if (wasDebt && order.customerId) postDebtEntry(order.customerId, { orderId: order.id, entryType: 'adjust', amount: -order.total, note: `Sửa đơn ${order.code} — đảo nợ cũ` });
 
   const priced = priceLines(customer.id, body.lines);
   const subtotal = priced.reduce((sum, l) => sum + l.lineTotal, 0);
@@ -425,7 +419,6 @@ mock('PUT', '/orders/:id', ({ params, body, userId }) => {
     overLimitAmount: 0,
     updatedAt: now,
   });
-  if (wasDebt) order.paymentStatus = 'unpaid';
 
   db.orderLines = db.orderLines.filter((l) => l.orderId !== order.id);
   priced.forEach(({ available: _available, shortfall: _shortfall, ...line }) => db.orderLines.push({ ...line, id: nextId(db.orderLines), orderId: order.id, outstandingQty: 0, note: null }));
@@ -480,7 +473,6 @@ mock('GET', '/orders/:id/receipt', ({ params, userId }) => {
     total: order.total,
     tendered: null,
     change: null,
-    debtAfter: null,
   };
 });
 
@@ -650,11 +642,9 @@ mock('POST', '/orders/:id/cancel', ({ params, body, userId }) => {
   if (!order) fail(404, 'Không tìm thấy đơn hàng');
   if (['delivered', 'completed', 'cancelled', 'partial'].includes(order.state)) fail(409, 'Đơn đã giao hoặc đã hủy, không thể hủy');
   if (!String(body.reason ?? '').trim()) fail(400, 'Vui lòng nhập lý do hủy');
-  const wasCharged = order.paymentStatus === 'debt';
   const hadPaid = order.paymentStatus === 'paid' || order.paymentStatus === 'partial';
   const forfeitDeposit = order.paymentStatus === 'deposited';
   releaseOrder(order, userId);
-  if (wasCharged && order.customerId) postDebtEntry(order.customerId, { orderId: order.id, entryType: 'adjust', amount: -order.total, note: `Hủy đơn ${order.code}` });
   order.state = 'cancelled';
   if (hadPaid) order.paymentStatus = 'refund_pending';
   else if (!forfeitDeposit) order.paymentStatus = 'unpaid';

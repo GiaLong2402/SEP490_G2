@@ -2,8 +2,8 @@ import { useState } from 'react';
 import { Plus } from 'lucide-react';
 import { Link, useNavigate } from 'react-router-dom';
 import { customerTypeMeta } from '@/shared/domain/enums';
-import { money, num } from '@/shared/lib/format';
-import { Button, Card, Chip, DataTable, FilterBar, FilterSelect, Meter, PageHeader, Pagination, SearchBox, StatusChip, enumOptions, useListParams, type Column } from '@/shared/ui';
+import { num } from '@/shared/lib/format';
+import { Button, Card, Chip, DataTable, FilterBar, FilterSelect, PageHeader, Pagination, SearchBox, StatusChip, enumOptions, useListParams, type Column } from '@/shared/ui';
 import { CustomerFormModal } from '../components/CustomerFormModal';
 import { useCustomers } from '../hooks';
 import type { CustomerListItem } from '../types';
@@ -27,8 +27,6 @@ export default function CustomersPage() {
     { key: 'type', header: 'Loại', cell: (c) => <StatusChip meta={customerTypeMeta} value={c.customerType} /> },
     { key: 'phone', header: 'Điện thoại', hideOnMobile: true, cell: (c) => c.phone ?? '—' },
     { key: 'orders', header: 'Số đơn', align: 'right', hideOnMobile: true, cell: (c) => <span className="num">{num(c.orderCount)}</span> },
-    { key: 'debt', header: 'Công nợ', align: 'right', cell: (c) => (c.customerType === 'b2b' ? <span className="num">{money(c.currentDebt)}</span> : '—') },
-    { key: 'limit', header: 'Sử dụng hạn mức', width: '160px', hideOnMobile: true, cell: (c) => (c.customerType === 'b2b' ? <Meter value={c.currentDebt} max={c.creditLimit} /> : '—') },
     { key: 'active', header: 'Trạng thái', cell: (c) => <Chip tone={c.isActive ? 'green' : 'neutral'}>{c.isActive ? 'Hoạt động' : 'Ngừng'}</Chip> },
   ];
 

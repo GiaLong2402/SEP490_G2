@@ -48,7 +48,6 @@ function Workspace({ userId }: { userId: number }) {
     const short = priced.lines.find((l) => l.qtyKhay > (items.find((i) => i.variantId === l.variantId)?.available ?? 0));
     if (short) return 'Có sản phẩm không đủ hàng';
     if (discount < 0 || discount > priced.subtotal) return 'Giảm giá không hợp lệ';
-    if (priced.isOverLimit) return 'Đơn vượt hạn mức công nợ';
     if (active.paymentMethod === 'cash' && tendered !== null && tendered < total) return 'Tiền khách đưa chưa đủ';
     return null;
   })();

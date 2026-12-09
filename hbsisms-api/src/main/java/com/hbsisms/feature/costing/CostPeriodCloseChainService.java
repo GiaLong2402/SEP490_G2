@@ -12,6 +12,7 @@ import com.hbsisms.feature.production.MaterialIssueLine;
 import com.hbsisms.feature.production.MaterialIssueLineRepository;
 import com.hbsisms.feature.production.ProductionLeftover;
 import com.hbsisms.feature.production.ProductionLeftoverRepository;
+import com.hbsisms.feature.catalog.PackSizes;
 import com.hbsisms.feature.production.ProductionOrder;
 import com.hbsisms.feature.production.ProductionOrderRepository;
 import com.hbsisms.feature.sales.SalesOrderLine;
@@ -36,7 +37,8 @@ import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
 /**
- * Mentor close-chain: sau finalize balance kỳ — tính lại lệnh → OH kg → TP/lô → vốn đơn → sync WAC chạy.
+ * Mentor close-chain: sau finalize balance kỳ — tính lại lệnh (finishedDate trong chu kỳ OH 25→24)
+ * → OH kg → TP/lô → vốn đơn → sync WAC chạy. Sổ ĐG mặt hàng vẫn theo tháng lịch.
  */
 @Service
 public class CostPeriodCloseChainService {
@@ -81,8 +83,9 @@ public class CostPeriodCloseChainService {
     @Transactional
     public CloseChainStats applyAfterFinalize(CostPeriod period, List<CostItemBalance> finalizedRows) {
         YearMonth ym = YearMonth.from(period.getPeriodStart());
-        LocalDate from = period.getPeriodStart();
-        LocalDate to = ym.atEndOfMonth();
+        // Cùng cửa sổ túi chi phí SX (chu kỳ chốt 25→24), không dùng tháng lịch 1→EOM.
+        LocalDate from = ProductionOverheadService.cycleStart(ym);
+        LocalDate to = ProductionOverheadService.cycleEndInclusive(ym);
 
         Map<Long, BigDecimal> rawRate = new HashMap<>();
         Map<Long, BigDecimal> finishedRate = new HashMap<>();
@@ -129,10 +132,11 @@ public class CostPeriodCloseChainService {
             BigDecimal oh = ohByOrder.getOrDefault(order.getId(), BigDecimal.ZERO);
             order.setMaterialCostFinal(mat);
             order.setOverheadAllocated(oh);
-            BigDecimal qty = order.getActualQty();
+            // unitCostFinal lệnh = (NVL + OH) / kg quy đổi — khớp actualQty; lô = × trayKg.
+            BigDecimal qtyKg = order.getActualQty();
             BigDecimal unitFinal = null;
-            if (qty != null && qty.signum() > 0) {
-                unitFinal = mat.add(oh).divide(qty, MONEY, RoundingMode.HALF_UP);
+            if (qtyKg != null && qtyKg.signum() > 0) {
+                unitFinal = mat.add(oh).divide(qtyKg, MONEY, RoundingMode.HALF_UP);
             }
             order.setUnitCostFinal(unitFinal);
             order.setCostClosedPeriodId(period.getId());
@@ -267,8 +271,9 @@ public class CostPeriodCloseChainService {
         return result;
     }
 
-    private int applyLotFinals(ProductionOrder order, BigDecimal unitFinal) {
-        if (unitFinal == null || order.getFinishedReceipt() == null) {
+    /** {@code unitFinalPerKg} × cân nặng khay của từng dòng phiếu → vốn chốt / khay lô. */
+    private int applyLotFinals(ProductionOrder order, BigDecimal unitFinalPerKg) {
+        if (unitFinalPerKg == null || order.getFinishedReceipt() == null) {
             return 0;
         }
         Long receiptId = order.getFinishedReceipt().getId();
@@ -284,18 +289,13 @@ public class CostPeriodCloseChainService {
             if (lot.isEmpty()) {
                 continue;
             }
-            // unit_cost_final trên lô = giá / khay của quy cách dòng đó
-            BigDecimal trayFinal = unitFinal;
-            if (line.getProductVariant() != null
-                    && order.getFinishedVariant() != null
-                    && !line.getProductVariant().getId().equals(order.getFinishedVariant().getId())
-                    && order.getActualQty() != null
-                    && order.getActualQty().signum() > 0
-                    && line.getQtyReceived() != null
-                    && line.getQtyReceived().signum() > 0) {
-                // Nhiều quy cách: dùng cùng unit_cost_final theo khay vật lý của dòng
-                trayFinal = unitFinal;
+            BigDecimal trayKg = line.getProductVariant() != null
+                    ? PackSizes.trayWeightKg(line.getProductVariant())
+                    : BigDecimal.ONE;
+            if (trayKg == null || trayKg.signum() <= 0) {
+                trayKg = BigDecimal.ONE;
             }
+            BigDecimal trayFinal = unitFinalPerKg.multiply(trayKg).setScale(MONEY, RoundingMode.HALF_UP);
             lot.get().setUnitCostFinal(trayFinal);
             lotRepository.save(lot.get());
             n++;
@@ -333,11 +333,37 @@ public class CostPeriodCloseChainService {
         if (orderIds.isEmpty()) {
             return 0;
         }
-        // Ưu tiên unit_cost_final từ lệnh SX trong kỳ theo variant; fallback ĐG TP chốt trên sổ kỳ.
+        // ĐG chốt / khay theo variant: từ lô phiếu TP (đã × trayKg); fallback ĐG sổ kỳ.
         Map<Long, BigDecimal> variantFinal = new HashMap<>(finishedRate);
         for (ProductionOrder order : orders) {
-            if (order.getFinishedVariant() != null && order.getUnitCostFinal() != null) {
-                variantFinal.put(order.getFinishedVariant().getId(), order.getUnitCostFinal());
+            if (order.getUnitCostFinal() == null || order.getFinishedReceipt() == null) {
+                continue;
+            }
+            BigDecimal perKg = order.getUnitCostFinal();
+            Long receiptId = order.getFinishedReceipt().getId();
+            if (receiptId == null) {
+                continue;
+            }
+            for (GoodsReceiptLine line : goodsReceiptLineRepository.findByReceipt_IdOrderByLineNoAsc(receiptId)) {
+                if (line.getProductVariant() == null) {
+                    continue;
+                }
+                BigDecimal trayKg = PackSizes.trayWeightKg(line.getProductVariant());
+                if (trayKg == null || trayKg.signum() <= 0) {
+                    trayKg = BigDecimal.ONE;
+                }
+                variantFinal.put(
+                        line.getProductVariant().getId(),
+                        perKg.multiply(trayKg).setScale(MONEY, RoundingMode.HALF_UP));
+            }
+            if (order.getFinishedVariant() != null) {
+                BigDecimal trayKg = PackSizes.trayWeightKg(order.getFinishedVariant());
+                if (trayKg == null || trayKg.signum() <= 0) {
+                    trayKg = BigDecimal.ONE;
+                }
+                variantFinal.putIfAbsent(
+                        order.getFinishedVariant().getId(),
+                        perKg.multiply(trayKg).setScale(MONEY, RoundingMode.HALF_UP));
             }
         }
         List<SalesOrderLine> lines = salesOrderLineRepository.findByOrder_IdIn(orderIds);

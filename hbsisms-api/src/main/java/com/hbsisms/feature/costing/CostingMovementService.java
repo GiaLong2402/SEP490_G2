@@ -14,9 +14,8 @@ import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
 /**
- * Ghi nhận nhập/xuất vào WAC liên hoàn ({@link CostRunningWacService}) luôn;
- * nếu có kỳ OPEN thì mirror sang {@link CostItemBalance} (báo cáo sổ kỳ);
- * luôn ghi {@link CostMovement} (lịch sử hội đồng).
+ * Ghi nhận nhập/xuất vào WAC liên hoàn + mirror sổ kỳ OPEN.
+ * Bắt buộc có kỳ {@link CostPeriodStatus#OPEN} — sau khóa sổ phải mở kỳ mới trước khi nhập/xuất.
  */
 @Service
 public class CostingMovementService {
@@ -53,10 +52,10 @@ public class CostingMovementService {
         if (itemId == null || qty == null || qty.signum() <= 0) {
             return;
         }
+        CostPeriod period = requireOpenPeriod();
         runningWacService.applyInbound(itemType, itemId, qty, unitPrice);
         BigDecimal price = unitPrice == null ? BigDecimal.ZERO : unitPrice;
         BigDecimal value = qty.multiply(price).setScale(MONEY_SCALE, RoundingMode.HALF_UP);
-        Optional<CostPeriod> open = periodRepository.findByStatus(CostPeriodStatus.OPEN);
         appendMovement(
                 itemType,
                 itemId,
@@ -66,14 +65,8 @@ public class CostingMovementService {
                 value,
                 refType,
                 refId,
-                open.map(CostPeriod::getId).orElse(null));
+                period.getId());
 
-        if (open.isEmpty()) {
-            log.debug("WAC running ok, no OPEN period to mirror {} #{} ({}/{})", itemType, itemId, refType, refId);
-            return;
-        }
-        CostPeriod period = open.get();
-        assertMutable(period);
         CostItemBalance row = getOrCreateForUpdate(period, itemType, itemId);
         row.applyInbound(qty, value);
         balanceRepository.save(row);
@@ -88,9 +81,9 @@ public class CostingMovementService {
         if (itemId == null || qty == null || qty.signum() <= 0) {
             return;
         }
+        CostPeriod period = requireOpenPeriod();
         BigDecimal unit = runningWacService.applyOutbound(itemType, itemId, qty);
         BigDecimal value = qty.multiply(unit).setScale(MONEY_SCALE, RoundingMode.HALF_UP);
-        Optional<CostPeriod> open = periodRepository.findByStatus(CostPeriodStatus.OPEN);
         appendMovement(
                 itemType,
                 itemId,
@@ -100,14 +93,8 @@ public class CostingMovementService {
                 value,
                 refType,
                 refId,
-                open.map(CostPeriod::getId).orElse(null));
+                period.getId());
 
-        if (open.isEmpty()) {
-            log.debug("WAC running ok, no OPEN period to mirror {} #{} ({}/{})", itemType, itemId, refType, refId);
-            return;
-        }
-        CostPeriod period = open.get();
-        assertMutable(period);
         CostItemBalance row = getOrCreateForUpdate(period, itemType, itemId);
         // Sổ kỳ có thể lệch tồn vật lý (NVL nhập trước khi mở kỳ). Không để closing_qty âm
         // → chk_cost_bal_nonneg → toast "vi phạm ràng buộc" khi xác nhận xuất kho.
@@ -195,9 +182,15 @@ public class CostingMovementService {
                 .orElse(created);
     }
 
-    private static void assertMutable(CostPeriod period) {
+    private CostPeriod requireOpenPeriod() {
+        CostPeriod period = periodRepository
+                .findByStatus(CostPeriodStatus.OPEN)
+                .orElseThrow(
+                        () -> ApiException.conflict(
+                                "Chưa có kỳ giá vốn đang mở — mở kỳ mới trước khi nhập/xuất ảnh hưởng giá vốn"));
         if (period.getStatus() == CostPeriodStatus.CLOSED) {
             throw ApiException.conflict("Kỳ đã khóa — không sửa phiếu; điều chỉnh ở kỳ sau");
         }
+        return period;
     }
 }

@@ -55,15 +55,12 @@ class CustomerServiceTest {
 
     @BeforeEach
     void setUp() {
-        CustomerCreditService customerCreditService =
-                new CustomerCreditService(customerRepository, approvalTaskRepository, userRepository);
         customerService = new CustomerService(
                 customerRepository,
                 addressRepository,
                 customerPriceRepository,
                 approvalTaskRepository,
-                salesOrderRepository,
-                customerCreditService);
+                salesOrderRepository);
         lenient()
                 .when(salesOrderRepository.findByCustomer_IdOrderByPlacedAtDescIdDesc(any(), any(Pageable.class)))
                 .thenReturn(new PageImpl<>(List.of()));
@@ -160,14 +157,13 @@ class CustomerServiceTest {
         ArgumentCaptor<Customer> captor = ArgumentCaptor.forClass(Customer.class);
         verify(customerRepository).save(captor.capture());
         assertThat(captor.getValue().getCode()).isEqualTo("KH-002");
-        assertThat(captor.getValue().getCurrentDebt()).isEqualByComparingTo(BigDecimal.ZERO);
         assertThat(captor.getValue().getCustomerType()).isEqualTo(CustomerType.B2C);
         assertThat(detail.id()).isEqualTo(42L);
         assertThat(detail.code()).isEqualTo("KH-002");
     }
 
     @Test
-    void createB2bKeepsCreditTerms() {
+    void createB2bKeepsTaxCode() {
         when(customerRepository.findCodesByPrefix("KH-B")).thenReturn(List.of());
         when(customerRepository.save(any(Customer.class))).thenAnswer(invocation -> {
             Customer c = invocation.getArgument(0);
@@ -180,36 +176,13 @@ class CustomerServiceTest {
         CustomerDetailResponse detail = customerService.create(b2bRequest(
                 "Nhà hàng Cảng Xanh",
                 "0933000222",
-                "0200555666",
-                new BigDecimal("10000000"),
-                (short) 15));
+                "0200555666"));
 
         ArgumentCaptor<Customer> captor = ArgumentCaptor.forClass(Customer.class);
         verify(customerRepository).save(captor.capture());
         assertThat(captor.getValue().getCode()).isEqualTo("KH-B001");
-        assertThat(captor.getValue().getCreditLimit()).isEqualByComparingTo("10000000");
-        assertThat(captor.getValue().getNetDays()).isEqualTo((short) 15);
         assertThat(captor.getValue().getTaxCode()).isEqualTo("0200555666");
         assertThat(detail.code()).isEqualTo("KH-B001");
-    }
-
-    @Test
-    void createB2cRejectsCreditLimit() {
-        assertThatThrownBy(() -> customerService.create(new CustomerRequest(
-                        CustomerType.B2C,
-                        "Test",
-                        null,
-                        "0912000111",
-                        null,
-                        null,
-                        null,
-                        new BigDecimal("1000"),
-                        (short) 0,
-                        null,
-                        true,
-                        null)))
-                .isInstanceOf(ApiException.class)
-                .satisfies(ex -> assertThat(((ApiException) ex).getStatus()).isEqualTo(HttpStatus.BAD_REQUEST));
     }
 
     @Test
@@ -222,9 +195,6 @@ class CustomerServiceTest {
                         "0123456789",
                         null,
                         null,
-                        BigDecimal.ZERO,
-                        (short) 0,
-                        null,
                         true,
                         null)))
                 .isInstanceOf(ApiException.class)
@@ -233,25 +203,6 @@ class CustomerServiceTest {
                     assertThat(api.getStatus()).isEqualTo(HttpStatus.BAD_REQUEST);
                     assertThat(api.getMessage()).contains("B2C");
                 });
-    }
-
-    @Test
-    void createB2cRejectsNetDays() {
-        assertThatThrownBy(() -> customerService.create(new CustomerRequest(
-                        CustomerType.B2C,
-                        "Test",
-                        null,
-                        "0912000111",
-                        null,
-                        null,
-                        null,
-                        BigDecimal.ZERO,
-                        (short) 7,
-                        null,
-                        true,
-                        null)))
-                .isInstanceOf(ApiException.class)
-                .satisfies(ex -> assertThat(((ApiException) ex).getStatus()).isEqualTo(HttpStatus.BAD_REQUEST));
     }
 
     @Test
@@ -271,9 +222,6 @@ class CustomerServiceTest {
                         null,
                         null,
                         null,
-                        BigDecimal.ZERO,
-                        (short) 0,
-                        null,
                         true,
                         null)))
                 .isInstanceOf(ApiException.class)
@@ -281,24 +229,9 @@ class CustomerServiceTest {
     }
 
     @Test
-    void updateB2bToB2cWithDebtConflicts() {
-        Customer existing = sample("KH-B001", CustomerType.B2B, "Nợ");
-        ReflectionTestUtils.setField(existing, "id", 5L);
-        existing.setCurrentDebt(new BigDecimal("3500000"));
-        when(customerRepository.findWithAccountById(5L)).thenReturn(Optional.of(existing));
-
-        assertThatThrownBy(() -> customerService.update(5L, b2cRequest("Nợ", "0912000111", true)))
-                .isInstanceOf(ApiException.class)
-                .satisfies(ex -> assertThat(((ApiException) ex).getStatus()).isEqualTo(HttpStatus.CONFLICT));
-    }
-
-    @Test
-    void updateB2bToB2cWithZeroDebtSucceeds() {
+    void updateB2bToB2cClearsTaxCode() {
         Customer existing = sample("KH-B001", CustomerType.B2B, "Hết nợ");
         ReflectionTestUtils.setField(existing, "id", 8L);
-        existing.setCurrentDebt(BigDecimal.ZERO);
-        existing.setCreditLimit(new BigDecimal("5000000"));
-        existing.setNetDays((short) 30);
         existing.setTaxCode("0200555666");
         when(customerRepository.findWithAccountById(8L)).thenReturn(Optional.of(existing));
         when(customerRepository.save(any(Customer.class))).thenAnswer(inv -> inv.getArgument(0));
@@ -310,8 +243,6 @@ class CustomerServiceTest {
         ArgumentCaptor<Customer> captor = ArgumentCaptor.forClass(Customer.class);
         verify(customerRepository).save(captor.capture());
         assertThat(captor.getValue().getCustomerType()).isEqualTo(CustomerType.B2C);
-        assertThat(captor.getValue().getCreditLimit()).isEqualByComparingTo(BigDecimal.ZERO);
-        assertThat(captor.getValue().getNetDays()).isZero();
         assertThat(captor.getValue().getTaxCode()).isNull();
         assertThat(detail.customerType()).isEqualTo(CustomerType.B2C);
     }
@@ -344,15 +275,7 @@ class CustomerServiceTest {
     @Test
     void createB2bRejectsInvalidTaxCode() {
         assertThatThrownBy(() -> customerService.create(b2bRequest(
-                        "DN", "0933000222", "ABC", BigDecimal.ZERO, (short) 0)))
-                .isInstanceOf(ApiException.class)
-                .satisfies(ex -> assertThat(((ApiException) ex).getStatus()).isEqualTo(HttpStatus.BAD_REQUEST));
-    }
-
-    @Test
-    void createB2bRejectsNegativeCreditLimit() {
-        assertThatThrownBy(() -> customerService.create(b2bRequest(
-                        "DN", "0933000222", "0200555666", new BigDecimal("-1"), (short) 0)))
+                        "DN", "0933000222", "ABC")))
                 .isInstanceOf(ApiException.class)
                 .satisfies(ex -> assertThat(((ApiException) ex).getStatus()).isEqualTo(HttpStatus.BAD_REQUEST));
     }
@@ -407,15 +330,12 @@ class CustomerServiceTest {
                 null,
                 null,
                 null,
-                BigDecimal.ZERO,
-                (short) 0,
-                null,
                 active,
                 null);
     }
 
     private static CustomerRequest b2bRequest(
-            String name, String phone, String taxCode, BigDecimal creditLimit, short netDays) {
+            String name, String phone, String taxCode) {
         return new CustomerRequest(
                 CustomerType.B2B,
                 name,
@@ -424,9 +344,6 @@ class CustomerServiceTest {
                 taxCode,
                 "Anh Tuấn",
                 "0933000223",
-                creditLimit,
-                netDays,
-                true,
                 true,
                 null);
     }
@@ -438,9 +355,6 @@ class CustomerServiceTest {
         c.setCustomerType(type);
         c.setName(name);
         c.setPhone("0912345678");
-        c.setCreditLimit(BigDecimal.ZERO);
-        c.setNetDays((short) 0);
-        c.setCurrentDebt(BigDecimal.ZERO);
         c.setActive(true);
         return c;
     }

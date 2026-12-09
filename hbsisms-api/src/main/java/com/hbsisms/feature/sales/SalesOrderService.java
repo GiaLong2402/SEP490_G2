@@ -23,9 +23,6 @@ import com.hbsisms.feature.customer.pricing.dto.PricedLineResponse;
 import com.hbsisms.feature.customer.pricing.dto.PricingLineInput;
 import com.hbsisms.feature.customer.pricing.dto.PricingRequest;
 import com.hbsisms.feature.customer.pricing.dto.PricingResultResponse;
-import com.hbsisms.feature.payment.CustomerDebtLedger;
-import com.hbsisms.feature.payment.CustomerDebtLedgerRepository;
-import com.hbsisms.feature.payment.DebtEntryType;
 import com.hbsisms.feature.payment.PayDirection;
 import com.hbsisms.feature.payment.Payment;
 import com.hbsisms.feature.payment.PaymentMethod;
@@ -107,7 +104,6 @@ public class SalesOrderService {
     private final ProductVariantRepository productVariantRepository;
     private final UserRepository userRepository;
     private final ApprovalTaskRepository approvalTaskRepository;
-    private final CustomerDebtLedgerRepository customerDebtLedgerRepository;
     private final QuoteRepository quoteRepository;
     private final PricingService pricingService;
     private final ShippingFeeService shippingFeeService;
@@ -157,7 +153,6 @@ public class SalesOrderService {
             ProductVariantRepository productVariantRepository,
             UserRepository userRepository,
             ApprovalTaskRepository approvalTaskRepository,
-            CustomerDebtLedgerRepository customerDebtLedgerRepository,
             QuoteRepository quoteRepository,
             PricingService pricingService,
             ShippingFeeService shippingFeeService,
@@ -181,7 +176,6 @@ public class SalesOrderService {
         this.productVariantRepository = productVariantRepository;
         this.userRepository = userRepository;
         this.approvalTaskRepository = approvalTaskRepository;
-        this.customerDebtLedgerRepository = customerDebtLedgerRepository;
         this.quoteRepository = quoteRepository;
         this.pricingService = pricingService;
         this.shippingFeeService = shippingFeeService;
@@ -520,7 +514,6 @@ public class SalesOrderService {
 
         boolean wasHeld = state == OrderState.CONFIRMED
                 || (state == OrderState.PENDING && order.getHoldExpiresAt() != null);
-        boolean wasDebt = order.getPaymentStatus() == PaymentStatus.DEBT;
 
         // Đổi nội dung đơn → khóa QR PayOS cũ (nếu có) rồi tạo lại sau khi hold.
         payosLinkCanceller.cancelPendingLinks(order, "Sửa đơn");
@@ -528,10 +521,6 @@ public class SalesOrderService {
         if (wasHeld) {
             orderAllocationService.releaseForOrder(order, actorId, "Sửa đơn — giải phóng hold cũ");
             salesOrderRepository.saveAndFlush(order);
-        }
-        if (wasDebt && order.getCustomer() != null) {
-            reverseDebtCharge(order, "Sửa đơn " + order.getCode() + " — đảo nợ cũ");
-            order.setPaymentStatus(PaymentStatus.UNPAID);
         }
 
         PricingResultResponse pricedLines = pricingService.resolve(new PricingRequest(
@@ -655,11 +644,6 @@ public class SalesOrderService {
             default -> "bank_transfer";
         };
 
-        BigDecimal debtAfter = null;
-        if (order.getPaymentMethod() == PaymentMethod.CREDIT_NET && order.getCustomer() != null) {
-            debtAfter = order.getCustomer().getCurrentDebt();
-        }
-
         String cashierName = order.getPlacedBy() == null ? "—" : order.getPlacedBy().getFullName();
         String customerName = Strings.trimToNull(order.getCustomerName()) != null
                 ? order.getCustomerName().trim()
@@ -699,8 +683,7 @@ public class SalesOrderService {
                 order.getDiscountTotal(),
                 order.getTotal(),
                 null,
-                null,
-                debtAfter);
+                null);
     }
 
     @Transactional
@@ -821,7 +804,7 @@ public class SalesOrderService {
         return payosLinkService.createOrGetForSalesOrder(order, order.getCustomer());
     }
 
-    /** Xác nhận đơn + giữ hàng FEFO. Không bán nợ — không ghi DEBT. */
+    /** Xác nhận đơn + giữ hàng FEFO. Không bán nợ. */
     private void confirmOrder(SalesOrder order, AppUser actor, boolean allowOutstandingShortage) {
         order.setState(OrderState.CONFIRMED);
 
@@ -857,7 +840,6 @@ public class SalesOrderService {
                     "Đơn đã xuất kho, đang giao hoặc đã kết thúc — không hủy thẳng, dùng phiếu trả hàng (RET)");
         }
 
-        boolean wasDebt = order.getPaymentStatus() == PaymentStatus.DEBT;
         // Đã thu đủ / một phần → chờ hoàn. Chỉ còn cọc (DEPOSITED) → mất cọc, giữ tiền, nhả hàng.
         boolean hadPaid = order.getPaymentStatus() == PaymentStatus.PAID
                 || order.getPaymentStatus() == PaymentStatus.PARTIAL;
@@ -870,10 +852,6 @@ public class SalesOrderService {
                 forfeitDeposit
                         ? "Huỷ đơn — giải phóng hold (mất cọc)"
                         : "Huỷ đơn — giải phóng hold");
-
-        if (wasDebt && order.getCustomer() != null) {
-            reverseDebtCharge(order, "Hủy đơn " + order.getCode());
-        }
 
         order.setState(OrderState.CANCELLED);
         if (hadPaid) {
@@ -1040,9 +1018,6 @@ public class SalesOrderService {
         created.setName(name);
         created.setPhone(phone);
         created.setAccountUser(null);
-        created.setCreditLimit(BigDecimal.ZERO);
-        created.setNetDays((short) 0);
-        created.setCurrentDebt(BigDecimal.ZERO);
         created.setActive(true);
         return customerRepository.save(created);
     }
@@ -1437,37 +1412,6 @@ public class SalesOrderService {
     @Transactional
     public void releaseHoldsOnCancel(SalesOrder order, Long actorId) {
         orderAllocationService.releaseForOrder(order, actorId, "Huỷ đơn — giải phóng hold");
-    }
-
-    private void chargeDebt(SalesOrder order) {
-        Customer customer = order.getCustomer();
-        BigDecimal amount = order.getTotal();
-        customer.setCurrentDebt(customer.getCurrentDebt().add(amount));
-
-        CustomerDebtLedger entry = new CustomerDebtLedger();
-        entry.setCustomer(customer);
-        entry.setOrder(order);
-        entry.setEntryType(DebtEntryType.CHARGE);
-        entry.setAmount(amount);
-        entry.setBalanceAfter(customer.getCurrentDebt());
-        entry.setDueDate(LocalDate.now(clock).plusDays(order.getPaymentTermDays()));
-        entry.setNote("Đơn " + order.getCode());
-        customerDebtLedgerRepository.save(entry);
-    }
-
-    private void reverseDebtCharge(SalesOrder order, String note) {
-        Customer customer = order.getCustomer();
-        BigDecimal amount = order.getTotal().negate();
-        customer.setCurrentDebt(customer.getCurrentDebt().add(amount));
-
-        CustomerDebtLedger entry = new CustomerDebtLedger();
-        entry.setCustomer(customer);
-        entry.setOrder(order);
-        entry.setEntryType(DebtEntryType.ADJUST);
-        entry.setAmount(amount);
-        entry.setBalanceAfter(customer.getCurrentDebt());
-        entry.setNote(note);
-        customerDebtLedgerRepository.save(entry);
     }
 
     private void createOverLimitApproval(SalesOrder order, Customer customer, AppUser requestedBy) {

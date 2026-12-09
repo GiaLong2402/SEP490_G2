@@ -52,7 +52,6 @@ export const receiptsApi = {
   /** supplierNoShow: phiếu nguyên liệu hủy vì nhà cung cấp không giao (ghi vào lịch sử giao hàng). */
   cancel: (id: ID, reason: string | null, supplierNoShow = false) =>
     api.post<ReceiptListItem>(`/goods-receipts/${id}/cancel`, { reason, supplierNoShow }),
-  /** Nhà cung cấp hẹn lại ngày giao (giữ ngày hẹn ban đầu để tính trễ). */
   rawMaterialLots: (id: ID, availableOnly = false, signal?: AbortSignal) =>
     api.get<RawMaterialLot[]>(`/raw-materials/${id}/lots`, { availableOnly }, signal),
   /** ĐG bình quân NVL hiện hành (WAC) — dùng định giá xuất SX; chọn lô vẫn FEFO. */

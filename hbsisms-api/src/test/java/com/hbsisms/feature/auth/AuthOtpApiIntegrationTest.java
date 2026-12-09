@@ -114,9 +114,6 @@ class AuthOtpApiIntegrationTest {
         walkIn.setCustomerType(CustomerType.B2C);
         walkIn.setName("Khách quầy");
         walkIn.setPhone(phone);
-        walkIn.setCreditLimit(BigDecimal.ZERO);
-        walkIn.setNetDays((short) 0);
-        walkIn.setCurrentDebt(BigDecimal.ZERO);
         walkIn.setActive(true);
         walkIn = customerRepository.save(walkIn);
         Long customerId = walkIn.getId();
@@ -143,9 +140,6 @@ class AuthOtpApiIntegrationTest {
         walkIn.setCustomerType(CustomerType.B2C);
         walkIn.setName("Khách quầy login");
         walkIn.setPhone(phone);
-        walkIn.setCreditLimit(BigDecimal.ZERO);
-        walkIn.setNetDays((short) 0);
-        walkIn.setCurrentDebt(BigDecimal.ZERO);
         walkIn.setActive(true);
         walkIn = customerRepository.save(walkIn);
         Long customerId = walkIn.getId();

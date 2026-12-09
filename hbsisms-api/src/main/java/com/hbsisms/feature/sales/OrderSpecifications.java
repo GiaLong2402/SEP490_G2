@@ -25,7 +25,7 @@ final class OrderSpecifications {
     private static final Set<PaymentStatus> AWAITING_PAYMENT_STATUSES =
             EnumSet.of(PaymentStatus.UNPAID, PaymentStatus.WAITING);
     private static final Set<PaymentStatus> PREPARE_PAYMENT_STATUSES =
-            EnumSet.of(PaymentStatus.PAID, PaymentStatus.DEBT);
+            EnumSet.of(PaymentStatus.PAID);
 
     private OrderSpecifications() {
     }

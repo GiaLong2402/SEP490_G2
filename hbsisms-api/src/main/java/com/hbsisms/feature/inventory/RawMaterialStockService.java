@@ -256,6 +256,11 @@ public class RawMaterialStockService {
         costingMovementService.recordOutbound(
                 CostItemType.RAW_MATERIAL, material.getId(), qty, REF_LOT_DISCARD, lot.getId());
         log.info("Discarded raw lot {} qty={} reason={}", lot.getLotCode(), qty, reason);
+        // open-in-view=false: hydrate LAZY receipt trước khi controller map RawMaterialLotResponse.
+        GoodsReceipt receipt = lot.getReceipt();
+        if (receipt != null) {
+            receipt.getCode();
+        }
         return lot;
     }
 

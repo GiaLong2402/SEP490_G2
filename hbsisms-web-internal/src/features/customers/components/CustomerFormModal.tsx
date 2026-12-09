@@ -13,14 +13,11 @@ const empty: CustomerInput = {
   taxCode: '',
   contactName: '',
   contactPhone: '',
-  creditLimit: 0,
-  netDays: 0,
-  creditEnabled: false,
   isActive: true,
   note: '',
 };
 
-/** Phone normalize như API. B2C: hạn mức chỉ khi creditEnabled. */
+/** Phone normalize như API. B2C không có MST / người liên hệ. */
 function toRequestBody(form: CustomerInput): CustomerInput {
   if (form.customerType === 'b2b') {
     return {
@@ -30,11 +27,9 @@ function toRequestBody(form: CustomerInput): CustomerInput {
       taxCode: form.taxCode?.trim() || null,
       contactName: form.contactName?.trim() || null,
       contactPhone: normalizeVnPhone(form.contactPhone),
-      creditEnabled: true,
       note: form.note?.trim() || null,
     };
   }
-  const creditEnabled = Boolean(form.creditEnabled);
   return {
     ...form,
     email: form.email?.trim() || null,
@@ -42,9 +37,6 @@ function toRequestBody(form: CustomerInput): CustomerInput {
     taxCode: null,
     contactName: null,
     contactPhone: null,
-    creditEnabled,
-    creditLimit: creditEnabled ? form.creditLimit : 0,
-    netDays: creditEnabled ? form.netDays : 0,
     note: form.note?.trim() || null,
   };
 }
@@ -65,9 +57,6 @@ export function CustomerFormModal({ open, customer, onClose, onSaved }: { open: 
             taxCode: customer.taxCode,
             contactName: customer.contactName,
             contactPhone: customer.contactPhone,
-            creditLimit: customer.creditLimit,
-            netDays: customer.netDays,
-            creditEnabled: customer.creditEnabled,
             isActive: customer.isActive,
             note: customer.note,
           }
@@ -79,24 +68,20 @@ export function CustomerFormModal({ open, customer, onClose, onSaved }: { open: 
     const body = toRequestBody(form);
     return customer ? customersApi.update(customer.id, body) : customersApi.create(body);
   }, {
-    success: (saved) =>
-      saved.creditChangePending ? 'Đã gửi đề xuất hạn mức — chờ Chủ duyệt' : 'Đã lưu khách hàng',
+    success: 'Đã lưu khách hàng',
     onDone: (saved) => {
       onClose();
       onSaved?.(saved.id);
     },
   });
   const isB2b = form.customerType === 'b2b';
-  const showCredit = isB2b || Boolean(form.creditEnabled);
   const errors = {
     name: !form.name.trim() ? 'Vui lòng nhập tên khách' : undefined,
     phone: validateOptionalPhone(form.phone),
     tax: isB2b ? validateOptionalTaxCode(form.taxCode) : undefined,
     contactPhone: isB2b ? validateOptionalPhone(form.contactPhone, 'SĐT liên hệ') : undefined,
-    limit: showCredit && form.creditLimit < 0 ? 'Hạn mức không được âm' : undefined,
-    net: showCredit && (form.netDays < 0 || !Number.isInteger(form.netDays)) ? 'Số ngày không hợp lệ' : undefined,
   };
-  const hasError = !!(errors.name || errors.phone || errors.tax || errors.contactPhone || errors.limit || errors.net);
+  const hasError = !!(errors.name || errors.phone || errors.tax || errors.contactPhone);
   return (
     <Modal
       open={open}
@@ -117,16 +102,13 @@ export function CustomerFormModal({ open, customer, onClose, onSaved }: { open: 
               const customerType = e.target.value as CustomerInput['customerType'];
               setForm((f) =>
                 customerType === 'b2b'
-                  ? { ...f, customerType, creditEnabled: true, netDays: f.netDays || 15 }
+                  ? { ...f, customerType }
                   : {
                       ...f,
                       customerType,
                       taxCode: '',
                       contactName: '',
                       contactPhone: '',
-                      creditEnabled: false,
-                      creditLimit: 0,
-                      netDays: 0,
                     },
               );
             }}
@@ -143,63 +125,6 @@ export function CustomerFormModal({ open, customer, onClose, onSaved }: { open: 
             <Field label="Mã số thuế" error={touched ? errors.tax : undefined}><Input value={form.taxCode ?? ''} onChange={(e) => set('taxCode', e.target.value)} placeholder="10–13 chữ số" /></Field>
             <Field label="Người liên hệ"><Input value={form.contactName ?? ''} onChange={(e) => set('contactName', e.target.value)} /></Field>
             <Field label="SĐT liên hệ" error={touched ? errors.contactPhone : undefined}><Input value={form.contactPhone ?? ''} onChange={(e) => set('contactPhone', e.target.value)} placeholder="0xxxxxxxxx" /></Field>
-          </>
-        )}
-        {!isB2b && (
-          <div className="sm:col-span-2">
-            <Checkbox
-              label="Cho phép mua nợ"
-              checked={Boolean(form.creditEnabled)}
-              onChange={(e) =>
-                setForm((f) => ({
-                  ...f,
-                  creditEnabled: e.target.checked,
-                  creditLimit: e.target.checked ? f.creditLimit : 0,
-                  netDays: e.target.checked ? f.netDays || 15 : 0,
-                }))
-              }
-            />
-          </div>
-        )}
-        {showCredit && (
-          <>
-            <Field label="Hạn mức công nợ (₫)" error={touched ? errors.limit : undefined}>
-              <Input
-                type="number"
-                min={0}
-                inputMode="numeric"
-                value={form.creditLimit === 0 ? '' : form.creditLimit}
-                placeholder="0"
-                onChange={(e) => {
-                  const raw = e.target.value;
-                  if (raw === '') {
-                    set('creditLimit', 0);
-                    return;
-                  }
-                  const n = Number(raw);
-                  if (!Number.isNaN(n) && n >= 0) set('creditLimit', n);
-                }}
-              />
-            </Field>
-            <Field label="Kỳ hạn NET (ngày)" error={touched ? errors.net : undefined}>
-              <Input
-                type="number"
-                min={0}
-                inputMode="numeric"
-                value={form.netDays === 0 ? '' : form.netDays}
-                placeholder="0"
-                onChange={(e) => {
-                  const raw = e.target.value;
-                  if (raw === '') {
-                    set('netDays', 0);
-                    return;
-                  }
-                  const n = Number(raw);
-                  if (!Number.isNaN(n) && n >= 0 && Number.isInteger(n)) set('netDays', n);
-                }}
-              />
-            </Field>
-            <p className="sm:col-span-2 text-small text-ink-muted">Bật mua nợ hoặc tăng hạn mức sẽ gửi Chủ duyệt.</p>
           </>
         )}
         <Field label="Ghi chú" className="sm:col-span-2"><Textarea value={form.note ?? ''} onChange={(e) => set('note', e.target.value)} /></Field>

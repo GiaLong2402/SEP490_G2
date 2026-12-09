@@ -109,9 +109,7 @@ class QuoteServiceTest {
                                 20L,
                                 0L)),
                         new BigDecimal("200000.00"),
-                        new BigDecimal("200000.00"),
-                        false,
-                        BigDecimal.ZERO));
+                        new BigDecimal("200000.00")));
 
         Product product = new Product();
         product.setName("Chả mực");

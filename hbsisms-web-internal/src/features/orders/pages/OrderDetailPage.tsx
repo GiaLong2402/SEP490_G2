@@ -14,7 +14,7 @@ import type { Receipt } from '@/features/pos/types';
 import { useAction } from '@/shared/api/useAction';
 import { allocationStatusMeta, deliveryStateMeta, fulfillmentLabels, orderStateMeta, payDirectionLabels, paymentMethodLabels, paymentStatusMeta, payTxnStatusMeta, priceBasisMeta, saleChannelLabels, type OrderState } from '@/shared/domain/enums';
 import { date, dateTime, money, num } from '@/shared/lib/format';
-import { Alert, Button, Card, Chip, ConfirmDialog, DataTable, ErrorState, InfoList, LinkButton, Meter, PageHeader, PageLoading, StatusChip, type Column } from '@/shared/ui';
+import { Alert, Button, Card, Chip, ConfirmDialog, DataTable, ErrorState, InfoList, LinkButton, PageHeader, PageLoading, StatusChip, type Column } from '@/shared/ui';
 import { ordersApi } from '../api';
 import { isCollectOnDelivery } from '../cod';
 import { OrderProgress } from '../components/OrderProgress';
@@ -116,7 +116,7 @@ export default function OrderDetailPage() {
   const latestFailedId = [...order.deliveries].filter((d) => d.state === 'failed').at(-1)?.id ?? null;
   const hasActiveDelivery = order.deliveries.some((d) => d.state === 'ready' || d.state === 'going');
   const outstanding = order.total - order.paidAmount;
-  // Inter 3 dòng 8: thu = orders|debt; chặn khi đang có link PayOS chờ thanh toán.
+  // Thu tiền cần quyền orders; chặn khi đang có link PayOS chờ thanh toán.
   const hasPendingPayos =
     order.payments.some((p) => p.method === 'payos' && p.status === 'pending')
     || (order.paymentMethod === 'payos' && order.paymentStatus === 'waiting');
@@ -128,11 +128,10 @@ export default function OrderDetailPage() {
     && !!order.holdExpiresAt
     && Date.parse(order.holdExpiresAt) > Date.now();
   const canPay =
-    (can('orders') || can('debt'))
+    can('orders')
     && order.state !== 'cancelled'
     && order.state !== 'expired'
     && outstanding > 0
-    && !(order.paymentMethod === 'credit_net' && order.state === 'pending')
     && !hasPendingPayos;
   const canReturn = ['delivered', 'completed', 'partial'].includes(order.state);
   const canCompleteCounter =
@@ -527,12 +526,6 @@ export default function OrderDetailPage() {
               ['Thanh toán', paymentMethodLabels[order.paymentMethod]],
               ...(order.paymentTermDays ? ([['Kỳ hạn', `NET ${order.paymentTermDays} ngày`]] as [string, ReactNode][]) : []),
             ]} />
-            {order.customer?.customerType === 'b2b' && (
-              <div className="mt-3 border-t border-line pt-3">
-                <div className="mb-1.5 flex justify-between text-small"><span className="text-ink-muted">Nợ / hạn mức</span><span className="num">{money(order.customer.currentDebt)} / {money(order.customer.creditLimit)}</span></div>
-                <Meter value={order.customer.currentDebt} max={order.customer.creditLimit} label="Tỷ lệ sử dụng hạn mức" />
-              </div>
-            )}
           </Card>
           <Card title="Giao nhận">
             <InfoList items={[

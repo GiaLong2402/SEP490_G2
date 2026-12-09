@@ -263,9 +263,6 @@ public class AuthService {
         created.setPhone(phone);
         created.setEmail(email);
         created.setAccountUser(user);
-        created.setCreditLimit(BigDecimal.ZERO);
-        created.setNetDays((short) 0);
-        created.setCurrentDebt(BigDecimal.ZERO);
         created.setActive(true);
         created = customerRepository.save(created);
         auditLogService.record(

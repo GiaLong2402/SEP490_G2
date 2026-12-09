@@ -1,12 +1,13 @@
 package com.hbsisms.feature.costing;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
-import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
+import com.hbsisms.common.exception.ApiException;
 import java.math.BigDecimal;
 import java.time.Clock;
 import java.time.Instant;
@@ -47,47 +48,29 @@ class CostingMovementServiceTest {
     }
 
     @Test
-    void inbound_withoutOpenPeriod_stillUpdatesRunning_andWritesHistory() {
+    void inbound_withoutOpenPeriod_throwsConflict() {
         when(periodRepository.findByStatus(CostPeriodStatus.OPEN)).thenReturn(Optional.empty());
-        CostRunningBalance after = CostRunningBalance.of(
-                CostItemType.FINISHED, 9L, new BigDecimal("6"), new BigDecimal("376938.24"));
-        when(runningWacService.findBalance(CostItemType.FINISHED, 9L)).thenReturn(Optional.of(after));
 
-        service.recordInbound(
-                CostItemType.FINISHED, 9L, new BigDecimal("6"), new BigDecimal("62823.04"), "receipt", 1L);
+        assertThatThrownBy(() -> service.recordInbound(
+                        CostItemType.FINISHED, 9L, new BigDecimal("6"), new BigDecimal("62823.04"), "receipt", 1L))
+                .isInstanceOf(ApiException.class)
+                .hasMessageContaining("Chưa có kỳ giá vốn đang mở");
 
-        verify(runningWacService)
-                .applyInbound(
-                        eq(CostItemType.FINISHED),
-                        eq(9L),
-                        eq(new BigDecimal("6")),
-                        eq(new BigDecimal("62823.04")));
-        verify(balanceRepository, never()).save(any());
-        ArgumentCaptor<CostMovement> mov = ArgumentCaptor.forClass(CostMovement.class);
-        verify(movementRepository).save(mov.capture());
-        assertThat(mov.getValue().getDirection()).isEqualTo(CostMovementDirection.IN);
-        assertThat(mov.getValue().getPeriodId()).isNull();
-        assertThat(mov.getValue().getAvgAfter()).isEqualByComparingTo(after.getAvgUnitCost());
+        verify(runningWacService, never()).applyInbound(any(), any(), any(), any());
+        verify(movementRepository, never()).save(any());
     }
 
     @Test
-    void outbound_withoutOpenPeriod_stillUpdatesRunning_andWritesHistory() {
+    void outbound_withoutOpenPeriod_throwsConflict() {
         when(periodRepository.findByStatus(CostPeriodStatus.OPEN)).thenReturn(Optional.empty());
-        when(runningWacService.applyOutbound(CostItemType.RAW_MATERIAL, 3L, new BigDecimal("2")))
-                .thenReturn(new BigDecimal("50000"));
-        CostRunningBalance after =
-                CostRunningBalance.of(CostItemType.RAW_MATERIAL, 3L, new BigDecimal("8"), new BigDecimal("400000"));
-        when(runningWacService.findBalance(CostItemType.RAW_MATERIAL, 3L)).thenReturn(Optional.of(after));
 
-        service.recordOutbound(CostItemType.RAW_MATERIAL, 3L, new BigDecimal("2"), "issue", 7L);
+        assertThatThrownBy(
+                        () -> service.recordOutbound(CostItemType.RAW_MATERIAL, 3L, new BigDecimal("2"), "issue", 7L))
+                .isInstanceOf(ApiException.class)
+                .hasMessageContaining("Chưa có kỳ giá vốn đang mở");
 
-        verify(runningWacService).applyOutbound(CostItemType.RAW_MATERIAL, 3L, new BigDecimal("2"));
-        verify(balanceRepository, never()).save(any());
-        ArgumentCaptor<CostMovement> mov = ArgumentCaptor.forClass(CostMovement.class);
-        verify(movementRepository).save(mov.capture());
-        assertThat(mov.getValue().getDirection()).isEqualTo(CostMovementDirection.OUT);
-        assertThat(mov.getValue().getUnitCost()).isEqualByComparingTo("50000");
-        assertThat(mov.getValue().getRefId()).isEqualTo(7L);
+        verify(runningWacService, never()).applyOutbound(any(), any(), any());
+        verify(movementRepository, never()).save(any());
     }
 
     @Test

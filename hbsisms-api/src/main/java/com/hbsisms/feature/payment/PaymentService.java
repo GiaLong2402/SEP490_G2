@@ -46,7 +46,6 @@ public class PaymentService {
     private final PaymentRepository paymentRepository;
     private final SalesOrderRepository salesOrderRepository;
     private final CustomerRepository customerRepository;
-    private final CustomerDebtLedgerRepository customerDebtLedgerRepository;
     private final OrderEventRepository orderEventRepository;
     private final UserRepository userRepository;
     private final AuditLogService auditLogService;
@@ -74,7 +73,6 @@ public class PaymentService {
             PaymentRepository paymentRepository,
             SalesOrderRepository salesOrderRepository,
             CustomerRepository customerRepository,
-            CustomerDebtLedgerRepository customerDebtLedgerRepository,
             OrderEventRepository orderEventRepository,
             UserRepository userRepository,
             AuditLogService auditLogService,
@@ -84,7 +82,6 @@ public class PaymentService {
         this.paymentRepository = paymentRepository;
         this.salesOrderRepository = salesOrderRepository;
         this.customerRepository = customerRepository;
-        this.customerDebtLedgerRepository = customerDebtLedgerRepository;
         this.orderEventRepository = orderEventRepository;
         this.userRepository = userRepository;
         this.auditLogService = auditLogService;
@@ -160,57 +157,45 @@ public class PaymentService {
         if (amount.compareTo(ZERO) <= 0) {
             throw ApiException.badRequest("Số tiền phải lớn hơn 0");
         }
+        // Đã bỏ công nợ: mỗi lần thu phải gắn với một đơn.
+        if (request.orderId() == null) {
+            throw ApiException.badRequest("Vui lòng chọn đơn hàng cần thu");
+        }
 
         AppUser receiver = actorId == null
                 ? null
                 : userRepository
                         .findById(actorId)
                         .orElseThrow(() -> ApiException.notFound("Không tìm thấy người dùng"));
-
-        SalesOrder order = null;
-        if (request.orderId() != null) {
-            order = salesOrderRepository
-                    .findWithDetailsById(request.orderId())
-                    .orElseThrow(() -> ApiException.notFound("Không tìm thấy đơn hàng"));
-            if (order.getState() == OrderState.CANCELLED) {
-                throw ApiException.conflict("Đơn đã hủy");
+        SalesOrder order = salesOrderRepository
+                .findWithDetailsById(request.orderId())
+                .orElseThrow(() -> ApiException.notFound("Không tìm thấy đơn hàng"));
+        if (order.getState() == OrderState.CANCELLED) {
+            throw ApiException.conflict("Đơn đã hủy");
+        }
+        // Inter 3 dòng 8: không ghi thu tay khi đang có link PayOS chờ thanh toán.
+        assertNoPendingPayosLink(order.getId());
+        BigDecimal netPaid = netPaid(order.getId());
+        BigDecimal outstanding = order.getTotal().subtract(netPaid);
+        if (outstanding.compareTo(ZERO) <= 0) {
+            throw ApiException.conflict("Đơn đã thu đủ");
+        }
+        if (order.isPreorder()
+                && order.getPaymentStatus() == PaymentStatus.UNPAID
+                && order.getDepositAmount() != null
+                && order.getDepositAmount().compareTo(ZERO) > 0
+                && netPaid.compareTo(ZERO) == 0) {
+            // Thu đúng số cọc — không thu vượt / thiếu.
+            if (amount.compareTo(order.getDepositAmount()) != 0) {
+                throw ApiException.conflict(
+                        "Phải thu đúng tiền cọc (" + order.getDepositAmount().toPlainString() + ")");
             }
-            if (order.getPaymentMethod() == PaymentMethod.CREDIT_NET
-                    && order.getState() == OrderState.PENDING) {
-                throw ApiException.conflict("Đơn công nợ chưa được xác nhận, chưa phát sinh nợ");
-            }
-            // Inter 3 dòng 8: không ghi thu tay khi đang có link PayOS chờ thanh toán.
-            assertNoPendingPayosLink(order.getId());
-            BigDecimal netPaid = netPaid(order.getId());
-            BigDecimal outstanding = order.getTotal().subtract(netPaid);
-            if (outstanding.compareTo(ZERO) <= 0) {
-                throw ApiException.conflict("Đơn đã thu đủ");
-            }
-            if (order.isPreorder()
-                    && order.getPaymentStatus() == PaymentStatus.UNPAID
-                    && order.getDepositAmount() != null
-                    && order.getDepositAmount().compareTo(ZERO) > 0
-                    && netPaid.compareTo(ZERO) == 0) {
-                // Thu đúng số cọc — không thu vượt / thiếu.
-                if (amount.compareTo(order.getDepositAmount()) != 0) {
-                    throw ApiException.conflict(
-                            "Phải thu đúng tiền cọc (" + order.getDepositAmount().toPlainString() + ")");
-                }
-            } else if (amount.compareTo(outstanding) != 0) {
-                // Đơn thường / tất toán: một lần đủ phần còn lại.
-                throw ApiException.conflict("Phải thu đủ phần còn lại của đơn (" + outstanding.toPlainString() + ")");
-            }
+        } else if (amount.compareTo(outstanding) != 0) {
+            // Đơn thường / tất toán: một lần đủ phần còn lại.
+            throw ApiException.conflict("Phải thu đủ phần còn lại của đơn (" + outstanding.toPlainString() + ")");
         }
 
         Customer customer = resolveCustomer(request.customerId(), order);
-        if (order == null) {
-            if (customer == null) {
-                throw ApiException.badRequest("Vui lòng chọn khách hàng");
-            }
-            if (amount.compareTo(customer.getCurrentDebt()) > 0) {
-                throw ApiException.conflict("Số tiền vượt quá công nợ hiện tại");
-            }
-        }
 
         Instant now = Instant.now(clock);
         PaymentPurpose purpose = PaymentPurpose.ORDER;
@@ -241,11 +226,6 @@ public class PaymentService {
         payment.setReceivedBy(receiver);
         payment.setNote(Strings.trimToNull(request.note()));
         paymentRepository.save(payment);
-
-        boolean debtPayment = order == null || order.getPaymentMethod() == PaymentMethod.CREDIT_NET;
-        if (debtPayment && customer != null) {
-            postDebtPayment(customer, order, payment, amount);
-        }
 
         if (order != null) {
             applyOrderPaymentStatus(order);
@@ -375,7 +355,7 @@ public class PaymentService {
     }
 
     /**
-     * Task #31 — hoàn theo phiếu trả: công nợ B2B → giảm nợ; còn lại → phiếu {@code REFUND}
+     * Task #31 — hoàn theo phiếu trả: phiếu {@code REFUND}
      * (TM/CK, khớp #40). Đơn chưa thu / đã hoàn hết → no-op (chỉ đổi status phiếu trả).
      */
     @Transactional
@@ -388,40 +368,6 @@ public class PaymentService {
                 .findWithDetailsById(orderId)
                 .orElseThrow(() -> ApiException.notFound("Không tìm thấy đơn hàng"));
         String code = Strings.trimToNull(returnCode) == null ? "trả hàng" : returnCode.trim();
-
-        if (order.getPaymentMethod() == PaymentMethod.CREDIT_NET) {
-            if (order.getCustomer() == null) {
-                return;
-            }
-            Customer customer = customerRepository
-                    .findById(order.getCustomer().getId())
-                    .orElseThrow(() -> ApiException.badRequest("Khách hàng không tồn tại"));
-            BigDecimal delta = returnAmount.negate().setScale(2, RoundingMode.HALF_UP);
-            customer.setCurrentDebt(customer.getCurrentDebt().add(delta));
-            CustomerDebtLedger entry = new CustomerDebtLedger();
-            entry.setCustomer(customer);
-            entry.setOrder(order);
-            entry.setPayment(null);
-            entry.setEntryType(DebtEntryType.ADJUST);
-            entry.setAmount(delta);
-            entry.setBalanceAfter(customer.getCurrentDebt());
-            entry.setNote("Giảm nợ do trả hàng " + code);
-            customerDebtLedgerRepository.save(entry);
-            customerRepository.save(customer);
-
-            AppUser actor = actorId == null
-                    ? null
-                    : userRepository.findById(actorId).orElse(null);
-            OrderEvent event = new OrderEvent();
-            event.setOrder(order);
-            event.setEventType("refund");
-            event.setDescription("Giảm nợ " + returnAmount.toPlainString() + " ₫ — phiếu " + code);
-            event.setCreatedBy(actor);
-            orderEventRepository.save(event);
-            auditLogService.record(
-                    actorId, "refund", "sales_return", orderId, Map.of("amount", returnAmount, "creditNet", true));
-            return;
-        }
 
         BigDecimal net = netPaid(orderId);
         if (net.compareTo(ZERO) <= 0) {
@@ -512,20 +458,6 @@ public class PaymentService {
         return customerRepository
                 .findById(id)
                 .orElseThrow(() -> ApiException.badRequest("Khách hàng không tồn tại"));
-    }
-
-    private void postDebtPayment(Customer customer, SalesOrder order, Payment payment, BigDecimal amount) {
-        BigDecimal delta = amount.negate();
-        customer.setCurrentDebt(customer.getCurrentDebt().add(delta));
-        CustomerDebtLedger entry = new CustomerDebtLedger();
-        entry.setCustomer(customer);
-        entry.setOrder(order);
-        entry.setPayment(payment);
-        entry.setEntryType(DebtEntryType.PAYMENT);
-        entry.setAmount(delta);
-        entry.setBalanceAfter(customer.getCurrentDebt());
-        entry.setNote("Thanh toán " + payment.getCode());
-        customerDebtLedgerRepository.save(entry);
     }
 
     private BigDecimal netPaid(Long orderId) {

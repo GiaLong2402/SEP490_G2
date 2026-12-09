@@ -6,7 +6,7 @@ import { useAction } from '@/shared/api/useAction';
 import type { CustomerAddress, ID } from '@/shared/domain/entities';
 import { approvalStatusMeta, customerTypeMeta, orderStateMeta } from '@/shared/domain/enums';
 import { date, dateTime, money } from '@/shared/lib/format';
-import { Button, Card, Chip, ConfirmDialog, DataTable, ErrorState, Field, IconButton, InfoList, Input, Meter, Modal, PageHeader, PageLoading, Select, StatusChip, Tabs, type Column } from '@/shared/ui';
+import { Button, Card, Chip, ConfirmDialog, DataTable, ErrorState, Field, IconButton, InfoList, Input, Modal, PageHeader, PageLoading, Select, StatusChip, Tabs, type Column } from '@/shared/ui';
 import { customersApi } from '../api';
 import { AddressFormModal, emptyAddress, toAddressInput } from '../components/AddressFormModal';
 import { CustomerFormModal } from '../components/CustomerFormModal';
@@ -131,27 +131,6 @@ export default function CustomerDetailPage() {
             <InfoList items={[['Mã', <span className="num">{customer.code}</span>], ['Điện thoại', customer.phone], ['Email', customer.email], ...(isB2b ? ([['MST', customer.taxCode], ['Người liên hệ', customer.contactName], ['SĐT liên hệ', customer.contactPhone]] as [string, string | null][]) : []), ['Trạng thái', customer.isActive ? 'Hoạt động' : 'Ngừng']]} />
             {customer.note && <p className="mt-3 border-t border-line pt-3 text-ink-muted">{customer.note}</p>}
           </Card>
-          {(isB2b || customer.creditEnabled || customer.creditChangePending) && (
-            <Card title="Công nợ" actions={<Link to="/debt" className="text-small text-primary hover:underline">Xem sổ nợ</Link>}>
-              <InfoList
-                items={[
-                  ['Được mua nợ', customer.creditEnabled ? 'Có' : 'Không'],
-                  ['Nợ hiện tại', <span className="num font-semibold">{money(customer.currentDebt)}</span>],
-                  ['Hạn mức', <span className="num">{money(customer.creditLimit)}</span>],
-                  ['Kỳ hạn', `NET ${customer.netDays} ngày`],
-                ]}
-              />
-              {customer.creditChangePending && (
-                <p className="mt-3 rounded-md bg-amber-50 px-3 py-2 text-small text-amber-900">
-                  Chờ duyệt:{' '}
-                  {customer.pendingCreditEnabled === false
-                    ? 'tắt mua nợ'
-                    : `hạn mức ${money(customer.pendingCreditLimit ?? 0)} · NET ${customer.pendingNetDays ?? 0} ngày`}
-                </p>
-              )}
-              <div className="mt-3"><Meter value={customer.currentDebt} max={customer.creditLimit || 1} label="Tỷ lệ sử dụng hạn mức" /></div>
-            </Card>
-          )}
         </div>
         <Card flush>
           <Tabs label="Thông tin khách hàng" tabs={tabs} value={tab} onChange={setTab} />

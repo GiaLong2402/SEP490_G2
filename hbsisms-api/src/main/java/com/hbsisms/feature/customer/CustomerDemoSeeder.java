@@ -41,10 +41,7 @@ public class CustomerDemoSeeder implements ApplicationRunner {
                 "0200123456",
                 "Nguyễn Thị Hoa",
                 "0933111223",
-                new BigDecimal("20000000"),
-                (short) 15,
-                new BigDecimal("3500000"),
-                "Công nợ đang dùng — demo Meter hạn mức");
+                "Khách sỉ nhà hàng");
         saveB2b(
                 "KH-B002",
                 "KT Hải Sản Minh Phát",
@@ -52,10 +49,7 @@ public class CustomerDemoSeeder implements ApplicationRunner {
                 "0200987654",
                 "Phạm Văn Minh",
                 "0909555667",
-                new BigDecimal("50000000"),
-                (short) 30,
-                BigDecimal.ZERO,
-                "B2B sạch hạn mức");
+                "Khách sỉ đại lý");
         saveB2c("KH-003", "Lê Văn Cường", "0977000111", "Khách ngừng — demo chip Ngừng", false);
 
         // Địa chỉ cho B2B Biển Đông — tab Địa chỉ trên detail không trống (2 cấp: xã/phường + tỉnh/TP)
@@ -115,10 +109,6 @@ public class CustomerDemoSeeder implements ApplicationRunner {
         c.setCustomerType(CustomerType.B2C);
         c.setName(name);
         c.setPhone(phone);
-        c.setCreditLimit(BigDecimal.ZERO);
-        c.setNetDays((short) 0);
-        c.setCreditEnabled(false);
-        c.setCurrentDebt(BigDecimal.ZERO);
         c.setActive(active);
         c.setNote(note);
         return customerRepository.save(c);
@@ -131,9 +121,6 @@ public class CustomerDemoSeeder implements ApplicationRunner {
             String taxCode,
             String contactName,
             String contactPhone,
-            BigDecimal creditLimit,
-            short netDays,
-            BigDecimal currentDebt,
             String note) {
         Customer c = new Customer();
         c.setCode(code);
@@ -143,10 +130,7 @@ public class CustomerDemoSeeder implements ApplicationRunner {
         c.setTaxCode(taxCode);
         c.setContactName(contactName);
         c.setContactPhone(contactPhone);
-        c.setCreditLimit(creditLimit);
-        c.setNetDays(netDays);
-        c.setCreditEnabled(true);
-        c.setCurrentDebt(currentDebt);
+        // Đã bỏ công nợ: hạn mức / nợ luôn 0.
         c.setActive(true);
         c.setNote(note);
         return customerRepository.save(c);

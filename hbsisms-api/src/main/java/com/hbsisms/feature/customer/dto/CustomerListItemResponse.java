@@ -2,7 +2,6 @@ package com.hbsisms.feature.customer.dto;
 
 import com.hbsisms.feature.customer.Customer;
 import com.hbsisms.feature.customer.CustomerType;
-import java.math.BigDecimal;
 import java.time.Instant;
 
 /** Matches FE {@code CustomerListItem} (= Customer + orderCount). */
@@ -17,10 +16,6 @@ public record CustomerListItemResponse(
         String contactName,
         String contactPhone,
         Long accountUserId,
-        BigDecimal creditLimit,
-        short netDays,
-        boolean creditEnabled,
-        BigDecimal currentDebt,
         boolean isActive,
         String note,
         Instant createdAt,
@@ -39,10 +34,6 @@ public record CustomerListItemResponse(
                 customer.getContactName(),
                 customer.getContactPhone(),
                 customer.getAccountUser() == null ? null : customer.getAccountUser().getId(),
-                customer.getCreditLimit(),
-                customer.getNetDays(),
-                customer.isCreditEnabled(),
-                customer.getCurrentDebt(),
                 customer.isActive(),
                 customer.getNote(),
                 customer.getCreatedAt(),

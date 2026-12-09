@@ -4,7 +4,7 @@ import type * as T from '@/shared/domain/entities';
 import type { OrderState, PaymentMethod, SaleChannel } from '@/shared/domain/enums';
 
 // Tăng phiên bản khi đổi cấu trúc để không đọc nhầm dữ liệu cũ đã lưu trong trình duyệt.
-const STORAGE_KEY = 'hbsisms.mockdb.v6';
+const STORAGE_KEY = 'hbsisms.mockdb.v7';
 const pad = (n: number, width = 2) => String(n).padStart(width, '0');
 
 function isoDate(offsetDays: number) {
@@ -51,7 +51,6 @@ export interface MockDb {
   returns: T.SalesReturn[];
   orderEvents: T.OrderEvent[];
   payments: T.Payment[];
-  debtLedger: T.CustomerDebtLedger[];
   reviews: T.ProductReview[];
   vouchers: T.Voucher[];
   approvals: T.ApprovalTask[];
@@ -90,8 +89,8 @@ function seed(): MockDb {
   const int = (min: number, max: number) => min + Math.floor(rnd() * (max - min + 1));
 
   const roles: T.AppRole[] = [
-    { id: 1, code: 'admin', name: 'Quản trị viên', permissions: ['orders', 'inventory', 'customers', 'products', 'debt', 'reports', 'approve', 'admin'] },
-    { id: 2, code: 'owner', name: 'Chủ cửa hàng', permissions: ['orders', 'inventory', 'customers', 'products', 'debt', 'reports', 'approve'] },
+    { id: 1, code: 'admin', name: 'Quản trị viên', permissions: ['orders', 'inventory', 'customers', 'products', 'reports', 'approve', 'admin'] },
+    { id: 2, code: 'owner', name: 'Chủ cửa hàng', permissions: ['orders', 'inventory', 'customers', 'products', 'reports', 'approve'] },
     { id: 3, code: 'sales', name: 'Nhân viên bán hàng', permissions: ['orders', 'customers', 'products'] },
     { id: 4, code: 'warehouse', name: 'Nhân viên kho', permissions: ['inventory', 'products'] },
     { id: 5, code: 'customer', name: 'Khách hàng (B2C)', permissions: [] },
@@ -109,20 +108,20 @@ function seed(): MockDb {
     user(5, 'kho2', 'Đỗ Quang Sơn', 'son@hbsisms.vn', 4, 'Thủ kho'),
   ];
 
-  const b2b = (id: number, code: string, name: string, phone: string, tax: string, contact: string, limit: number, net: number): T.Customer => ({
+  const b2b = (id: number, code: string, name: string, phone: string, tax: string, contact: string): T.Customer => ({
     id, code, customerType: 'b2b', name, email: null, phone, taxCode: tax, contactName: contact, contactPhone: phone, accountUserId: null,
-    creditLimit: limit, netDays: net, creditEnabled: true, currentDebt: 0, isActive: true, note: null, createdAt: isoTime(-300), updatedAt: now,
+    isActive: true, note: null, createdAt: isoTime(-300), updatedAt: now,
   });
   const b2c = (id: number, code: string, name: string, phone: string, email: string | null): T.Customer => ({
     id, code, customerType: 'b2c', name, email, phone, taxCode: null, contactName: null, contactPhone: null, accountUserId: null,
-    creditLimit: 0, netDays: 0, creditEnabled: false, currentDebt: 0, isActive: true, note: null, createdAt: isoTime(-120), updatedAt: now,
+    isActive: true, note: null, createdAt: isoTime(-120), updatedAt: now,
   });
   const customers: T.Customer[] = [
     b2c(1, 'KH-0001', 'Nguyễn Văn An', '0912 345 678', 'an@gmail.com'),
-    b2b(2, 'KH-B001', 'Nhà hàng Biển Xanh', '0988 777 666', '0301234567', 'Chị Thu', 50_000_000, 15),
-    b2b(3, 'KH-B002', 'Khách sạn Vịnh Ngọc', '0903 221 118', '5700123456', 'Anh Tuấn', 80_000_000, 30),
-    b2b(4, 'KH-B003', 'Quán Hải Đăng', '0978 110 225', '5700987654', 'Chị Lan', 20_000_000, 15),
-    b2b(5, 'KH-B004', 'Siêu thị Mini Bãi Cháy', '0936 554 870', '5700456123', 'Anh Dũng', 60_000_000, 30),
+    b2b(2, 'KH-B001', 'Nhà hàng Biển Xanh', '0988 777 666', '0301234567', 'Chị Thu'),
+    b2b(3, 'KH-B002', 'Khách sạn Vịnh Ngọc', '0903 221 118', '5700123456', 'Anh Tuấn'),
+    b2b(4, 'KH-B003', 'Quán Hải Đăng', '0978 110 225', '5700987654', 'Chị Lan'),
+    b2b(5, 'KH-B004', 'Siêu thị Mini Bãi Cháy', '0936 554 870', '5700456123', 'Anh Dũng'),
     b2c(6, 'KH-0002', 'Trần Thị Bình', '0905 667 123', 'binh.tran@gmail.com'),
     b2c(7, 'KH-0003', 'Hoàng Văn Cường', '0917 888 909', null),
     b2c(8, 'KH-0004', 'Đặng Thu Hà', '0983 332 441', 'ha.dang@gmail.com'),
@@ -298,8 +297,6 @@ function seed(): MockDb {
   const orderEvents: T.OrderEvent[] = [];
   const deliveries: T.Delivery[] = [];
   const payments: T.Payment[] = [];
-  const debtLedger: T.CustomerDebtLedger[] = [];
-  const debtBalance = new Map<number, number>();
 
   const pushEvent = (orderId: number, eventType: string, description: string, at: string, by: number | null = 3) =>
     orderEvents.push({ id: orderEvents.length + 1, orderId, eventType, description, createdBy: by, createdAt: at });
@@ -311,11 +308,6 @@ function seed(): MockDb {
       reconcileFlag: 'none', needsRefund: false,
     });
     return id;
-  };
-  const postDebt = (customerId: number, orderId: number | null, paymentId: number | null, entryType: 'charge' | 'payment', amount: number, dueDate: string | null, at: string, note: string) => {
-    const balance = (debtBalance.get(customerId) ?? 0) + amount;
-    debtBalance.set(customerId, balance);
-    debtLedger.push({ id: debtLedger.length + 1, customerId, orderId, paymentId, entryType, amount, balanceAfter: balance, dueDate, createdAt: at, note });
   };
 
   const makeOrder = (id: number, customerId: number, state: OrderState, day: number, channel: SaleChannel, lineSpec: [number, number][]) => {
@@ -339,13 +331,13 @@ function seed(): MockDb {
     const distance = addresses.find((a) => a.id === addressId)?.distanceKm ?? 0;
     const shippingFee = isB2b || distance <= 8 ? 0 : 30000;
     const total = subtotal + shippingFee;
-    const method: PaymentMethod = isB2b ? 'credit_net' : channel === 'web' ? 'payos' : channel === 'counter' ? 'cash' : pick(['bank_transfer', 'cod'] as const);
+    const method: PaymentMethod = isB2b ? 'bank_transfer' : channel === 'web' ? 'payos' : channel === 'counter' ? 'cash' : pick(['bank_transfer', 'cod'] as const);
     const done = state === 'completed' || state === 'delivered';
-    const paymentStatus: T.SalesOrder['paymentStatus'] = state === 'cancelled' || (isB2b && state === 'pending') ? 'unpaid' : isB2b ? 'debt' : done || method === 'payos' ? 'paid' : method === 'bank_transfer' ? 'waiting' : 'unpaid';
+    const paymentStatus: T.SalesOrder['paymentStatus'] = state === 'cancelled' ? 'unpaid' : done || method === 'payos' ? 'paid' : method === 'bank_transfer' ? 'waiting' : 'unpaid';
     const allocation: T.SalesOrder['allocationStatus'] = state === 'pending' ? 'none' : state === 'cancelled' ? 'none' : 'full';
     orders.push({
       id, code: `SO-2026-${pad(id, 4)}`, customerId, orderType: isB2b ? 'b2b' : channel === 'web' ? 'online_b2c' : 'retail', channel, sourceQuoteId: null, paymentMethod: method,
-      paymentTermDays: c.netDays, paymentStatus, allocationStatus: allocation, fulfillmentMethod: channel === 'counter' ? 'pickup' : distance <= 8 ? 'shop_delivery' : 'partner_delivery',
+      paymentTermDays: 0, paymentStatus, allocationStatus: allocation, fulfillmentMethod: channel === 'counter' ? 'pickup' : distance <= 8 ? 'shop_delivery' : 'partner_delivery',
       shipAddressId: addressId, state, subtotal, discountTotal: 0, shippingFee, total, voucherCode: null, isOverLimit: false, overLimitAmount: 0, approvedBy: null,
       placedBy: channel === 'web' ? null : 3, placedAt, holdExpiresAt: null, note: null, createdAt: placedAt, updatedAt: placedAt,
     });
@@ -353,7 +345,6 @@ function seed(): MockDb {
     if (state !== 'pending' && state !== 'cancelled') pushEvent(id, 'confirmed', 'Xác nhận đơn, giữ hàng theo FEFO', placedAt);
     if (state === 'cancelled') pushEvent(id, 'cancelled', 'Khách đổi ý', placedAt);
     if (paymentStatus === 'paid') pushPayment(id, customerId, method, total, placedAt);
-    if (isB2b && state !== 'pending' && state !== 'cancelled') postDebt(customerId, id, null, 'charge', total, isoDate(day + c.netDays), placedAt, `Đơn SO-2026-${pad(id, 4)}`);
 
     if (['to_ship', 'partial', 'delivered', 'completed'].includes(state) && channel !== 'counter') {
       const line = orderLines.filter((l) => l.orderId === id);
@@ -394,37 +385,6 @@ function seed(): MockDb {
     }
   }
 
-  // Đơn vượt hạn mức chờ duyệt của Quán Hải Đăng (FR over-limit).
-  orderId += 1;
-  makeOrder(orderId, 4, 'pending', 0, 'phone', [[3, 80], [1, 90]]);
-  const overLimitOrder = orders[orderId - 1];
-  const haiDangDebt = debtBalance.get(4) ?? 0;
-  overLimitOrder.isOverLimit = true;
-  overLimitOrder.overLimitAmount = Math.max(0, haiDangDebt + overLimitOrder.total - customers[3].creditLimit);
-
-  // Khách B2B thanh toán các khoản cũ, chừa lại khoản còn nợ để tuổi nợ có đủ nhóm.
-  b2bIds.forEach((customerId) => {
-    const charges = debtLedger.filter((d) => d.customerId === customerId && d.entryType === 'charge');
-    const paidCount = customerId === 4 ? Math.floor(charges.length * 0.55) : Math.floor(charges.length * 0.7);
-    charges.slice(0, paidCount).forEach((charge) => {
-      const at = isoTime(Math.round((new Date(charge.dueDate!).getTime() - Date.now()) / 86_400_000) - 2, 15);
-      const paymentId = pushPayment(charge.orderId!, customerId, 'bank_transfer', charge.amount, at);
-      postDebt(customerId, charge.orderId, paymentId, 'payment', -charge.amount, null, at, `Thanh toán ${payments[paymentId - 1].code}`);
-      const order = orders.find((o) => o.id === charge.orderId);
-      if (order) order.paymentStatus = 'paid';
-    });
-    customers[customerId - 1].currentDebt = debtBalance.get(customerId) ?? 0;
-  });
-  // Sổ nợ ghi theo thời gian: sắp lại rồi tính số dư lũy kế để khớp bút toán.
-  debtLedger.sort((a, b) => a.createdAt.localeCompare(b.createdAt));
-  const running = new Map<number, number>();
-  debtLedger.forEach((d, i) => {
-    d.id = i + 1;
-    const balance = (running.get(d.customerId) ?? 0) + d.amount;
-    running.set(d.customerId, balance);
-    d.balanceAfter = balance;
-  });
-
   const returnOrders = orders.filter((o) => o.state === 'completed').slice(-3);
   const returns: T.SalesReturn[] = returnOrders.map((o, i) => {
     const line = orderLines.find((l) => l.orderId === o.id)!;
@@ -450,7 +410,6 @@ function seed(): MockDb {
   ];
 
   const approvals: T.ApprovalTask[] = [
-    { id: 1, approvalType: 'over_limit_order', refType: 'sales_order', refId: overLimitOrder.id, title: `Đơn ${overLimitOrder.code} của Quán Hải Đăng vượt hạn mức`, status: 'pending', requestedBy: 3, decidedBy: null, decidedAt: null, note: null, createdAt: overLimitOrder.placedAt },
     { id: 2, approvalType: 'damage_report', refType: 'damage_report', refId: 1, title: 'BH-0001: 4 khay muc-05 hỏng do mất lạnh', status: 'pending', requestedBy: 4, decidedBy: null, decidedAt: null, note: null, createdAt: isoTime(-1, 15) },
     { id: 3, approvalType: 'damage_report', refType: 'damage_report', refId: 2, title: 'BH-0002: 2 khay cha-tom-05 rách, nghi nhiễm bẩn', status: 'pending', requestedBy: 4, decidedBy: null, decidedAt: null, note: null, createdAt: isoTime(0, 8) },
     { id: 4, approvalType: 'price_list', refType: 'customer_price', refId: 3, title: 'Khách sạn Vịnh Ngọc: đề xuất giá riêng muc-05 từ 112.000 ₫ xuống 110.000 ₫', status: 'pending', requestedBy: 3, decidedBy: null, decidedAt: null, note: null, createdAt: isoTime(-1, 9) },
@@ -458,9 +417,8 @@ function seed(): MockDb {
   ];
 
   const notifications: T.Notification[] = [
-    { id: 1, userId: 2, type: 'approval', title: '4 việc đang chờ bạn duyệt', body: 'Đơn vượt hạn mức, báo hỏng và giá riêng', link: '/approvals', isRead: false, createdAt: isoTime(0, 8, 5) },
+    { id: 1, userId: 2, type: 'approval', title: '3 việc đang chờ bạn duyệt', body: 'Báo hỏng và giá riêng', link: '/approvals', isRead: false, createdAt: isoTime(0, 8, 5) },
     { id: 2, userId: 2, type: 'expiry', title: 'Lô sắp hết hạn', body: 'Có lô mực nguyên con còn 1 ngày', link: '/inventory?tab=expiry', isRead: false, createdAt: isoTime(0, 7, 0) },
-    { id: 3, userId: 2, type: 'debt', title: 'Công nợ quá hạn', body: 'Quán Hải Đăng có khoản đã quá hạn', link: '/debt', isRead: true, createdAt: isoTime(-1, 9) },
     { id: 4, userId: 3, type: 'order', title: 'Đơn online mới', body: 'Có đơn mới từ website cần xác nhận', link: '/orders?state=pending', isRead: false, createdAt: isoTime(0, 8, 40) },
     { id: 5, userId: 4, type: 'expiry', title: 'Lô sắp hết hạn', body: 'Ưu tiên xuất lô mực nguyên con', link: '/inventory?tab=expiry', isRead: false, createdAt: isoTime(0, 7, 0) },
     { id: 6, userId: 5, type: 'delivery', title: 'Lịch giao hôm nay', body: 'Kiểm tra các đợt giao hôm nay', link: '/deliveries', isRead: false, createdAt: isoTime(0, 7, 10) },
@@ -469,7 +427,7 @@ function seed(): MockDb {
 
   const cfg = (key: string, value: string, valueType: T.AppConfig['valueType'], description: string): T.AppConfig => ({ key, value, valueType, description, updatedBy: null, updatedAt: isoTime(-30) });
   const config = [
-    cfg('net_default', '15', 'int', 'Công nợ NET mặc định'), cfg('low_stock_threshold', '50', 'int', 'Cảnh báo tồn thấp'),
+    cfg('low_stock_threshold', '50', 'int', 'Cảnh báo tồn thấp'),
     cfg('expiry_warning_days', '5', 'int', 'Cảnh báo sắp hết hạn'), cfg('delivery_radius_km', '8', 'int', 'Bán kính shop tự giao'),
     cfg('always_free_ship_max_km', '3', 'int', 'Miễn phí ship luôn trong bán kính (km)'),
     cfg('free_ship_max_km', '8', 'int', 'Miễn phí ship trong bán kính (km)'),
@@ -501,7 +459,7 @@ function seed(): MockDb {
 
   return {
     roles, users, customers, addresses, categories, products, variants, tiers, customerPrices, warehouses, locations, units, rawMaterials, productBomLines, suppliers, lots, stock, ledger, receipts, stocktakes, stocktakeLines,
-    damageReports, requests, quotes, quoteLines, orders, orderLines, deliveries, returns, orderEvents, payments, debtLedger, reviews, vouchers, approvals, notifications, config, auditLog, deliveryFeeRules, shippingCarriers,
+    damageReports, requests, quotes, quoteLines, orders, orderLines, deliveries, returns, orderEvents, payments, reviews, vouchers, approvals, notifications, config, auditLog, deliveryFeeRules, shippingCarriers,
   };
 }
 

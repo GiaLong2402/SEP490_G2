@@ -8,7 +8,6 @@ import { costingRoutes } from '@/features/costing';
 import { customerRoutes } from '@/features/customers';
 import { damageRoutes } from '@/features/damage';
 import { dashboardRoutes } from '@/features/dashboard';
-import { debtRoutes } from '@/features/debt';
 import { deliveryRoutes } from '@/features/deliveries';
 import { inventoryRoutes } from '@/features/inventory';
 import { marketingRoutes } from '@/features/marketing';
@@ -34,7 +33,7 @@ const LoginPage = lazy(() => import('@/features/auth/pages/LoginPage'));
 // Thêm feature mới: khai báo routes trong feature rồi đưa vào danh sách này.
 const featureRoutes = [
   ...dashboardRoutes, ...requestRoutes, ...quoteRoutes, ...orderRoutes, ...pickingRoutes, ...deliveryRoutes, ...returnRoutes, ...inventoryRoutes, ...receiptRoutes, ...supplierRoutes, ...productionRoutes, ...stocktakeRoutes, ...warehouseRoutes,
-  ...damageRoutes, ...paymentRoutes, ...debtRoutes, ...costingRoutes, ...productionOverheadRoutes, ...customerRoutes, ...productRoutes, ...marketingRoutes, ...approvalRoutes, ...reportRoutes, ...adminRoutes,
+  ...damageRoutes, ...paymentRoutes, ...costingRoutes, ...productionOverheadRoutes, ...customerRoutes, ...productRoutes, ...marketingRoutes, ...approvalRoutes, ...reportRoutes, ...adminRoutes,
 ];
 
 function NotFound() {

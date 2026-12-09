@@ -1,4 +1,4 @@
-import { BarChart3, Boxes, Calculator, ChefHat, ClipboardCheck, ClipboardList, ClipboardPen, CreditCard, Factory, FileText, HandCoins, Handshake, History, LayoutDashboard, PackagePlus, PackageSearch, PackageX, Ruler, RotateCcw, Scale, Settings, ShieldCheck, ShoppingCart, Star, Store, Tags, TicketPercent, Truck, Users, UsersRound, Warehouse, type LucideIcon } from 'lucide-react';
+import { BarChart3, Boxes, Calculator, ChefHat, ClipboardCheck, ClipboardList, ClipboardPen, CreditCard, Factory, FileText, Handshake, History, LayoutDashboard, PackagePlus, PackageSearch, PackageX, Ruler, RotateCcw, Scale, Settings, ShieldCheck, ShoppingCart, Star, Store, Tags, TicketPercent, Truck, Users, UsersRound, Warehouse, type LucideIcon } from 'lucide-react';
 import type { Permission } from '@/shared/domain/enums';
 
 export interface NavItem {
@@ -46,8 +46,7 @@ export const navigation: NavGroup[] = [
   {
     label: 'Tài chính',
     items: [
-      { to: '/payments', label: 'Thanh toán', icon: CreditCard, permission: ['orders', 'debt'] },
-      { to: '/debt', label: 'Công nợ', icon: HandCoins, permission: 'debt' },
+      { to: '/payments', label: 'Thanh toán', icon: CreditCard, permission: 'orders' },
       { to: '/costing', label: 'Giá vốn theo kỳ', icon: Calculator, permission: ['inventory', 'admin', 'reports'] },
       { to: '/costing/wac', label: 'Giá vốn tồn kho', icon: Scale, permission: ['inventory', 'admin', 'reports'] },
       { to: '/production-overhead', label: 'Chi phí sản xuất', icon: Factory, permission: ['inventory', 'admin', 'reports'] },

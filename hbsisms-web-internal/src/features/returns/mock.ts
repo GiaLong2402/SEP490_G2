@@ -1,6 +1,6 @@
 import { fail, matches, mock, paginate } from '@/shared/api/mockServer';
 import { db, nextCode, nextId } from '@/shared/mock/db';
-import { addOrderEvent, appendLedger, audit, customerName, locationCode, postDebtEntry, userName, variantLabel } from '@/shared/mock/services';
+import { addOrderEvent, appendLedger, audit, customerName, locationCode, userName, variantLabel } from '@/shared/mock/services';
 
 function toItem(r: (typeof db.returns)[number]) {
   return {
@@ -237,10 +237,7 @@ mock('PATCH', '/returns/:id/status', ({ params, body, userId }) => {
     const refundAmt = Number(row.amount) || 0;
     if (!(refundAmt > 0)) fail(400, 'Giá trị phiếu trả phải lớn hơn 0');
     row.refundProofUrl = proof;
-    const isCredit = order?.paymentMethod === 'credit_net';
-    if (isCredit && row.customerId) {
-      postDebtEntry(row.customerId, { orderId: row.orderId, entryType: 'adjust', amount: -refundAmt, note: `Giảm nợ do trả hàng ${row.code}` });
-    } else {
+    {
       const id = nextId(db.payments);
       db.payments.push({ id, code: nextCode('TT', db.payments), orderId: row.orderId, customerId: row.customerId, method: order?.paymentMethod === 'bank_transfer' ? 'bank_transfer' : 'cash', direction: 'refund', amount: refundAmt, status: 'success', reference: row.code, gateway: null, payosOrderCode: null, checkoutUrl: null, paidAt: new Date().toISOString(), receivedBy: userId, note: `Hoàn tiền ${row.code} (ghi nhận thủ công)` });
     }

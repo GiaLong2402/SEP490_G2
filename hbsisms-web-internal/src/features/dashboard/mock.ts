@@ -1,6 +1,6 @@
 import { mock } from '@/shared/api/mockServer';
 import { db } from '@/shared/mock/db';
-import { configInt, customerName, debtAging, requireUser, variantLabel } from '@/shared/mock/services';
+import { configInt, customerName, requireUser, variantLabel } from '@/shared/mock/services';
 
 const localDate = (d: Date) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
 const dateOffset = (n: number) => {
@@ -16,11 +16,6 @@ mock('GET', '/dashboard/summary', ({ userId }) => {
   const can = (p: (typeof permissions)[number]) => permissions.includes(p);
   const active = db.orders.filter((o) => o.state !== 'cancelled');
   const revenueOn = (day: string) => active.filter((o) => orderDate(o) === day).reduce((s, o) => s + o.total, 0);
-
-  const debtRows = db.customers.filter((c) => c.customerType === 'b2b').map((c) => {
-    const b = debtAging(c.id);
-    return { customerId: c.id, name: c.name, debt: c.currentDebt, overdue: b.d1_30 + b.d31_60 + b.d60 };
-  });
 
   const stockRows = db.variants.map((v) => ({ ...variantLabel(v.id), available: db.stock.filter((s) => s.variantId === v.id).reduce((sum, s) => sum + s.qtyAvailable, 0) }));
   const expiryDays = configInt('expiry_warning_days', 5);
@@ -45,9 +40,6 @@ mock('GET', '/dashboard/summary', ({ userId }) => {
           daily: Array.from({ length: 14 }, (_, i) => ({ date: dateOffset(i - 13), revenue: revenueOn(dateOffset(i - 13)) })),
           recentOrders: [...db.orders].sort((a, b) => b.placedAt.localeCompare(a.placedAt)).slice(0, 6).map((o) => ({ id: o.id, code: o.code, customerName: customerName(o.customerId) ?? 'Khách lẻ', total: o.total, state: o.state })),
         }
-      : null,
-    debt: can('debt')
-      ? { overdue: debtRows.reduce((s, r) => s + r.overdue, 0), total: debtRows.reduce((s, r) => s + r.debt, 0), overdueCustomers: debtRows.filter((r) => r.overdue > 0).sort((a, b) => b.overdue - a.overdue).slice(0, 3) }
       : null,
     approvals: can('approve')
       ? { pending: pendingApprovals.length, items: pendingApprovals.slice(0, 4).map((a) => ({ id: a.id, title: a.title, link: a.refType === 'sales_order' ? `/orders/${a.refId}` : '/approvals' })) }

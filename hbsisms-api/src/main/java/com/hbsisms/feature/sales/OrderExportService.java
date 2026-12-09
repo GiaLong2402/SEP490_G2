@@ -282,7 +282,6 @@ public class OrderExportService {
             case DEPOSITED -> "Đã cọc";
             case PAID -> "Đã thu";
             case PARTIAL -> "Chưa thu";
-            case DEBT -> "Công nợ";
             case DIFF -> "Lệch tiền";
             case REFUND_PENDING -> "Chờ hoàn tiền";
             case REFUNDED -> "Đã hoàn";

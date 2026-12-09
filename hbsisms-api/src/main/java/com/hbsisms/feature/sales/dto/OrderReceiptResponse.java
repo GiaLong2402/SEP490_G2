@@ -28,5 +28,4 @@ public record OrderReceiptResponse(
         BigDecimal discountTotal,
         BigDecimal total,
         BigDecimal tendered,
-        BigDecimal change,
-        BigDecimal debtAfter) {}
+        BigDecimal change) {}

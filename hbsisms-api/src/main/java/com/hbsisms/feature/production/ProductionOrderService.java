@@ -165,8 +165,14 @@ public class ProductionOrderService {
         return PageResponse.from(result.map(this::toResponse));
     }
 
+    /**
+     * Mở lệnh: đồng bộ lại estimated = NVL + VT nếu đã khóa khay (lệnh cũ / preorder từng thiếu VT).
+     */
+    @Transactional
     public ProductionOrderResponse get(Long id) {
-        return toResponse(requireOrder(id));
+        ProductionOrder order = requireOrder(id);
+        realignEstimatedMaterialCost(order);
+        return toResponse(order);
     }
 
     @Transactional
@@ -189,11 +195,11 @@ public class ProductionOrderService {
         order.setPlannedDueDate(request.plannedDueDate());
         order.setNote(blankToNull(request.note()));
         order.setEstimatedProductionCost(request.estimatedProductionCost());
-        order.setEstimatedMaterialCost(explosion.estimatedMaterialCost());
         order.setStatus(ProductionOrderStatus.DRAFT);
         order.setCreatedBy(actor);
         order.replaceMaterialLines(explosion.lines());
         applyPlannedPacks(order, request.packs(), request.variantId(), false);
+        refreshEstimatedMaterialCost(order, explosion);
         requirePackagingStock(order);
 
         ProductionOrder saved = productionOrderRepository.save(order);
@@ -242,8 +248,8 @@ public class ProductionOrderService {
         order.setPlannedDueDate(request.plannedDueDate());
         order.setNote(blankToNull(request.note()));
         order.setEstimatedProductionCost(request.estimatedProductionCost());
-        order.setEstimatedMaterialCost(explosion.estimatedMaterialCost());
         order.replaceMaterialLines(explosion.lines());
+        refreshEstimatedMaterialCost(order, explosion);
         requirePackagingStock(order);
         Map<String, Object> detail = new HashMap<>();
         detail.put("code", order.getCode());
@@ -271,8 +277,8 @@ public class ProductionOrderService {
         }
         BomExplosionService.ExplosionResult explosion =
                 bomExplosionService.explode(order.getProduct().getId(), order.getPlannedQty());
-        order.setEstimatedMaterialCost(explosion.estimatedMaterialCost());
         order.replaceMaterialLines(explosion.lines());
+        refreshEstimatedMaterialCost(order, explosion);
 
         if (explosion.lines().isEmpty()) {
             throw ApiException.badRequest(
@@ -349,6 +355,8 @@ public class ProductionOrderService {
         if (issue == null || issue.getStatus() != MaterialIssueStatus.COMPLETED) {
             throw ApiException.conflict("Phiếu xuất NVL chưa hoàn thành — không thể báo hoàn thành");
         }
+        // Lệnh tạo trước khi estimate gồm VT: chỉnh lại trước khi so kế hoạch / thực tế.
+        realignEstimatedMaterialCost(order);
 
         requireWholeTrays(request.actualQty());
         BigDecimal planned = order.getPlannedQty();
@@ -370,11 +378,24 @@ public class ProductionOrderService {
         }
 
         LocalDate today = LocalDate.now(clock.withZone(VN));
-        // Lệnh từ đơn đặt trước: ngày làm xong = hôm nay, không cho client sửa.
+        LocalDate issuedOn = issue.getCompletedAt() == null
+                ? null
+                : LocalDate.ofInstant(issue.getCompletedAt(), VN);
+        // Lệnh từ đơn đặt trước: ngày làm xong = hôm nay, không cho client sửa / backdate.
         if (isPackLocked(order)) {
             order.setFinishedDate(today);
         } else {
-            order.setFinishedDate(request.finishedDate() != null ? request.finishedDate() : today);
+            LocalDate finished = request.finishedDate() != null ? request.finishedDate() : today;
+            if (finished.isAfter(today)) {
+                throw ApiException.badRequest("Ngày làm xong không được sau hôm nay");
+            }
+            if (issuedOn != null && finished.isBefore(issuedOn)) {
+                throw ApiException.badRequest(
+                        "Ngày làm xong không được trước ngày xuất nguyên liệu ("
+                                + issuedOn
+                                + ")");
+            }
+            order.setFinishedDate(finished);
         }
         applyDefect(order, request);
 
@@ -605,6 +626,51 @@ public class ProductionOrderService {
         row.setVariant(locked);
         row.setQty(physical);
         order.replacePlannedPacks(List.of(row));
+    }
+
+    /**
+     * Dự tính tiền vật tư = NVL theo kg + VT đóng gói theo khay vật lý (khớp Giá vốn tạm bước 1).
+     * Dòng material trên lệnh vẫn chỉ NVL kg — VT trừ thật lúc báo làm xong.
+     */
+    private void refreshEstimatedMaterialCost(
+            ProductionOrder order, BomExplosionService.ExplosionResult weight) {
+        if (weight == null) {
+            return;
+        }
+        BigDecimal total = weight.estimatedMaterialCost() == null
+                ? BigDecimal.ZERO
+                : weight.estimatedMaterialCost();
+        BigDecimal physical = plannedPhysicalTrays(order);
+        if (physical != null && physical.signum() > 0) {
+            BomExplosionService.ExplosionResult pack =
+                    bomExplosionService.explodePackaging(order.getProduct().getId(), physical);
+            if (pack != null && pack.estimatedMaterialCost() != null) {
+                total = total.add(pack.estimatedMaterialCost());
+            }
+        }
+        order.setEstimatedMaterialCost(total);
+    }
+
+    /** Ghi lại estimated NVL+VT khi lệnh đã có quy cách khay (lệnh cũ / preorder thiếu VT). */
+    private void realignEstimatedMaterialCost(ProductionOrder order) {
+        if (order == null
+                || order.getStatus() == ProductionOrderStatus.CANCELLED
+                || order.getProduct() == null
+                || order.getPlannedQty() == null
+                || order.getPlannedQty().signum() <= 0
+                || !order.hasPlannedPacks()) {
+            return;
+        }
+        try {
+            BomExplosionService.ExplosionResult explosion =
+                    bomExplosionService.explode(order.getProduct().getId(), order.getPlannedQty());
+            if (explosion == null) {
+                return;
+            }
+            refreshEstimatedMaterialCost(order, explosion);
+        } catch (ApiException ignored) {
+            // BOM/stock lỗi — giữ estimated cũ, không chặn xem lệnh.
+        }
     }
 
     private void requirePackagingStock(ProductionOrder order) {
@@ -1118,14 +1184,14 @@ public class ProductionOrderService {
         if (order.getStatus() == ProductionOrderStatus.COMPLETED) {
             GoodsReceipt finished = order.getFinishedReceipt();
             putAway = finished == null ? null : goodsReceiptService.finishedPutAway(finished.getId());
-            BigDecimal qty = order.getActualQty();
             BigDecimal material =
                     order.getActualMaterialCost() == null ? BigDecimal.ZERO : order.getActualMaterialCost();
-            if (qty != null && qty.signum() > 0) {
-                // Giá tạm = NVL thôi; OH tháng vào giá chốt lúc khóa sổ (không cộng actual_production_cost).
-                unitCost = material.divide(qty, 0, RoundingMode.HALF_UP);
+            // unitCost lệnh = vốn / kg (cùng đơn vị actualQty quy đổi 1 kg). Đ/khay = × trayKg lúc hiện / ghi lô.
+            BigDecimal qtyKg = order.getActualQty();
+            if (qtyKg != null && qtyKg.signum() > 0) {
+                unitCost = material.divide(qtyKg, 2, RoundingMode.HALF_UP);
                 markupPercent = appConfigService.sellPriceMarkupPercent();
-                suggestedSellPrice = sellPriceOneKg(unitCost, order.getFinishedVariant());
+                suggestedSellPrice = appConfigService.sellPriceFromUnitCost(unitCost);
                 trayPrices = trayPrices(order, suggestedSellPrice);
             }
         }
@@ -1140,15 +1206,6 @@ public class ProductionOrderService {
                 putAway,
                 trayPrices,
                 plannedPacks);
-    }
-
-    /**
-     * Giá bán <b>1 kg</b>, khớp giá đã ghi lúc nhập TP: giá vốn / khay quy về 1 kg rồi cộng lời.
-     * Màn hoàn thành tự chia đôi ra khay 0,5 kg.
-     */
-    private BigDecimal sellPriceOneKg(BigDecimal unitCost, ProductVariant variant) {
-        BigDecimal trayKg = PackSizes.weightKg(variant);
-        return appConfigService.sellPriceFromUnitCost(unitCost.divide(trayKg, 2, RoundingMode.HALF_UP));
     }
 
     /**
