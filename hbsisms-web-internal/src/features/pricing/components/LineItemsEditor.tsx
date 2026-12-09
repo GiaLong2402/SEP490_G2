@@ -197,17 +197,35 @@ export function LineItemsEditor({
                           onChange={(e) => update(line.key, { manualPrice: parseThousands(e.target.value) })}
                         />
                       ) : (
-                        <Input
-                          aria-label={`Đơn giá dòng ${index + 1}`}
-                          className="text-right"
-                          value={displayUnit != null ? formatThousands(String(displayUnit)) : ''}
-                          placeholder="—"
-                          disabled
-                        />
+                        <div className="space-y-0.5 text-right">
+                          {row?.priceBasis === 'tier' && row.listUnitPrice != null && row.listUnitPrice > (displayUnit ?? 0) && (
+                            <div className="text-small text-ink-faint line-through tabular-nums">{money(row.listUnitPrice)}</div>
+                          )}
+                          <Input
+                            aria-label={`Đơn giá dòng ${index + 1}`}
+                            className="text-right"
+                            value={displayUnit != null ? formatThousands(String(displayUnit)) : ''}
+                            placeholder="—"
+                            disabled
+                          />
+                        </div>
                       )}
                     </td>
                   )}
-                  {showPrice && <td className="px-2">{row ? <StatusChip meta={priceBasisMeta} value={row.priceBasis} /> : '—'}</td>}
+                  {showPrice && (
+                    <td className="px-2">
+                      {row ? (
+                        <div className="flex flex-col items-start gap-0.5">
+                          <StatusChip meta={priceBasisMeta} value={row.priceBasis} />
+                          {row.priceBasis === 'tier' && row.discountPercent != null && Number(row.discountPercent) > 0 && (
+                            <span className="text-small font-medium text-blue-fg">−{Number(row.discountPercent)}%</span>
+                          )}
+                        </div>
+                      ) : (
+                        '—'
+                      )}
+                    </td>
+                  )}
                   {showPrice && <td className="num px-2 text-right font-medium">{displayTotal != null ? money(displayTotal) : '—'}</td>}
                   {allowRemoveLine && (
                     <td className="pr-1.5">

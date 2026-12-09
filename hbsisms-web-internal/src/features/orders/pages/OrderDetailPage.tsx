@@ -569,11 +569,27 @@ export default function OrderDetailPage() {
         danger
         title={`Hủy đơn ${order.code}?`}
         message={
-          order.paymentStatus === 'paid' || order.paymentStatus === 'partial'
-            ? 'Hàng đang giữ sẽ được nhả. Đơn đã thu tiền sẽ chuyển sang Chờ hoàn tiền.'
-            : order.paymentStatus === 'deposited'
-              ? 'Hàng đang giữ sẽ trả kho để bán lại. Tiền cọc khách đã trả sẽ không hoàn (mất cọc). Lý do hủy là bắt buộc.'
-              : 'Hàng đang giữ sẽ được nhả. Lý do hủy là bắt buộc.'
+          order.paymentStatus === 'paid' || order.paymentStatus === 'partial' ? (
+            'Hàng đang giữ sẽ được nhả. Đơn đã thu tiền sẽ chuyển sang Chờ hoàn tiền.'
+          ) : order.paymentStatus === 'deposited' ? (
+            <div className="space-y-2">
+              <p>
+                Hàng đang giữ sẽ trả kho để bán lại. Tiền cọc khách đã trả sẽ không hoàn (mất cọc).
+                {order.depositAmount != null && Number(order.depositAmount) > 0 ? (
+                  <>
+                    {' '}
+                    Số cọc ước tính: <strong className="tabular-nums">{money(order.depositAmount)}</strong>.
+                  </>
+                ) : null}{' '}
+                Lý do hủy là bắt buộc.
+              </p>
+              <p className="text-small text-ink-muted">
+                Tham chiếu chính sách cửa hàng (web khách): <code>/chinh-sach#huy-don</code>
+              </p>
+            </div>
+          ) : (
+            'Hàng đang giữ sẽ được nhả. Lý do hủy là bắt buộc.'
+          )
         }
         withNote
         noteRequired

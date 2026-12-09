@@ -73,6 +73,8 @@ public class PricingService {
 
         long available = stockRepository.sumAvailableByVariantExcludingExpired(variant.getId(), LocalDate.now());
         long shortfall = Math.max(0L, (long) qtyKhay - available);
+        BigDecimal listUnitPrice = manual ? null : resolved.listUnitPrice();
+        BigDecimal discountPercent = manual ? null : resolved.discountPercent();
         return new PricedLineResponse(
                 variant.getId(),
                 line.unit(),
@@ -82,7 +84,9 @@ public class PricingService {
                 basis,
                 lineTotal,
                 available,
-                shortfall);
+                shortfall,
+                listUnitPrice,
+                discountPercent);
     }
 
     public static int toQtyKhay(SellUnit unit, int qty, short packPerCase) {

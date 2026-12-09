@@ -101,9 +101,13 @@ export default function PhoneLoginForm({
 
       <p className="auth-terms">
         Bằng việc tiếp tục, bạn đồng ý với{' '}
-        <Link to={ROUTES.CONTACT}>Điều khoản dịch vụ</Link>
+        <Link to={ROUTES.POLICY} target="_blank" rel="noopener noreferrer">
+          Điều khoản dịch vụ
+        </Link>
         {' '}và{' '}
-        <Link to={ROUTES.CONTACT}>Chính sách bảo mật</Link>
+        <Link to={`${ROUTES.POLICY}#bao-mat`} target="_blank" rel="noopener noreferrer">
+          Chính sách bảo mật
+        </Link>
         {' '}của Hải sản Hòa Bình.
       </p>
     </>

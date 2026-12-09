@@ -20,6 +20,10 @@ export interface PricedLine {
   available: number;
   /** Số khay thiếu: max(0, qtyKhay - available). */
   shortfall: number;
+  /** Niêm yết / khay khi nguồn là bậc số lượng. */
+  listUnitPrice?: number | null;
+  /** % giảm bậc đã áp vào unitPrice. */
+  discountPercent?: number | null;
 }
 
 export interface PricingRequest {

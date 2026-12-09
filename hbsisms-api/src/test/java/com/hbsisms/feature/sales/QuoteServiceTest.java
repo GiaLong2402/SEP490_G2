@@ -12,6 +12,7 @@ import com.hbsisms.common.exception.ApiException;
 import com.hbsisms.feature.catalog.Product;
 import com.hbsisms.feature.catalog.ProductVariant;
 import com.hbsisms.feature.catalog.ProductVariantRepository;
+import com.hbsisms.feature.catalog.VolumeTierRepository;
 import com.hbsisms.feature.customer.Customer;
 import com.hbsisms.feature.customer.CustomerRepository;
 import com.hbsisms.feature.customer.pricing.PricingService;
@@ -54,6 +55,8 @@ class QuoteServiceTest {
     @Mock
     private ProductVariantRepository productVariantRepository;
     @Mock
+    private VolumeTierRepository volumeTierRepository;
+    @Mock
     private UserRepository userRepository;
     @Mock
     private PricingService pricingService;
@@ -75,6 +78,7 @@ class QuoteServiceTest {
                 salesRequestRepository,
                 customerRepository,
                 productVariantRepository,
+                volumeTierRepository,
                 userRepository,
                 pricingService,
                 salesOrderService,
@@ -107,7 +111,9 @@ class QuoteServiceTest {
                                 PriceBasis.LIST,
                                 new BigDecimal("200000.00"),
                                 20L,
-                                0L)),
+                                0L,
+                                null,
+                                null)),
                         new BigDecimal("200000.00"),
                         new BigDecimal("200000.00")));
 

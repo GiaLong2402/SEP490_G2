@@ -1,6 +1,8 @@
 package com.hbsisms.feature.analytics;
 
 import com.hbsisms.common.exception.ApiException;
+import com.hbsisms.feature.analytics.dto.OrderCancelAnalyticsResponse;
+import com.hbsisms.feature.analytics.dto.OrderFunnelAnalyticsResponse;
 import com.hbsisms.feature.analytics.dto.RevenueAnalyticsResponse;
 import com.hbsisms.feature.analytics.dto.TopCustomerResponse;
 import com.hbsisms.feature.analytics.dto.TopProductResponse;
@@ -14,7 +16,8 @@ import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
 
 /**
- * Analytics APIs (Inter 4). Revenue series — Doanh; rankings — Cường; funnel/dashboard — teammates.
+ * Analytics APIs (Inter 4). Revenue — Doanh; rankings — Cường; order funnel/cancel — Duy;
+ * dashboard — teammates.
  */
 @RestController
 @RequestMapping("/analytics")
@@ -23,12 +26,18 @@ public class AnalyticsController {
 
     private final RevenueAnalyticsService revenueAnalyticsService;
     private final RankingAnalyticsService rankingAnalyticsService;
+    private final OrderFunnelAnalyticsService orderFunnelAnalyticsService;
+    private final OrderCancelAnalyticsService orderCancelAnalyticsService;
 
     public AnalyticsController(
             RevenueAnalyticsService revenueAnalyticsService,
-            RankingAnalyticsService rankingAnalyticsService) {
+            RankingAnalyticsService rankingAnalyticsService,
+            OrderFunnelAnalyticsService orderFunnelAnalyticsService,
+            OrderCancelAnalyticsService orderCancelAnalyticsService) {
         this.revenueAnalyticsService = revenueAnalyticsService;
         this.rankingAnalyticsService = rankingAnalyticsService;
+        this.orderFunnelAnalyticsService = orderFunnelAnalyticsService;
+        this.orderCancelAnalyticsService = orderCancelAnalyticsService;
     }
 
     /**
@@ -82,5 +91,31 @@ public class AnalyticsController {
             throw ApiException.badRequest(ex.getMessage());
         }
         return rankingAnalyticsService.topCustomers(fromDate, toDate, limit, sort);
+    }
+
+    /**
+     * Inter 4 #5 — tỷ lệ trạng thái hiện tại + phễu chuyển đổi theo order_event.
+     *
+     * @param fromDate inclusive (yyyy-MM-dd), lọc theo {@code placed_at}
+     * @param toDate inclusive (yyyy-MM-dd)
+     */
+    @GetMapping("/orders/funnel")
+    public OrderFunnelAnalyticsResponse orderFunnel(
+            @RequestParam @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate fromDate,
+            @RequestParam @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate toDate) {
+        return orderFunnelAnalyticsService.funnel(fromDate, toDate);
+    }
+
+    /**
+     * Inter 4 #6 — tỷ trọng lý do hủy/hết hạn + thời gian xử lý TB (giờ).
+     *
+     * @param fromDate inclusive (yyyy-MM-dd), lọc theo {@code placed_at}
+     * @param toDate inclusive (yyyy-MM-dd)
+     */
+    @GetMapping("/orders/cancellations")
+    public OrderCancelAnalyticsResponse orderCancellations(
+            @RequestParam @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate fromDate,
+            @RequestParam @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate toDate) {
+        return orderCancelAnalyticsService.cancellations(fromDate, toDate);
     }
 }

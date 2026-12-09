@@ -26,6 +26,7 @@ export function fromSalesRequestDto(dto) {
           unitPrice: l.unitPrice ?? null,
           lineTotal: l.lineTotal ?? null,
           priceBasis: l.priceBasis || null,
+          listUnitPrice: l.listUnitPrice ?? null,
         })),
       }
     : null

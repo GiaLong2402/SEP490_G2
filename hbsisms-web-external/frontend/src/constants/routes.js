@@ -8,6 +8,8 @@ export const ROUTES = {
   PRODUCT_DETAIL: '/san-pham/:slug',
   ABOUT: '/ve-hoa-binh',
   CONTACT: '/lien-he',
+  /** Chính sách cửa hàng (giao hàng, cọc, hủy, bảo mật) */
+  POLICY: '/chinh-sach',
   LOGIN: '/dang-nhap',
   CART: '/gio-hang',
   CHECKOUT: '/thanh-toan',

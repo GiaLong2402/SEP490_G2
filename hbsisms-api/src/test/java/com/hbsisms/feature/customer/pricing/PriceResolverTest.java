@@ -73,6 +73,8 @@ class PriceResolverTest {
         // 90000 × (1 − 10%) = 81000
         assertThat(result.unitPrice()).isEqualByComparingTo("81000.00");
         assertThat(result.priceBasis()).isEqualTo(PriceBasis.TIER);
+        assertThat(result.listUnitPrice()).isEqualByComparingTo("90000");
+        assertThat(result.discountPercent()).isEqualByComparingTo("10");
     }
 
     @Test

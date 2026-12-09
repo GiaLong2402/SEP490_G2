@@ -104,7 +104,8 @@ public class MeOrderService {
         if (!order.isPreorder()) {
             throw ApiException.badRequest("Đơn này không phải đơn đặt trước có cọc");
         }
-        if (order.getPaymentStatus() != PaymentStatus.UNPAID) {
+        if (order.getPaymentStatus() != PaymentStatus.UNPAID
+                && order.getPaymentStatus() != PaymentStatus.WAITING) {
             throw ApiException.conflict("Đơn đã nhận cọc hoặc đã thanh toán");
         }
         // Tái dùng link PENDING còn hạn nếu đã tạo trước đó.
@@ -122,6 +123,10 @@ public class MeOrderService {
                     : customer.getAccountUser().getId());
         }
         Payment payment = payosLinkService.createDepositLink(order);
+        if (order.getPaymentStatus() != PaymentStatus.WAITING) {
+            order.setPaymentStatus(PaymentStatus.WAITING);
+            salesOrderRepository.save(order);
+        }
         String qr = null;
         if (payment.getRawPayload() != null && payment.getRawPayload().get("qrCode") != null) {
             String raw = String.valueOf(payment.getRawPayload().get("qrCode"));

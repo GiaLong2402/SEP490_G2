@@ -40,12 +40,41 @@ export default function QuoteDetailPage() {
   if (isLoading) return <PageLoading />;
   if (error || !quote) return <ErrorState error={error} onRetry={refetch} />;
 
+  const tierSavings = quote.lines.reduce((sum, l) => {
+    if (l.priceBasis !== 'tier' || l.listUnitPrice == null) return sum;
+    const listLine = Number(l.listUnitPrice) * Number(l.qtyKhay);
+    return sum + Math.max(0, listLine - Number(l.lineTotal));
+  }, 0);
+
   const columns: Column<QuoteLineView>[] = [
     { key: 'product', header: 'Sản phẩm', cell: (l) => <div><div className="font-medium">{l.productName}</div><div className="num text-ink-faint">{l.sku} · {l.packLabel}</div></div> },
     { key: 'qty', header: 'SL', align: 'right', cell: (l) => <span className="num whitespace-nowrap">{num(l.qty)} {sellUnitLabels[l.unit]}</span> },
     { key: 'khay', header: 'Khay', align: 'right', cell: (l) => <span className="num">{num(l.qtyKhay)}</span> },
-    { key: 'price', header: 'Đơn giá', align: 'right', cell: (l) => <span className="num">{money(l.unitPrice)}</span> },
-    { key: 'basis', header: 'Nguồn giá', cell: (l) => <StatusChip meta={priceBasisMeta} value={l.priceBasis} /> },
+    {
+      key: 'price',
+      header: 'Đơn giá',
+      align: 'right',
+      cell: (l) => (
+        <div className="text-right">
+          {l.priceBasis === 'tier' && l.listUnitPrice != null && Number(l.listUnitPrice) > Number(l.unitPrice) && (
+            <div className="text-small text-ink-faint line-through tabular-nums">{money(l.listUnitPrice)}</div>
+          )}
+          <span className="num">{money(l.unitPrice)}</span>
+        </div>
+      ),
+    },
+    {
+      key: 'basis',
+      header: 'Nguồn giá',
+      cell: (l) => (
+        <div className="flex flex-col items-start gap-0.5">
+          <StatusChip meta={priceBasisMeta} value={l.priceBasis} />
+          {l.priceBasis === 'tier' && l.discountPercent != null && Number(l.discountPercent) > 0 && (
+            <span className="text-small font-medium text-blue-fg">−{Number(l.discountPercent)}%</span>
+          )}
+        </div>
+      ),
+    },
     { key: 'total', header: 'Thành tiền', align: 'right', cell: (l) => <span className="num font-medium">{money(l.lineTotal)}</span> },
   ];
 
@@ -97,7 +126,39 @@ export default function QuoteDetailPage() {
             </Card>
           )}
           <Card title="Dòng hàng" flush>
-            <DataTable columns={columns} rows={quote.lines} rowKey={(l) => l.id} footer={<tr className="border-t border-line text-h2"><td colSpan={6} className="px-3 py-2 text-right"><span className="mr-3">Tổng cộng</span><span className="tabular-nums">{money(quote.total)}</span></td></tr>} />
+            <DataTable
+              columns={columns}
+              rows={quote.lines}
+              rowKey={(l) => l.id}
+              footer={
+                <tr className="border-t border-line text-h2">
+                  <td colSpan={6} className="px-3 py-2 text-right">
+                    {tierSavings > 0 && (
+                      <div className="mb-1 text-small font-normal text-ink-muted">
+                        Đã giảm bậc số lượng: <span className="tabular-nums text-blue-fg">−{money(tierSavings)}</span>
+                      </div>
+                    )}
+                    <span className="mr-3">Tổng cộng</span>
+                    <span className="tabular-nums">{money(quote.total)}</span>
+                  </td>
+                </tr>
+              }
+            />
+          </Card>
+          <Card title="Điều kiện đặt cọc & giao hàng">
+            <p className="mb-2 text-small text-ink-muted">
+              Nội dung khách thấy trên portal khi đơn thuộc nhánh cọc (thiếu hàng / đơn lớn). Cọc mặc định{' '}
+              <strong className="text-ink">30%</strong>, hạn nộp khoảng <strong className="text-ink">24 giờ</strong>.
+              Chi tiết công khai trên web khách: đường dẫn <code className="text-ink">/chinh-sach</code>{' '}
+              (mục Đặt cọc, Giao hàng, Hủy đơn).
+            </p>
+            <ul className="list-disc space-y-1 pl-5 text-small text-ink">
+              <li>≤ 2 km (freeship): cọc 30% tiền hàng.</li>
+              <li>2–30 km: phí ship cửa hàng tính vào đơn; cọc 30% (tiền hàng + phí ship cửa hàng).</li>
+              <li>Trên 30 km (≤ 150 km): báo giá ship nhà xe — khách trả nhà xe; cọc 30% chỉ tiền hàng.</li>
+              <li>Trên 150 km: không giao.</li>
+              <li>Hủy trước cọc: không mất tiền (theo trạng thái). Đã cọc mà hủy theo yêu cầu khách: mất toàn bộ tiền cọc.</li>
+            </ul>
           </Card>
         </div>
         <Card title="Thông tin">

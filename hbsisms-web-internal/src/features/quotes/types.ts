@@ -12,6 +12,10 @@ export interface QuoteLineView extends QuoteLine {
   sku: string;
   productName: string;
   packLabel: string;
+  /** Niêm yết / khay khi nguồn là bậc số lượng. */
+  listUnitPrice?: number | null;
+  /** % giảm bậc đã áp vào unitPrice. */
+  discountPercent?: number | null;
 }
 
 export interface QuoteDetail extends QuoteListItem {

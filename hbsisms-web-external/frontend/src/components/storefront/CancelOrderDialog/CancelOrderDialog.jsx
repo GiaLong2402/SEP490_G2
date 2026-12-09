@@ -1,14 +1,16 @@
 import { useState } from 'react'
+import { Link } from 'react-router-dom'
 import Modal from '@/components/ui/Modal'
 import Button from '@/components/ui/Button'
 import { CloseIcon } from '@/components/icons/Icons'
 import { ordersApi } from '@/api/orders'
 import { formatPrice } from '@/utils/formatPrice'
+import { POLICY_ANCHORS, policyHash } from '@/content/storePolicies'
 
 /**
  * Xác nhận hủy đơn — POST /me/orders/{code}/cancel.
  * - Chưa trả: nhả hàng + hủy link PayOS.
- * - Chờ tất toán (đã cọc): mất cọc + nhả hàng + hủy link tất toán.
+ * - Đã cọc (DEPOSITED): mất cọc + nhả hàng + hủy link tất toán.
  *
  * props: open, order (đã qua mapper), onClose, onCancelled(updatedOrder)
  */
@@ -16,9 +18,9 @@ export default function CancelOrderDialog({ open, order, onClose, onCancelled })
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
 
+  const paymentStatus = String(order?.paymentStatus || '').toUpperCase()
   const forfeitDeposit =
-    order?.state === 'AWAITING_SETTLEMENT' &&
-    (order?.paymentStatus === 'DEPOSITED' || order?.isDeposited)
+    order?.isDeposited === true || paymentStatus === 'DEPOSITED'
   const depositAmount = Number(order?.depositAmount) || 0
 
   async function handleConfirm() {
@@ -72,6 +74,11 @@ export default function CancelOrderDialog({ open, order, onClose, onCancelled })
           <strong>{formatPrice(depositAmount)}</strong>
         </p>
       )}
+      <p className="modal-policy-link">
+        <Link to={policyHash(POLICY_ANCHORS.cancel)} target="_blank" rel="noopener noreferrer">
+          Chi tiết: Chính sách § Hủy đơn
+        </Link>
+      </p>
       {error && (
         <p className="modal-error" role="alert">
           {error}

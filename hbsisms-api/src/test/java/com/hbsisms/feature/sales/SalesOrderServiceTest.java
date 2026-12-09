@@ -615,7 +615,9 @@ class SalesOrderServiceTest {
                         PriceBasis.LIST,
                         new BigDecimal("800000.00"),
                         5L,
-                        3L)),
+                        3L,
+                        null,
+                        null)),
                 new BigDecimal("800000.00"),
                 new BigDecimal("800000.00")));
         when(productVariantRepository.findById(10L)).thenReturn(Optional.of(variant));
@@ -1062,7 +1064,9 @@ class SalesOrderServiceTest {
                         PriceBasis.QUOTE,
                         new BigDecimal("4890000.00"),
                         2L,
-                        28L)),
+                        28L,
+                        null,
+                        null)),
                 new BigDecimal("4890000.00"),
                 new BigDecimal("4890000.00"));
         assertThat(SalesOrderService.hasStockShortage(priced)).isTrue();
@@ -1154,7 +1158,9 @@ class SalesOrderServiceTest {
                         PriceBasis.LIST,
                         new BigDecimal("100000.00"),
                         5,
-                        0)),
+                        0,
+                        null,
+                        null)),
                 new BigDecimal("100000.00"),
                 new BigDecimal("100000.00"));
     }
@@ -1170,7 +1176,9 @@ class SalesOrderServiceTest {
                         PriceBasis.LIST,
                         new BigDecimal("100000.00"),
                         5,
-                        0)),
+                        0,
+                        null,
+                        null)),
                 new BigDecimal("100000.00"),
                 new BigDecimal("100000.00"));
     }

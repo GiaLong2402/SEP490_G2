@@ -138,7 +138,9 @@ class SalesOrderStockGuardTest {
                                 PriceBasis.LIST,
                                 new BigDecimal("800000.00"),
                                 5L,
-                                3L)),
+                                3L,
+                                null,
+                                null)),
                         new BigDecimal("800000.00"),
                         new BigDecimal("800000.00")));
 

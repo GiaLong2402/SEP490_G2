@@ -8,6 +8,7 @@ import ProductsPage from '@/pages/storefront/ProductsPage/ProductsPage'
 import ProductDetailPage from '@/pages/storefront/ProductDetailPage/ProductDetailPage'
 import AboutPage from '@/pages/storefront/AboutPage/AboutPage'
 import ContactPage from '@/pages/storefront/ContactPage/ContactPage'
+import PolicyPage from '@/pages/storefront/PolicyPage/PolicyPage'
 import CartPage from '@/pages/storefront/CartPage/CartPage'
 import CheckoutPage from '@/pages/storefront/CheckoutPage/CheckoutPage'
 import PaymentResultPage from '@/pages/storefront/PaymentResultPage/PaymentResultPage'
@@ -33,6 +34,7 @@ export default function App() {
           <Route path="san-pham/:slug" element={<ProductDetailPage />} />
           <Route path="ve-hoa-binh" element={<AboutPage />} />
           <Route path="lien-he" element={<ContactPage />} />
+          <Route path="chinh-sach" element={<PolicyPage />} />
           <Route path="gio-hang" element={<CartPage />} />
           <Route path="thanh-toan" element={<CheckoutPage />} />
           <Route path="thanh-toan/ket-qua" element={<PaymentResultPage />} />

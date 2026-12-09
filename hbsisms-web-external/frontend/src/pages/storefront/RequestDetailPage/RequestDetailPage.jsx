@@ -20,6 +20,7 @@ import { useRealtimeSubscription } from '@/hooks/useCustomerRealtime'
 import { formatDate, formatDateTime } from '@/utils/date'
 import { formatPrice } from '@/utils/formatPrice'
 import { formatRequestSummary } from '@/utils/text'
+import DepositTermsCard from '@/components/storefront/DepositTermsCard/DepositTermsCard'
 import './RequestDetailPage.css'
 
 /** Lời nhắn nổi bật theo RequestStatus */
@@ -259,7 +260,16 @@ function RequestDetail({ req, onChanged }) {
                         {line.packLabel ? ` · ${line.packLabel}` : ''}
                       </strong>
                       <span>
-                        {line.qtyKhay} khay × {formatPrice(line.unitPrice)}
+                        {line.qtyKhay} khay ×{' '}
+                        {line.priceBasis === 'tier' &&
+                        line.listUnitPrice != null &&
+                        Number(line.listUnitPrice) > Number(line.unitPrice) ? (
+                          <>
+                            <s>{formatPrice(line.listUnitPrice)}</s> {formatPrice(line.unitPrice)}
+                          </>
+                        ) : (
+                          formatPrice(line.unitPrice)
+                        )}
                         {line.priceBasis ? ` · ${PRICE_BASIS[line.priceBasis] || line.priceBasis}` : ''}
                       </span>
                     </div>
@@ -271,6 +281,7 @@ function RequestDetail({ req, onChanged }) {
                 <span>Tổng báo giá</span>
                 <strong>{formatPrice(quote.total)}</strong>
               </div>
+              {needsDeposit && canDecide && <DepositTermsCard />}
             </div>
           )}
 
@@ -314,7 +325,15 @@ function RequestDetail({ req, onChanged }) {
               <button type="button" className="btn btn--ghost btn--pill" disabled={busy} onClick={() => setRejectOpen(true)}>
                 Từ chối
               </button>
-              <button type="button" className="btn btn--primary btn--pill" disabled={busy} onClick={() => setAccepting(true)}>
+              <button
+                type="button"
+                className="btn btn--primary btn--pill"
+                disabled={busy}
+                onClick={() => {
+                  setActionError('')
+                  setAccepting(true)
+                }}
+              >
                 Đồng ý
               </button>
             </>
@@ -370,6 +389,8 @@ function RequestDetail({ req, onChanged }) {
             ? 'Sau khi cọc, cửa hàng giữ phần hàng sẵn có và tạo lệnh sản xuất phần thiếu. Khi đủ hàng bạn tất toán phần còn lại.'
             : 'Sau khi đồng ý, bạn thanh toán đủ trên trang PayOS; cửa hàng bắt đầu chuẩn bị hàng.'}
         </p>
+        {needsDeposit && <DepositTermsCard compact />}
+        {actionError && <p className="modal-error">{actionError}</p>}
       </Modal>
 
       <Modal

@@ -137,6 +137,16 @@
   font-size: 14px;
 }
 
+.modal-policy-link {
+  margin: 12px 0 0;
+  font-size: 0.86rem;
+}
+
+.modal-policy-link a {
+  color: var(--color-accent, #c45c26);
+  font-weight: 600;
+}
+
 @media (max-width: 600px) {
   .modal {
     align-items: end;

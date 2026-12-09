@@ -49,10 +49,10 @@ export default function Footer() {
         <div>
           <h3>Hỗ trợ khách hàng</h3>
           <ul>
-            <li><Link to={ROUTES.CONTACT}>Hướng dẫn mua hàng</Link></li>
-            <li><Link to={ROUTES.CONTACT}>Chính sách giao hàng</Link></li>
-            <li><Link to={ROUTES.CONTACT}>Chính sách đổi trả</Link></li>
-            <li><Link to={ROUTES.CONTACT}>Chính sách bảo mật</Link></li>
+            <li><Link to={ROUTES.POLICY}>Chính sách cửa hàng</Link></li>
+            <li><Link to={`${ROUTES.POLICY}#giao-hang`}>Chính sách giao hàng</Link></li>
+            <li><Link to={`${ROUTES.POLICY}#doi-tra`}>Chính sách đổi trả</Link></li>
+            <li><Link to={`${ROUTES.POLICY}#bao-mat`}>Chính sách bảo mật</Link></li>
           </ul>
         </div>
 

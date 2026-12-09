@@ -1,6 +1,7 @@
 package com.hbsisms.feature.storefront.dto;
 
 import com.hbsisms.feature.catalog.ProductVariant;
+import com.hbsisms.feature.sales.PriceBasis;
 import com.hbsisms.feature.sales.QuoteLine;
 import java.math.BigDecimal;
 
@@ -13,11 +14,13 @@ public record MeQuoteLineResponse(
         int qtyKhay,
         BigDecimal unitPrice,
         BigDecimal lineTotal,
-        String priceBasis) {
+        String priceBasis,
+        BigDecimal listUnitPrice) {
 
     public static MeQuoteLineResponse from(QuoteLine line) {
         ProductVariant variant = line.getVariant();
         String productName = variant.getProduct() == null ? null : variant.getProduct().getName();
+        boolean tier = line.getPriceBasis() == PriceBasis.TIER;
         return new MeQuoteLineResponse(
                 productName,
                 variant.getPackLabel(),
@@ -26,6 +29,7 @@ public record MeQuoteLineResponse(
                 line.getQtyKhay(),
                 line.getUnitPrice(),
                 line.getLineTotal(),
-                line.getPriceBasis() == null ? null : line.getPriceBasis().code());
+                line.getPriceBasis() == null ? null : line.getPriceBasis().code(),
+                tier ? variant.getListPrice() : null);
     }
 }

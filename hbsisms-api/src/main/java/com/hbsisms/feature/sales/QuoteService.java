@@ -6,6 +6,8 @@ import com.hbsisms.common.web.PageRequests;
 import com.hbsisms.common.web.PageResponse;
 import com.hbsisms.feature.catalog.ProductVariant;
 import com.hbsisms.feature.catalog.ProductVariantRepository;
+import com.hbsisms.feature.catalog.VolumeTier;
+import com.hbsisms.feature.catalog.VolumeTierRepository;
 import com.hbsisms.feature.customer.Customer;
 import com.hbsisms.feature.customer.CustomerRepository;
 import com.hbsisms.feature.customer.pricing.PricingService;
@@ -61,6 +63,7 @@ public class QuoteService {
     private final SalesRequestRepository salesRequestRepository;
     private final CustomerRepository customerRepository;
     private final ProductVariantRepository productVariantRepository;
+    private final VolumeTierRepository volumeTierRepository;
     private final UserRepository userRepository;
     private final PricingService pricingService;
     private final SalesOrderService salesOrderService;
@@ -80,6 +83,7 @@ public class QuoteService {
             SalesRequestRepository salesRequestRepository,
             CustomerRepository customerRepository,
             ProductVariantRepository productVariantRepository,
+            VolumeTierRepository volumeTierRepository,
             UserRepository userRepository,
             PricingService pricingService,
             SalesOrderService salesOrderService,
@@ -91,6 +95,7 @@ public class QuoteService {
         this.salesRequestRepository = salesRequestRepository;
         this.customerRepository = customerRepository;
         this.productVariantRepository = productVariantRepository;
+        this.volumeTierRepository = volumeTierRepository;
         this.userRepository = userRepository;
         this.pricingService = pricingService;
         this.salesOrderService = salesOrderService;
@@ -117,7 +122,18 @@ public class QuoteService {
                 .findWithDetailsById(id)
                 .orElseThrow(() -> ApiException.notFound("Không tìm thấy báo giá"));
         expireIfNeeded(quote);
-        return QuoteDetailResponse.from(quote, convertedOrder(quote.getId()));
+        return QuoteDetailResponse.from(quote, convertedOrder(quote.getId()), this::tierDiscountPercent);
+    }
+
+    /** % giảm bậc khớp SL khay hiện tại (null nếu không phải TIER / hết bậc). */
+    private BigDecimal tierDiscountPercent(QuoteLine line) {
+        if (line.getPriceBasis() != PriceBasis.TIER || line.getVariant() == null) {
+            return null;
+        }
+        List<VolumeTier> tiers = volumeTierRepository
+                .findByVariant_IdAndMinQtyKhayLessThanEqualOrderByMinQtyKhayDesc(
+                        line.getVariant().getId(), line.getQtyKhay());
+        return tiers.isEmpty() ? null : tiers.get(0).getDiscountPercent();
     }
 
     @Transactional
