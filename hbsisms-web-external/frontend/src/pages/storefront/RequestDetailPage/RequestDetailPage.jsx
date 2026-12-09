@@ -210,16 +210,6 @@ function RequestDetail({ req, onChanged }) {
               <dt>Số lượng cần</dt>
               <dd>{qty(req.requestedQty)}</dd>
             </div>
-            <div>
-              <dt>Lúc gửi còn sẵn</dt>
-              <dd>{qty(req.availableQty)}</dd>
-            </div>
-            <div>
-              <dt>
-                <CalendarIcon size={16} /> Ngày cần nhận
-              </dt>
-              <dd>{req.neededDate ? formatDate(req.neededDate) : '—'}</dd>
-            </div>
           </dl>
           {req.note && <p className="rq-note">Ghi chú: {req.note}</p>}
         </section>

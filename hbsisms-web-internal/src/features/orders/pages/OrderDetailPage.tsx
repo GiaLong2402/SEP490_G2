@@ -461,12 +461,20 @@ export default function OrderDetailPage() {
             <DataTable columns={lineColumns} rows={order.lines} rowKey={(l) => l.id} />
             {/* Tổng ngoài <table>: tránh phụ thuộc colSpan của hàng trong DataTable. */}
             <div className="space-y-1 border-t border-line px-3 py-2.5 text-small">
-              {([['Tạm tính', order.subtotal], ['Phí giao', order.shippingFee]] as const).map(([label, value]) => (
-                <div key={label} className="flex items-center justify-end gap-6 text-ink-muted">
-                  <span>{label}</span>
-                  <span className="num w-[7.5rem] text-right">{money(value)}</span>
-                </div>
-              ))}
+              <div className="flex items-center justify-end gap-6 text-ink-muted">
+                <span>Tạm tính</span>
+                <span className="num w-[7.5rem] text-right">{money(order.subtotal)}</span>
+              </div>
+              <div className="flex items-center justify-end gap-6 text-ink-muted">
+                <span>{order.shippingPayOnDelivery ? 'Cước nhà xe (tham chiếu)' : 'Phí giao'}</span>
+                <span className="num w-[7.5rem] text-right">
+                  {order.shippingPayOnDelivery
+                    ? Number(order.shippingFeeReference) > 0
+                      ? `${money(order.shippingFeeReference)} · khi nhận`
+                      : 'Thanh toán khi nhận'
+                    : money(order.shippingFee)}
+                </span>
+              </div>
               <div className="flex items-center justify-end gap-6 border-t border-line pt-2 text-h2 text-ink">
                 <span>Tổng cộng</span>
                 <span className="tabular-nums w-[7.5rem] text-right">{money(order.total)}</span>
@@ -529,9 +537,11 @@ export default function OrderDetailPage() {
               ['Khoảng cách', (order.distanceKm ?? order.address?.distanceKm) != null
                 ? `${order.distanceKm ?? order.address?.distanceKm} km${order.distanceEstimated ? ' (ước tính)' : ''}`
                 : null],
-              ...(order.shippingFeeWaived
-                ? ([['Miễn phí (cửa hàng chịu)', money(order.shippingFeeWaived)]] as [string, string][])
-                : []),
+              ...(order.shippingPayOnDelivery && Number(order.shippingFeeReference) > 0
+                ? ([['Cước nhà xe (tham chiếu)', `${money(order.shippingFeeReference)} · khi nhận`]] as [string, string][])
+                : order.shippingFeeWaived
+                  ? ([['Miễn phí (cửa hàng chịu)', money(order.shippingFeeWaived)]] as [string, string][])
+                  : []),
             ]} />
             {(order.shipAddressText || order.address) && (
               <p className="mt-2 border-t border-line pt-2 text-ink-muted">

@@ -28,7 +28,7 @@ interface Props {
   variants: VariantOption[];
   priced?: PricedLine[];
   showStock?: boolean;
-  /** Ẩn cột quy đổi khay. */
+  /** Khi đơn vị = thùng, hiện gợi ý quy đổi «≈ N khay» dưới ô số lượng. */
   showKhay?: boolean;
   /** Ẩn đơn giá / nguồn giá / thành tiền (vd. modal đáp ứng yêu cầu). */
   showPrice?: boolean;
@@ -71,19 +71,15 @@ export function LineItemsEditor({
   const update = (key: number, patch: Partial<EditableLine>) =>
     onChange(lines.map((l) => (l.key === key ? { ...l, ...patch, ...(unitLockedToPack ? { unit: 'pack' as const } : {}) } : l)));
   const complete = lines.filter(isCompleteLine);
-  /** Khóa khay: bỏ cột Đơn vị, gộp Số lượng + nhãn khay. */
-  const compactPack = unitLockedToPack;
-  const showKhayCol = showKhay && !compactPack;
+  /** Một cột số lượng: ô nhập + đơn vị (hoặc nhãn «khay» khi khóa pack). */
   return (
     <div>
       <div className="overflow-x-auto">
-        <table className={`w-full text-small ${showPrice ? (compactPack ? 'min-w-[720px]' : 'min-w-[980px]') : 'min-w-[420px]'}`}>
+        <table className={`w-full text-small ${showPrice ? 'min-w-[720px]' : 'min-w-[420px]'}`}>
           <thead>
             <tr className="bg-thead text-left text-micro font-semibold uppercase tracking-wide text-ink-muted">
               <th className="h-[34px] min-w-[240px] px-3">Sản phẩm · quy cách</th>
-              {!compactPack && <th className="w-[104px] px-2">Đơn vị</th>}
-              <th className={`px-2 ${compactPack ? 'w-[120px]' : 'w-[76px]'}`}>Số lượng</th>
-              {showKhayCol && <th className="w-[56px] px-2 text-right">Khay</th>}
+              <th className={`px-2 ${unitLockedToPack ? 'w-[120px]' : 'w-[168px]'}`}>Số lượng</th>
               {showStock && <th className="w-[72px] px-2 text-right">Khả dụng</th>}
               {showStock && <th className="w-[64px] px-2 text-right">Thiếu</th>}
               {showPrice && <th className="w-[112px] px-2 text-right">Đơn giá</th>}
@@ -108,6 +104,7 @@ export function LineItemsEditor({
                     : qtyNum
                   : null;
               const qtyKhay = row ? row.qtyKhay : localKhay;
+              const showKhayHint = showKhay && line.unit === 'case' && qtyKhay != null;
               const displayUnit =
                 row == null
                   ? null
@@ -143,16 +140,13 @@ export function LineItemsEditor({
                       })}
                     </Select>
                   </td>
-                  {!compactPack && (
-                    <td className="px-2">
-                      <Select aria-label={`Đơn vị dòng ${index + 1}`} value={line.unit} onChange={(e) => update(line.key, { unit: e.target.value as SellUnit })}>
-                        {enumOptions(sellUnitLabels)}
-                      </Select>
-                    </td>
-                  )}
-                  <td className="px-2">
-                    {compactPack ? (
-                      <div className={`flex h-10 items-stretch overflow-hidden rounded-md border border-line ${qtyEditable ? 'bg-card focus-within:border-primary' : 'bg-rowalt'}`}>
+                  <td className="px-2 py-1.5">
+                    <div className="space-y-1">
+                      <div
+                        className={`flex h-10 items-stretch overflow-hidden rounded-md border border-line ${
+                          qtyEditable || !unitLockedToPack ? 'bg-card focus-within:border-primary' : 'bg-rowalt'
+                        }`}
+                      >
                         <Input
                           aria-label={`Số lượng dòng ${index + 1}`}
                           aria-invalid={qtyInvalid || undefined}
@@ -164,23 +158,26 @@ export function LineItemsEditor({
                           value={line.qty}
                           onChange={(e) => update(line.key, { qty: e.target.value })}
                         />
-                        <span className="flex items-center border-l border-line bg-rowalt px-2.5 text-small text-ink-muted">khay</span>
+                        {unitLockedToPack ? (
+                          <span className="flex items-center border-l border-line bg-rowalt px-2.5 text-small text-ink-muted">
+                            khay
+                          </span>
+                        ) : (
+                          <Select
+                            aria-label={`Đơn vị dòng ${index + 1}`}
+                            value={line.unit}
+                            className="w-[88px] shrink-0 rounded-none border-0 border-l border-line bg-rowalt shadow-none focus:ring-0"
+                            onChange={(e) => update(line.key, { unit: e.target.value as SellUnit })}
+                          >
+                            {enumOptions(sellUnitLabels)}
+                          </Select>
+                        )}
                       </div>
-                    ) : (
-                      <Input
-                        aria-label={`Số lượng dòng ${index + 1}`}
-                        aria-invalid={qtyInvalid || undefined}
-                        type="number"
-                        min={1}
-                        step={1}
-                        disabled={!qtyEditable}
-                        className={`text-right ${qtyInvalid ? 'border-red-fg' : ''}`}
-                        value={line.qty}
-                        onChange={(e) => update(line.key, { qty: e.target.value })}
-                      />
-                    )}
+                      {showKhayHint && (
+                        <p className="text-right text-micro text-ink-faint tabular-nums">≈ {num(qtyKhay)} khay</p>
+                      )}
+                    </div>
                   </td>
-                  {showKhayCol && <td className="num px-2 text-right">{qtyKhay != null ? num(qtyKhay) : '—'}</td>}
                   {showStock && <td className={`num px-2 text-right ${short ? 'font-semibold text-red-fg' : ''}`}>{row ? num(row.available) : '—'}</td>}
                   {showStock && <td className={`num px-2 text-right ${short ? 'font-semibold text-red-fg' : ''}`}>{row ? num(row.shortfall) : '—'}</td>}
                   {showPrice && (

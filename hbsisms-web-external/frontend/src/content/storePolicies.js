@@ -1,4 +1,4 @@
-/**
+﻿/**
  * Chính sách cửa hàng Hòa Bình — khung chữ + builder từ snapshot admin
  * (GET /storefront/policy-settings). Fallback khớp AppConfigService defaults.
  */
@@ -214,7 +214,7 @@ export function buildStorePolicySections(s = DEFAULT_POLICY_SETTINGS) {
       title: 'Đặt cọc',
       paragraphs: [
         `Đặt cọc áp dụng khi đơn thuộc nhánh đặt trước: thiếu tồn so với số lượng đặt, hoặc đơn lớn (ví dụ từ khoảng ${qty} khay/dòng hoặc từ khoảng ${money(value)} tiền hàng — ngưỡng kỹ thuật trên hệ thống có thể được Chủ chỉnh).`,
-        `Mức cọc mặc định là ${pct}%. Cơ sở tính ${pct}% phụ thuộc khoảng cách giao như bảng dưới. Hạn nộp cọc mặc định ${hours} giờ sau khi tạo đơn; quá hạn đơn có thể bị hủy — nếu chưa thu tiền thì bạn không mất tiền.`,
+        `Mức cọc mặc định là ${pct}%. Cơ sở tính ${pct}% phụ thuộc khoảng cách giao như bảng dưới. Hạn nộp cọc mặc định ${hours}h sau khi tạo đơn; quá hạn đơn có thể bị hủy — nếu chưa thu tiền thì bạn không mất tiền.`,
         'Cọc thanh toán qua PayOS (hoặc kênh cửa hàng hỗ trợ). Sau khi cọc, cửa hàng sẽ chuẩn bị hàng; bạn tất toán phần còn lại với cửa hàng theo đúng thành phần đơn.',
       ],
       table: {

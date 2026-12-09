@@ -53,8 +53,8 @@ export default function QuoteFormPage() {
     setLines(
       existing.lines.length > 0
         ? existing.lines.map((l) => {
-            const row = newLine(l.variantId, String(l.qty));
-            row.unit = l.unit;
+            const row = newLine(l.variantId, String(l.qtyKhay ?? l.qty));
+            row.unit = 'pack';
             // Không snapshot manualPrice — báo giá luôn resolve niêm yết / bậc / giá riêng.
             row.manualPrice = '';
             return row;
@@ -76,49 +76,41 @@ export default function QuoteFormPage() {
     const reqLines = request.lines ?? [];
     if (reqLines.length === 0) return;
     prefilledRef.current = true;
-    const lockPack = request.channel === 'web';
     setLines(
       reqLines.map((l) => {
         const row = newLine(l.variantId, String(l.fulfillableQty ?? l.qty));
-        row.unit = lockPack ? 'pack' : l.unit;
+        row.unit = 'pack';
         row.manualPrice = '';
         return row;
       }),
     );
   }, [isEdit, request]);
 
-  /** Yêu cầu từ portal web: không thêm dòng, đơn vị khay. Mọi báo giá: giá hệ thống, không sửa tay. */
+  /** Yêu cầu từ portal web: không thêm/xóa dòng. Mọi báo giá: đơn vị cố định khay, giá hệ thống. */
   const webRequestQuote = request?.channel === 'web';
-  const webNormalizedRef = useRef(false);
-
-  useEffect(() => {
-    if (!webRequestQuote || webNormalizedRef.current) return;
-    webNormalizedRef.current = true;
-    setLines((prev) => prev.map((l) => ({ ...l, unit: 'pack' as const, manualPrice: '' })));
-  }, [webRequestQuote]);
 
   const editorLines = useMemo(
     () =>
       lines.map((l) => ({
         ...l,
-        unit: webRequestQuote ? ('pack' as const) : l.unit,
+        unit: 'pack' as const,
         manualPrice: '',
       })),
-    [lines, webRequestQuote],
+    [lines],
   );
   const pricing = usePricing({ customerId, lines: toPricingLines(editorLines.filter(isCompleteLine)) });
   const linesValid = editorLines.every(isCompleteLine);
 
-  /** Luôn gửi manualPrice=null → backend gắn Niêm yết / Bậc / Giá riêng, không “Nhập tay”. */
+  /** Luôn gửi unit=pack, manualPrice=null → backend gắn Niêm yết / Bậc / Giá riêng. */
   const saveLines = useMemo(() => {
     const complete = editorLines.filter(isCompleteLine);
     return complete.map((l) => ({
       variantId: l.variantId,
-      unit: webRequestQuote ? ('pack' as const) : l.unit,
+      unit: 'pack' as const,
       qty: Number(l.qty),
       manualPrice: null as number | null,
     }));
-  }, [editorLines, webRequestQuote]);
+  }, [editorLines]);
 
   const displayTotal = useMemo(() => {
     if (!pricing.data?.lines.length) return pricing.data?.total ?? 0;
@@ -269,11 +261,12 @@ export default function QuoteFormPage() {
             variants={variants.data ?? []}
             priced={pricing.data?.lines}
             showStock={false}
+            showKhay={false}
             allowAddLine={!webRequestQuote}
             allowRemoveLine={!webRequestQuote}
             priceEditable={false}
             qtyEditable={!webRequestQuote}
-            unitLockedToPack={webRequestQuote}
+            unitLockedToPack
             variantEditable={!webRequestQuote}
             roundPriceToThousand={webRequestQuote}
           />

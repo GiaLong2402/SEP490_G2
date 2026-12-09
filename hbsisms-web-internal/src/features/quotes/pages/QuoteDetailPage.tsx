@@ -4,7 +4,7 @@ import { Link, useNavigate, useParams } from 'react-router-dom';
 import { useRequest } from '@/features/requests';
 import { api } from '@/shared/api/client';
 import { useAction } from '@/shared/api/useAction';
-import { priceBasisMeta, quoteStatusMeta, saleChannelLabels, sellUnitLabels } from '@/shared/domain/enums';
+import { priceBasisMeta, quoteStatusMeta, saleChannelLabels } from '@/shared/domain/enums';
 import { date, money, num } from '@/shared/lib/format';
 import { Button, Card, DataTable, ErrorState, InfoList, LinkButton, PageHeader, PageLoading, StatusChip, type Column } from '@/shared/ui';
 import { quotesApi } from '../api';
@@ -72,8 +72,12 @@ export default function QuoteDetailPage() {
 
   const columns: Column<QuoteLineView>[] = [
     { key: 'product', header: 'Sản phẩm', cell: (l) => <div><div className="font-medium">{l.productName}</div><div className="num text-ink-faint">{l.sku} · {l.packLabel}</div></div> },
-    { key: 'qty', header: 'SL', align: 'right', cell: (l) => <span className="num whitespace-nowrap">{num(l.qty)} {sellUnitLabels[l.unit]}</span> },
-    { key: 'khay', header: 'Khay', align: 'right', cell: (l) => <span className="num">{num(l.qtyKhay)}</span> },
+    {
+      key: 'qty',
+      header: 'Số lượng',
+      align: 'right',
+      cell: (l) => <span className="num whitespace-nowrap">{num(l.qtyKhay ?? l.qty)} khay</span>,
+    },
     {
       key: 'price',
       header: 'Đơn giá',

@@ -1282,7 +1282,9 @@ class SalesOrderServiceTest {
                 order.isDistanceEstimated(),
                 order.getShippingFeePayer(),
                 order.getShippingFeeWaived(),
-                order.getShippingFeeOverrideReason());
+                order.getShippingFeeOverrideReason(),
+                order.getShippingFee() == null ? BigDecimal.ZERO : order.getShippingFee(),
+                false);
     }
 
     private static void setId(Object entity, Long id) {

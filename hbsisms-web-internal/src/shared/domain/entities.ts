@@ -210,6 +210,9 @@ export interface SalesOrder {
   shippingFeePayer?: 'customer' | 'shop' | null;
   shippingFeeWaived?: number | null;
   shippingFeeOverrideReason?: string | null;
+  /** Cước tham chiếu theo bậc km (nhà xe); không cộng vào total khi pay-on-delivery. */
+  shippingFeeReference?: number | null;
+  shippingPayOnDelivery?: boolean;
 }
 
 export interface SalesOrderLine {
