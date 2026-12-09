@@ -34,7 +34,9 @@ export function DeliveryStateActions({
   codCollect,
   receiveBackSuperseded = false,
 }: {
-  delivery: Pick<Delivery, 'id' | 'orderId' | 'state' | 'legLabel' | 'fulfillmentMethod' | 'scheduledDate' | 'shipperName' | 'shipperType'>;
+  delivery: Pick<Delivery, 'id' | 'orderId' | 'state' | 'legLabel' | 'fulfillmentMethod' | 'scheduledDate' | 'shipperName' | 'shipperType'> & {
+    orderCode?: string;
+  };
   orderState?: OrderState | null;
   codCollect?: CodCollectContext | null;
   /** Đã có chuyến giao lại / không phải fail mới nhất → ẩn «Nhận về». */
@@ -104,14 +106,23 @@ export function DeliveryStateActions({
   });
   const canCreateReceiveBack = !receiveBackSuperseded && (returnable?.length ?? 0) > 0;
 
+  const orderCodeHint = delivery.orderCode ?? codCollect?.orderCode;
   const { data: existingReceive, isLoading: pendingLoading } = useQuery({
-    queryKey: ['existing-receive-delivery', delivery.id],
+    queryKey: ['existing-receive-delivery', delivery.id, orderCodeHint ?? ''],
     queryFn: async () => {
-      const pending = await returnsApi.list({ page: 1, pageSize: 50, status: 'pending' });
-      const pendingHit = pending.items.find((r) => r.deliveryId === delivery.id);
-      if (pendingHit) return pendingHit;
-      const received = await returnsApi.list({ page: 1, pageSize: 50, status: 'received' });
-      return received.items.find((r) => r.deliveryId === delivery.id) ?? null;
+      // Ưu tiên pending (còn «Kiểm nhận về»); received / discarded / refunded → coi như đã xử lý, ẩn «Nhận về».
+      const statuses = ['pending', 'received', 'discarded', 'refunded'] as const;
+      for (const status of statuses) {
+        const page = await returnsApi.list({
+          page: 1,
+          pageSize: 50,
+          status,
+          ...(orderCodeHint ? { q: orderCodeHint } : {}),
+        });
+        const hit = page.items.find((r) => r.deliveryId === delivery.id);
+        if (hit) return hit;
+      }
+      return null;
     },
     enabled: failed && !receiveBackSuperseded && !returnableLoading && !canCreateReceiveBack,
     staleTime: 15_000,

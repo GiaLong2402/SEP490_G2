@@ -392,9 +392,6 @@ export default function CheckoutPage() {
                           : 'Miễn phí'}
               </strong>
             </p>
-            {isDelivery && shippingQuote?.waived && !paysCarrier && (
-              <p className="checkout-sum__hint">Cửa hàng chịu {formatPrice(shippingQuote.waivedAmount)}</p>
-            )}
             {isDelivery && paysCarrier && <p className="checkout-sum__hint">{busNotice}</p>}
             {isDelivery && shippingQuote?.notice && !paysCarrier && (
               <p className="checkout-sum__hint">{shippingQuote.notice}</p>
