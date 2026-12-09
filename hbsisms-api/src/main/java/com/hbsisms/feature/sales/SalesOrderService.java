@@ -834,10 +834,9 @@ public class SalesOrderService {
                 || state == OrderState.CANCELLED
                 || state == OrderState.EXPIRED
                 || state == OrderState.PARTIAL
-                || state == OrderState.PREPARING
                 || state == OrderState.TO_SHIP) {
             throw ApiException.conflict(
-                    "Đơn đã xuất kho, đang giao hoặc đã kết thúc — không hủy thẳng, dùng phiếu trả hàng (RET)");
+                    "Đơn đã sẵn sàng giao, đã giao hoặc đã kết thúc — không hủy thẳng, dùng phiếu trả hàng (RET)");
         }
 
         // Đã thu đủ / một phần → chờ hoàn. Chỉ còn cọc (DEPOSITED) → mất cọc, giữ tiền, nhả hàng.

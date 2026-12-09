@@ -948,38 +948,38 @@ class SalesOrderServiceTest {
     }
 
     @Test
-    void cancel_preparingPartialPaid_returns409UseReturn() {
+    void cancel_preparingPartialPaid_marksRefundPending() {
         SalesOrder order = baseOrder(22L, OrderState.PREPARING, PaymentStatus.PARTIAL, AllocationStatus.FULL);
         when(salesOrderRepository.findWithDetailsById(22L)).thenReturn(Optional.of(order));
         when(userRepository.findById(9L)).thenReturn(Optional.of(actor));
+        when(deliveryRepository.findByOrder_IdOrderByIdAsc(22L)).thenReturn(List.of());
+        when(approvalTaskRepository.findByRefTypeAndRefIdAndStatus(any(), eq(22L), any()))
+                .thenReturn(Optional.empty());
 
-        assertThatThrownBy(() -> service.cancel(22L, "Khách hủy giữa chừng", 9L))
-                .isInstanceOf(ApiException.class)
-                .satisfies(ex -> {
-                    ApiException api = (ApiException) ex;
-                    assertThat(api.getStatus()).isEqualTo(HttpStatus.CONFLICT);
-                    assertThat(api.getMessage()).contains("trả hàng");
-                });
-        assertThat(order.getState()).isEqualTo(OrderState.PREPARING);
-        assertThat(order.getPaymentStatus()).isEqualTo(PaymentStatus.PARTIAL);
-        verify(orderAllocationService, never()).releaseForOrder(any(), any(), any());
+        service.cancel(22L, "Khách hủy giữa chừng", 9L);
+
+        assertThat(order.getState()).isEqualTo(OrderState.CANCELLED);
+        assertThat(order.getPaymentStatus()).isEqualTo(PaymentStatus.REFUND_PENDING);
+        verify(orderAllocationService).releaseForOrder(eq(order), eq(9L), any());
+        verify(auditLogService).record(eq(9L), eq("cancel"), eq("sales_order"), eq(22L), any());
     }
 
     @Test
-    void cancel_preparing_returns409() {
+    void cancel_preparingPaid_marksRefundPending() {
         SalesOrder order = baseOrder(24L, OrderState.PREPARING, PaymentStatus.PAID, AllocationStatus.FULL);
         when(salesOrderRepository.findWithDetailsById(24L)).thenReturn(Optional.of(order));
         when(userRepository.findById(9L)).thenReturn(Optional.of(actor));
+        when(deliveryRepository.findByOrder_IdOrderByIdAsc(24L)).thenReturn(List.of());
+        when(approvalTaskRepository.findByRefTypeAndRefIdAndStatus(any(), eq(24L), any()))
+                .thenReturn(Optional.empty());
 
-        assertThatThrownBy(() -> service.cancel(24L, "Khách đổi ý", 9L))
-                .isInstanceOf(ApiException.class)
-                .satisfies(ex -> {
-                    ApiException api = (ApiException) ex;
-                    assertThat(api.getStatus()).isEqualTo(HttpStatus.CONFLICT);
-                    assertThat(api.getMessage()).contains("trả hàng");
-                });
-        assertThat(order.getState()).isEqualTo(OrderState.PREPARING);
-        verify(orderAllocationService, never()).releaseForOrder(any(), any(), any());
+        service.cancel(24L, "Khách đổi ý", 9L);
+
+        assertThat(order.getState()).isEqualTo(OrderState.CANCELLED);
+        assertThat(order.getPaymentStatus()).isEqualTo(PaymentStatus.REFUND_PENDING);
+        verify(orderAllocationService).releaseForOrder(eq(order), eq(9L), any());
+        verify(orderEventRepository).save(any(OrderEvent.class));
+        verify(auditLogService).record(eq(9L), eq("cancel"), eq("sales_order"), eq(24L), any());
     }
 
     @Test
@@ -999,7 +999,7 @@ class SalesOrderServiceTest {
     @ParameterizedTest
     @EnumSource(
             value = OrderState.class,
-            names = {"DELIVERED", "COMPLETED", "CANCELLED", "PARTIAL", "PREPARING", "TO_SHIP"})
+            names = {"DELIVERED", "COMPLETED", "CANCELLED", "PARTIAL", "TO_SHIP"})
     void cancel_terminalOrDeliveredState_returns409(OrderState state) {
         SalesOrder order = baseOrder(23L, state, PaymentStatus.PAID, AllocationStatus.FULL);
         when(salesOrderRepository.findWithDetailsById(23L)).thenReturn(Optional.of(order));

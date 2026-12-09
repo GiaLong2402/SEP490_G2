@@ -65,7 +65,7 @@ function toDetail(id: number) {
     placedByName: userName(order.placedBy),
     approvedByName: userName(order.approvedBy),
     nextStates,
-    canCancel: !hasDelivered && !['delivered', 'completed', 'cancelled', 'partial'].includes(order.state),
+    canCancel: !hasDelivered && !['delivered', 'completed', 'cancelled', 'partial', 'to_ship'].includes(order.state),
   };
 }
 
@@ -640,7 +640,9 @@ mock('POST', '/orders/:id/complete-at-counter', ({ params, userId }) => {
 mock('POST', '/orders/:id/cancel', ({ params, body, userId }) => {
   const order = db.orders.find((o) => o.id === Number(params.id));
   if (!order) fail(404, 'Không tìm thấy đơn hàng');
-  if (['delivered', 'completed', 'cancelled', 'partial'].includes(order.state)) fail(409, 'Đơn đã giao hoặc đã hủy, không thể hủy');
+  if (['delivered', 'completed', 'cancelled', 'partial', 'to_ship'].includes(order.state)) {
+    fail(409, 'Đơn đã sẵn sàng giao, đã giao hoặc đã kết thúc — không hủy thẳng, dùng phiếu trả hàng (RET)');
+  }
   if (!String(body.reason ?? '').trim()) fail(400, 'Vui lòng nhập lý do hủy');
   const hadPaid = order.paymentStatus === 'paid' || order.paymentStatus === 'partial';
   const forfeitDeposit = order.paymentStatus === 'deposited';
