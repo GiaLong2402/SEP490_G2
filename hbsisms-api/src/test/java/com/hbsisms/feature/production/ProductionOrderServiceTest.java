@@ -313,9 +313,32 @@ class ProductionOrderServiceTest {
     }
 
     @Test
-    void create_fractionalTrays_returns400_withoutSaving() {
+    void create_kgEquivalentNotMultipleOfHalf_returns400_withoutSaving() {
         Product product = product(10L, "TP-001", "Bánh quy");
         when(productRepository.findById(10L)).thenReturn(Optional.of(product));
+
+        assertThatThrownBy(() -> service.create(
+                        new ProductionOrderCreateRequest(
+                                10L,
+                                new BigDecimal("1.25"),
+                                null,
+                                null,
+                                null,
+                                null,
+                                packsOneKg(new BigDecimal("1"))),
+                        null))
+                .isInstanceOf(ApiException.class)
+                .hasMessageContaining("bội số của 0,5")
+                .satisfies(ex -> assertThat(((ApiException) ex).getStatus()).isEqualTo(HttpStatus.BAD_REQUEST));
+        verify(bomExplosionService, never()).explode(anyLong(), any());
+        verify(productionOrderRepository, never()).save(any());
+    }
+
+    @Test
+    void create_fractionalPhysicalPackQty_returns400() {
+        Product product = product(10L, "TP-001", "Bánh quy");
+        when(productRepository.findById(10L)).thenReturn(Optional.of(product));
+        when(bomExplosionService.explode(eq(10L), any())).thenReturn(explosion(true, "1"));
 
         assertThatThrownBy(() -> service.create(
                         new ProductionOrderCreateRequest(
@@ -330,8 +353,42 @@ class ProductionOrderServiceTest {
                 .isInstanceOf(ApiException.class)
                 .hasMessageContaining("số khay nguyên")
                 .satisfies(ex -> assertThat(((ApiException) ex).getStatus()).isEqualTo(HttpStatus.BAD_REQUEST));
-        verify(bomExplosionService, never()).explode(anyLong(), any());
         verify(productionOrderRepository, never()).save(any());
+    }
+
+    @Test
+    void create_fiveHalfKgTrays_plannedQtyTwoPointFive_ok() {
+        Product product = product(10L, "TP-001", "Bánh quy");
+        when(productRepository.findById(10L)).thenReturn(Optional.of(product));
+        when(productVariantRepository.findById(22L)).thenAnswer(inv -> {
+            Product p = product(10L, "TP-001", "Bánh quy");
+            return Optional.of(variant(p, 22L, 500));
+        });
+        when(businessCodeService.nextProductionOrderCode()).thenReturn("LSX-2026-half");
+        when(bomExplosionService.explode(eq(10L), eq(new BigDecimal("2.5")))).thenReturn(explosion(true, "3"));
+        when(bomExplosionService.explodePackaging(eq(10L), eq(new BigDecimal("5"))))
+                .thenReturn(new BomExplosionService.ExplosionResult(List.of(), new BigDecimal("10")));
+        when(productionOrderRepository.save(any())).thenAnswer(inv -> {
+            ProductionOrder o = inv.getArgument(0);
+            ReflectionTestUtils.setField(o, "id", 200L);
+            return o;
+        });
+
+        ProductionOrderResponse response = service.create(
+                new ProductionOrderCreateRequest(
+                        10L,
+                        new BigDecimal("2.5"),
+                        null,
+                        null,
+                        null,
+                        22L,
+                        List.of(new FinishedPackInput(22L, new BigDecimal("5")))),
+                null);
+
+        assertThat(response.plannedQty()).isEqualByComparingTo("2.5");
+        assertThat(response.estimatedMaterialCost()).isEqualByComparingTo("1010");
+        verify(bomExplosionService).explode(10L, new BigDecimal("2.5"));
+        verify(bomExplosionService, times(2)).explodePackaging(10L, new BigDecimal("5"));
     }
 
     @Test

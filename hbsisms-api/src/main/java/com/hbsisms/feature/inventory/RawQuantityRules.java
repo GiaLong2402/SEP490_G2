@@ -58,4 +58,19 @@ public final class RawQuantityRules {
         }
         return qty.setScale(0, RoundingMode.DOWN);
     }
+
+    /**
+     * SL cần xuất/trừ khi đếm cái: luôn số nguyên. Lệnh cũ từng nhân % hao → 1,01 túi;
+     * làm tròn nửa lên, tối thiểu 1 nếu còn cần > 0.
+     */
+    public static BigDecimal wholeRequired(BigDecimal qty) {
+        if (qty == null || qty.signum() <= 0) {
+            return BigDecimal.ZERO;
+        }
+        if (!hasFraction(qty)) {
+            return qty.setScale(0, RoundingMode.DOWN);
+        }
+        BigDecimal rounded = qty.setScale(0, RoundingMode.HALF_UP);
+        return rounded.signum() == 0 ? BigDecimal.ONE : rounded;
+    }
 }

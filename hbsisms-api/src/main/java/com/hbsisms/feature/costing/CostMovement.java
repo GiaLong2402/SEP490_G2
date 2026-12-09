@@ -17,7 +17,7 @@ import lombok.NoArgsConstructor;
 import lombok.Setter;
 
 /**
- * Lịch sử từng lần nhập/xuất WAC (hội đồng): tiền, ngày CT, bình quân sau giao dịch.
+ * Lịch sử từng lần nhập/xuất giá vốn bình quân: tiền, ngày CT, bình quân sau giao dịch.
  */
 @Entity
 @Table(

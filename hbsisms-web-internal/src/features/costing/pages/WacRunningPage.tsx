@@ -8,6 +8,7 @@ import {
   Drawer,
   FilterBar,
   FilterSelect,
+  InfoTip,
   Input,
   PageHeader,
   Pagination,
@@ -25,7 +26,7 @@ const itemTypeLabel: Record<CostItemType, string> = {
   FINISHED: 'Thành phẩm',
 };
 
-/** Nhãn chứng từ trên sổ WAC (refType kỹ thuật → tiếng Việt). */
+/** Nhãn chứng từ trên sổ (refType kỹ thuật → tiếng Việt). */
 const refTypeLabel: Record<string, string> = {
   goods_receipt: 'Phiếu nhập',
   sales_order: 'Đơn bán (xuất kho)',
@@ -123,6 +124,8 @@ export default function WacRunningPage() {
     [filtered],
   );
 
+  const selectedUnit = selected ? unitOf(selected) : '';
+
   const columns: Column<CostRunningBalance>[] = [
     {
       key: 'type',
@@ -142,8 +145,8 @@ export default function WacRunningPage() {
       ),
     },
     {
-      key: 'wac',
-      header: 'Đơn giá vốn',
+      key: 'avg',
+      header: 'Đơn giá vốn BQ',
       align: 'right',
       cell: (r) => (
         <span className="num text-body font-semibold text-ink">
@@ -185,16 +188,16 @@ export default function WacRunningPage() {
       cell: (m) => (
         <div>
           <div className="text-small font-medium text-ink">{dateTime(m.movedAt)}</div>
-          {m.docDate ? <div className="text-micro text-ink-faint">Ngày chứng từ {m.docDate}</div> : null}
+          {m.docDate ? <div className="text-micro text-ink-faint">Ngày CT {m.docDate}</div> : null}
         </div>
       ),
     },
     {
       key: 'dir',
-      header: 'Nhập / Xuất',
+      header: 'Loại',
       cell: (m) => (
         <Chip tone={m.direction === 'IN' ? 'green' : m.direction === 'ADJUST' ? 'blue' : 'amber'}>
-          {m.direction === 'IN' ? 'Nhập' : m.direction === 'ADJUST' ? 'ĐG lại' : 'Xuất'}
+          {m.direction === 'IN' ? 'Nhập' : m.direction === 'ADJUST' ? 'Điều chỉnh' : 'Xuất'}
         </Chip>
       ),
     },
@@ -202,17 +205,29 @@ export default function WacRunningPage() {
       key: 'qty',
       header: 'SL',
       align: 'right',
-      cell: (m) => <span className="num">{num(m.qty)}</span>,
+      cell: (m) => (
+        <span className="num">
+          {num(m.qty)}
+          {selectedUnit ? <span className="ml-1 font-sans text-micro text-ink-faint">{selectedUnit}</span> : null}
+        </span>
+      ),
     },
     {
       key: 'uc',
-      header: 'Đơn giá GD',
+      header: 'Giá giao dịch',
       align: 'right',
-      cell: (m) => <span className="num text-ink-muted">{money(m.unitCost)}</span>,
+      cell: (m) => (
+        <div className="text-right">
+          <div className="num text-ink-muted">{money(m.unitCost)}</div>
+          <div className="text-micro text-ink-faint">
+            {m.direction === 'IN' ? 'giá nhập' : m.direction === 'OUT' ? 'giá xuất' : 'đơn giá'}
+          </div>
+        </div>
+      ),
     },
     {
       key: 'val',
-      header: 'Giá trị',
+      header: 'Thành tiền',
       align: 'right',
       cell: (m) => <span className="num text-ink-muted">{money(m.value)}</span>,
     },
@@ -221,7 +236,10 @@ export default function WacRunningPage() {
       header: 'ĐG vốn sau',
       align: 'right',
       cell: (m) => (
-        <span className="num font-semibold text-ink">{m.avgAfter == null ? '—' : money(m.avgAfter)}</span>
+        <div className="text-right">
+          <div className="num font-semibold text-ink">{m.avgAfter == null ? '—' : money(m.avgAfter)}</div>
+          <div className="text-micro text-ink-faint">có hiệu lực sau GD</div>
+        </div>
       ),
     },
     {
@@ -234,12 +252,20 @@ export default function WacRunningPage() {
   return (
     <>
       <PageHeader
-        title="Giá vốn tồn kho"
-        subtitle="Đơn giá vốn bình quân hiện hành (NVL & thành phẩm) — cập nhật mỗi lần nhập/xuất, không cần mở kỳ. Bấm mặt hàng để xem sổ lịch sử WAC."
+        title={
+          <span className="inline-flex items-center gap-2">
+            Giá vốn tồn kho
+            <InfoTip label="Giá vốn bình quân">
+              Mỗi lần nhập/xuất, hệ thống cập nhật đơn giá vốn bình quân và ghi lại lịch sử: giá giao dịch,
+              thời điểm, đơn giá vốn sau giao dịch. Bấm mặt hàng để xem sổ.
+            </InfoTip>
+          </span>
+        }
+        subtitle="Đơn giá vốn bình quân hiện hành (NVL & thành phẩm). Cập nhật mỗi lần nhập/xuất — không cần mở kỳ."
       />
 
       <div className="mb-4 max-w-sm">
-        <StatCard label="Tổng GT tồn (theo bộ lọc)" value={money(inventoryValue)} />
+        <StatCard label="Tổng giá trị tồn (theo bộ lọc)" value={money(inventoryValue)} />
       </div>
 
       <Card flush>
@@ -258,38 +284,58 @@ export default function WacRunningPage() {
           loading={q.isLoading}
           error={q.error}
           onRetry={q.refetch}
-          emptyText="Chưa có giá vốn tồn — nhập NVL hoặc nhập thành phẩm sau SX để tạo đơn giá"
+          emptyText="Chưa có đơn giá vốn — nhập NVL hoặc nhập thành phẩm sau SX để tạo"
         />
         <Pagination page={page} pageSize={PAGE_SIZE} total={filtered.length} onChange={setPage} />
       </Card>
 
       <Drawer
         open={selected != null}
-        title={selected ? `Sổ WAC · ${selected.itemName}` : 'Sổ WAC'}
+        title={selected ? `Sổ đơn giá vốn · ${selected.itemName}` : 'Sổ đơn giá vốn'}
         onClose={() => setSelected(null)}
-        width={920}
+        width={960}
       >
         {selected && (
           <div className="space-y-4">
-            <div className="space-y-1">
-              <div className="flex flex-wrap items-center gap-2">
-                <Chip tone={selected.itemType === 'RAW_MATERIAL' ? 'amber' : 'green'}>
-                  {itemTypeLabel[selected.itemType]}
-                </Chip>
-                <span className="num text-small text-ink-faint">{selected.itemCode}</span>
-                <span className="text-small text-ink-muted">
-                  ĐG vốn hiện hành:{' '}
-                  <span className="font-medium text-ink">
+            <div className="rounded-lg border border-line bg-rowalt/50 px-4 py-3">
+              <div className="flex flex-wrap items-start justify-between gap-3">
+                <div className="min-w-0 space-y-1">
+                  <div className="flex flex-wrap items-center gap-2">
+                    <Chip tone={selected.itemType === 'RAW_MATERIAL' ? 'amber' : 'green'}>
+                      {itemTypeLabel[selected.itemType]}
+                    </Chip>
+                    <span className="font-mono text-small text-ink-faint">{selected.itemCode}</span>
+                  </div>
+                  <p className="text-small text-ink-muted">
+                    Lưu từng lần nhập (giá đầu vào) và xuất — kèm thời điểm và đơn giá vốn sau giao dịch.
+                  </p>
+                </div>
+                <div className="text-right">
+                  <div className="text-micro uppercase tracking-wide text-ink-muted">Đơn giá vốn hiện hành</div>
+                  <div className="text-h1 tabular-nums text-ink">
                     {selected.avgUnitCost == null ? '—' : money(selected.avgUnitCost)}
-                  </span>
-                </span>
+                  </div>
+                </div>
               </div>
-              <p className="text-small text-ink-muted">
-                Nhật ký mỗi lần nhập/xuất làm đổi đơn giá vốn. <b className="font-medium text-ink">Nhập</b> =
-                phiếu nhập kho; <b className="font-medium text-ink">Xuất</b> = xuất NVL vào SX hoặc xuất TP bán.
-                Dòng mới nhất ở trên.
-              </p>
+              <div className="mt-3 grid grid-cols-2 gap-3 border-t border-line pt-3 sm:grid-cols-3">
+                <div>
+                  <div className="text-micro text-ink-muted">SL tồn</div>
+                  <div className="tabular-nums font-medium text-ink">
+                    {num(selected.qtyOnHand)}
+                    {selectedUnit ? ` ${selectedUnit}` : ''}
+                  </div>
+                </div>
+                <div>
+                  <div className="text-micro text-ink-muted">GT tồn</div>
+                  <div className="tabular-nums font-medium text-ink">{money(selected.inventoryValue)}</div>
+                </div>
+                <div className="col-span-2 sm:col-span-1">
+                  <div className="text-micro text-ink-muted">Cập nhật gần nhất</div>
+                  <div className="text-small text-ink">{dateTime(selected.updatedAt)}</div>
+                </div>
+              </div>
             </div>
+
             <FilterBar>
               <label className="flex flex-col gap-1 text-small text-ink-muted">
                 Từ ngày
@@ -300,17 +346,24 @@ export default function WacRunningPage() {
                 <Input type="date" value={toDate} onChange={(e) => setToDate(e.target.value)} />
               </label>
             </FilterBar>
-            <Card flush>
-              <DataTable
-                columns={movementColumns}
-                rows={movementRows}
-                rowKey={(m) => m.id}
-                loading={movementsQ.isLoading}
-                error={movementsQ.error}
-                onRetry={movementsQ.refetch}
-                emptyText="Chưa có giao dịch WAC trong khoảng ngày"
-              />
-            </Card>
+
+            <div>
+              <div className="mb-2 flex items-baseline justify-between gap-2 px-0.5">
+                <h3 className="text-small font-semibold text-ink">Lịch sử giao dịch</h3>
+                <span className="text-micro text-ink-faint">Mới nhất ở trên</span>
+              </div>
+              <Card flush>
+                <DataTable
+                  columns={movementColumns}
+                  rows={movementRows}
+                  rowKey={(m) => m.id}
+                  loading={movementsQ.isLoading}
+                  error={movementsQ.error}
+                  onRetry={movementsQ.refetch}
+                  emptyText="Chưa có giao dịch trong khoảng ngày đã chọn"
+                />
+              </Card>
+            </div>
           </div>
         )}
       </Drawer>

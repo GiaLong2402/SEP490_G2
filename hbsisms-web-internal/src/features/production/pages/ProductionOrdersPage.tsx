@@ -3,7 +3,7 @@ import { useQueries } from '@tanstack/react-query';
 import { Link } from 'react-router-dom';
 import { productionOrderStatusMeta } from '@/shared/domain/enums';
 import { dateTimeFull, num } from '@/shared/lib/format';
-import { Card, DataTable, FilterBar, FilterSelect, InfoTip, LinkButton, PageHeader, Pagination, SearchBox, StatusChip, enumOptions, useListParams, type Column } from '@/shared/ui';
+import { Card, DataTable, FilterBar, FilterSelect, LinkButton, PageHeader, Pagination, SearchBox, StatusChip, enumOptions, useListParams, type Column } from '@/shared/ui';
 import { StepDots } from '../components/StepTracker';
 import { productionApi } from '../api';
 import { useProductionOrders } from '../hooks';
@@ -114,16 +114,7 @@ export default function ProductionOrdersPage() {
   return (
     <>
       <PageHeader
-        title={
-          <span className="inline-flex items-center gap-2">
-            Lệnh sản xuất
-            <InfoTip label="Ghi chú danh sách lệnh">
-              <span className="block">Cột Tiến trình: 5 chấm theo 5 bước (xanh lá = xong, xanh = đang làm, xám = chưa tới). Bấm mã lệnh để mở đúng bước đang làm.</span>
-              <span className="block">Hạn hoàn thành lệnh đặt trước xem trong chi tiết lệnh (lập kế hoạch).</span>
-              <span className="block">Lệnh chờ duyệt thiếu nguyên liệu hiện chữ đỏ ngay ở danh sách.</span>
-            </InfoTip>
-          </span>
-        }
+        title="Lệnh sản xuất"
         subtitle="Lập, duyệt và theo dõi sản xuất từ nguyên liệu ra thành phẩm"
         actions={<LinkButton to="/production-orders/new" variant="primary" icon={<Plus size={15} />}>Tạo lệnh sản xuất</LinkButton>}
       />

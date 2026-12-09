@@ -121,18 +121,22 @@ export function CompletePanel({ order }: { order: ProductionOrder }) {
     && nOne >= 0
     && Number.isInteger(nHalf)
     && nHalf >= 0
-    && nHalf % 2 === 0
     && nOne + nHalf > 0;
-  const splitWeight = splitNumsOk ? nOne + nHalf / 2 : NaN;
+  const splitWeight = splitNumsOk ? nOne + nHalf * 0.5 : NaN;
   const ok = splitPrimary ? (splitNumsOk ? splitWeight : NaN) : Number(okQty);
   const bad = splitPrimary
     ? (splitNumsOk ? Math.max(0, plan - splitWeight) : NaN)
     : defectQty.trim() === ''
       ? 0
       : Number(defectQty);
-  const okValid = Number.isInteger(ok) && ok > 0 && ok <= plan;
-  const badValid = Number.isInteger(bad) && bad >= 0 && bad <= plan;
-  const sumOk = okValid && badValid && ok + bad === plan;
+  /** Đạt/hỏng theo kg quy đổi (mix) cho phép bội 0,5; khay vật lý một quy cách vẫn nguyên. */
+  const okValid = splitPrimary
+    ? Number.isFinite(ok) && ok > 0 && ok <= plan
+    : Number.isInteger(ok) && ok > 0 && ok <= plan;
+  const badValid = splitPrimary
+    ? Number.isFinite(bad) && bad >= 0 && bad <= plan
+    : Number.isInteger(bad) && bad >= 0 && bad <= plan;
+  const sumOk = okValid && badValid && Math.abs(ok + bad - plan) < 1e-9;
   const overPlan =
     (Number.isInteger(ok) && ok > plan)
     || (okValid && badValid && ok + bad > plan);
@@ -162,9 +166,7 @@ export function CompletePanel({ order }: { order: ProductionOrder }) {
   const packError = mixPlanMode || (packUiLocked && !splitPrimary)
     ? !okValid && splitPrimary && splitTyped
       ? !splitNumsOk
-        ? (!Number.isInteger(nHalf) || nHalf % 2 !== 0
-          ? 'Khay 0,5 kg phải số chẵn (0, 2, 4…)'
-          : 'Nhập số khay 1 kg và/hoặc 0,5 kg đạt')
+        ? 'Nhập số khay 1 kg và/hoặc 0,5 kg đạt (số nguyên ≥ 0)'
         : ok > plan
           ? `Đạt ${num(ok)} kg quy đổi vượt kế hoạch ${num(plan)}`
           : !sumOk
@@ -175,9 +177,7 @@ export function CompletePanel({ order }: { order: ProductionOrder }) {
         : undefined
     : packMode === 'SPLIT' && (touched || splitTyped) && !splitValid
       ? !splitNumsOk
-        ? (!Number.isInteger(nHalf) || nHalf % 2 !== 0
-          ? 'Khay 0,5 kg phải số chẵn (0, 2, 4…)'
-          : 'Nhập số khay 1 kg và/hoặc 0,5 kg đạt')
+        ? 'Nhập số khay 1 kg và/hoặc 0,5 kg đạt (số nguyên ≥ 0)'
         : ok > plan
           ? `Đạt ${num(ok)} kg quy đổi vượt kế hoạch ${num(plan)}`
           : `Đạt ${num(ok)} + hỏng ${num(bad)} phải = kế hoạch ${num(plan)} kg quy đổi`
@@ -198,19 +198,18 @@ export function CompletePanel({ order }: { order: ProductionOrder }) {
     setQtyOneKg(raw);
     const one = Math.max(0, Math.floor(Number(raw)) || 0);
     const half = Number.isInteger(nHalf) && nHalf >= 0 ? nHalf : 0;
-    if (Number.isInteger(one) && half % 2 === 0 && one + half > 0) {
-      const okKg = one + half / 2;
+    if (Number.isInteger(one) && one + half > 0) {
+      const okKg = one + half * 0.5;
       setOkQty(String(okKg));
       setDefectQty(String(Math.max(0, plan - okKg)));
     }
   };
   const setSplitHalf = (raw: string) => {
     setQtyHalfKg(raw);
-    let half = Math.max(0, Math.floor(Number(raw)) || 0);
-    if (half % 2 !== 0) half -= 1;
+    const half = Math.max(0, Math.floor(Number(raw)) || 0);
     const one = Number.isInteger(nOne) && nOne >= 0 ? nOne : 0;
     if (one + half > 0) {
-      const okKg = one + half / 2;
+      const okKg = one + half * 0.5;
       setOkQty(String(okKg));
       setDefectQty(String(Math.max(0, plan - okKg)));
     }
@@ -464,12 +463,12 @@ export function CompletePanel({ order }: { order: ProductionOrder }) {
               <Field
                 label="Đạt · khay 0,5 kg"
                 required
-                tip={mixPlanMode ? `Kế hoạch ${num(planHalfKg)} khay · chỉ số chẵn` : 'Chỉ số chẵn (0, 2, 4…)'}
+                tip={mixPlanMode ? `Kế hoạch ${num(planHalfKg)} khay` : 'Số khay 0,5 kg vật lý'}
                 error={
                   (touched || qtyHalfKg.trim() !== '')
                   && qtyHalfKg.trim() !== ''
-                  && (!Number.isInteger(nHalf) || nHalf % 2 !== 0)
-                    ? 'Phải số chẵn'
+                  && (!Number.isInteger(nHalf) || nHalf < 0)
+                    ? 'Số nguyên ≥ 0'
                     : undefined
                 }
               >
@@ -477,7 +476,7 @@ export function CompletePanel({ order }: { order: ProductionOrder }) {
                   suffix="khay"
                   type="number"
                   min={0}
-                  step={2}
+                  step={1}
                   steppable
                   className="text-right"
                   value={qtyHalfKg}

@@ -8,7 +8,7 @@ import { date, dateTimeFull, daysUntil, money, num } from '@/shared/lib/format';
 import { Button, Chip, ErrorState, Field, InfoTip, Input, PageLoading } from '@/shared/ui';
 import { productionApi } from '../api';
 import { useMaterialIssue } from '../hooks';
-import { formatPlannedQty, plannedQtyParts } from '../qtyDisplay';
+import { formatPlannedQty, money2, plannedQtyParts } from '../qtyDisplay';
 import type { MaterialIssue, MaterialIssueLine, ProductionOrder } from '../types';
 import { ActionBar, HistoryCard, OverviewCard, Section, Stacked, StepLayout, orderHistory } from './OrderShell';
 
@@ -36,19 +36,22 @@ interface Plan {
 }
 
 const round3 = (n: number) => Math.round(n * 1000) / 1000;
+/** Khớp QTY_SCALE = 4 phía API (BOM / phiếu xuất) — tránh 0,2105 → 0,211 làm lệch tiền. */
+const round4 = (n: number) => Math.round(n * 10000) / 10000;
 
 /**
  * Chọn lô FEFO; định giá theo WAC liên hoàn NVL (fallback giá lô nếu chưa có WAC).
- * Danh sách lô từ API đã theo thứ tự FEFO.
+ * Thành tiền: scale 2 HALF_UP như BomExplosion / MaterialIssueService — khớp tạm tính bước 1.
  */
 function allocate(line: MaterialIssueLine, lots: RawMaterialLot[], wacUnitCost: number | null): Plan {
   const usable = lots.filter((l) => l.qtyRemaining > 0 && !isLotExpired(l));
   const expired = lots.filter((l) => l.qtyRemaining > 0 && isLotExpired(l));
   const slices: Slice[] = [];
-  let left = line.qtyRequired;
+  let left = round4(line.qtyRequired);
   for (const lot of usable) {
     if (left <= 0) break;
-    const take = round3(Math.min(left, lot.qtyRemaining));
+    const take = round4(Math.min(left, lot.qtyRemaining));
+    if (take <= 0) continue;
     const useWac = wacUnitCost != null && Number.isFinite(wacUnitCost);
     const unitCost = useWac ? wacUnitCost : (lot.unitPrice ?? 0);
     slices.push({
@@ -56,23 +59,35 @@ function allocate(line: MaterialIssueLine, lots: RawMaterialLot[], wacUnitCost: 
       take,
       unitCost,
       costSource: useWac ? 'WAC' : 'LOT',
-      amount: Math.round(take * unitCost),
+      amount: money2(take * unitCost),
     });
-    left -= take;
+    left = round4(left - take);
   }
   return {
     line,
     slices,
     expired,
-    short: Math.max(0, round3(left)),
-    total: slices.reduce((s, x) => s + x.amount, 0),
+    short: Math.max(0, round4(left)),
+    total: money2(slices.reduce((s, x) => s + x.amount, 0)),
     wacUnitCost,
   };
 }
 
-function MaterialBlock({ plan, no }: { plan: Plan; no: number }) {
+function MaterialBlock({
+  plan,
+  no,
+  planEstCost,
+}: {
+  plan: Plan;
+  no: number;
+  /** Tạm tính NVL dòng này lúc lập/duyệt KH (null nếu không có snapshot). */
+  planEstCost: number | null;
+}) {
   const unit = useUnitLabel()(plan.line.unit);
   const pricedByWac = plan.wacUnitCost != null;
+  const lineDelta =
+    planEstCost != null ? money2(plan.total - planEstCost) : null;
+  const showDelta = lineDelta != null && Math.abs(lineDelta) >= 0.01;
   return (
     <article className="rounded-md border border-line">
       <div className="flex flex-wrap items-center gap-2.5 rounded-t-md border-b border-line bg-rowalt/60 px-3 py-2">
@@ -80,14 +95,21 @@ function MaterialBlock({ plan, no }: { plan: Plan; no: number }) {
         <span className="font-semibold">{plan.line.rawMaterialName}</span>
         <span className="font-mono text-small text-ink-faint">{plan.line.rawMaterialCode}</span>
         {plan.short > 0 ? <Chip tone="red">Thiếu {num(plan.short)} {unit}</Chip> : <Chip tone="green">Đã chọn đủ {num(plan.line.qtyRequired)} {unit}</Chip>}
-        {pricedByWac ? <Chip tone="neutral">WAC liên hoàn {money(plan.wacUnitCost)}</Chip> : <Chip tone="amber">Chưa có WAC · dùng giá lô</Chip>}
-        <span className="ml-auto text-small text-ink-muted">Thành tiền <b className="tabular-nums text-ink">{money(plan.total)}</b></span>
+        {pricedByWac ? <Chip tone="neutral">Giá vốn BQ {money(plan.wacUnitCost)}</Chip> : <Chip tone="amber">Chưa có giá BQ · dùng giá lô</Chip>}
+        <span className="ml-auto text-small text-ink-muted">
+          Thành tiền <b className="tabular-nums text-ink">{money(plan.total)}</b>
+          {showDelta && (
+            <span className="ml-1 tabular-nums text-amber-fg">
+              ({lineDelta! > 0 ? '+' : '−'}{money(Math.abs(lineDelta!))} so với tạm)
+            </span>
+          )}
+        </span>
       </div>
       <div className="overflow-x-auto">
         <table className="w-full min-w-[720px] border-collapse text-small">
           <thead>
             <tr className="text-left text-micro uppercase tracking-wide text-ink-muted">
-              <th className="px-3 py-2 font-semibold">Mã lô (FEFO)</th>
+              <th className="px-3 py-2 font-semibold">Mã lô (hạn gần trước)</th>
               <th className="px-3 py-2 font-semibold">Hạn sử dụng</th>
               <th className="px-3 py-2 text-right font-semibold">Giá nhập lô</th>
               <th className="px-3 py-2 text-right font-semibold">ĐG xuất</th>
@@ -106,7 +128,7 @@ function MaterialBlock({ plan, no }: { plan: Plan; no: number }) {
                 <td className="px-3 py-2 text-right tabular-nums text-ink-muted">{money(s.lot.unitPrice)}</td>
                 <td className="px-3 py-2 text-right tabular-nums">
                   <div>{money(s.unitCost)}</div>
-                  <div className="text-micro text-ink-faint">{s.costSource === 'WAC' ? 'WAC liên hoàn' : 'giá lô'}</div>
+                  <div className="text-micro text-ink-faint">{s.costSource === 'WAC' ? 'giá vốn BQ' : 'giá lô'}</div>
                 </td>
                 <td className="px-3 py-2 text-right tabular-nums text-ink-muted">{num(s.lot.qtyRemaining)} {unit}</td>
                 <td className="px-3 py-2 text-right font-semibold tabular-nums">{num(s.take)} {unit}</td>
@@ -199,21 +221,46 @@ export function IssuePanel({ order }: { order: ProductionOrder }) {
   const expired = plans.flatMap((p) => p.expired.map((lot) => ({ lot, plan: p })));
   const total = plans.reduce((s, p) => s + p.total, 0);
   const anyShort = plans.some((p) => p.short > 0);
-  const estimate = order.estimatedMaterialCost ?? 0;
+  /** So với tạm NVL bước 1 — không dùng estimatedMaterialCost (đã gồm VT đóng gói). */
+  const estimateFromLines = (order.materials ?? []).reduce(
+    (s, m) => s + (Number(m.lineEstimatedCost) || 0),
+    0,
+  );
+  const estimate = money2(
+    estimateFromLines > 0 ? estimateFromLines : Number(order.estimatedMaterialCost) || 0,
+  );
+  const estByRawId = new Map(
+    (order.materials ?? []).map((m) => [
+      Number(m.rawMaterialId),
+      m.lineEstimatedCost != null ? Number(m.lineEstimatedCost) : null,
+    ]),
+  );
+  const deltaDrivers = plans
+    .map((p) => {
+      const est = estByRawId.get(Number(p.line.rawMaterialId)) ?? null;
+      if (est == null) return null;
+      const d = money2(p.total - est);
+      if (Math.abs(d) < 0.01) return null;
+      return { name: p.line.rawMaterialName, delta: d, issue: p.total, est };
+    })
+    .filter((x): x is NonNullable<typeof x> => x != null);
+  const costDelta = money2(total - estimate);
 
   const printRows: PrintRow[] = pending
     ? plans.flatMap((p) =>
-        p.slices.map((s) => ({
-          materialName: p.line.rawMaterialName,
-          materialCode: p.line.rawMaterialCode,
-          lotCode: s.lot.lotCode,
-          expDate: s.lot.expDate,
-          qty: s.take,
-          unit: p.line.unit,
-          unitCost: s.unitCost,
-          amount: s.amount,
-          costLabel: s.costSource === 'WAC' ? 'WAC liên hoàn' : 'giá lô',
-        })),
+        p.slices
+          .filter((s) => s.take > 0)
+          .map((s) => ({
+            materialName: p.line.rawMaterialName,
+            materialCode: p.line.rawMaterialCode,
+            lotCode: s.lot.lotCode,
+            expDate: s.lot.expDate,
+            qty: s.take,
+            unit: p.line.unit,
+            unitCost: s.unitCost,
+            amount: s.amount,
+            costLabel: s.costSource === 'WAC' ? 'giá vốn BQ' : 'giá lô',
+          })),
       )
     : lines
         .filter((l) => (l.qtyIssued ?? 0) > 0)
@@ -247,12 +294,11 @@ export function IssuePanel({ order }: { order: ProductionOrder }) {
         subtitle={
           pending ? (
             <span className="inline-flex items-center gap-1">
-              Tự tạo lúc duyệt · <b>FEFO</b> + <b>WAC liên hoàn</b>
-              <InfoTip label="FEFO và WAC liên hoàn">
-                FEFO: lô hạn gần lấy trước (lô trả lại -TL ưu tiên). WAC liên hoàn: ĐG =
-                (GT tồn trước + GT nhập) / (SL tồn trước + SL nhập), cập nhật mỗi nhập/xuất (không cần kỳ giá
-                vốn đang mở). Thành tiền xuất theo ĐG này, không theo giá từng lô. Chưa từng nhập thì tạm dùng
-                giá lô.
+              Tự tạo lúc duyệt · lô hạn gần trước · giá vốn bình quân
+              <InfoTip label="Chọn lô và đơn giá xuất">
+                Lô hạn gần lấy trước (lô trả lại -TL ưu tiên). Đơn giá xuất = giá vốn bình quân tồn
+                (giá trị tồn ÷ số lượng tồn), cập nhật mỗi lần nhập/xuất — không lấy giá từng lô.
+                Chưa từng nhập thì tạm dùng giá lô.
               </InfoTip>
             </span>
           ) : (
@@ -281,7 +327,14 @@ export function IssuePanel({ order }: { order: ProductionOrder }) {
                 </Button>
               </div>
             ))}
-            {plans.map((p, i) => <MaterialBlock key={p.line.id} plan={p} no={i + 1} />)}
+            {plans.map((p, i) => (
+              <MaterialBlock
+                key={p.line.id}
+                plan={p}
+                no={i + 1}
+                planEstCost={estByRawId.get(Number(p.line.rawMaterialId)) ?? null}
+              />
+            ))}
             <div className="grid gap-3 sm:grid-cols-2">
               <Field label="Người xuất kho"><Input value={user ? `${user.fullName}${user.position ? ` · ${user.position}` : ''}` : ''} disabled /></Field>
               <Field label="Ghi chú xuất kho"><Input value={note} onChange={(e) => setNote(e.target.value)} placeholder="Ví dụ: mực lô cũ lấy trước" /></Field>
@@ -323,13 +376,41 @@ export function IssuePanel({ order }: { order: ProductionOrder }) {
             </>
           }
         >
-          <span>
-            Tiền nguyên liệu (WAC): <b className="text-body tabular-nums text-ink">{money(total)}</b>{' '}
-            {estimate > 0 && (total === estimate ? <span className="text-green-fg">(đúng như tạm tính)</span> : <span className="text-amber-fg">({total > estimate ? '+' : '−'}{money(Math.abs(total - estimate))} so với tạm tính)</span>)}
+          <span className="inline-flex flex-col items-start gap-0.5">
+            <span className="inline-flex flex-wrap items-center gap-1">
+              Tiền nguyên liệu: <b className="text-body tabular-nums text-ink">{money(total)}</b>{' '}
+              {estimate > 0 && (Math.abs(costDelta) < 0.01
+                ? <span className="text-green-fg">(khớp kế hoạch)</span>
+                : (
+                  <>
+                    <span className="text-amber-fg">
+                      ({costDelta > 0 ? '+' : '−'}{money(Math.abs(costDelta))} so với tạm tính)
+                    </span>
+                    <InfoTip label="Chênh so với tạm tính">
+                      <p>
+                        Không phải đổi giá bán. Đơn giá vốn bình quân lúc xuất khác lúc lập kế hoạch
+                        (thường do nhập thêm NVL sau khi duyệt).
+                      </p>
+                      {deltaDrivers.length > 0 && (
+                        <p className="mt-1">
+                          {deltaDrivers
+                            .map((d) => `${d.name} ${d.delta > 0 ? '+' : '−'}${money(Math.abs(d.delta))}`)
+                            .join(' · ')}
+                        </p>
+                      )}
+                    </InfoTip>
+                  </>
+                ))}
+            </span>
+            {estimate > 0 && Math.abs(costDelta) >= 0.01 && (
+              <span className="text-small text-ink-muted">
+                SL giữ nguyên — đơn giá vốn lúc xuất khác lúc lập kế hoạch.
+              </span>
+            )}
           </span>
           <span>
             {canConfirmExport
-              ? 'Xuất xong: trừ NVL theo kg (FEFO + WAC), lệnh → "Đang sản xuất". Túi/xốp/màng trừ lúc báo làm xong — nếu thiếu sẽ có nút tạo phiếu nhập.'
+              ? 'Xuất xong: trừ NVL theo kg, lệnh → "Đang sản xuất". Túi/xốp/màng trừ lúc báo làm xong — nếu thiếu sẽ có nút tạo phiếu nhập.'
               : 'Chỉ Chủ / Admin được xác nhận xuất kho — bạn có thể xem và in phiếu.'}
           </span>
         </ActionBar>
@@ -341,7 +422,7 @@ export function IssuePanel({ order }: { order: ProductionOrder }) {
             </Button>
           }
         >
-          <span>In lại phiếu đã xuất (NVL theo lô FEFO).</span>
+          <span>In lại phiếu đã xuất (NVL theo lô hạn gần trước).</span>
         </ActionBar>
       )}
 
@@ -390,26 +471,55 @@ function MaterialIssuePrintSlip({
   note: string;
 }) {
   const unitOf = useUnitLabel();
+  const priced = rows.some((r) => r.unitCost != null);
+  const allWac = priced && rows.every((r) => r.costLabel === 'giá vốn BQ' || r.costLabel == null);
   return (
-    <div className="print-receipt print-only">
-      <div className="text-center">
-        <div className="text-h2">Hải sản Hòa Bình</div>
-        <div className="text-small font-medium text-ink-muted">Phiếu xuất nguyên liệu</div>
-        <div className="num mt-1">{issue.code}</div>
-        <div className="mt-1 text-small text-ink-muted">
-          Lệnh {order.code} · {order.productName} · {formatPlannedQty(order)}
+    <div className="print-receipt print-only mx-auto max-w-[720px] px-2 text-ink">
+      <header className="border-b border-line pb-3 text-center">
+        <div className="text-h2 tracking-tight">Hải sản Hòa Bình</div>
+        <div className="mt-0.5 text-small font-semibold uppercase tracking-wide text-ink-muted">
+          Phiếu xuất nguyên liệu
         </div>
-        <div className="text-small text-ink-muted">
-          {issue.status === 'completed'
-            ? `Đã xuất · ${issue.completerName ?? '—'} · ${dateTimeFull(issue.completedAt)}`
-            : `Chờ xuất · FEFO + WAC liên hoàn · In lúc ${dateTimeFull(new Date().toISOString())}`}
+        <div className="num mt-1.5 text-body font-semibold">{issue.code}</div>
+      </header>
+
+      <dl className="mt-3 grid grid-cols-2 gap-x-6 gap-y-1 text-small">
+        <div className="flex justify-between gap-2 border-b border-line/50 py-1">
+          <dt className="shrink-0 text-ink-muted">Lệnh SX</dt>
+          <dd className="num text-right font-medium">{order.code}</dd>
         </div>
-      </div>
+        <div className="flex justify-between gap-2 border-b border-line/50 py-1">
+          <dt className="shrink-0 text-ink-muted">Trạng thái</dt>
+          <dd className="text-right font-medium">
+            {issue.status === 'completed' ? 'Đã xuất' : 'Chờ xuất'}
+          </dd>
+        </div>
+        <div className="col-span-2 flex justify-between gap-2 border-b border-line/50 py-1">
+          <dt className="shrink-0 text-ink-muted">Thành phẩm</dt>
+          <dd className="text-right">{order.productName} · {formatPlannedQty(order)}</dd>
+        </div>
+        <div className="col-span-2 flex justify-between gap-2 border-b border-line/50 py-1">
+          <dt className="shrink-0 text-ink-muted">
+            {issue.status === 'completed' ? 'Xuất lúc' : 'In lúc'}
+          </dt>
+          <dd className="text-right">
+            {issue.status === 'completed'
+              ? `${issue.completerName ?? '—'} · ${dateTimeFull(issue.completedAt)}`
+              : dateTimeFull(new Date().toISOString())}
+          </dd>
+        </div>
+        {note ? (
+          <div className="col-span-2 flex justify-between gap-2 border-b border-line/50 py-1">
+            <dt className="shrink-0 text-ink-muted">Ghi chú</dt>
+            <dd className="text-right">{note}</dd>
+          </div>
+        ) : null}
+      </dl>
 
       {rows.length === 0 ? (
         <p className="mt-4 text-center text-ink-muted">Chưa có dòng nguyên liệu để in.</p>
       ) : (
-        <table className="mt-3 w-full border-y border-line text-left text-small">
+        <table className="mt-4 w-full border-y border-line text-left text-small">
           <thead>
             <tr className="border-b border-line text-ink-muted">
               <th className="py-1.5 pr-2 font-medium">Nguyên liệu</th>
@@ -428,16 +538,17 @@ function MaterialIssuePrintSlip({
                 </td>
                 <td className="py-1.5 pr-2">
                   <div className="num">{r.lotCode || '—'}</div>
-                  <div className="text-ink-muted">{date(r.expDate)}</div>
+                  <div className="text-ink-muted">{date(r.expDate) || '—'}</div>
                 </td>
                 <td className="py-1.5 pr-2 text-right num whitespace-nowrap">
                   {num(r.qty)} {unitOf(r.unit)}
                 </td>
-                <td className="py-1.5 pr-2 text-right">
-                  <div className="num">{r.unitCost != null ? money(r.unitCost) : '—'}</div>
-                  {r.costLabel ? <div className="text-micro text-ink-faint">{r.costLabel}</div> : null}
+                <td className="py-1.5 pr-2 text-right num">
+                  {r.unitCost != null ? money(r.unitCost) : '—'}
                 </td>
-                <td className="py-1.5 text-right num font-medium">{r.amount != null ? money(r.amount) : '—'}</td>
+                <td className="py-1.5 text-right num font-medium">
+                  {r.amount != null ? money(r.amount) : '—'}
+                </td>
               </tr>
             ))}
           </tbody>
@@ -445,7 +556,7 @@ function MaterialIssuePrintSlip({
             <tfoot>
               <tr className="border-t border-line">
                 <td colSpan={4} className="py-2 text-right text-ink-muted">
-                  Tổng (WAC)
+                  {allWac ? 'Tổng (giá vốn BQ)' : 'Tổng'}
                 </td>
                 <td className="py-2 text-right num font-semibold">{money(total)}</td>
               </tr>
@@ -454,21 +565,22 @@ function MaterialIssuePrintSlip({
         </table>
       )}
 
-      <dl className="mt-3 space-y-1 text-small">
-        <div className="flex justify-between gap-4">
-          <dt className="text-ink-muted">Người xuất</dt>
-          <dd>{exporterName || '—'}</dd>
-        </div>
-        {note ? (
-          <div className="flex justify-between gap-4">
-            <dt className="text-ink-muted">Ghi chú</dt>
-            <dd className="text-right">{note}</dd>
-          </div>
-        ) : null}
-      </dl>
-      <p className="mt-3 text-center text-micro text-ink-faint">
-        Phiếu xuất kho nội bộ — FEFO chọn lô, định giá WAC liên hoàn
+      <p className="mt-2 text-micro text-ink-faint">
+        Lô hạn gần trước{priced ? ' · ĐG theo giá vốn bình quân (chưa có thì dùng giá lô)' : ''}.
       </p>
+
+      <div className="mt-10 grid grid-cols-2 gap-10 text-center text-small">
+        <div>
+          <div className="font-medium">Người xuất</div>
+          <div className="mx-auto mt-14 w-[75%] border-b border-line" aria-hidden />
+          <div className="mt-1 text-ink-muted">{exporterName || 'Ký · ghi họ tên'}</div>
+        </div>
+        <div>
+          <div className="font-medium">Thủ kho / xác nhận</div>
+          <div className="mx-auto mt-14 w-[75%] border-b border-line" aria-hidden />
+          <div className="mt-1 text-ink-muted">Ký · ghi họ tên</div>
+        </div>
+      </div>
     </div>
   );
 }

@@ -143,15 +143,27 @@ export function ReceiptPanel({ order }: { order: ProductionOrder }) {
             sub={leftover > 0 ? <span className="text-green-fg">−{money(leftover)} dư trả lại</span> : undefined}
           />
           <Op>÷</Op>
-          <FormulaBox
-            label="Quy đổi khay 1 kg"
-            value={form.qtyValid ? num(form.packWeightKg) : '—'}
-            sub={
-              form.qtyValid && form.n !== form.packWeightKg
-                ? `${num(form.n)} khay vật lý`
-                : undefined
-            }
-          />
+          {form.multiPack ? (
+            <FormulaBox
+              label="Quy đổi khay 1 kg"
+              value={form.qtyValid ? num(form.packWeightKg) : '—'}
+              sub={
+                form.qtyValid && form.n !== form.packWeightKg
+                  ? `${num(form.n)} khay vật lý`
+                  : undefined
+              }
+            />
+          ) : (
+            <FormulaBox
+              label="Số khay vật lý"
+              value={form.qtyValid ? num(form.n) : '—'}
+              sub={
+                form.qtyValid && form.n !== form.packWeightKg
+                  ? `= ${num(form.packWeightKg)} kg quy đổi`
+                  : undefined
+              }
+            />
+          )}
           <Op>=</Op>
           <FormulaBox
             highlight
