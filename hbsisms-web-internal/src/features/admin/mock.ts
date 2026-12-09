@@ -224,12 +224,13 @@ mock('DELETE', '/shipping/carriers/:id', ({ params }) => {
   db.shippingCarriers.splice(idx, 1);
 });
 
-mock('GET', '/shipping/staff-options', () =>
-  db.users
-    .filter((u) => u.userType === 'staff' && u.isActive)
+mock('GET', '/shipping/staff-options', () => {
+  const salesRoleId = db.roles.find((r) => r.code === 'sales')?.id;
+  return db.users
+    .filter((u) => u.isActive && salesRoleId != null && u.roleId === salesRoleId)
     .sort((a, b) => a.fullName.localeCompare(b.fullName, 'vi'))
-    .map((u) => ({ id: u.id, fullName: u.fullName, employeeCode: u.employeeCode })),
-);
+    .map((u) => ({ id: u.id, fullName: u.fullName, employeeCode: u.employeeCode }));
+});
 
 mock('GET', '/admin/audit-log', ({ query }) => {
   const day = (iso: string) => iso.slice(0, 10);

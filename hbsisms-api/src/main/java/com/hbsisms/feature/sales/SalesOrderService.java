@@ -520,7 +520,10 @@ public class SalesOrderService {
 
         if (wasHeld) {
             orderAllocationService.releaseForOrder(order, actorId, "Sửa đơn — giải phóng hold cũ");
-            salesOrderRepository.saveAndFlush(order);
+            // releaseForOrder đã save + bump @Version — load lại trước khi sửa tiếp.
+            order = salesOrderRepository
+                    .findWithDetailsById(orderId)
+                    .orElseThrow(() -> ApiException.notFound("Không tìm thấy đơn hàng"));
         }
 
         PricingResultResponse pricedLines = pricingService.resolve(new PricingRequest(
@@ -845,6 +848,7 @@ public class SalesOrderService {
         boolean forfeitDeposit = order.getPaymentStatus() == PaymentStatus.DEPOSITED;
 
         Long actorId = actor == null ? null : actor.getId();
+        Long orderId = order.getId();
         orderAllocationService.releaseForOrder(
                 order,
                 actorId,
@@ -852,20 +856,25 @@ public class SalesOrderService {
                         ? "Huỷ đơn — giải phóng hold (mất cọc)"
                         : "Huỷ đơn — giải phóng hold");
 
-        order.setState(OrderState.CANCELLED);
+        // releaseForOrder đã save (allocation NONE) + bump @Version — không save lại bản stale.
+        SalesOrder fresh = salesOrderRepository
+                .findWithDetailsById(orderId)
+                .orElseThrow(() -> ApiException.notFound("Không tìm thấy đơn hàng"));
+
+        fresh.setState(OrderState.CANCELLED);
         if (hadPaid) {
-            order.setPaymentStatus(PaymentStatus.REFUND_PENDING);
-            markPaymentsNeedRefund(order);
+            fresh.setPaymentStatus(PaymentStatus.REFUND_PENDING);
+            markPaymentsNeedRefund(fresh);
         } else if (forfeitDeposit) {
             // Giữ DEPOSITED: tiền cọc cửa hàng giữ; payment SUCCESS không đánh needsRefund.
         } else {
-            order.setPaymentStatus(PaymentStatus.UNPAID);
+            fresh.setPaymentStatus(PaymentStatus.UNPAID);
         }
-        order.setHoldExpiresAt(null);
+        fresh.setHoldExpiresAt(null);
 
         if (rejectPendingApproval) {
             approvalTaskRepository
-                    .findByRefTypeAndRefIdAndStatus(REF_TYPE, order.getId(), ApprovalStatus.PENDING)
+                    .findByRefTypeAndRefIdAndStatus(REF_TYPE, orderId, ApprovalStatus.PENDING)
                     .ifPresent(task -> {
                         task.setStatus(ApprovalStatus.REJECTED);
                         task.setNote("Đơn đã hủy");
@@ -876,9 +885,9 @@ public class SalesOrderService {
         }
 
         // Khóa QR PayOS còn chờ — khách không trả tiền được cho đơn đã hủy
-        payosLinkCanceller.cancelPendingLinks(order, "Cửa hàng hủy đơn");
+        payosLinkCanceller.cancelPendingLinks(fresh, "Cửa hàng hủy đơn");
 
-        for (Delivery delivery : deliveryRepository.findByOrder_IdOrderByIdAsc(order.getId())) {
+        for (Delivery delivery : deliveryRepository.findByOrder_IdOrderByIdAsc(orderId)) {
             if (delivery.getState() != DeliveryState.DELIVERED) {
                 delivery.setState(DeliveryState.FAILED);
             }
@@ -889,13 +898,13 @@ public class SalesOrderService {
                 : forfeitDeposit
                         ? "Hủy đơn (mất cọc — hàng trả kho): " + reason
                         : "Hủy đơn: " + reason;
-        addEvent(order, "cancelled", eventDesc, actor);
-        salesOrderRepository.save(order);
-        emitOrderUpdated(order);
+        addEvent(fresh, "cancelled", eventDesc, actor);
+        salesOrderRepository.save(fresh);
+        emitOrderUpdated(fresh);
         if (customerOrderNotifier != null) {
-            String code = order.getCode() == null ? "" : order.getCode();
+            String code = fresh.getCode() == null ? "" : fresh.getCode();
             customerOrderNotifier.notify(
-                    order,
+                    fresh,
                     "order-cancelled",
                     "Đơn hàng đã hủy",
                     "Đơn #" + code + " đã được hủy" + (reason == null || reason.isBlank() ? "." : ": " + reason));

@@ -19,7 +19,11 @@ import com.hbsisms.feature.payment.payos.PayosLinkService;
 import com.hbsisms.feature.payment.payos.dto.PayosLinkResponse;
 import com.hbsisms.feature.sales.Delivery;
 import com.hbsisms.feature.sales.DeliveryRepository;
+<<<<<<< Updated upstream
 import com.hbsisms.feature.sales.FulfillmentMethod;
+=======
+import com.hbsisms.feature.sales.DeliveryState;
+>>>>>>> Stashed changes
 import com.hbsisms.feature.sales.OrderAllocationService;
 import com.hbsisms.feature.sales.OrderEvent;
 import com.hbsisms.feature.sales.OrderEventRepository;
@@ -278,21 +282,27 @@ public class MeOrderService {
 
         boolean forfeitDeposit = isSettlementCancel(order);
         Long actorId = customer.getAccountUser() == null ? null : customer.getAccountUser().getId();
+        Long orderId = order.getId();
         orderAllocationService.releaseForOrder(
                 order,
                 actorId,
                 forfeitDeposit
                         ? "Khách hủy khi tất toán — giải phóng hold (mất cọc)"
                         : "Khách hủy đơn — giải phóng hold");
-        order.setState(OrderState.CANCELLED);
+
+        // releaseForOrder đã save + bump @Version — load lại trước CANCELLED.
+        SalesOrder fresh = salesOrderRepository
+                .findWithDetailsById(orderId)
+                .orElseThrow(() -> ApiException.notFound("Không tìm thấy đơn hàng"));
+        fresh.setState(OrderState.CANCELLED);
         // Chưa trả → UNPAID; đã cọc → giữ DEPOSITED (cửa hàng giữ tiền cọc, không hoàn).
         if (!forfeitDeposit) {
-            order.setPaymentStatus(PaymentStatus.UNPAID);
+            fresh.setPaymentStatus(PaymentStatus.UNPAID);
         }
-        order.setHoldExpiresAt(null);
-        salesOrderRepository.save(order);
+        fresh.setHoldExpiresAt(null);
+        salesOrderRepository.save(fresh);
 
-        for (Payment payment : paymentRepository.findByOrder_IdOrderByPaidAtAscIdAsc(order.getId())) {
+        for (Payment payment : paymentRepository.findByOrder_IdOrderByPaidAtAscIdAsc(orderId)) {
             if (payment.getMethod() == PaymentMethod.PAYOS && payment.getStatus() == PayTxnStatus.PENDING) {
                 payosClient.cancelPaymentRequest(PayosCancelIds.from(payment), "Khách hủy đơn");
                 payment.setStatus(PayTxnStatus.CANCELLED);
@@ -305,8 +315,11 @@ public class MeOrderService {
             }
         }
 
+        // Checkout tạo sẵn đợt giao READY — đóng khi khách hủy (giống hết hạn PayOS / sale hủy).
+        closeOpenDeliveries(orderId);
+
         OrderEvent event = new OrderEvent();
-        event.setOrder(order);
+        event.setOrder(fresh);
         event.setEventType("cancelled");
         event.setDescription(
                 forfeitDeposit
@@ -315,10 +328,20 @@ public class MeOrderService {
         event.setCreatedBy(customer.getAccountUser());
         orderEventRepository.save(event);
         if (realtimeEvents != null) {
-            realtimeEvents.orderUpdated(order);
+            realtimeEvents.orderUpdated(fresh);
         }
 
-        return toMeDetail(requireDetailed(order.getId()));
+        return toMeDetail(requireDetailed(orderId));
+    }
+
+    /** Đợt giao checkout còn mở → FAILED để không còn hiện "Chờ giao". */
+    private void closeOpenDeliveries(Long orderId) {
+        for (Delivery delivery : deliveryRepository.findByOrder_IdOrderByIdAsc(orderId)) {
+            if (delivery.getState() != DeliveryState.DELIVERED) {
+                delivery.setState(DeliveryState.FAILED);
+                deliveryRepository.save(delivery);
+            }
+        }
     }
 
     private SalesOrder requireOwned(Customer customer, String code) {

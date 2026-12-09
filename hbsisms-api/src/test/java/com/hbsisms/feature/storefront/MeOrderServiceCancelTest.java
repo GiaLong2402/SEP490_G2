@@ -18,7 +18,9 @@ import com.hbsisms.feature.payment.PaymentPurpose;
 import com.hbsisms.feature.payment.payos.PayosClient;
 import com.hbsisms.feature.payment.payos.PayosLinkService;
 import com.hbsisms.feature.payment.payos.dto.PayosLinkResponse;
+import com.hbsisms.feature.sales.Delivery;
 import com.hbsisms.feature.sales.DeliveryRepository;
+import com.hbsisms.feature.sales.DeliveryState;
 import com.hbsisms.feature.sales.OrderAllocationService;
 import com.hbsisms.feature.sales.OrderEvent;
 import com.hbsisms.feature.sales.OrderEventRepository;
@@ -167,6 +169,31 @@ class MeOrderServiceCancelTest {
                 .releaseForOrder(eq(order), any(), org.mockito.ArgumentMatchers.contains("mất cọc"));
         verify(orderEventRepository).save(org.mockito.ArgumentMatchers.argThat(
                 (OrderEvent e) -> e.getDescription() != null && e.getDescription().contains("mất tiền cọc")));
+    }
+
+    @Test
+    void cancelMine_closesCheckoutReadyDelivery() {
+        Customer customer = customer(3L);
+        SalesOrder order = unpaidOrder(9L, "SO-376", customer);
+        Payment payment = pendingPayos(order, 42L, "plink-1");
+        Delivery delivery = new Delivery();
+        delivery.setState(DeliveryState.READY);
+
+        when(salesOrderRepository.findByCodeAndCustomer_Id("SO-376", 3L)).thenReturn(Optional.of(order));
+        when(salesOrderRepository.findWithDetailsById(9L)).thenReturn(Optional.of(order));
+        when(paymentRepository.findByOrder_IdOrderByPaidAtAscIdAsc(9L)).thenReturn(List.of(payment));
+        when(payosClient.cancelPaymentRequest("plink-1", "Khách hủy đơn")).thenReturn(true);
+        when(salesOrderRepository.save(any(SalesOrder.class))).thenAnswer(inv -> inv.getArgument(0));
+        when(paymentRepository.save(any(Payment.class))).thenAnswer(inv -> inv.getArgument(0));
+        when(orderEventRepository.save(any(OrderEvent.class))).thenAnswer(inv -> inv.getArgument(0));
+        when(deliveryRepository.findByOrder_IdOrderByIdAsc(9L)).thenReturn(List.of(delivery));
+        when(deliveryRepository.save(any(Delivery.class))).thenAnswer(inv -> inv.getArgument(0));
+        when(orderEventRepository.findTimelineByOrderId(9L)).thenReturn(List.of());
+
+        service.cancelMine(customer, "SO-376");
+
+        assertThat(delivery.getState()).isEqualTo(DeliveryState.FAILED);
+        verify(deliveryRepository).save(delivery);
     }
 
     @Test
