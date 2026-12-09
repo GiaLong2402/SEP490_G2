@@ -17,6 +17,8 @@ public record SalesRequestInputRequest(
         /** SĐT / địa chỉ chỉ dùng khi khách vãng lai ({@code customerId} null). */
         String contactPhone,
         String contactAddress,
+        /** Portal: id địa chỉ trong sổ khách để tính phí ship. */
+        Long shipAddressId,
         @NotNull(message = "Kênh là bắt buộc") SaleChannel channel,
         String summary,
         LocalDate neededDate,

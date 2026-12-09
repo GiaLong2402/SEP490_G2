@@ -19,6 +19,11 @@ public record MeOrderDetailResponse(
         BigDecimal subtotal,
         BigDecimal discountTotal,
         BigDecimal shippingFee,
+        /** Cước tham chiếu trước miễn phí / phí nhà xe (không thu trên web nếu pay-on-delivery). */
+        BigDecimal shippingFeeReference,
+        boolean shippingPayOnDelivery,
+        BigDecimal distanceKm,
+        boolean distanceEstimated,
         BigDecimal total,
         BigDecimal paidAmount,
         Instant placedAt,

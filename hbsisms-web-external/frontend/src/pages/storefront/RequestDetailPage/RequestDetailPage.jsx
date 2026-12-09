@@ -247,10 +247,6 @@ function RequestDetail({ req, onChanged }) {
 
           {quote && (
             <div className="rq-quote">
-              <div className="rq-quote__head">
-                <strong>Báo giá {quote.code}</strong>
-                {quote.validUntil && <span>Hiệu lực đến {formatDate(quote.validUntil)}</span>}
-              </div>
               <ul className="rq-quote__lines">
                 {quote.lines.map((line, i) => (
                   <li key={`${line.sku}-${i}`}>
@@ -281,7 +277,7 @@ function RequestDetail({ req, onChanged }) {
                 <span>Tổng báo giá</span>
                 <strong>{formatPrice(quote.total)}</strong>
               </div>
-              {needsDeposit && canDecide && <DepositTermsCard />}
+              {needsDeposit && canDecide && <DepositTermsCard shipping={req.shipping} />}
             </div>
           )}
 
@@ -389,7 +385,7 @@ function RequestDetail({ req, onChanged }) {
             ? 'Sau khi cọc, cửa hàng giữ phần hàng sẵn có và tạo lệnh sản xuất phần thiếu. Khi đủ hàng bạn tất toán phần còn lại.'
             : 'Sau khi đồng ý, bạn thanh toán đủ trên trang PayOS; cửa hàng bắt đầu chuẩn bị hàng.'}
         </p>
-        {needsDeposit && <DepositTermsCard compact />}
+        {needsDeposit && <DepositTermsCard compact shipping={req.shipping} />}
         {actionError && <p className="modal-error">{actionError}</p>}
       </Modal>
 

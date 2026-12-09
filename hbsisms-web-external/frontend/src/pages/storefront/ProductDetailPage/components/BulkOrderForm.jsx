@@ -171,6 +171,7 @@ export default function BulkOrderForm({ productName, variantLabel, variantId, av
       requestedQty: trays,
       contactPhone: form.phone.replace(/\s/g, ''),
       contactAddress: addressText || null,
+      shipAddressId: form.addressId ? Number(form.addressId) : null,
       lines: variantId
         ? [{ variantId: Number(variantId), unit: 'pack', qty: trays }]
         : undefined,

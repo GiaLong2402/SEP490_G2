@@ -138,6 +138,37 @@ class ShippingFeeServiceTest {
     }
 
     @Test
+    void quote_handoff_withoutBusTier_usesMatchedShopFeeAsCarrierReference() {
+        when(feeRuleRepository.findByActiveTrueOrderBySortOrderAscIdAsc())
+                .thenReturn(List.of(
+                        rule("0", "8", "20000", "0", DeliveryFeeHandler.SHOP, false, 10),
+                        rule("8", "15", "35000", "0", DeliveryFeeHandler.SHOP, false, 20),
+                        rule("15", "30", "50000", "0", DeliveryFeeHandler.SHOP, false, 30),
+                        // Bậc xa vẫn SHOP (chưa sync BUS) nhưng fee 60k — handoff vẫn phải hiện tham chiếu.
+                        rule("30", "150", "60000", "0", DeliveryFeeHandler.SHOP, false, 40)));
+
+        var q = service.quote(new BigDecimal("45"), true, new BigDecimal("100000"));
+
+        assertThat(q.customerPaysCarrier()).isTrue();
+        assertThat(q.fee()).isEqualByComparingTo("0.00");
+        assertThat(q.feeBeforeWaiver()).isEqualByComparingTo("60000.00");
+    }
+
+    @Test
+    void quote_busRuleToKmTooNarrow_fallsBackToNearestBusFee() {
+        when(feeRuleRepository.findByActiveTrueOrderBySortOrderAscIdAsc())
+                .thenReturn(List.of(
+                        rule("0", "30", "50000", "0", DeliveryFeeHandler.SHOP, false, 10),
+                        rule("30", "35", "60000", "0", DeliveryFeeHandler.BUS, true, 40)));
+
+        var q = service.quote(new BigDecimal("50"), true, new BigDecimal("100000"));
+
+        assertThat(q.customerPaysCarrier()).isTrue();
+        assertThat(q.fee()).isEqualByComparingTo("0.00");
+        assertThat(q.feeBeforeWaiver()).isEqualByComparingTo("60000.00");
+    }
+
+    @Test
     void quote_justUnderHandoff_stillShop() {
         var q = service.quote(new BigDecimal("29.99"), true, new BigDecimal("100000"));
         assertThat(q.fee()).isEqualByComparingTo("50000.00");

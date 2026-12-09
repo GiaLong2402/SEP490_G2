@@ -15,6 +15,7 @@ public record SalesRequestResponse(
         String customerName,
         String contactPhone,
         String contactAddress,
+        Long shipAddressId,
         SaleChannel channel,
         String summary,
         RequestStatus status,
@@ -31,13 +32,19 @@ public record SalesRequestResponse(
         Integer requestedQty,
         Integer availableQty,
         String orderCode,
-        List<SalesRequestLineResponse> lines) {
+        List<SalesRequestLineResponse> lines,
+        ShippingQuoteResponse shipping) {
 
     public static SalesRequestResponse from(SalesRequest request) {
-        return from(request, request.getLines().stream().map(SalesRequestLineResponse::from).toList());
+        return from(request, request.getLines().stream().map(SalesRequestLineResponse::from).toList(), null);
     }
 
     public static SalesRequestResponse from(SalesRequest request, List<SalesRequestLineResponse> lines) {
+        return from(request, lines, null);
+    }
+
+    public static SalesRequestResponse from(
+            SalesRequest request, List<SalesRequestLineResponse> lines, ShippingQuoteResponse shipping) {
         var customer = request.getCustomer();
         var handler = request.getHandledBy();
         String name = request.getCustomerName();
@@ -55,6 +62,7 @@ public record SalesRequestResponse(
                 name,
                 phone,
                 request.getContactAddress(),
+                request.getShipAddressId(),
                 request.getChannel(),
                 request.getSummary(),
                 request.getStatus(),
@@ -71,6 +79,7 @@ public record SalesRequestResponse(
                 request.getRequestedQty(),
                 request.getAvailableQty(),
                 request.getOrderCode(),
-                lines == null ? List.of() : lines);
+                lines == null ? List.of() : lines,
+                shipping);
     }
 }

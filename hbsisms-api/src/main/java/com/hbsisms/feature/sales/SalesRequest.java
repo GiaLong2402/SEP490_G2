@@ -58,6 +58,10 @@ public class SalesRequest {
     @Column(length = 500)
     private String contactAddress;
 
+    /** Địa chỉ giao trong sổ khách (portal bulk) — dùng tính km / phí ship tham chiếu. */
+    @Column(name = "ship_address_id")
+    private Long shipAddressId;
+
     @Enumerated(EnumType.STRING)
     @Column(nullable = false, length = 20)
     private SaleChannel channel;

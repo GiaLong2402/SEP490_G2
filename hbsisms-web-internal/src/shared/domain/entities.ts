@@ -139,9 +139,26 @@ export interface SalesRequestLine {
   shortageQty: number | null;
 }
 
+export interface SalesRequestShippingQuote {
+  distanceKm: number | null;
+  distanceEstimated?: boolean;
+  inFreeShipZone?: boolean;
+  allowed?: boolean;
+  blockReason?: string | null;
+  fee: number;
+  feeBeforeWaiver: number;
+  waived?: boolean;
+  waivedAmount?: number;
+  payer?: 'customer' | 'shop' | null;
+  notice?: string | null;
+  handler?: 'shop' | 'bus' | null;
+  customerPaysCarrier?: boolean;
+}
+
 export interface SalesRequest {
   id: ID; code: string; customerId: ID | null; customerName: string | null;
   contactPhone: string | null; contactAddress: string | null;
+  shipAddressId?: ID | null;
   channel: E.SaleChannel; summary: string | null;
   status: E.RequestStatus; receivedAt: ISODateTime; handledBy: ID | null; note: string | null;
   /** Ngày khách muốn nhận hàng (portal / bulk). */
@@ -158,6 +175,8 @@ export interface SalesRequest {
   orderCode?: string | null;
   /** Dòng hàng (detail); list thường trả []. */
   lines?: SalesRequestLine[];
+  /** Phí ship tham chiếu theo địa chỉ yêu cầu (detail). */
+  shipping?: SalesRequestShippingQuote | null;
 }
 
 export interface Quote {

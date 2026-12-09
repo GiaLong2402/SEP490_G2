@@ -48,6 +48,10 @@ class SalesRequestServiceTest {
     private SalesOrderService salesOrderService;
     @Mock
     private BusinessCodeService businessCodeService;
+    @Mock
+    private ShippingFeeService shippingFeeService;
+    @Mock
+    private QuoteRepository quoteRepository;
 
     private SalesRequestService service;
     private final Clock clock = Clock.fixed(Instant.parse("2026-11-09T10:00:00Z"), ZoneOffset.UTC);
@@ -61,6 +65,8 @@ class SalesRequestServiceTest {
                 userRepository,
                 salesOrderService,
                 businessCodeService,
+                shippingFeeService,
+                quoteRepository,
                 clock);
     }
 
@@ -88,6 +94,7 @@ class SalesRequestServiceTest {
                         "Anh A",
                         "0912345678",
                         "12 Nguyễn Trãi",
+                        null,
                         SaleChannel.PHONE,
                         "Cần 10 khay tôm",
                         null,

@@ -14,12 +14,15 @@ import com.hbsisms.feature.sales.SalesOrderService;
 import com.hbsisms.feature.sales.SalesRequest;
 import com.hbsisms.feature.sales.SalesRequestRepository;
 import com.hbsisms.feature.sales.SalesRequestService;
+import com.hbsisms.feature.sales.ShippingFeeService;
 import com.hbsisms.feature.sales.dto.OrderDetailResponse;
 import com.hbsisms.feature.sales.dto.SalesRequestInputRequest;
 import com.hbsisms.feature.sales.dto.SalesRequestResponse;
+import com.hbsisms.feature.sales.dto.ShippingQuoteResponse;
 import com.hbsisms.feature.storefront.dto.MeSalesRequestRejectRequest;
 import com.hbsisms.feature.storefront.dto.MeSalesRequestResponse;
 import com.hbsisms.feature.system.StaffNotifier;
+import java.math.BigDecimal;
 import java.time.Clock;
 import java.time.LocalDate;
 import java.time.ZoneId;
@@ -40,6 +43,7 @@ public class MeSalesRequestService {
     private final SalesRequestService salesRequestService;
     private final QuoteRepository quoteRepository;
     private final SalesOrderService salesOrderService;
+    private final ShippingFeeService shippingFeeService;
     private final Clock clock;
     private StaffNotifier staffNotifier;
 
@@ -53,11 +57,13 @@ public class MeSalesRequestService {
             SalesRequestService salesRequestService,
             QuoteRepository quoteRepository,
             SalesOrderService salesOrderService,
+            ShippingFeeService shippingFeeService,
             Clock clock) {
         this.salesRequestRepository = salesRequestRepository;
         this.salesRequestService = salesRequestService;
         this.quoteRepository = quoteRepository;
         this.salesOrderService = salesOrderService;
+        this.shippingFeeService = shippingFeeService;
         this.clock = clock;
     }
 
@@ -87,6 +93,7 @@ public class MeSalesRequestService {
                         null,
                         request.contactPhone(),
                         request.contactAddress(),
+                        request.shipAddressId(),
                         SaleChannel.WEB,
                         request.summary(),
                         request.neededDate(),
@@ -236,7 +243,7 @@ public class MeSalesRequestService {
             quote = quoteRepository.findWithDetailsById(quote.getId()).orElse(quote);
             expireIfNeeded(quote);
         }
-        return MeSalesRequestResponse.from(row, quote, List.of());
+        return MeSalesRequestResponse.from(row, quote, List.of(), null);
     }
 
     private MeSalesRequestResponse toResponse(SalesRequest row) {
@@ -245,7 +252,15 @@ public class MeSalesRequestService {
             quote = quoteRepository.findWithDetailsById(quote.getId()).orElse(quote);
             expireIfNeeded(quote);
         }
-        return MeSalesRequestResponse.from(row, quote);
+        BigDecimal subtotal = quote != null && quote.getTotal() != null ? quote.getTotal() : BigDecimal.ZERO;
+        ShippingQuoteResponse shipping = shippingFeeService.quoteForSalesRequest(row, subtotal);
+        return MeSalesRequestResponse.from(row, quote, mapLinesSafe(row), shipping);
+    }
+
+    private static List<com.hbsisms.feature.sales.dto.SalesRequestLineResponse> mapLinesSafe(SalesRequest row) {
+        return row.getLines().stream()
+                .map(com.hbsisms.feature.sales.dto.SalesRequestLineResponse::from)
+                .toList();
     }
 
     private SalesRequest requireMine(Customer customer, String code) {
