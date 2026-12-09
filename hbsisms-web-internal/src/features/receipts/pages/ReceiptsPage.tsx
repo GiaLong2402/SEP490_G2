@@ -525,7 +525,7 @@ export default function ReceiptsPage() {
             <span className="text-ink-faint">· mỗi nguyên liệu đã tự xếp vào nhà cung cấp đứng đầu gợi ý, bạn đổi được.</span>
           </div>
         ) : null}
-        <p className="text-small text-ink-muted">Mỗi khung là một nhà cung cấp với ngày hẹn giao riêng. Khi lưu, mỗi khung thành một phiếu chờ nhập.</p>
+        <p className="text-small text-ink-muted">Chọn nguyên liệu và số lượng trước để hệ thống gợi ý nhà cung cấp phù hợp, rồi chọn ngày hẹn giao. Mỗi khung thành một phiếu chờ nhập.</p>
         <ul className="mt-3 space-y-4">
           {groups.map((g, gi) => {
             const patchGroup = (p: Partial<SourceGroup>) => setGroups(groups.map((x) => (x.key === g.key ? { ...x, ...p } : x)));
@@ -553,8 +553,25 @@ export default function ReceiptsPage() {
               return !!o && requireGroups.every((gr) => o.goodsGroups?.includes(gr));
             };
             const suggested = buildPickerSuggestions(lineMaterials, suggestionsByMaterial, unitLabel).filter((x) => sellsAll(x.id));
-            const topPick = !g.supplierId ? suggested.find((x) => x.best) : undefined;
-            const topPickName = topPick && supplierOptions.find((x) => x.id === topPick.id)?.name;
+            // Giữ gợi ý sau khi đã chọn NCC để còn đối chiếu / đổi nhanh sang NCC khác.
+            const topPick = suggested.find((x) => x.best);
+            const showTip = lineMaterials.length > 0;
+            // Giới hạn món thêm được: đã chọn NCC → theo nhóm NCC bán; chưa chọn → theo nhóm các món đang có trong khung
+            // (vd. chỉ gia vị → hết món gia vị thì ẩn "Thêm nguyên liệu"; NCC khay+túi vẫn thêm được cả hai).
+            const selectedIds = new Set(g.lines.map((l) => l.rawMaterialId).filter(Boolean));
+            const allowedGroups = chosen?.goodsGroups?.length
+              ? chosen.goodsGroups
+              : requireGroups.length > 0
+                ? requireGroups
+                : null;
+            const materialAllowed = (m: RawMaterial) => {
+              if (!allowedGroups) return true;
+              const gr = materialGoodsGroup(m);
+              return !gr || allowedGroups.includes(gr);
+            };
+            const canAddMaterial = (rawCatalog.data ?? []).some(
+              (m) => m.isActive && !selectedIds.has(String(m.id)) && materialAllowed(m),
+            );
             return (
               <li
                 key={g.key}
@@ -564,144 +581,20 @@ export default function ReceiptsPage() {
                 }}
                 className={`overflow-hidden rounded-md border border-l-4 border-line shadow-sm transition-shadow duration-700 ${accent.bar} ${freshGroup === g.key ? 'ring-2 ring-primary/40' : ''}`}
               >
-                <div className={`border-b border-line px-3 pb-2.5 pt-2 ${accent.head}`}>
-                  <div className="mb-1.5 flex items-center gap-2">
-                    <span className={`inline-flex h-6 w-6 shrink-0 items-center justify-center rounded-full text-micro font-semibold ${accent.badge}`}>{gi + 1}</span>
-                    <span className="min-w-0 truncate font-semibold text-ink">
-                      Phiếu {gi + 1}{supplierName ? ` · ${supplierName}` : ''}
-                    </span>
-                    <span className="shrink-0 text-small text-ink-faint">· {num(g.lines.length)} nguyên liệu</span>
-                    <span className="ml-auto">
-                      <IconButton label={`Xóa khung nhà cung cấp ${gi + 1}`} disabled={groups.length === 1} onClick={() => setGroups(groups.filter((x) => x.key !== g.key))}>
-                        <Trash2 size={14} />
-                      </IconButton>
-                    </span>
-                  </div>
-                  <div className="grid gap-3 sm:grid-cols-[minmax(0,1fr)_200px]">
-                    <Field
-                      label="Nhà cung cấp"
-                      required
-                      error={sourceErr}
-                      tip="Bấm vào ô để chọn. Nhà cung cấp từng bán nguyên liệu trong khung nằm trên cùng, xếp theo tỷ lệ giao không trễ (bằng nhau thì giá bình quân rẻ hơn trước). Tiếp theo là nhà cung cấp cùng nhóm hàng. Chỉ là gợi ý, bạn vẫn tự chọn."
-                      hint={
-                        <button
-                          type="button"
-                          className="inline-flex items-center gap-1 font-medium text-primary hover:underline"
-                          onClick={() => setSupplierFormFor({ key: g.key })}
-                        >
-                          <Plus size={12} aria-hidden /> Thêm nhà cung cấp mới
-                        </button>
-                      }
-                    >
-                      <SupplierPicker
-                        value={g.supplierId}
-                        options={supplierOptions}
-                        suggested={suggested}
-                        requireGroups={requireGroups}
-                        onChange={(id) => {
-                          patchGroup({ supplierId: id });
-                          see(`src-${g.key}`);
-                        }}
-                        onCreate={(name) => setSupplierFormFor({ key: g.key, name })}
-                      />
-                    </Field>
-                    <Field
-                      label="Ngày hẹn giao"
-                      required
-                      error={dateErr}
-                      tip="Ngày nhà cung cấp này hứa giao hàng. Hệ thống dựa vào ngày này để biết họ giao sớm, đúng hẹn hay trễ. Phiếu chưa cộng vào kho cho tới khi bấm “Nhập kho”."
-                    >
-                      <DateInput
-                        /* TẠM ĐỂ TEST giao hàng: cho chọn ngày hẹn trong quá khứ. Trả lại min={todayISO()} (và import todayISO) trước khi commit. */
-                        value={g.expectedDate}
-                        onChange={(v) => {
-                          patchGroup({ expectedDate: v });
-                          see(`date-${g.key}`);
-                        }}
-                      />
-                    </Field>
-                  </div>
-                  {topPick && topPickName && (
-                    <div className="mt-2">
-                      <button
-                        type="button"
-                        aria-expanded={tipOpen.has(g.key)}
-                        className="inline-flex items-center gap-1 rounded px-1 text-small font-medium text-ink-muted hover:bg-rowalt hover:text-ink"
-                        onClick={() =>
-                          setTipOpen((s) => {
-                            const n = new Set(s);
-                            if (n.has(g.key)) n.delete(g.key);
-                            else n.add(g.key);
-                            return n;
-                          })
-                        }
-                      >
-                        <Lightbulb size={13} aria-hidden className="shrink-0 text-amber-fg" />
-                        Gợi ý
-                        {tipOpen.has(g.key) ? <ChevronUp size={13} aria-hidden /> : <ChevronDown size={13} aria-hidden />}
-                      </button>
-                      {tipOpen.has(g.key) && (
-                        <div className="mt-1.5 space-y-2 rounded-md border border-line bg-surface px-3 py-2 text-small">
-                          {lineMaterials.map((m) => {
-                            const items = (suggestionsByMaterial.get(m.id)?.items ?? []).filter((it) => sellsAll(it.supplierId)).slice(0, 3);
-                            return (
-                              <div key={m.id}>
-                                {lineMaterials.length > 1 && <p className="mb-1 font-medium text-ink">{m.name}</p>}
-                                {items.length === 0 ? (
-                                  <p className="text-ink-faint">Chưa nhà cung cấp nào từng bán món này.</p>
-                                ) : (
-                                  <table className="w-full">
-                                    <thead>
-                                      <tr className="text-left text-ink-faint">
-                                        <th className="py-0.5 pr-3 font-normal">Nhà cung cấp</th>
-                                        <th className="py-0.5 pr-3 font-normal">Giao không trễ</th>
-                                        <th className="py-0.5 pr-3 text-right font-normal">Giá bình quân</th>
-                                        <th className="py-0.5" aria-label="Chọn" />
-                                      </tr>
-                                    </thead>
-                                    <tbody>
-                                      {items.map((it) => {
-                                        const rate = it.onTimeRate;
-                                        const tone = rate === null ? 'text-ink-muted' : rate >= 0.8 ? 'text-green-fg' : rate >= 0.6 ? 'text-amber-fg' : 'text-red-fg';
-                                        return (
-                                          <tr key={it.supplierId} className="border-t border-line">
-                                            <td className={`py-1 pr-3 ${it.supplierId === topPick.id ? 'font-medium text-ink' : 'text-ink'}`}>{it.supplierName}</td>
-                                            <td className="py-1 pr-3">
-                                              {it.status === 'ranked' ? (
-                                                <span className={`font-medium ${tone}`}>{rate === null ? 'Chưa có kết quả' : `${Math.round(rate * 100)}%`}</span>
-                                              ) : (
-                                                <span className="text-ink-faint">Mới mua {num(it.receiptCount)} lần, chưa đủ để đánh giá</span>
-                                              )}
-                                            </td>
-                                            <td className="py-1 pr-3 text-right tabular-nums">{money(it.avgPrice)}/{unitLabel(it.unit)}</td>
-                                            <td className="py-1 text-right">
-                                              <button
-                                                type="button"
-                                                className="rounded px-1.5 font-medium text-primary hover:bg-primary-soft hover:underline"
-                                                onClick={() => {
-                                                  patchGroup({ supplierId: String(it.supplierId) });
-                                                  see(`src-${g.key}`);
-                                                }}
-                                              >
-                                                Chọn
-                                              </button>
-                                            </td>
-                                          </tr>
-                                        );
-                                      })}
-                                    </tbody>
-                                  </table>
-                                )}
-                              </div>
-                            );
-                          })}
-                        </div>
-                      )}
-                    </div>
-                  )}
+                <div className={`flex items-center gap-2 border-b border-line px-3 py-2 ${accent.head}`}>
+                  <span className={`inline-flex h-6 w-6 shrink-0 items-center justify-center rounded-full text-micro font-semibold ${accent.badge}`}>{gi + 1}</span>
+                  <span className="min-w-0 truncate font-semibold text-ink">
+                    Phiếu {gi + 1}{supplierName ? ` · ${supplierName}` : ''}
+                  </span>
+                  <span className="shrink-0 text-small text-ink-faint">· {num(g.lines.length)} nguyên liệu</span>
+                  <span className="ml-auto">
+                    <IconButton label={`Xóa khung nhà cung cấp ${gi + 1}`} disabled={groups.length === 1} onClick={() => setGroups(groups.filter((x) => x.key !== g.key))}>
+                      <Trash2 size={14} />
+                    </IconButton>
+                  </span>
                 </div>
 
-                <div className="space-y-2 px-3 pb-2 pt-3">
+                <div className="space-y-2 border-b border-line px-3 pb-2 pt-3">
                   {g.lines.map((line, li) => {
                     const patchLine = (p: Partial<RawLine>) =>
                       patchGroup({ lines: g.lines.map((x) => (x.key === line.key ? { ...x, ...p } : x)) });
@@ -728,9 +621,18 @@ export default function ReceiptsPage() {
                           <Select
                             value={line.rawMaterialId}
                             onChange={(e) => {
-                              const next = rawCatalog.data?.find((m) => String(m.id) === e.target.value);
+                              const nextId = e.target.value;
+                              const next = rawCatalog.data?.find((m) => String(m.id) === nextId);
                               const toPiece = !!next && isPieceUnit(next.unit);
-                              patchLine({ rawMaterialId: e.target.value, qty: toPiece ? line.qty.replace(/[.,].*$/, '') : line.qty });
+                              // Bỏ chọn nguyên liệu ("Chọn...") → xóa luôn NCC vì gợi ý/nhóm hàng không còn khớp.
+                              if (!nextId) {
+                                patchGroup({
+                                  lines: g.lines.map((x) => (x.key === line.key ? { ...x, rawMaterialId: '', qty: line.qty } : x)),
+                                  supplierId: '',
+                                });
+                              } else {
+                                patchLine({ rawMaterialId: nextId, qty: toPiece ? line.qty.replace(/[.,].*$/, '') : line.qty });
+                              }
                               see(`mat-${line.key}`);
                             }}
                             onBlur={() => see(`mat-${line.key}`)}
@@ -738,12 +640,8 @@ export default function ReceiptsPage() {
                             <option value="">Chọn...</option>
                             {rawCatalog.data
                               ?.filter((m) => m.isActive || String(m.id) === line.rawMaterialId)
-                              // Đã chọn NCC: chỉ hiện món NCC đó bán (món không đoán được nhóm vẫn hiện). Món đang chọn luôn giữ.
-                              .filter((m) => {
-                                if (!chosen || String(m.id) === line.rawMaterialId) return true;
-                                const gr = materialGoodsGroup(m);
-                                return !gr || !!chosen.goodsGroups?.includes(gr);
-                              })
+                              // Theo nhóm NCC / nhóm món đang chọn; món đang chọn luôn giữ.
+                              .filter((m) => String(m.id) === line.rawMaterialId || materialAllowed(m))
                               .map((m) => <option key={m.id} value={m.id}>{m.name} ({unitLabel(m.unit)})</option>)}
                           </Select>
                         </Field>
@@ -784,14 +682,155 @@ export default function ReceiptsPage() {
                       </div>
                     );
                   })}
-                  {/* Gọn: dòng chữ nhỏ màu chủ đạo thay cho nút to chiếm cả hàng */}
-                  <button
-                    type="button"
-                    className="inline-flex items-center gap-1 rounded px-1 py-0.5 text-small font-medium text-primary transition-colors hover:bg-primary-soft hover:text-primary-hover"
-                    onClick={() => patchGroup({ lines: [...g.lines, rawLine()] })}
-                  >
-                    <Plus size={13} aria-hidden /> Thêm nguyên liệu
-                  </button>
+                  {canAddMaterial ? (
+                    <button
+                      type="button"
+                      className="inline-flex items-center gap-1 rounded px-1 py-0.5 text-small font-medium text-primary transition-colors hover:bg-primary-soft hover:text-primary-hover"
+                      onClick={() => patchGroup({ lines: [...g.lines, rawLine()] })}
+                    >
+                      <Plus size={13} aria-hidden /> Thêm nguyên liệu
+                    </button>
+                  ) : null}
+                </div>
+
+                <div className="space-y-2 px-3 pb-2.5 pt-3">
+                  <div className="grid gap-3 sm:grid-cols-[minmax(0,1fr)_200px]">
+                    <Field
+                      label="Nhà cung cấp"
+                      required
+                      error={sourceErr}
+                      tip="Chọn nguyên liệu trước để gợi ý xếp đúng. Nhà cung cấp từng bán các món trong khung nằm trên cùng, xếp theo tỷ lệ giao không trễ (bằng nhau thì giá bình quân rẻ hơn trước). Tiếp theo là nhà cung cấp cùng nhóm hàng. Chỉ là gợi ý, bạn vẫn tự chọn."
+                      hint={
+                        <button
+                          type="button"
+                          className="inline-flex items-center gap-1 font-medium text-primary hover:underline"
+                          onClick={() => setSupplierFormFor({ key: g.key })}
+                        >
+                          <Plus size={12} aria-hidden /> Thêm nhà cung cấp mới
+                        </button>
+                      }
+                    >
+                      <SupplierPicker
+                        value={g.supplierId}
+                        options={supplierOptions}
+                        suggested={suggested}
+                        requireGroups={requireGroups}
+                        onChange={(id) => {
+                          patchGroup({ supplierId: id });
+                          see(`src-${g.key}`);
+                        }}
+                        onCreate={(name) => setSupplierFormFor({ key: g.key, name })}
+                      />
+                    </Field>
+                    <Field
+                      label="Ngày hẹn giao"
+                      required
+                      error={dateErr}
+                      tip="Ngày nhà cung cấp này hứa giao hàng. Hệ thống dựa vào ngày này để biết họ giao sớm, đúng hẹn hay trễ. Phiếu chưa cộng vào kho cho tới khi bấm “Nhập kho”."
+                    >
+                      <DateInput
+                        /* TẠM ĐỂ TEST giao hàng: cho chọn ngày hẹn trong quá khứ. Trả lại min={todayISO()} (và import todayISO) trước khi commit. */
+                        value={g.expectedDate}
+                        onChange={(v) => {
+                          patchGroup({ expectedDate: v });
+                          see(`date-${g.key}`);
+                        }}
+                      />
+                    </Field>
+                  </div>
+                  {showTip && (
+                    <div>
+                      <button
+                        type="button"
+                        aria-expanded={tipOpen.has(g.key)}
+                        className="inline-flex items-center gap-1 rounded px-1 text-small font-medium text-ink-muted hover:bg-rowalt hover:text-ink"
+                        onClick={() =>
+                          setTipOpen((s) => {
+                            const n = new Set(s);
+                            if (n.has(g.key)) n.delete(g.key);
+                            else n.add(g.key);
+                            return n;
+                          })
+                        }
+                      >
+                        <Lightbulb size={13} aria-hidden className="shrink-0 text-amber-fg" />
+                        Gợi ý
+                        {tipOpen.has(g.key) ? <ChevronUp size={13} aria-hidden /> : <ChevronDown size={13} aria-hidden />}
+                      </button>
+                      {tipOpen.has(g.key) && (
+                        <div className="mt-1.5 space-y-2 rounded-md border border-line bg-surface px-3 py-2 text-small">
+                          {lineMaterials.map((m) => {
+                            const items = (suggestionsByMaterial.get(m.id)?.items ?? []).filter((it) => sellsAll(it.supplierId)).slice(0, 3);
+                            return (
+                              <div key={m.id}>
+                                {lineMaterials.length > 1 && <p className="mb-1 font-medium text-ink">{m.name}</p>}
+                                {items.length === 0 ? (
+                                  <p className="text-ink-faint">Chưa nhà cung cấp nào từng bán món này.</p>
+                                ) : (
+                                  <div className="min-w-0">
+                                    {/* Cột cố định theo grid: tên hiện đủ (được xuống dòng), các cột kia neo chỗ không lệch hàng. */}
+                                    <div className="grid grid-cols-[minmax(0,1fr)_11.5rem_6.75rem_3.75rem] gap-x-3 text-left text-ink-faint">
+                                      <div className="py-0.5">Nhà cung cấp</div>
+                                      <div className="py-0.5">Giao không trễ</div>
+                                      <div className="py-0.5 text-right">Giá bình quân</div>
+                                      <div className="py-0.5" aria-hidden />
+                                    </div>
+                                    {items.map((it) => {
+                                      const rate = it.onTimeRate;
+                                      const tone = rate === null ? 'text-ink-muted' : rate >= 0.8 ? 'text-green-fg' : rate >= 0.6 ? 'text-amber-fg' : 'text-red-fg';
+                                      const selected = String(it.supplierId) === g.supplierId;
+                                      const best = topPick?.id === it.supplierId;
+                                      return (
+                                        <div
+                                          key={it.supplierId}
+                                          className="grid grid-cols-[minmax(0,1fr)_11.5rem_6.75rem_3.75rem] items-start gap-x-3 border-t border-line py-1.5"
+                                        >
+                                          <div className={`min-w-0 leading-5 ${selected || best ? 'font-medium text-ink' : 'text-ink'}`}>
+                                            {it.supplierName}
+                                            {best && !selected ? (
+                                              <span className="ml-1 inline-flex translate-y-[-1px] items-center rounded bg-amber-bg px-1.5 py-px text-micro font-semibold text-amber-fg">
+                                                Gợi ý
+                                              </span>
+                                            ) : null}
+                                          </div>
+                                          <div className="leading-5">
+                                            {it.status === 'ranked' ? (
+                                              <span className={`font-medium ${tone}`}>{rate === null ? 'Chưa có kết quả' : `${Math.round(rate * 100)}%`}</span>
+                                            ) : (
+                                              <span className="text-ink-faint">Mới mua {num(it.receiptCount)} lần, chưa đủ để đánh giá</span>
+                                            )}
+                                          </div>
+                                          <div className="whitespace-nowrap text-right leading-5 tabular-nums text-ink">
+                                            {money(it.avgPrice)}/{unitLabel(it.unit)}
+                                          </div>
+                                          <div className="whitespace-nowrap text-right leading-5">
+                                            {selected ? (
+                                              <span className="font-medium text-green-fg">Đã chọn</span>
+                                            ) : (
+                                              <button
+                                                type="button"
+                                                className="font-medium text-primary hover:underline"
+                                                onClick={() => {
+                                                  patchGroup({ supplierId: String(it.supplierId) });
+                                                  see(`src-${g.key}`);
+                                                }}
+                                              >
+                                                Chọn
+                                              </button>
+                                            )}
+                                          </div>
+                                        </div>
+                                      );
+                                    })}
+                                  </div>
+                                )}
+                              </div>
+                            );
+                          })}
+                        </div>
+                      )}
+                    </div>
+                  )}
                 </div>
               </li>
             );
