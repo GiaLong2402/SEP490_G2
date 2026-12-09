@@ -41,21 +41,27 @@ function ContactRow({ icon: Icon, label, children }: { icon: LucideIcon; label: 
   );
 }
 
-/** Đơn giá so với lần mua trước: mũi tên đỏ khi tăng, xanh khi giảm, kèm %. Không có lần trước thì không hiện. */
+/**
+ * Biến động giá theo Price Ratio = giá lần này / giá lần ngay trước.
+ * Hiển thị «↑ X lần» / «↓ X lần»; bằng 1 hoặc thiếu/không hợp lệ → không hiện.
+ */
 function PriceChange({ price, previous }: { price: number | null; previous: number | null }) {
-  if (price === null || previous === null || previous <= 0) return null;
-  const pct = ((price - previous) / previous) * 100;
-  const label = `${Math.abs(pct).toLocaleString('vi-VN', { maximumFractionDigits: 1 })}%`;
-  if (Math.abs(pct) < 0.05) return <span className="text-small text-ink-faint" title={`Bằng lần trước (${money(previous)})`}>=</span>;
-  const up = pct > 0;
+  if (price == null || previous == null || !Number.isFinite(price) || !Number.isFinite(previous) || previous <= 0 || price <= 0) {
+    return null;
+  }
+  const ratio = price / previous;
+  if (!Number.isFinite(ratio) || ratio === 1) return null;
+  const times = ratio.toLocaleString('vi-VN', { maximumFractionDigits: 2, minimumFractionDigits: 0 });
+  const up = ratio > 1;
   const Icon = up ? ArrowUp : ArrowDown;
+  const text = `${times} lần`;
   return (
     <span
       className={`inline-flex items-center gap-0.5 rounded-full px-1.5 py-0.5 text-micro font-semibold tabular-nums ${up ? 'bg-red-bg text-red-fg' : 'bg-green-bg text-green-fg'}`}
-      title={`${up ? 'Tăng' : 'Giảm'} ${label} so với lần trước (${money(previous)})`}
+      title={`${up ? 'Tăng' : 'Giảm'} ${text} so với lần trước (${money(previous)})`}
     >
       <Icon size={11} aria-hidden />
-      {label}
+      {text}
     </span>
   );
 }
