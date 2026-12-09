@@ -119,6 +119,27 @@ class OrderDetailAssemblerTest {
         assertThat(detail.auditTrail().get(0).actorName()).isEqualTo("Chủ cửa hàng");
         assertThat(detail.deliveries()).isEmpty();
         assertThat(detail.events()).isEmpty();
+        assertThat(detail.canCancel()).isTrue();
+    }
+
+    @Test
+    void assemble_preparing_canCancelTrue() {
+        SalesOrder order = baseOrderForCancel(9L, OrderState.PREPARING);
+        stubEmptyRelated(9L);
+
+        OrderDetailResponse detail = assembler.assemble(order);
+
+        assertThat(detail.canCancel()).isTrue();
+    }
+
+    @Test
+    void assemble_toShip_canCancelFalse() {
+        SalesOrder order = baseOrderForCancel(10L, OrderState.TO_SHIP);
+        stubEmptyRelated(10L);
+
+        OrderDetailResponse detail = assembler.assemble(order);
+
+        assertThat(detail.canCancel()).isFalse();
     }
 
     @Test
@@ -153,6 +174,37 @@ class OrderDetailAssemblerTest {
         assertThat(detail.returns()).isEmpty();
         assertThat(detail.auditTrail()).isEmpty();
         assertThat(detail.payments()).isEmpty();
+    }
+
+    private SalesOrder baseOrderForCancel(Long id, OrderState state) {
+        SalesOrder order = new SalesOrder();
+        setId(order, id);
+        order.setCode("SO-2026-" + String.format("%04d", id));
+        order.setOrderType(OrderType.RETAIL);
+        order.setChannel(SaleChannel.WEB);
+        order.setPaymentMethod(PaymentMethod.PAYOS);
+        order.setPaymentStatus(PaymentStatus.PAID);
+        order.setAllocationStatus(AllocationStatus.FULL);
+        order.setFulfillmentMethod(FulfillmentMethod.SHOP_DELIVERY);
+        order.setState(state);
+        order.setSubtotal(new BigDecimal("90000.00"));
+        order.setDiscountTotal(BigDecimal.ZERO.setScale(2));
+        order.setShippingFee(BigDecimal.ZERO.setScale(2));
+        order.setTotal(new BigDecimal("90000.00"));
+        order.setOverLimit(false);
+        order.setOverLimitAmount(BigDecimal.ZERO.setScale(2));
+        order.setPlacedAt(Instant.parse("2026-11-18T01:00:00Z"));
+        return order;
+    }
+
+    private void stubEmptyRelated(Long orderId) {
+        when(deliveryRepository.findByOrder_IdOrderByIdAsc(orderId)).thenReturn(List.of());
+        when(paymentRepository.findByOrder_IdOrderByPaidAtAscIdAsc(orderId)).thenReturn(List.of());
+        when(orderEventRepository.findByOrder_IdOrderByCreatedAtAscIdAsc(orderId)).thenReturn(List.of());
+        when(salesReturnRepository.findByOrder_IdOrderByCreatedAtDesc(orderId)).thenReturn(List.of());
+        when(auditLogRepository.findByEntityTypeAndEntityIdOrderByCreatedAtDesc(
+                        eq(SalesOrderService.REF_TYPE), eq(orderId)))
+                .thenReturn(List.of());
     }
 
     private static void setId(Object entity, Long id) {
