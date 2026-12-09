@@ -45,6 +45,8 @@ public class SecurityConfig {
                         // Storefront B2C: guest xem danh mục / sản phẩm (POST/PUT vẫn cần quyền).
                         .requestMatchers(HttpMethod.GET, "/categories", "/categories/**").permitAll()
                         .requestMatchers(HttpMethod.GET, "/products", "/products/**").permitAll()
+                        // Chính sách giao hàng / cọc — snapshot chỉ-đọc từ app_config + fee rules.
+                        .requestMatchers(HttpMethod.GET, "/storefront/policy-settings").permitAll()
                         // B2C guest cart (session header); does not hold stock.
                         .requestMatchers("/carts", "/carts/**").permitAll()
                         // PayOS payment webhook (Excel #34) — verified by HMAC, not JWT.

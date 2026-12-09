@@ -5,7 +5,8 @@ import { CheckIcon, LockIcon } from '@/components/icons/Icons'
 import { formatPhoneDisplay } from '@/utils/phone'
 import { listProvinces, listWardsByProvinceCode, provinceCodeOf } from '@/shared/geo/vnAdmin'
 import { ROUTES } from '@/constants/routes'
-import { POLICY_REGISTER_SUMMARY } from '@/content/storePolicies'
+import { buildRegisterSummary } from '@/content/storePolicies'
+import { useStorePolicySettings } from '@/hooks/useStorePolicySettings'
 
 const PROVINCES = listProvinces()
 
@@ -30,6 +31,8 @@ export default function CompleteProfileForm({ phone, submitting, onComplete }) {
   const [isDefaultAddress, setIsDefaultAddress] = useState(true)
   const [acceptedPolicy, setAcceptedPolicy] = useState(false)
   const [error, setError] = useState('')
+  const { settings } = useStorePolicySettings()
+  const registerSummary = useMemo(() => buildRegisterSummary(settings), [settings])
 
   const provinceCode = provinceCodeOf(province)
   const wardOptions = useMemo(() => listWardsByProvinceCode(provinceCode), [provinceCode])
@@ -209,7 +212,7 @@ export default function CompleteProfileForm({ phone, submitting, onComplete }) {
         <div className="auth-policy">
           <h3 className="auth-profile__section">Chính sách cửa hàng</h3>
           <ul className="auth-policy__list">
-            {POLICY_REGISTER_SUMMARY.map((line) => (
+            {registerSummary.map((line) => (
               <li key={line.slice(0, 40)}>{line}</li>
             ))}
           </ul>

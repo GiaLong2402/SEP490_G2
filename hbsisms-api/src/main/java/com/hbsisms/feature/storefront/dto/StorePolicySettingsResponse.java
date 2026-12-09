@@ -1,0 +1,21 @@
+package com.hbsisms.feature.storefront.dto;
+
+import java.util.List;
+
+/**
+ * Snapshot chỉ-đọc cho trang chính sách / tóm tắt cọc (guest).
+ * Không mở toàn bộ {@code /admin/config}.
+ */
+public record StorePolicySettingsResponse(
+        int alwaysFreeShipMaxKm,
+        int freeShipMaxKm,
+        int freeShipThreshold,
+        int busHandoffKm,
+        /** Null = không giới hạn km giao. */
+        Integer maxDeliveryKm,
+        String busFeeNotice,
+        int depositPercent,
+        int depositPaymentHours,
+        int largeOrderQtyThreshold,
+        int largeOrderValueThreshold,
+        List<StorePolicyFeeBandResponse> feeBands) {}
