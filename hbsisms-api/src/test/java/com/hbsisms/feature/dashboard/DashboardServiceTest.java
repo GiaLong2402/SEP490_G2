@@ -10,15 +10,12 @@ import static org.mockito.Mockito.when;
 import com.hbsisms.feature.approval.ApprovalTaskRepository;
 import com.hbsisms.feature.catalog.Product;
 import com.hbsisms.feature.catalog.ProductVariant;
-import com.hbsisms.feature.customer.CustomerRepository;
 import com.hbsisms.feature.dashboard.dto.DashboardSummaryResponse;
 import com.hbsisms.feature.inventory.GoodsReceiptLine;
 import com.hbsisms.feature.inventory.GoodsReceiptLineRepository;
 import com.hbsisms.feature.inventory.Lot;
 import com.hbsisms.feature.inventory.Stock;
 import com.hbsisms.feature.inventory.StockRepository;
-import com.hbsisms.feature.payment.CustomerDebtLedger;
-import com.hbsisms.feature.payment.CustomerDebtLedgerRepository;
 import com.hbsisms.feature.sales.Delivery;
 import com.hbsisms.feature.sales.DeliveryRepository;
 import com.hbsisms.feature.sales.DeliveryState;
@@ -53,10 +50,6 @@ class DashboardServiceTest {
     @Mock
     private AppConfigService appConfigService;
     @Mock
-    private CustomerRepository customerRepository;
-    @Mock
-    private CustomerDebtLedgerRepository customerDebtLedgerRepository;
-    @Mock
     private SalesOrderRepository salesOrderRepository;
     @Mock
     private ApprovalTaskRepository approvalTaskRepository;
@@ -71,8 +64,6 @@ class DashboardServiceTest {
                 stockRepository,
                 goodsReceiptLineRepository,
                 appConfigService,
-                customerRepository,
-                customerDebtLedgerRepository,
                 salesOrderRepository,
                 approvalTaskRepository,
                 deliveryRepository,
@@ -102,7 +93,6 @@ class DashboardServiceTest {
         DashboardSummaryResponse summary = service.summary(actor);
 
         assertThat(summary.sales()).isNull();
-        assertThat(summary.debt()).isNull();
         assertThat(summary.inventory()).isNotNull();
         assertThat(summary.inventory().inventoryValue()).isEqualByComparingTo("180000.00");
         assertThat(summary.inventory().available()).isEqualTo(14);
@@ -112,22 +102,6 @@ class DashboardServiceTest {
         assertThat(summary.inventory().lowStock())
                 .extracting(i -> i.sku())
                 .containsExactlyInAnyOrder("SKU-1", "SKU-2");
-    }
-
-    @Test
-    void ageDebt_appliesCreditsFifoThenBucketsOverdue() {
-        CustomerDebtLedger pay = ledger(new BigDecimal("-50"), null);
-        CustomerDebtLedger dueSoon = ledger(new BigDecimal("40"), LocalDate.of(2026, 11, 30));
-        CustomerDebtLedger overdue = ledger(new BigDecimal("80"), LocalDate.of(2026, 10, 1));
-
-        DashboardService.AgingBuckets buckets =
-                DashboardService.ageDebt(List.of(pay, dueSoon, overdue), LocalDate.of(2026, 11, 25));
-
-        // Credit áp vào due sớm nhất (01/10): 80−50=30 → bucket 31–60; còn lại 40 chưa đến hạn.
-        assertThat(buckets.d0).isEqualByComparingTo("40");
-        assertThat(buckets.d1_30).isEqualByComparingTo("0");
-        assertThat(buckets.d31_60).isEqualByComparingTo("30");
-        assertThat(buckets.d60).isEqualByComparingTo("0");
     }
 
     private static Stock stock(
@@ -166,20 +140,6 @@ class DashboardServiceTest {
         } catch (ReflectiveOperationException e) {
             throw new IllegalStateException(e);
         }
-    }
-
-    private static CustomerDebtLedger ledger(BigDecimal amount, LocalDate due) {
-        CustomerDebtLedger e = new CustomerDebtLedger();
-        e.setAmount(amount);
-        e.setDueDate(due);
-        try {
-            var f = CustomerDebtLedger.class.getDeclaredField("id");
-            f.setAccessible(true);
-            f.set(e, Math.abs(amount.longValue()) + (due == null ? 0 : due.toEpochDay()));
-        } catch (ReflectiveOperationException ex) {
-            throw new IllegalStateException(ex);
-        }
-        return e;
     }
 
     /** "Giao hàng hôm nay" dùng bộ lọc màn Giao hàng — không lấy thẳng mọi đợt theo ngày (đợt của đơn đã hủy). */

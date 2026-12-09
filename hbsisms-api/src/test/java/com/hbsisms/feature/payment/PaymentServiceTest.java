@@ -54,8 +54,6 @@ class PaymentServiceTest {
     @Mock
     private CustomerRepository customerRepository;
     @Mock
-    private CustomerDebtLedgerRepository customerDebtLedgerRepository;
-    @Mock
     private OrderEventRepository orderEventRepository;
     @Mock
     private UserRepository userRepository;
@@ -77,7 +75,6 @@ class PaymentServiceTest {
                 paymentRepository,
                 salesOrderRepository,
                 customerRepository,
-                customerDebtLedgerRepository,
                 orderEventRepository,
                 userRepository,
                 auditLogService,
@@ -507,23 +504,27 @@ class PaymentServiceTest {
     }
 
     @Test
-    void recordRefundForSalesReturn_creditNet_reducesDebt() {
+    void recordRefundForSalesReturn_oldCreditOrderNotPaid_isNoOp() {
+        // Đơn công nợ cũ (đã bỏ công nợ), chưa thu đồng nào → không có gì để hoàn, không đụng công nợ.
         customer.setCurrentDebt(new BigDecimal("500000.00"));
         SalesOrder order = order(60L, OrderState.DELIVERED, PaymentStatus.DEBT, "200000.00");
         order.setPaymentMethod(PaymentMethod.CREDIT_NET);
         when(salesOrderRepository.findWithDetailsById(60L)).thenReturn(Optional.of(order));
-        when(customerRepository.findById(1L)).thenReturn(Optional.of(customer));
-        when(userRepository.findById(9L)).thenReturn(Optional.of(actor));
+        when(paymentRepository.sumSuccessfulInByOrderId(60L)).thenReturn(BigDecimal.ZERO);
 
         service.recordRefundForSalesReturn(60L, new BigDecimal("200000.00"), "TH-2026-0009", 9L);
 
-        assertThat(customer.getCurrentDebt()).isEqualByComparingTo("300000.00");
-        ArgumentCaptor<CustomerDebtLedger> ledger = ArgumentCaptor.forClass(CustomerDebtLedger.class);
-        verify(customerDebtLedgerRepository).save(ledger.capture());
-        assertThat(ledger.getValue().getAmount()).isEqualByComparingTo("-200000.00");
-        assertThat(ledger.getValue().getEntryType()).isEqualTo(DebtEntryType.ADJUST);
+        assertThat(customer.getCurrentDebt()).isEqualByComparingTo("500000.00");
         verify(paymentRepository, never()).save(any(Payment.class));
-        verify(orderEventRepository).save(any());
+    }
+
+    @Test
+    void create_withoutOrder_returns400() {
+        assertThatThrownBy(() -> service.create(
+                        new PaymentInputRequest(1L, null, PaymentMethod.CASH, new BigDecimal("100000.00"), null, null),
+                        9L))
+                .isInstanceOf(ApiException.class)
+                .hasMessageContaining("đơn hàng");
     }
 
     @Test

@@ -4,20 +4,15 @@ import com.hbsisms.feature.approval.ApprovalStatus;
 import com.hbsisms.feature.approval.ApprovalTask;
 import com.hbsisms.feature.approval.ApprovalTaskRepository;
 import com.hbsisms.feature.catalog.ProductVariant;
-import com.hbsisms.feature.customer.Customer;
-import com.hbsisms.feature.customer.CustomerRepository;
-import com.hbsisms.feature.customer.CustomerType;
 import com.hbsisms.feature.dashboard.dto.DashboardSummaryResponse;
 import com.hbsisms.feature.dashboard.dto.DashboardSummaryResponse.ApprovalItem;
 import com.hbsisms.feature.dashboard.dto.DashboardSummaryResponse.ApprovalsBlock;
 import com.hbsisms.feature.dashboard.dto.DashboardSummaryResponse.DailyRevenue;
-import com.hbsisms.feature.dashboard.dto.DashboardSummaryResponse.DebtBlock;
 import com.hbsisms.feature.dashboard.dto.DashboardSummaryResponse.DeliveriesBlock;
 import com.hbsisms.feature.dashboard.dto.DashboardSummaryResponse.DeliveryItem;
 import com.hbsisms.feature.dashboard.dto.DashboardSummaryResponse.InventoryBlock;
 import com.hbsisms.feature.dashboard.dto.DashboardSummaryResponse.LowStockItem;
 import com.hbsisms.feature.dashboard.dto.DashboardSummaryResponse.NearExpiryItem;
-import com.hbsisms.feature.dashboard.dto.DashboardSummaryResponse.OverdueCustomer;
 import com.hbsisms.feature.dashboard.dto.DashboardSummaryResponse.RecentOrder;
 import com.hbsisms.feature.dashboard.dto.DashboardSummaryResponse.SalesBlock;
 import com.hbsisms.feature.inventory.GoodsReceiptLine;
@@ -25,8 +20,6 @@ import com.hbsisms.feature.inventory.GoodsReceiptLineRepository;
 import com.hbsisms.feature.inventory.Lot;
 import com.hbsisms.feature.inventory.Stock;
 import com.hbsisms.feature.inventory.StockRepository;
-import com.hbsisms.feature.payment.CustomerDebtLedger;
-import com.hbsisms.feature.payment.CustomerDebtLedgerRepository;
 import com.hbsisms.feature.role.DefaultRoles;
 import com.hbsisms.feature.sales.Delivery;
 import com.hbsisms.feature.sales.DeliveryRepository;
@@ -83,8 +76,6 @@ public class DashboardService {
     private final StockRepository stockRepository;
     private final GoodsReceiptLineRepository goodsReceiptLineRepository;
     private final AppConfigService appConfigService;
-    private final CustomerRepository customerRepository;
-    private final CustomerDebtLedgerRepository customerDebtLedgerRepository;
     private final SalesOrderRepository salesOrderRepository;
     private final ApprovalTaskRepository approvalTaskRepository;
     private final DeliveryRepository deliveryRepository;
@@ -94,8 +85,6 @@ public class DashboardService {
             StockRepository stockRepository,
             GoodsReceiptLineRepository goodsReceiptLineRepository,
             AppConfigService appConfigService,
-            CustomerRepository customerRepository,
-            CustomerDebtLedgerRepository customerDebtLedgerRepository,
             SalesOrderRepository salesOrderRepository,
             ApprovalTaskRepository approvalTaskRepository,
             DeliveryRepository deliveryRepository,
@@ -103,8 +92,6 @@ public class DashboardService {
         this.stockRepository = stockRepository;
         this.goodsReceiptLineRepository = goodsReceiptLineRepository;
         this.appConfigService = appConfigService;
-        this.customerRepository = customerRepository;
-        this.customerDebtLedgerRepository = customerDebtLedgerRepository;
         this.salesOrderRepository = salesOrderRepository;
         this.approvalTaskRepository = approvalTaskRepository;
         this.deliveryRepository = deliveryRepository;
@@ -117,15 +104,12 @@ public class DashboardService {
         boolean elevated = DefaultRoles.ADMIN.equals(roleCode) || DefaultRoles.OWNER.equals(roleCode);
         boolean canOrders = perms.contains("orders");
         boolean canInventory = perms.contains("inventory");
-        // Công nợ tổng quan: Chủ/Admin (kể cả khi role khác lỡ có quyền debt).
-        boolean canDebt = elevated && perms.contains("debt");
         boolean canApprove = perms.contains("approve");
         // Giá trị tồn / vốn: chỉ elevated; thủ kho vẫn thấy SL + HSD + tồn thấp.
         boolean showInventoryValue = elevated;
 
         return new DashboardSummaryResponse(
                 canOrders ? salesBlock(elevated) : null,
-                canDebt ? debtBlock() : null,
                 canApprove ? approvalsBlock() : null,
                 canInventory ? inventoryBlock(showInventoryValue) : null,
                 canOrders || canInventory ? deliveriesBlock() : null);
@@ -223,80 +207,6 @@ public class DashboardService {
             map.putIfAbsent(line.getLotCode(), line.getUnitPrice());
         }
         return map;
-    }
-
-    private DebtBlock debtBlock() {
-        List<Customer> b2b = customerRepository.findByCustomerType(CustomerType.B2B);
-        if (b2b.isEmpty()) {
-            return new DebtBlock(BigDecimal.ZERO, BigDecimal.ZERO, List.of());
-        }
-        Map<Long, List<CustomerDebtLedger>> byCustomer = customerDebtLedgerRepository
-                .findByCustomer_IdIn(b2b.stream().map(Customer::getId).toList())
-                .stream()
-                .collect(Collectors.groupingBy(e -> e.getCustomer().getId()));
-
-        LocalDate today = LocalDate.now(clock.withZone(ZONE));
-        BigDecimal totalDebt = BigDecimal.ZERO;
-        BigDecimal totalOverdue = BigDecimal.ZERO;
-        List<OverdueCustomer> overdueCustomers = new ArrayList<>();
-
-        for (Customer c : b2b) {
-            BigDecimal debt = c.getCurrentDebt() == null ? BigDecimal.ZERO : c.getCurrentDebt();
-            totalDebt = totalDebt.add(debt);
-            AgingBuckets buckets = ageDebt(byCustomer.getOrDefault(c.getId(), List.of()), today);
-            BigDecimal overdue = buckets.d1_30.add(buckets.d31_60).add(buckets.d60);
-            totalOverdue = totalOverdue.add(overdue);
-            if (overdue.signum() > 0) {
-                overdueCustomers.add(new OverdueCustomer(c.getId(), c.getName(), overdue));
-            }
-        }
-
-        overdueCustomers.sort(Comparator.comparing(OverdueCustomer::overdue).reversed());
-        if (overdueCustomers.size() > 3) {
-            overdueCustomers = new ArrayList<>(overdueCustomers.subList(0, 3));
-        }
-        return new DebtBlock(totalOverdue, totalDebt, overdueCustomers);
-    }
-
-    /** Phân bổ thanh toán vào charge đến hạn sớm nhất — khớp mock FE {@code debtAging}. */
-    static AgingBuckets ageDebt(List<CustomerDebtLedger> entries, LocalDate today) {
-        BigDecimal credit = BigDecimal.ZERO;
-        for (CustomerDebtLedger e : entries) {
-            if (e.getAmount() != null && e.getAmount().signum() < 0) {
-                credit = credit.add(e.getAmount().negate());
-            }
-        }
-        List<CustomerDebtLedger> charges = entries.stream()
-                .filter(e -> e.getAmount() != null && e.getAmount().signum() > 0)
-                .sorted(Comparator.comparing(
-                        (CustomerDebtLedger e) -> e.getDueDate() == null ? LocalDate.MAX : e.getDueDate())
-                        .thenComparing(CustomerDebtLedger::getId))
-                .toList();
-
-        AgingBuckets buckets = new AgingBuckets();
-        for (CustomerDebtLedger charge : charges) {
-            BigDecimal amount = charge.getAmount();
-            BigDecimal applied = credit.min(amount);
-            credit = credit.subtract(applied);
-            BigDecimal open = amount.subtract(applied);
-            if (open.signum() <= 0) {
-                continue;
-            }
-            long overdueDays = 0;
-            if (charge.getDueDate() != null) {
-                overdueDays = ChronoUnit.DAYS.between(charge.getDueDate(), today);
-            }
-            if (overdueDays <= 0) {
-                buckets.d0 = buckets.d0.add(open);
-            } else if (overdueDays <= 30) {
-                buckets.d1_30 = buckets.d1_30.add(open);
-            } else if (overdueDays <= 60) {
-                buckets.d31_60 = buckets.d31_60.add(open);
-            } else {
-                buckets.d60 = buckets.d60.add(open);
-            }
-        }
-        return buckets;
     }
 
     /** {@code includeRevenue}: chỉ Chủ/Admin — sales chỉ thấy đơn cần xử lý + đơn mới. */
@@ -398,12 +308,5 @@ public class DashboardService {
             this.daysLeft = daysLeft;
             this.qty = qty;
         }
-    }
-
-    static final class AgingBuckets {
-        BigDecimal d0 = BigDecimal.ZERO;
-        BigDecimal d1_30 = BigDecimal.ZERO;
-        BigDecimal d31_60 = BigDecimal.ZERO;
-        BigDecimal d60 = BigDecimal.ZERO;
     }
 }

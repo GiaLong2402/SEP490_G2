@@ -28,7 +28,6 @@ import com.hbsisms.feature.customer.pricing.dto.PricingLineInput;
 import com.hbsisms.feature.customer.pricing.dto.PricingRequest;
 import com.hbsisms.feature.customer.pricing.dto.PricingResultResponse;
 import com.hbsisms.feature.payment.payos.PayosLinkCanceller;
-import com.hbsisms.feature.payment.CustomerDebtLedgerRepository;
 import com.hbsisms.feature.payment.PayTxnStatus;
 import com.hbsisms.feature.payment.Payment;
 import com.hbsisms.feature.payment.PaymentMethod;
@@ -83,8 +82,6 @@ class SalesOrderServiceTest {
     @Mock
     private ApprovalTaskRepository approvalTaskRepository;
     @Mock
-    private CustomerDebtLedgerRepository customerDebtLedgerRepository;
-    @Mock
     private QuoteRepository quoteRepository;
     @Mock
     private PricingService pricingService;
@@ -128,7 +125,6 @@ class SalesOrderServiceTest {
                 productVariantRepository,
                 userRepository,
                 approvalTaskRepository,
-                customerDebtLedgerRepository,
                 quoteRepository,
                 pricingService,
                 shippingFeeService,
@@ -205,7 +201,7 @@ class SalesOrderServiceTest {
     void create_persistsAndConfirmsWhenWithinLimit() {
         when(customerRepository.findById(1L)).thenReturn(Optional.of(retailCustomer));
         when(userRepository.findById(9L)).thenReturn(Optional.of(actor));
-        when(pricingService.resolve(any(PricingRequest.class))).thenReturn(priced(false));
+        when(pricingService.resolve(any(PricingRequest.class))).thenReturn(priced());
         when(productVariantRepository.findById(10L)).thenReturn(Optional.of(variant));
         when(salesOrderRepository.save(any(SalesOrder.class))).thenAnswer(inv -> {
             SalesOrder o = inv.getArgument(0);
@@ -256,7 +252,7 @@ class SalesOrderServiceTest {
     void create_bankTransferPhone_createsPayosQrAndStaysPending() {
         when(customerRepository.findById(1L)).thenReturn(Optional.of(retailCustomer));
         when(userRepository.findById(9L)).thenReturn(Optional.of(actor));
-        when(pricingService.resolve(any(PricingRequest.class))).thenReturn(priced(false));
+        when(pricingService.resolve(any(PricingRequest.class))).thenReturn(priced());
         when(productVariantRepository.findById(10L)).thenReturn(Optional.of(variant));
         when(salesOrderRepository.save(any(SalesOrder.class))).thenAnswer(inv -> {
             SalesOrder o = inv.getArgument(0);
@@ -317,7 +313,7 @@ class SalesOrderServiceTest {
         when(customerRepository.findById(1L)).thenReturn(Optional.of(retailCustomer));
         when(customerRepository.findWithAccountById(1L)).thenReturn(Optional.of(retailCustomer));
         when(userRepository.findById(9L)).thenReturn(Optional.of(actor));
-        when(pricingService.resolve(any(PricingRequest.class))).thenReturn(priced(false));
+        when(pricingService.resolve(any(PricingRequest.class))).thenReturn(priced());
         when(productVariantRepository.findById(10L)).thenReturn(Optional.of(variant));
         when(salesOrderRepository.save(any(SalesOrder.class))).thenAnswer(inv -> {
             SalesOrder o = inv.getArgument(0);
@@ -375,7 +371,7 @@ class SalesOrderServiceTest {
         when(customerRepository.findById(1L)).thenReturn(Optional.of(retailCustomer));
         when(customerRepository.findWithAccountById(1L)).thenReturn(Optional.of(retailCustomer));
         when(userRepository.findById(9L)).thenReturn(Optional.of(portalUser));
-        when(pricingService.resolve(any(PricingRequest.class))).thenReturn(priced(false));
+        when(pricingService.resolve(any(PricingRequest.class))).thenReturn(priced());
         when(productVariantRepository.findById(10L)).thenReturn(Optional.of(variant));
         when(salesOrderRepository.save(any(SalesOrder.class))).thenAnswer(inv -> {
             SalesOrder o = inv.getArgument(0);
@@ -539,7 +535,7 @@ class SalesOrderServiceTest {
             return c;
         });
         when(userRepository.findById(9L)).thenReturn(Optional.of(actor));
-        when(pricingService.resolve(any(PricingRequest.class))).thenReturn(priced(false));
+        when(pricingService.resolve(any(PricingRequest.class))).thenReturn(priced());
         when(productVariantRepository.findById(10L)).thenReturn(Optional.of(variant));
         when(salesOrderRepository.save(any(SalesOrder.class))).thenAnswer(inv -> {
             SalesOrder o = inv.getArgument(0);
@@ -582,7 +578,7 @@ class SalesOrderServiceTest {
     void createFromRequest_allowsOutstandingHold() {
         when(customerRepository.findById(1L)).thenReturn(Optional.of(retailCustomer));
         when(userRepository.findById(9L)).thenReturn(Optional.of(actor));
-        when(pricingService.resolve(any(PricingRequest.class))).thenReturn(priced(false));
+        when(pricingService.resolve(any(PricingRequest.class))).thenReturn(priced());
         when(productVariantRepository.findById(10L)).thenReturn(Optional.of(variant));
         when(salesOrderRepository.save(any(SalesOrder.class))).thenAnswer(inv -> {
             SalesOrder o = inv.getArgument(0);
@@ -624,9 +620,7 @@ class SalesOrderServiceTest {
                         5L,
                         3L)),
                 new BigDecimal("800000.00"),
-                new BigDecimal("800000.00"),
-                false,
-                BigDecimal.ZERO.setScale(2)));
+                new BigDecimal("800000.00")));
         when(productVariantRepository.findById(10L)).thenReturn(Optional.of(variant));
         when(salesOrderRepository.save(any(SalesOrder.class))).thenAnswer(inv -> {
             SalesOrder o = inv.getArgument(0);
@@ -806,7 +800,7 @@ class SalesOrderServiceTest {
         when(customerRepository.findById(1L)).thenReturn(Optional.of(retailCustomer));
         when(customerAddressRepository.findByIdAndCustomerId(55L, 1L)).thenReturn(Optional.of(address));
         when(userRepository.findById(9L)).thenReturn(Optional.of(actor));
-        when(pricingService.resolve(any(PricingRequest.class))).thenReturn(priced(false));
+        when(pricingService.resolve(any(PricingRequest.class))).thenReturn(priced());
         when(productVariantRepository.findById(10L)).thenReturn(Optional.of(variant));
         when(salesOrderRepository.save(any(SalesOrder.class))).thenAnswer(inv -> {
             SalesOrder o = inv.getArgument(0);
@@ -1088,9 +1082,7 @@ class SalesOrderServiceTest {
                         2L,
                         28L)),
                 new BigDecimal("4890000.00"),
-                new BigDecimal("4890000.00"),
-                false,
-                BigDecimal.ZERO.setScale(2));
+                new BigDecimal("4890000.00"));
         assertThat(SalesOrderService.hasStockShortage(priced)).isTrue();
     }
 
@@ -1182,12 +1174,10 @@ class SalesOrderServiceTest {
                         5,
                         0)),
                 new BigDecimal("100000.00"),
-                new BigDecimal("100000.00"),
-                false,
-                BigDecimal.ZERO.setScale(2));
+                new BigDecimal("100000.00"));
     }
 
-    private PricingResultResponse priced(boolean overLimit) {
+    private PricingResultResponse priced() {
         return new PricingResultResponse(
                 List.of(new PricedLineResponse(
                         10L,
@@ -1200,9 +1190,7 @@ class SalesOrderServiceTest {
                         5,
                         0)),
                 new BigDecimal("100000.00"),
-                new BigDecimal("100000.00"),
-                overLimit,
-                overLimit ? new BigDecimal("50000.00") : BigDecimal.ZERO.setScale(2));
+                new BigDecimal("100000.00"));
     }
 
     private OrderInputRequest input(long customerId, PaymentMethod method) {

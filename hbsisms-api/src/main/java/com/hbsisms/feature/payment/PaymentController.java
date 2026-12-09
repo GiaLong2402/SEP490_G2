@@ -23,7 +23,7 @@ import org.springframework.web.bind.annotation.RestController;
 
 /**
  * Payments API: list + thu + đối soát (#39) + ghi nhận hoàn (#40).
- * Inter 3 dòng 8: thu = orders|debt; hoàn + đối soát = approve.
+ * Inter 3 dòng 8: thu = orders; hoàn + đối soát = approve.
  */
 @RestController
 @RequestMapping("/payments")
@@ -36,7 +36,7 @@ public class PaymentController {
     }
 
     @GetMapping
-    @PreAuthorize("hasAnyAuthority('debt', 'orders', 'approve')")
+    @PreAuthorize("hasAnyAuthority('orders', 'approve')")
     public PageResponse<PaymentListItemResponse> list(
             @RequestParam(required = false) String q,
             @RequestParam(required = false) String method,
@@ -54,7 +54,7 @@ public class PaymentController {
 
     @PostMapping
     @ResponseStatus(HttpStatus.CREATED)
-    @PreAuthorize("hasAnyAuthority('orders', 'debt')")
+    @PreAuthorize("hasAuthority('orders')")
     public PaymentListItemResponse create(
             @Valid @RequestBody PaymentInputRequest request, @AuthenticationPrincipal AuthUser actor) {
         return paymentService.create(request, actor == null ? null : actor.id());

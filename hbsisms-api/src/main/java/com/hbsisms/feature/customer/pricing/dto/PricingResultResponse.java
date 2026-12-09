@@ -7,7 +7,5 @@ import java.util.List;
 public record PricingResultResponse(
         List<PricedLineResponse> lines,
         BigDecimal subtotal,
-        BigDecimal total,
-        boolean isOverLimit,
-        BigDecimal overLimitAmount) {
+        BigDecimal total) {
 }

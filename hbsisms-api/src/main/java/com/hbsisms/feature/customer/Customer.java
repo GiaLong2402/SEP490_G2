@@ -24,8 +24,8 @@ import org.hibernate.annotations.DynamicUpdate;
 
 /**
  * A buyer: B2C individual or B2B business.
- * Credit terms allowed for B2B always, or for B2C when {@code creditEnabled}.
- * {@code currentDebt} is the running balance of {@code customer_debt_ledger}.
+ * Đã bỏ công nợ: các cột hạn mức / nợ ({@code creditLimit}, {@code netDays}, {@code creditEnabled},
+ * {@code currentDebt}, {@code pending*}) chỉ còn để khớp DB, luôn 0 / false với khách mới, không còn dùng.
  */
 @Entity
 @DynamicUpdate
@@ -100,16 +100,6 @@ public class Customer extends AuditableEntity {
     @Column(nullable = false, precision = 14, scale = 2)
     private BigDecimal currentDebt = BigDecimal.ZERO;
 
-    public boolean hasPendingCreditTerms() {
-        return pendingCreditEnabled != null || pendingCreditLimit != null || pendingNetDays != null;
-    }
-
-    public void clearPendingCreditTerms() {
-        pendingCreditEnabled = null;
-        pendingCreditLimit = null;
-        pendingNetDays = null;
-    }
-
     /**
      * {@code false} = khách đã khóa. Module bán hàng phải từ chối tạo đơn mới / báo giá
      * khi khách không còn hoạt động.
@@ -123,9 +113,4 @@ public class Customer extends AuditableEntity {
     @Version
     @Column(nullable = false)
     private long version;
-
-    /** B2B luôn được nợ; B2C chỉ khi {@link #creditEnabled}. */
-    public boolean allowsCreditTerms() {
-        return customerType == CustomerType.B2B || creditEnabled;
-    }
 }

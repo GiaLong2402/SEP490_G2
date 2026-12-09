@@ -7,11 +7,10 @@ import java.util.List;
 
 /**
  * Khớp FE {@code DashboardSummary}. Khối null = role không có quyền xem.
- * Task 8: KPI tồn ({@code inventoryValue}, low stock, near/expired lots) + công nợ quá hạn.
+ * Task 8: KPI tồn ({@code inventoryValue}, low stock, near/expired lots).
  */
 public record DashboardSummaryResponse(
         SalesBlock sales,
-        DebtBlock debt,
         ApprovalsBlock approvals,
         InventoryBlock inventory,
         DeliveriesBlock deliveries) {
@@ -26,11 +25,6 @@ public record DashboardSummaryResponse(
     public record DailyRevenue(String date, BigDecimal revenue) {}
 
     public record RecentOrder(Long id, String code, String customerName, BigDecimal total, OrderState state) {}
-
-    public record DebtBlock(
-            BigDecimal overdue, BigDecimal total, List<OverdueCustomer> overdueCustomers) {}
-
-    public record OverdueCustomer(Long customerId, String name, BigDecimal overdue) {}
 
     public record ApprovalsBlock(int pending, List<ApprovalItem> items) {}
 
