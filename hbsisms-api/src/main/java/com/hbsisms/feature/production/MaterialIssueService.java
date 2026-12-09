@@ -4,6 +4,7 @@ import com.hbsisms.common.exception.ApiException;
 import com.hbsisms.common.text.Strings;
 import com.hbsisms.feature.inventory.RawMaterial;
 import com.hbsisms.feature.inventory.RawMaterialRepository;
+import com.hbsisms.feature.inventory.RawQuantityRules;
 import com.hbsisms.feature.inventory.RawMaterialStockService;
 import com.hbsisms.feature.inventory.RawMaterialStockService.IssueSlice;
 import com.hbsisms.feature.production.dto.MaterialIssueConfirmRequest;
@@ -90,7 +91,12 @@ public class MaterialIssueService {
         for (ProductionOrderMaterialLine mol : order.getMaterialLines()) {
             MaterialIssueLine line = new MaterialIssueLine();
             line.setRawMaterial(mol.getRawMaterial());
-            line.setQtyRequired(mol.getRequiredQty());
+            BigDecimal need = mol.getRequiredQty();
+            if (mol.getRawMaterial() != null
+                    && RawQuantityRules.isPieceUnit(mol.getRawMaterial().getUnit())) {
+                need = RawQuantityRules.wholeRequired(need);
+            }
+            line.setQtyRequired(need);
             lines.add(line);
         }
         if (lines.isEmpty()) {
@@ -139,7 +145,19 @@ public class MaterialIssueService {
 
         Map<Long, BigDecimal> requiredByMaterial = new LinkedHashMap<>();
         for (MaterialIssueLine line : requiredLines) {
-            requiredByMaterial.merge(line.getRawMaterial().getId(), line.getQtyRequired(), BigDecimal::add);
+            RawMaterial raw = line.getRawMaterial();
+            BigDecimal need = line.getQtyRequired() == null ? BigDecimal.ZERO : line.getQtyRequired();
+            // Phiếu/lệnh cũ: VT đếm cái còn 1,01 do % hao BOM — chuẩn hóa số nguyên trước FEFO.
+            if (raw != null && RawQuantityRules.isPieceUnit(raw.getUnit())) {
+                need = RawQuantityRules.wholeRequired(need);
+            }
+            if (need.signum() <= 0) {
+                continue;
+            }
+            requiredByMaterial.merge(raw.getId(), need, BigDecimal::add);
+        }
+        if (requiredByMaterial.isEmpty()) {
+            throw ApiException.badRequest("Phiếu xuất không có số lượng nguyên liệu cần xuất");
         }
 
         AppUser actor = actorId == null ? null : userRepository.findById(actorId).orElse(null);
@@ -159,6 +177,10 @@ public class MaterialIssueService {
                     .findByIdForUpdate(materialId)
                     .orElseThrow(() -> ApiException.notFound("Không tìm thấy nguyên liệu"));
             lockedMaterials.put(materialId, material);
+            BigDecimal merged = requiredByMaterial.get(materialId);
+            if (RawQuantityRules.isPieceUnit(material.getUnit())) {
+                requiredByMaterial.put(materialId, RawQuantityRules.wholeRequired(merged));
+            }
         }
 
         for (Map.Entry<Long, BigDecimal> entry : requiredByMaterial.entrySet()) {

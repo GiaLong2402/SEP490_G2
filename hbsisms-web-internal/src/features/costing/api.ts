@@ -19,7 +19,7 @@ export const costingApi = {
       '/cost-periods/running-balances',
       itemType ? { itemType } : undefined,
     ),
-  /** Sổ lịch sử WAC theo mặt hàng (mặc định 90 ngày gần nhất). */
+  /** Sổ lịch sử đơn giá vốn bình quân theo mặt hàng (mặc định 90 ngày gần nhất). */
   movements: (params: {
     itemType: CostItemType;
     itemId: number;

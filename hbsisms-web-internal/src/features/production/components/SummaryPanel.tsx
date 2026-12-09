@@ -19,7 +19,13 @@ import {
 } from '../qtyDisplay';
 import type { ProductionOrder } from '../types';
 import { ActionBar, HistoryCard, Section, StepLayout, orderHistory } from './OrderShell';
-import { actualTotalCost, estimatedUnitCost, leftoverTotal, reportedEvent } from './ReceiptPanel';
+import {
+  actualTotalCost,
+  estimatedCostPerKg,
+  estimatedUnitCost,
+  leftoverTotal,
+  reportedEvent,
+} from './ReceiptPanel';
 
 const signed = (v: number, fmt: (n: number) => string) => (v === 0 ? '0' : `${v > 0 ? '+' : '−'}${fmt(Math.abs(v))}`);
 
@@ -89,6 +95,7 @@ export function SummaryPanel({ order }: { order: ProductionOrder }) {
   const mixed = isMixedPack(order);
   const costSuffix = costUnitLabel(order);
   const est = estimatedUnitCost(order);
+  const estPerKg = estimatedCostPerKg(order);
   const total = actualTotalCost(order);
   const putAway = order.finishedPutAway ?? null;
   const costPerKg =
@@ -97,11 +104,22 @@ export function SummaryPanel({ order }: { order: ProductionOrder }) {
       ? money2(total / order.actualQty)
       : null);
   const unit = displayCostFromPerKg(order, costPerKg);
+  /** Mix: vốn/khay = vốn/kg × cân nặng khay. */
+  const unitOneKg = costPerKg != null ? money2(costPerKg) : null;
+  const unitHalfKg = costPerKg != null ? money2(costPerKg * 0.5) : null;
+  const estOneKg = estPerKg != null ? money2(estPerKg) : null;
+  const estHalfKg = estPerKg != null ? money2(estPerKg * 0.5) : null;
   const closedPerKg = order.unitCostFinal ?? null;
   const closedDisplay = displayCostFromPerKg(order, closedPerKg);
+  const closedOneKg = closedPerKg != null ? money2(closedPerKg) : null;
+  const closedHalfKg = closedPerKg != null ? money2(closedPerKg * 0.5) : null;
   const hasClosedCost =
     order.unitCostFinal != null || order.materialCostFinal != null || order.overheadAllocated != null;
   const unitDiff = unit !== null && est !== null ? money2(unit - est) : null;
+  const unitOneDiff =
+    unitOneKg != null && estOneKg != null ? money2(unitOneKg - estOneKg) : null;
+  const unitHalfDiff =
+    unitHalfKg != null && estHalfKg != null ? money2(unitHalfKg - estHalfKg) : null;
   const leftover = leftoverTotal(order);
   const pct = planQty > 0 ? Math.round((received / planQty) * 100) : 0;
   const tone = (v: number, upIsBad = true) => (v === 0 ? 'text-ink-muted' : (v > 0) === upIsBad ? 'text-amber-fg' : 'text-green-fg');
@@ -110,6 +128,13 @@ export function SummaryPanel({ order }: { order: ProductionOrder }) {
   const locationMain = putAway?.locationCode ? [putAway.locationCode, putAway.locationZone].filter(Boolean).join(' · ') : '—';
   const leftoverNames = (order.leftovers ?? []).map((l) => l.rawMaterialName.toLowerCase()).join(', ');
   const materialDiff = (order.actualMaterialCost ?? 0) - (order.estimatedMaterialCost ?? 0);
+  /** Tạm NVL (BOM kg) lúc lập lệnh — không gồm VT đóng gói. */
+  const planNvl = money2(
+    (order.materials ?? []).reduce((s, m) => s + (Number(m.lineEstimatedCost) || 0), 0),
+  );
+  const planTotal = Number(order.estimatedMaterialCost) || 0;
+  const planPack = money2(Math.max(0, planTotal - planNvl));
+  const showMoneyWhy = Math.abs(materialDiff) >= 0.01;
 
   const rows: { k: string; plan: string; real: string; diff: string; cls: string; note?: string }[] = [
     {
@@ -121,21 +146,42 @@ export function SummaryPanel({ order }: { order: ProductionOrder }) {
       note: defectDisp ? `Hỏng ${num(defectDisp)} khay` : undefined,
     },
     {
-      k: 'Tiền nguyên liệu',
+      k: 'Tiền NVL + VT',
       plan: money(order.estimatedMaterialCost),
       real: money(order.actualMaterialCost),
       diff: signed(materialDiff, money),
       cls: tone(materialDiff),
-      note: leftover ? `Trả lại kho: ${leftoverNames || 'nguyên liệu dư'}` : undefined,
+      note: undefined,
     },
-    {
-      k: mixed ? 'Giá vốn / kg' : 'Giá vốn / khay',
-      plan: money(est),
-      real: money(unit),
-      diff: unitDiff === null ? '—' : signed(unitDiff, money),
-      cls: tone(unitDiff ?? 0),
-      note: mixed ? 'Theo kg quy đổi' : undefined,
-    },
+    ...(mixed
+      ? [
+          {
+            k: 'Giá vốn / khay 1 kg',
+            plan: money(estOneKg),
+            real: money(unitOneKg),
+            diff: unitOneDiff === null ? '—' : signed(unitOneDiff, money),
+            cls: tone(unitOneDiff ?? 0),
+            note: 'Vốn/kg × 1',
+          },
+          {
+            k: 'Giá vốn / khay 0,5 kg',
+            plan: money(estHalfKg),
+            real: money(unitHalfKg),
+            diff: unitHalfDiff === null ? '—' : signed(unitHalfDiff, money),
+            cls: tone(unitHalfDiff ?? 0),
+            note: 'Vốn/kg × 0,5',
+          },
+        ]
+      : [
+          {
+            k: 'Giá vốn / khay',
+            plan: money(est),
+            real: money(unit),
+            diff: unitDiff === null ? '—' : signed(unitDiff, money),
+            cls: tone(unitDiff ?? 0),
+            note: undefined as string | undefined,
+          },
+        ]),
   ];
 
   const history = orderHistory(order, issue.data, [
@@ -213,14 +259,30 @@ export function SummaryPanel({ order }: { order: ProductionOrder }) {
               Giá vốn tạm
               <InfoTip label="Ghi chú giá vốn tạm">
                 {mixed
-                  ? 'Vốn / kg quy đổi sau nhập kho (NVL + VT). Khóa sổ tháng mới ra giá vốn chốt (đã gồm chi phí chung).'
-                  : 'Vốn / khay ngay sau nhập kho (NVL + VT). Khóa sổ tháng mới ra giá vốn chốt (đã gồm chi phí chung).'}
+                  ? 'Tổng (NVL + VT) ÷ kg quy đổi → vốn/kg; khay 1 kg = ×1, khay 0,5 kg = ×0,5. Khóa sổ tháng mới ra giá chốt (đã gồm chi phí chung).'
+                  : 'Vốn / khay = tổng (NVL + VT) ÷ số khay đạt. Khóa sổ tháng mới ra giá vốn chốt (đã gồm chi phí chung).'}
               </InfoTip>
             </>
           }
-          value={money(unit)}
-          unit={costSuffix}
-          sub={hasClosedCost ? `Chốt: ${money(closedDisplay)}${costSuffix}` : 'Chưa khóa sổ — chưa có giá chốt'}
+          value={mixed ? money(unitOneKg) : money(unit)}
+          unit={mixed ? ' / khay 1 kg' : costSuffix}
+          sub={
+            mixed ? (
+              <>
+                <div>
+                  <span className="tabular-nums font-medium text-ink">{money(unitHalfKg)}</span>
+                  {' / khay 0,5 kg'}
+                </div>
+                {hasClosedCost && closedOneKg != null && (
+                  <div className="mt-1">
+                    Chốt: {money(closedOneKg)} / khay 1 kg · {money(closedHalfKg)} / khay 0,5 kg
+                  </div>
+                )}
+              </>
+            ) : hasClosedCost ? (
+              `Chốt: ${money(closedDisplay)}${costSuffix}`
+            ) : undefined
+          }
         />
         <Kpi
           accent={hasClosedCost}
@@ -230,15 +292,26 @@ export function SummaryPanel({ order }: { order: ProductionOrder }) {
               {hasClosedCost && (
                 <InfoTip label="Giá vốn chốt">
                   (Tiền NVL chốt + chi phí chung) ÷ kg quy đổi — sau khóa sổ tháng. Không đổi giá bán.
+                  {mixed ? ' Khay 1 kg = ×1; khay 0,5 kg = ×0,5.' : ''}
                 </InfoTip>
               )}
             </>
           }
-          value={hasClosedCost ? money(closedDisplay) : money(total)}
-          unit={hasClosedCost ? costSuffix : undefined}
+          value={
+            hasClosedCost
+              ? money(mixed ? closedOneKg : closedDisplay)
+              : money(total)
+          }
+          unit={hasClosedCost ? (mixed ? ' / khay 1 kg' : costSuffix) : undefined}
           sub={
             hasClosedCost ? (
               <div className="mt-1 space-y-1">
+                {mixed && closedHalfKg != null && (
+                  <div>
+                    <span className="tabular-nums font-medium text-ink">{money(closedHalfKg)}</span>
+                    {' / khay 0,5 kg'}
+                  </div>
+                )}
                 <CostLine k="Tiền NVL chốt" v={money(order.materialCostFinal)} />
                 <CostLine k="Chi phí chung" v={money(order.overheadAllocated)} />
               </div>
@@ -261,15 +334,26 @@ export function SummaryPanel({ order }: { order: ProductionOrder }) {
             <Row k="Tiền NVL chốt" v={money(order.materialCostFinal)} />
             <Row k="Chi phí chung" v={money(order.overheadAllocated)} sub="Điện, nhân công… chia theo kg" />
             <Row k="Kg quy đổi" v={num(order.actualQty)} sub={`${num(received)} khay vật lý`} />
-            <Row
-              k={mixed ? 'Đơn giá vốn chốt / kg' : 'Đơn giá vốn chốt / khay'}
-              v={money(closedDisplay)}
-              sub={
-                mixed
-                  ? '(NVL chốt + chi phí chung) ÷ kg quy đổi'
-                  : `(NVL chốt + chi phí chung) ÷ kg × ${trayKgOf(order)} kg/khay`
-              }
-            />
+            {mixed ? (
+              <>
+                <Row
+                  k="Vốn chốt / khay 1 kg"
+                  v={money(closedOneKg)}
+                  sub="(NVL chốt + chi phí chung) ÷ kg × 1"
+                />
+                <Row
+                  k="Vốn chốt / khay 0,5 kg"
+                  v={money(closedHalfKg)}
+                  sub="(NVL chốt + chi phí chung) ÷ kg × 0,5"
+                />
+              </>
+            ) : (
+              <Row
+                k="Đơn giá vốn chốt / khay"
+                v={money(closedDisplay)}
+                sub={`(NVL chốt + chi phí chung) ÷ kg × ${trayKgOf(order)} kg/khay`}
+              />
+            )}
           </dl>
         </Section>
       )}
@@ -288,18 +372,47 @@ export function SummaryPanel({ order }: { order: ProductionOrder }) {
             <tbody>
               {rows.map((r) => (
                 <tr key={r.k} className="border-t border-line">
-                  <td className="px-4 py-3">{r.k}</td>
+                  <td className="px-4 py-3">
+                    {r.k}
+                    {r.note && <div className="text-small font-normal text-ink-muted">{r.note}</div>}
+                  </td>
                   <td className="px-3 py-3 text-right tabular-nums">{r.plan}</td>
                   <td className="px-3 py-3 text-right font-semibold tabular-nums">{r.real}</td>
-                  <td className="px-4 py-3 text-right">
-                    <div className={`tabular-nums ${r.cls}`}>{r.diff}</div>
-                    {r.note && <div className="text-small text-ink-muted">{r.note}</div>}
-                  </td>
+                  <td className={`px-4 py-3 text-right tabular-nums ${r.cls}`}>{r.diff}</td>
                 </tr>
               ))}
             </tbody>
           </table>
         </div>
+        {showMoneyWhy && (
+          <div className="border-t border-line px-4 py-3 text-small text-ink-muted">
+            <p className="font-medium text-ink">Vì sao lệch tiền NVL + VT?</p>
+            <ul className="mt-1.5 list-disc space-y-1 pl-4">
+              <li>
+                Kế hoạch lúc lập lệnh ≈ NVL {money(planNvl)}
+                {planPack > 0 ? ` + VT ${money(planPack)}` : ''} (theo đủ {num(planQty)} khay).
+              </li>
+              <li>
+                Thực tế = tiền NVL lúc xuất kho + VT lúc đóng gói (theo {num(received)} khay đạt).
+              </li>
+              {defectDisp > 0 && (
+                <li>
+                  Có {num(defectDisp)} khay hỏng — không trừ VT đóng gói cho phần hỏng; NVL đã xuất không tự hoàn.
+                </li>
+              )}
+              {leftover > 0 && (
+                <li>Đã trừ hoàn {money(leftover)} NVL dư trả lại kho ({leftoverNames || 'nguyên liệu'}).</li>
+              )}
+              <li>
+                Đơn giá vốn bình quân có thể đổi giữa lúc lập KH và lúc xuất/đóng gói — đối chiếu tại{' '}
+                <Link to="/costing/wac" className="font-medium text-primary hover:underline">
+                  Giá vốn tồn kho
+                </Link>
+                .
+              </li>
+            </ul>
+          </div>
+        )}
       </Section>
 
       <Section title="Hàng đã nhập kho">
@@ -316,9 +429,7 @@ export function SummaryPanel({ order }: { order: ProductionOrder }) {
             sub={
               putAway?.unitCostFinal != null
                 ? `Chốt ${money(putAway.unitCostFinal)}${putAway.unitCost != null ? ` · tạm ${money(putAway.unitCost)}` : ''}`
-                : putAway?.unitCost != null
-                  ? 'Tạm lúc nhập — chưa khóa sổ'
-                  : undefined
+                : undefined
             }
           />
           <Row k="Vị trí" v={locationMain} sub={putAway?.warehouseName ?? undefined} />

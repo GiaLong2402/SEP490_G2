@@ -13,7 +13,7 @@ import org.springframework.stereotype.Component;
  * nới {@code chk_b2b_terms}; tạo {@code payment_allocation} (1 lần thu → nhiều đơn).
  */
 @Component
-@Order(43)
+@Order(21)
 public class DebtSchemaRunner implements ApplicationRunner {
 
     private static final Logger log = LoggerFactory.getLogger(DebtSchemaRunner.class);
@@ -33,6 +33,19 @@ public class DebtSchemaRunner implements ApplicationRunner {
 
     @Override
     public void run(ApplicationArguments args) {
+        // Cột gốc công nợ — DB cũ có thể thiếu → seed/API SELECT fail (credit_limit does not exist).
+        addColumnIfMissing(
+                "credit_limit",
+                "alter table \"" + SCHEMA + "\".\"" + TABLE
+                        + "\" add column if not exists credit_limit numeric(14,2) not null default 0");
+        addColumnIfMissing(
+                "net_days",
+                "alter table \"" + SCHEMA + "\".\"" + TABLE
+                        + "\" add column if not exists net_days smallint not null default 0");
+        addColumnIfMissing(
+                "current_debt",
+                "alter table \"" + SCHEMA + "\".\"" + TABLE
+                        + "\" add column if not exists current_debt numeric(14,2) not null default 0");
         addColumnIfMissing(
                 "credit_enabled",
                 "alter table \"" + SCHEMA + "\".\"" + TABLE

@@ -183,7 +183,7 @@ public class ProductionOrderService {
         if (!product.isActive()) {
             throw ApiException.badRequest("Sản phẩm đã ngừng kinh doanh");
         }
-        requireWholeTrays(request.plannedQty());
+        requireKgEquivalent(request.plannedQty());
         BomExplosionService.ExplosionResult explosion =
                 bomExplosionService.explode(product.getId(), request.plannedQty());
         AppUser actor = actorId == null ? null : userRepository.findById(actorId).orElse(null);
@@ -238,7 +238,7 @@ public class ProductionOrderService {
             }
             ensurePlannedPacksForLockedOrder(order);
         } else {
-            requireWholeTrays(plannedQty);
+            requireKgEquivalent(plannedQty);
             order.setPlannedQty(plannedQty);
             applyPlannedPacks(order, request.packs(), request.variantId(), false);
         }
@@ -358,7 +358,7 @@ public class ProductionOrderService {
         // Lệnh tạo trước khi estimate gồm VT: chỉnh lại trước khi so kế hoạch / thực tế.
         realignEstimatedMaterialCost(order);
 
-        requireWholeTrays(request.actualQty());
+        requireKgEquivalent(request.actualQty());
         BigDecimal planned = order.getPlannedQty();
         if (planned != null && request.actualQty().compareTo(planned) > 0) {
             throw ApiException.badRequest(
@@ -368,7 +368,7 @@ public class ProductionOrderService {
         }
         BigDecimal defect = request.defectQty();
         if (defect != null && defect.signum() > 0) {
-            requireWholeTrays(defect);
+            requireKgEquivalent(defect);
             if (planned != null && request.actualQty().add(defect).compareTo(planned) > 0) {
                 throw ApiException.badRequest(
                         "Tổng khay đạt + hỏng không được vượt kế hoạch ("
@@ -480,7 +480,7 @@ public class ProductionOrderService {
             }
             return packs;
         }
-        requireWholeTrays(request.actualQty());
+        requireKgEquivalent(request.actualQty());
         ProductVariant variant = resolveFinishedVariant(order, request.variantId());
         BigDecimal trayKg = PackSizes.trayWeightKg(variant);
         if (trayKg.signum() <= 0) {
@@ -523,7 +523,7 @@ public class ProductionOrderService {
         }
         if (allowed.size() == 1) {
             ProductVariant locked = allowed.values().iterator().next();
-            requireWholeTrays(request.actualQty());
+            requireKgEquivalent(request.actualQty());
             BigDecimal trayKg = PackSizes.trayWeightKg(locked);
             if (trayKg.signum() <= 0) {
                 throw ApiException.badRequest("Quy cách thành phẩm chưa có khối lượng khay hợp lệ");
@@ -1234,10 +1234,25 @@ public class ProductionOrderService {
                 .toList();
     }
 
-    /** Lệnh sản xuất / đóng gói tính theo khay — không có 1,5 khay. */
+    /** Số khay vật lý — nguyên, > 0. */
     private static void requireWholeTrays(BigDecimal qty) {
         if (qty == null || qty.signum() <= 0 || qty.stripTrailingZeros().scale() > 0) {
             throw ApiException.badRequest("Số lượng phải là số khay nguyên lớn hơn 0");
+        }
+    }
+
+    /**
+     * Kg quy đổi 1 kg ({@code plannedQty} / {@code actualQty} / defect theo kg): > 0 và bội 0,5
+     * (vd. 5 khay 0,5 kg → 2,5).
+     */
+    private static void requireKgEquivalent(BigDecimal qty) {
+        if (qty == null || qty.signum() <= 0) {
+            throw ApiException.badRequest("Số lượng phải lớn hơn 0");
+        }
+        BigDecimal doubled = qty.multiply(new BigDecimal("2"));
+        if (doubled.stripTrailingZeros().scale() > 0) {
+            throw ApiException.badRequest(
+                    "Số lượng quy đổi 1 kg phải là bội số của 0,5 (vd. 1; 1,5; 2)");
         }
     }
 

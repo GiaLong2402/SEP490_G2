@@ -32,7 +32,7 @@ export interface CostItemBalance {
   avgUnitCost: number | null;
 }
 
-/** WAC liên hoàn hiện hành (số dư chạy). */
+/** Đơn giá vốn bình quân hiện hành (số dư chạy). */
 export interface CostRunningBalance {
   id: number;
   itemType: CostItemType;
@@ -49,7 +49,7 @@ export interface CostRunningBalance {
 
 export type CostMovementDirection = 'IN' | 'OUT' | 'ADJUST';
 
-/** Sổ lịch sử WAC theo mặt hàng. */
+/** Sổ lịch sử đơn giá vốn bình quân theo mặt hàng. */
 export interface CostMovement {
   id: number;
   movedAt: string;

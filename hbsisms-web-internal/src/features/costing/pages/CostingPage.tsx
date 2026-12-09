@@ -456,8 +456,7 @@ export default function CostingPage() {
 
             <section className="space-y-2">
               <div>
-                <p className="text-micro font-medium uppercase tracking-wide text-ink-faint">Bước 1 · Mặt hàng</p>
-                <h3 className="text-body font-medium text-ink">Sổ ĐG bình quân trong kỳ</h3>
+                <h3 className="text-body font-medium text-ink">Sổ đơn giá bình quân trong kỳ</h3>
                 <p className="mt-0.5 text-small text-ink-muted">
                   {selected.status === 'OPEN' ? 'ĐG tạm' : 'ĐG chốt'} = (GT đầu + GT nhập) ÷ (SL đầu + SL nhập)
                   {selected.status === 'OPEN' ? ' — cập nhật khi nhập/xuất; khóa sổ mới chốt chính thức.' : '.'}
@@ -542,88 +541,95 @@ export default function CostingPage() {
               )}
             </section>
 
-            {selected.status === 'CLOSED' && (
-              <section className="space-y-2 rounded-md border border-line bg-line/30 p-3">
-                <div className="flex flex-wrap items-start justify-between gap-3">
-                  <div className="min-w-0 flex-1">
-                    <button
-                      type="button"
-                      className="flex w-full items-start gap-2 text-left"
-                      aria-expanded={ohExpanded}
-                      onClick={() => setOhExpanded((v) => !v)}
-                    >
-                      <span className="mt-0.5 text-ink-muted" aria-hidden>
-                        {ohExpanded ? <ChevronUp size={16} /> : <ChevronDown size={16} />}
-                      </span>
-                      <span className="min-w-0">
-                        <p className="text-micro font-medium uppercase tracking-wide text-ink-faint">
-                          Bước 2 · Sau khóa sổ
-                        </p>
-                        <h3 className="text-body font-medium text-ink">Phân bổ chi phí SX theo lệnh</h3>
-                        <p className="mt-0.5 text-small text-ink-muted">
-                          Túi chi phí SX cùng nhãn tháng (25 tháng trước → hết 24) chia vào lệnh xong trong cùng khung ngày, theo kg NVL.
-                        </p>
-                      </span>
-                    </button>
-                  </div>
-                  <StatCard
-                    label="Tổng chi phí SX tháng"
-                    value={money(ohQ.data?.overheadTotalAllocated ?? 0)}
-                  />
+            <section className="space-y-2 rounded-md border border-line bg-line/30 p-3">
+              {selected.status === 'OPEN' ? (
+                <div className="space-y-1">
+                  <h3 className="text-body font-medium text-ink">Phân bổ chi phí SX theo lệnh</h3>
+                  <p className="text-small text-ink-muted">
+                    Sau khi khóa sổ kỳ này, hệ thống chia túi chi phí SX tháng vào từng lệnh đã hoàn thành
+                    (theo kg NVL). Hiện chưa có số — khóa sổ để xem bảng phân bổ.
+                  </p>
                 </div>
-                {ohExpanded && (
-                  <>
-                    <div className="rounded-md border border-line bg-card px-3 py-2 text-small text-ink">
-                      <p className="font-medium text-ink">Công thức</p>
-                      <ul className="mt-1 list-disc space-y-0.5 pl-4 text-ink-muted">
-                        <li>
-                          <span className="text-ink">Chi phí SX chia</span>
-                          {' = '}
-                          Túi chi phí SX (25→hết 24 cùng nhãn) × (kg NVL lệnh ÷ tổng kg mọi lệnh)
-                        </li>
-                        <li>
-                          <span className="text-ink">NVL chốt</span>
-                          {' = '}
-                          kg NVL lệnh × đơn giá NVL bình quân cả tháng
-                        </li>
-                        <li>
-                          <span className="text-ink">Vốn/khay chốt</span>
-                          {' = '}
-                          (NVL chốt + Chi phí SX chia) ÷ số khay
-                        </li>
-                      </ul>
+              ) : (
+                <>
+                  <div className="flex flex-wrap items-start justify-between gap-3">
+                    <div className="min-w-0 flex-1">
+                      <button
+                        type="button"
+                        className="flex w-full items-start gap-2 text-left"
+                        aria-expanded={ohExpanded}
+                        onClick={() => setOhExpanded((v) => !v)}
+                      >
+                        <span className="mt-0.5 text-ink-muted" aria-hidden>
+                          {ohExpanded ? <ChevronUp size={16} /> : <ChevronDown size={16} />}
+                        </span>
+                        <span className="min-w-0">
+                          <h3 className="text-body font-medium text-ink">Phân bổ chi phí SX theo lệnh</h3>
+                          <p className="mt-0.5 text-small text-ink-muted">
+                            Túi chi phí SX cùng nhãn tháng (25 tháng trước → hết 24) chia vào lệnh xong trong cùng khung ngày, theo kg NVL.
+                          </p>
+                        </span>
+                      </button>
                     </div>
-                  <Card flush>
-                    <FilterBar>
-                      <SearchBox
-                        value={ohSearch}
-                        onChange={(v) => {
-                          setOhSearch(v);
-                          setOhPage(1);
-                        }}
-                        placeholder="Tìm mã lệnh SX…"
-                      />
-                    </FilterBar>
-                    <DataTable
-                      columns={ohColumns}
-                      rows={ohPageRows}
-                      rowKey={(r) => r.productionOrderId}
-                      loading={ohQ.isLoading}
-                      error={ohQ.error}
-                      onRetry={ohQ.refetch}
-                      emptyText="Kỳ này chưa có lệnh SX được chia chi phí sản xuất"
+                    <StatCard
+                      label="Tổng chi phí SX tháng"
+                      value={money(ohQ.data?.overheadTotalAllocated ?? 0)}
                     />
-                    <Pagination
-                      page={ohPage}
-                      pageSize={OH_PAGE}
-                      total={ohFiltered.length}
-                      onChange={setOhPage}
-                    />
-                  </Card>
-                  </>
-                )}
-              </section>
-            )}
+                  </div>
+                  {ohExpanded && (
+                    <>
+                      <div className="rounded-md border border-line bg-card px-3 py-2 text-small text-ink">
+                        <p className="font-medium text-ink">Công thức</p>
+                        <ul className="mt-1 list-disc space-y-0.5 pl-4 text-ink-muted">
+                          <li>
+                            <span className="text-ink">Chi phí SX chia</span>
+                            {' = '}
+                            Túi chi phí SX (25→hết 24 cùng nhãn) × (kg NVL lệnh ÷ tổng kg mọi lệnh)
+                          </li>
+                          <li>
+                            <span className="text-ink">NVL chốt</span>
+                            {' = '}
+                            kg NVL lệnh × đơn giá NVL bình quân cả tháng
+                          </li>
+                          <li>
+                            <span className="text-ink">Vốn/khay chốt</span>
+                            {' = '}
+                            (NVL chốt + Chi phí SX chia) ÷ số khay
+                          </li>
+                        </ul>
+                      </div>
+                      <Card flush>
+                        <FilterBar>
+                          <SearchBox
+                            value={ohSearch}
+                            onChange={(v) => {
+                              setOhSearch(v);
+                              setOhPage(1);
+                            }}
+                            placeholder="Tìm mã lệnh SX…"
+                          />
+                        </FilterBar>
+                        <DataTable
+                          columns={ohColumns}
+                          rows={ohPageRows}
+                          rowKey={(r) => r.productionOrderId}
+                          loading={ohQ.isLoading}
+                          error={ohQ.error}
+                          onRetry={ohQ.refetch}
+                          emptyText="Kỳ này chưa có lệnh SX được chia chi phí sản xuất"
+                        />
+                        <Pagination
+                          page={ohPage}
+                          pageSize={OH_PAGE}
+                          total={ohFiltered.length}
+                          onChange={setOhPage}
+                        />
+                      </Card>
+                    </>
+                  )}
+                </>
+              )}
+            </section>
           </div>
         )}
       </Modal>
@@ -751,13 +757,19 @@ export default function CostingPage() {
       >
         {closingPeriod && (
           <div className="space-y-3 text-body text-ink-muted">
-            <p>
-              Khóa kỳ <span className="font-medium text-ink">{closingPeriod.yearMonth}</span>? Hệ thống chốt
-              ĐG bình quân (NVL → TP) theo tháng lịch; chia chi phí SX cho lệnh xong trong khung{' '}
-              <span className="font-medium text-ink">25 tháng trước → hết 24 tháng nhãn</span>; chốt lô/đơn
-              bán; đồng bộ giá vốn tồn. Không đổi giá bán. Sau khóa phải{' '}
-              <span className="font-medium text-ink">mở kỳ mới</span> trước khi nhập/xuất tiếp.
-            </p>
+            <div className="space-y-1.5">
+              <p>
+                Khóa kỳ <span className="font-medium text-ink">{closingPeriod.yearMonth}</span>? Hệ thống sẽ:
+              </p>
+              <ul className="list-disc space-y-0.5 pl-5 text-small">
+                <li>Chốt đơn giá vốn bình quân (NVL & thành phẩm)</li>
+                <li>Chia chi phí SX tháng vào lệnh đã hoàn thành</li>
+                <li>Cập nhật giá vốn tồn — không đổi giá bán</li>
+              </ul>
+              <p className="text-small">
+                Sau khóa cần <span className="font-medium text-ink">mở kỳ mới</span> mới nhập/xuất tiếp được.
+              </p>
+            </div>
             {closeOhBagQ.isLoading && <p className="text-small">Đang kiểm tra chi phí SX tháng…</p>}
             {closeOhBagQ.isError && (
               <p className="text-small text-red-fg">
@@ -766,17 +778,21 @@ export default function CostingPage() {
             )}
             {closeOhReady && (
               <p className="text-small text-ink">
-                Đã có chi phí SX tháng {closingPeriod.yearMonth}: {money(closeOhBagQ.data?.totalAmount ?? 0)}.
+                Chi phí SX tháng {closingPeriod.yearMonth}:{' '}
+                <b className="tabular-nums">{money(closeOhBagQ.data?.totalAmount ?? 0)}</b>
               </p>
             )}
             {closeOhMissing && (
-              <div className="rounded-md border border-line bg-card px-3 py-2 text-small text-ink">
+              <div className="rounded-md border border-amber-fg/30 bg-amber-bg/40 px-3 py-2.5 text-small text-ink">
                 <p>
-                  Chưa nhập chi phí SX chung cho tháng {closingPeriod.yearMonth}.{' '}
-                  <Link to="/production-overhead" className="font-medium text-brand underline-offset-2 hover:underline">
-                    Vào Chi phí sản xuất
+                  Chưa có chi phí SX tháng {closingPeriod.yearMonth}.{' '}
+                  <Link
+                    to="/production-overhead"
+                    className="font-medium text-primary underline-offset-2 hover:underline"
+                  >
+                    Nhập chi phí sản xuất
                   </Link>{' '}
-                  để nhập trước, hoặc xác nhận khóa với 0đ.
+                  trước, hoặc xác nhận khóa với 0đ.
                 </p>
                 <label className="mt-2 flex cursor-pointer items-start gap-2">
                   <input
@@ -785,7 +801,7 @@ export default function CostingPage() {
                     checked={confirmZeroOh}
                     onChange={(e) => setConfirmZeroOh(e.target.checked)}
                   />
-                  <span>Tôi xác nhận khóa kỳ này với chi phí SX = 0đ</span>
+                  <span>Xác nhận khóa với chi phí SX = 0đ</span>
                 </label>
               </div>
             )}

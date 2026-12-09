@@ -38,6 +38,15 @@ class RawQuantityRulesTest {
     }
 
     @Test
+    void wholeRequiredRoundsPieceDustFromOldBomWaste() {
+        assertEquals(0, RawQuantityRules.wholeRequired(new BigDecimal("1.01")).compareTo(BigDecimal.ONE));
+        assertEquals(0, RawQuantityRules.wholeRequired(new BigDecimal("1.5")).compareTo(new BigDecimal("2")));
+        assertEquals(0, RawQuantityRules.wholeRequired(new BigDecimal("0.4")).compareTo(BigDecimal.ONE));
+        assertEquals(0, RawQuantityRules.wholeRequired(new BigDecimal("2.000")).compareTo(new BigDecimal("2")));
+        assertEquals(0, RawQuantityRules.wholeRequired(BigDecimal.ZERO).compareTo(BigDecimal.ZERO));
+    }
+
+    @Test
     void hasFractionDetectsDust() {
         assertTrue(RawQuantityRules.hasFraction(new BigDecimal("23.446")));
         assertTrue(RawQuantityRules.hasFraction(new BigDecimal("23.446").setScale(3)));
