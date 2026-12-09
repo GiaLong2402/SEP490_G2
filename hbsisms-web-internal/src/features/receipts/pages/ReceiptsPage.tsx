@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react';
+﻿import { useEffect, useRef, useState } from 'react';
 import { ArrowDown, ArrowUp, Lightbulb, ChevronDown, ChevronUp, Layers, Lock, PackageCheck, Pencil, Plus, Trash2, X, XCircle } from 'lucide-react';
 import { useNavigate, useSearchParams } from 'react-router-dom';
 import { SupplierFormModal, SupplierPicker, buildPickerSuggestions, goodsGroupLabel, materialGoodsGroup, suppliersApi, useSupplierOptions, useSupplierSuggestionsFor, type SupplierSuggestionList } from '@/features/suppliers';
@@ -390,7 +390,7 @@ export default function ReceiptsPage() {
       ),
     },
     {
-      key: 'amount', header: 'Tiền nhập', align: 'right', hideOnMobile: true,
+      key: 'amount', header: 'Tiền nhập', align: 'right',
       cell: (r) => (r.totalAmount !== null ? <span className="whitespace-nowrap font-medium tabular-nums text-ink">{money(r.totalAmount)}</span> : <span className="text-ink-faint">-</span>),
     },
     {
@@ -406,7 +406,7 @@ export default function ReceiptsPage() {
       ),
     },
     {
-      key: 'at', header: 'Cập nhật', hideOnMobile: true,
+      key: 'at', header: 'Cập nhật',
       cell: (r) => {
         const who = (r.status === 'pending' ? r.receiverName : r.completerName ?? r.receiverName) ?? '-';
         const verb = r.status === 'pending' ? 'Tạo bởi' : r.status === 'cancelled' ? 'Hủy bởi' : 'Nhập bởi';

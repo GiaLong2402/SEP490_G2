@@ -1,4 +1,4 @@
-import { useState } from 'react';
+﻿import { useState } from 'react';
 import { Lock, LockOpen, MapPin, Pencil, Plus, Trash2 } from 'lucide-react';
 import { Link, useParams } from 'react-router-dom';
 import { useVariantOptions } from '@/features/products';
@@ -86,12 +86,11 @@ export default function CustomerDetailPage() {
           '—'
         ),
     },
-    { key: 'effective', header: 'Hiệu lực', hideOnMobile: true, cell: (p) => (p.effectiveFrom || p.effectiveTo ? `${date(p.effectiveFrom)} → ${date(p.effectiveTo)}` : 'Không giới hạn') },
+    { key: 'effective', header: 'Hiệu lực', cell: (p) => (p.effectiveFrom || p.effectiveTo ? `${date(p.effectiveFrom)} → ${date(p.effectiveTo)}` : 'Không giới hạn') },
     { key: 'status', header: 'Trạng thái', cell: (p) => <StatusChip meta={approvalStatusMeta} value={p.status} /> },
     {
       key: 'note',
       header: 'Ghi chú duyệt',
-      hideOnMobile: true,
       cell: (p) => <span className="text-ink-muted">{formatPriceDecisionNote(p)}</span>,
     },
   ];

@@ -210,7 +210,6 @@ export default function RequestsPage() {
     {
       key: 'feasible',
       header: 'Đáp ứng',
-      hideOnMobile: true,
       cell: (r) =>
         r.status === 'rejected' ? (
           <span className="text-red-700">Không đáp ứng</span>
@@ -222,11 +221,10 @@ export default function RequestsPage() {
           <span className="text-red-700">Không</span>
         ),
     },
-    { key: 'at', header: 'Tiếp nhận', hideOnMobile: true, cell: (r) => <span className="whitespace-nowrap">{dateTime(r.receivedAt)}</span> },
+    { key: 'at', header: 'Tiếp nhận', cell: (r) => <span className="whitespace-nowrap">{dateTime(r.receivedAt)}</span> },
     {
       key: 'neededDate',
       header: 'Ngày cần giao',
-      hideOnMobile: true,
       cell: (r) =>
         r.neededDate ? (
           <span className="whitespace-nowrap">{date(r.neededDate)}</span>
@@ -234,7 +232,7 @@ export default function RequestsPage() {
           <span className="text-ink-faint">—</span>
         ),
     },
-    { key: 'handler', header: 'Phụ trách', hideOnMobile: true, cell: (r) => r.handlerName ?? <span className="text-ink-faint">Chưa có</span> },
+    { key: 'handler', header: 'Phụ trách', cell: (r) => r.handlerName ?? <span className="text-ink-faint">Chưa có</span> },
     {
       key: 'status',
       header: 'Trạng thái',

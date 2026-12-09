@@ -1,4 +1,4 @@
-import { useState } from 'react';
+﻿import { useState } from 'react';
 import { ArrowDown, ArrowUp, Pencil, Plus, Trash2 } from 'lucide-react';
 import { Link, useNavigate } from 'react-router-dom';
 import { GOODS_GROUPS, goodsGroupMeta, supplierTypeMeta, type SupplierType } from '@/shared/domain/enums';
@@ -62,14 +62,14 @@ export default function SuppliersPage() {
         ),
     },
     { key: 'contact', header: 'Liên hệ', cell: (s) => <div className="whitespace-nowrap">{s.contactName ?? '—'}{s.phone && <div className="num text-small text-ink-faint">{s.phone}</div>}</div> },
-    { key: 'tax', header: 'MST', hideOnMobile: true, cell: (s) => <span className="num">{s.taxCode ?? '—'}</span> },
+    { key: 'tax', header: 'MST', cell: (s) => <span className="num">{s.taxCode ?? '—'}</span> },
     {
       key: 'receipts',
       header: 'Phiếu nhập',
       align: 'right',
       cell: (s) => (s.receiptCount > 0 ? <Link to={`/receipts?supplierId=${s.id}`} className="num text-primary hover:underline">{num(s.receiptCount)}</Link> : <span className="num text-ink-faint">0</span>),
     },
-    { key: 'last', header: 'Nhập gần nhất', hideOnMobile: true, cell: (s) => (s.lastReceiptAt ? date(s.lastReceiptAt) : <span className="text-ink-faint">Chưa nhập</span>) },
+    { key: 'last', header: 'Nhập gần nhất', cell: (s) => (s.lastReceiptAt ? date(s.lastReceiptAt) : <span className="text-ink-faint">Chưa nhập</span>) },
     { key: 'status', header: 'Trạng thái', cell: (s) => <Chip tone={s.isActive ? 'green' : 'neutral'}>{s.isActive ? 'Đang hợp tác' : 'Ngừng hợp tác'}</Chip> },
     {
       key: 'edit',

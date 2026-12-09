@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react';
+﻿import { useEffect, useMemo, useState } from 'react';
 import { Plus } from 'lucide-react';
 import { keepPreviousData, useQuery } from '@tanstack/react-query';
 import { useSearchParams } from 'react-router-dom';
@@ -117,8 +117,8 @@ export default function DamagePage() {
     { key: 'lot', header: 'Lô · vị trí', cell: (d) => <span className="num whitespace-nowrap">{d.lotCode ?? '—'} · {d.locationCode ?? '—'}</span> },
     { key: 'qty', header: 'Số khay', align: 'right', cell: (d) => <span className="num">{num(d.qty)}</span> },
     { key: 'reason', header: 'Lý do', cell: (d) => d.reason ?? '—' },
-    { key: 'by', header: 'Người báo', hideOnMobile: true, cell: (d) => d.reporterName ?? '—' },
-    { key: 'at', header: 'Thời gian', hideOnMobile: true, cell: (d) => <span className="whitespace-nowrap">{dateTime(d.reportedAt)}</span> },
+    { key: 'by', header: 'Người báo', cell: (d) => d.reporterName ?? '—' },
+    { key: 'at', header: 'Thời gian', cell: (d) => <span className="whitespace-nowrap">{dateTime(d.reportedAt)}</span> },
     { key: 'status', header: 'Trạng thái', cell: (d) => <StatusChip meta={approvalStatusMeta} value={d.status} /> },
   ];
 

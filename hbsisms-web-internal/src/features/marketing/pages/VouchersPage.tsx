@@ -1,4 +1,4 @@
-import { useState } from 'react';
+﻿import { useState } from 'react';
 import { keepPreviousData, useQuery } from '@tanstack/react-query';
 import { Pencil, Plus } from 'lucide-react';
 import { useAction } from '@/shared/api/useAction';
@@ -52,10 +52,10 @@ export default function VouchersPage() {
   const columns: Column<Voucher>[] = [
     { key: 'code', header: 'Mã', cell: (v) => <span className="num font-medium">{v.code}</span> },
     { key: 'name', header: 'Tên', cell: (v) => v.name ?? '—' },
-    { key: 'type', header: 'Loại', hideOnMobile: true, cell: (v) => voucherTypeLabels[v.voucherType] },
+    { key: 'type', header: 'Loại', cell: (v) => voucherTypeLabels[v.voucherType] },
     { key: 'value', header: 'Giá trị', cell: (v) => <span className="whitespace-nowrap">{describe(v)}</span> },
-    { key: 'min', header: 'Đơn tối thiểu', align: 'right', hideOnMobile: true, cell: (v) => <span className="num">{money(v.minOrder)}</span> },
-    { key: 'time', header: 'Thời gian', hideOnMobile: true, cell: (v) => <span className="whitespace-nowrap">{date(v.startsAt)} → {date(v.endsAt)}</span> },
+    { key: 'min', header: 'Đơn tối thiểu', align: 'right', cell: (v) => <span className="num">{money(v.minOrder)}</span> },
+    { key: 'time', header: 'Thời gian', cell: (v) => <span className="whitespace-nowrap">{date(v.startsAt)} → {date(v.endsAt)}</span> },
     { key: 'used', header: 'Đã dùng', align: 'right', cell: (v) => <span className="num">{num(v.usedCount)}{v.usageLimit !== null ? ` / ${num(v.usageLimit)}` : ''}</span> },
     { key: 'state', header: 'Trạng thái', cell: voucherState },
     { key: 'edit', header: '', align: 'right', cell: (v) => <IconButton label={`Sửa ${v.code}`} onClick={() => openForm(v)}><Pencil size={14} /></IconButton> },

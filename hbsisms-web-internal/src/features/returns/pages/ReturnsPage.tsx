@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react';
+﻿import { useEffect, useRef, useState } from 'react';
 import { Plus } from 'lucide-react';
 import { Link, useSearchParams } from 'react-router-dom';
 import { useAuth } from '@/features/auth';
@@ -264,11 +264,10 @@ export default function ReturnsPage() {
     { key: 'code', header: 'Mã', cell: (r) => <span className="num">{r.code}</span> },
     { key: 'order', header: 'Đơn hàng', cell: (r) => (r.orderId ? <Link to={`/orders/${r.orderId}`} className="num whitespace-nowrap text-primary hover:underline">{r.orderCode}</Link> : '—') },
     { key: 'customer', header: 'Khách hàng', cell: (r) => <span className="font-medium">{r.customerName ?? '—'}</span> },
-    { key: 'reason', header: 'Lý do', hideOnMobile: true, cell: (r) => r.reason ?? '—' },
+    { key: 'reason', header: 'Lý do', cell: (r) => r.reason ?? '—' },
     {
       key: 'items',
       header: 'Hàng trả',
-      hideOnMobile: true,
       cell: (r) => {
         const label = r.items.map((i) => `${i.qty} × ${i.sku}`).join(', ');
         const sku = r.items[0]?.sku;
@@ -285,7 +284,7 @@ export default function ReturnsPage() {
         return label || '—';
       },
     },
-    { key: 'at', header: 'Ngày tạo', hideOnMobile: true, cell: (r) => date(r.createdAt) },
+    { key: 'at', header: 'Ngày tạo', cell: (r) => date(r.createdAt) },
     { key: 'amount', header: 'Giá trị', align: 'right', cell: (r) => <span className="num">{money(r.amount)}</span> },
     {
       key: 'status',

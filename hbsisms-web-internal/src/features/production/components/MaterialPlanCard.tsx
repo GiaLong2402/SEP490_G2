@@ -1,4 +1,4 @@
-import { useUnitLabel } from '@/features/receipts';
+﻿import { useUnitLabel } from '@/features/receipts';
 import { dateTimeFull, money, num } from '@/shared/lib/format';
 import { Card, Chip, DataTable, InfoTip, type Column } from '@/shared/ui';
 import type { ProductionOrder, ProductionOrderMaterialLine } from '../types';
@@ -8,8 +8,8 @@ export function MaterialPlanCard({ order }: { order: ProductionOrder }) {
   const unitLabel = useUnitLabel();
   const columns: Column<ProductionOrderMaterialLine>[] = [
     { key: 'name', header: 'Nguyên liệu', cell: (m) => <div><div className="font-medium">{m.rawMaterialName}</div><div className="num text-small text-ink-faint">{m.rawMaterialCode}</div></div> },
-    { key: 'per', header: 'Định mức / 1', align: 'right', hideOnMobile: true, cell: (m) => <span className="num">{num(m.bomQtyPerUnit)} {unitLabel(m.unit)}</span> },
-    { key: 'waste', header: 'Hao hụt', align: 'right', hideOnMobile: true, cell: (m) => <span className="num">{num(m.wastePercent)}%</span> },
+    { key: 'per', header: 'Định mức / 1', align: 'right', cell: (m) => <span className="num">{num(m.bomQtyPerUnit)} {unitLabel(m.unit)}</span> },
+    { key: 'waste', header: 'Hao hụt', align: 'right', cell: (m) => <span className="num">{num(m.wastePercent)}%</span> },
     { key: 'need', header: 'Cần dùng', align: 'right', cell: (m) => <span className="num font-medium">{num(m.requiredQty)} {unitLabel(m.unit)}</span> },
     {
       key: 'stock',

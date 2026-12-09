@@ -1,4 +1,4 @@
-import { useMemo, useState } from 'react';
+﻿import { useMemo, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { Printer } from 'lucide-react';
 import { date, num, todayISO } from '@/shared/lib/format';
@@ -65,7 +65,6 @@ export default function PickingPage() {
     {
       key: 'lot',
       header: 'Lô · HSD',
-      hideOnMobile: true,
       cell: (r) => (
         <div>
           <div className="num">{r.lotCode ?? '—'}</div>

@@ -12,12 +12,12 @@ export default function QuotesPage() {
   const columns: Column<QuoteListItem>[] = [
     { key: 'code', header: 'Mã', cell: (q) => <Link to={`/quotes/${q.id}`} className="num text-primary hover:underline">{q.code}</Link> },
     { key: 'customer', header: 'Khách hàng', cell: (q) => <span className="font-medium">{q.customerName}</span> },
-    { key: 'created', header: 'Ngày lập', hideOnMobile: true, cell: (q) => date(q.createdAt) },
+    { key: 'created', header: 'Ngày lập', cell: (q) => date(q.createdAt) },
     { key: 'valid', header: 'Hiệu lực đến', cell: (q) => date(q.validUntil) },
-    { key: 'creator', header: 'Người lập', hideOnMobile: true, cell: (q) => q.creatorName ?? '—' },
+    { key: 'creator', header: 'Người lập', cell: (q) => q.creatorName ?? '—' },
     { key: 'total', header: 'Tổng tiền', align: 'right', cell: (q) => <span className="num">{money(q.total)}</span> },
     { key: 'status', header: 'Trạng thái', cell: (q) => <StatusChip meta={quoteStatusMeta} value={q.status} /> },
-    { key: 'order', header: 'Đơn hàng', hideOnMobile: true, cell: (q) => (q.convertedOrderId ? <Link to={`/orders/${q.convertedOrderId}`} className="text-primary hover:underline">Xem đơn</Link> : '—') },
+    { key: 'order', header: 'Đơn hàng', cell: (q) => (q.convertedOrderId ? <Link to={`/orders/${q.convertedOrderId}`} className="text-primary hover:underline">Xem đơn</Link> : '—') },
   ];
   return (
     <>

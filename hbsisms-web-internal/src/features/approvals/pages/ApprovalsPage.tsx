@@ -1,4 +1,4 @@
-import { useState } from 'react';
+﻿import { useState } from 'react';
 import { keepPreviousData, useQuery } from '@tanstack/react-query';
 import { Check, X } from 'lucide-react';
 import { Link } from 'react-router-dom';
@@ -82,13 +82,13 @@ export default function ApprovalsPage() {
         );
       },
     },
-    { key: 'by', header: 'Người gửi', hideOnMobile: true, cell: (a) => a.requesterName ?? '—' },
-    { key: 'at', header: 'Gửi lúc', hideOnMobile: true, cell: (a) => <span className="whitespace-nowrap">{dateTime(a.createdAt)}</span> },
+    { key: 'by', header: 'Người gửi', cell: (a) => a.requesterName ?? '—' },
+    { key: 'at', header: 'Gửi lúc', cell: (a) => <span className="whitespace-nowrap">{dateTime(a.createdAt)}</span> },
     ...(tab === 'history'
       ? ([
           { key: 'status', header: 'Kết quả', cell: (a) => <StatusChip meta={approvalStatusMeta} value={a.status} /> },
-          { key: 'decider', header: 'Người duyệt', hideOnMobile: true, cell: (a) => a.deciderName ?? '—' },
-          { key: 'decided', header: 'Duyệt lúc', hideOnMobile: true, cell: (a) => <span className="whitespace-nowrap">{dateTime(a.decidedAt)}</span> },
+          { key: 'decider', header: 'Người duyệt', cell: (a) => a.deciderName ?? '—' },
+          { key: 'decided', header: 'Duyệt lúc', cell: (a) => <span className="whitespace-nowrap">{dateTime(a.decidedAt)}</span> },
         ] as Column<ApprovalListItem>[])
       : ([
           {

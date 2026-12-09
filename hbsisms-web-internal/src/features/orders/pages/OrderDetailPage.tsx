@@ -196,7 +196,6 @@ export default function OrderDetailPage() {
       header: 'Đã giao',
       align: 'right',
       width: '72px',
-      hideBelow: 'xl',
       cell: (l) => <span className="num">{num(l.deliveredKhay)}</span>,
     },
     {
@@ -211,7 +210,6 @@ export default function OrderDetailPage() {
       header: 'Vốn',
       align: 'right',
       width: '104px',
-      hideBelow: 'xl',
       cell: (l) => (
         <div className="text-right" title="Vốn tạm (xuất) / vốn chốt (khóa sổ)">
           <div className="num text-ink-muted whitespace-nowrap">{l.unitCost == null ? '—' : money(l.unitCost)}</div>
@@ -225,7 +223,6 @@ export default function OrderDetailPage() {
       key: 'basis',
       header: 'Nguồn giá',
       width: '110px',
-      hideBelow: 'xl',
       cell: (l) => <StatusChip meta={priceBasisMeta} value={l.priceBasis} />,
     },
     {
@@ -280,7 +277,6 @@ export default function OrderDetailPage() {
     {
       key: 'recipient',
       header: 'Người nhận',
-      hideBelow: 'xl',
       cell: (d) => (
         <div className="min-w-0">
           <div>{d.recipientName ?? order.recipientName ?? '—'}</div>
@@ -463,7 +459,7 @@ export default function OrderDetailPage() {
         <div className="min-w-0 space-y-4">
           <Card title="Chi tiết đơn hàng" flush>
             <DataTable columns={lineColumns} rows={order.lines} rowKey={(l) => l.id} />
-            {/* Tổng ngoài <table>: tránh colSpan lệch vì cột hideBelow vẫn có trong DOM. */}
+            {/* Tổng ngoài <table>: tránh phụ thuộc colSpan của hàng trong DataTable. */}
             <div className="space-y-1 border-t border-line px-3 py-2.5 text-small">
               {([['Tạm tính', order.subtotal], ['Phí giao', order.shippingFee]] as const).map(([label, value]) => (
                 <div key={label} className="flex items-center justify-end gap-6 text-ink-muted">

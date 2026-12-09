@@ -1,4 +1,4 @@
-import { useState } from 'react';
+﻿import { useState } from 'react';
 import { Plus, Tags } from 'lucide-react';
 import { Link, useNavigate } from 'react-router-dom';
 import { isOwnerOrAdmin, useAuth } from '@/features/auth';
@@ -21,7 +21,7 @@ export default function ProductsPage() {
   const columns: Column<ProductListItem>[] = [
     { key: 'code', header: 'Mã', cell: (p) => <Link to={`/products/${p.id}`} className="num text-primary hover:underline">{p.code}</Link> },
     { key: 'name', header: 'Tên sản phẩm', cell: (p) => <span className="font-medium">{p.name}</span> },
-    { key: 'category', header: 'Loại', hideOnMobile: true, cell: (p) => p.categoryName ?? '—' },
+    { key: 'category', header: 'Loại', cell: (p) => p.categoryName ?? '—' },
     { key: 'variants', header: 'Quy cách', align: 'right', cell: (p) => <span className="num">{p.variants.length}</span> },
     { key: 'stock', header: 'Khả dụng (khay)', align: 'right', cell: (p) => <span className="num">{num(p.variants.reduce((s, v) => s + v.available, 0))}</span> },
     { key: 'status', header: 'Trạng thái', cell: (p) => (p.isActive ? <Chip tone={p.isPublished ? 'green' : 'neutral'}>{p.isPublished ? 'Đang bán online' : 'Chỉ nội bộ'}</Chip> : <Chip>Ngừng bán</Chip>) },

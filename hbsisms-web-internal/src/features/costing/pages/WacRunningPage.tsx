@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react';
+﻿import { useEffect, useMemo, useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { dateTime, money, num } from '@/shared/lib/format';
 import {
@@ -174,7 +174,6 @@ export default function WacRunningPage() {
     {
       key: 'updated',
       header: 'Cập nhật',
-      hideOnMobile: true,
       cell: (r) => <span className="text-small text-ink-faint">{dateTime(r.updatedAt)}</span>,
     },
   ];
@@ -228,7 +227,6 @@ export default function WacRunningPage() {
     {
       key: 'ref',
       header: 'Chứng từ',
-      hideOnMobile: true,
       cell: (m) => <span className="text-small text-ink-muted">{labelRef(m.refType, m.refId)}</span>,
     },
   ];

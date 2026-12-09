@@ -1,4 +1,4 @@
-import { keepPreviousData, useQuery } from '@tanstack/react-query';
+﻿import { keepPreviousData, useQuery } from '@tanstack/react-query';
 import { Star } from 'lucide-react';
 import { useAction } from '@/shared/api/useAction';
 import { reviewStatusMeta, type ReviewStatus } from '@/shared/domain/enums';
@@ -24,10 +24,10 @@ export default function ReviewsPage() {
 
   const columns: Column<ReviewListItem>[] = [
     { key: 'product', header: 'Sản phẩm', cell: (r) => <span className="font-medium">{r.productName}</span> },
-    { key: 'customer', header: 'Khách', hideOnMobile: true, cell: (r) => r.customerName ?? '—' },
+    { key: 'customer', header: 'Khách', cell: (r) => r.customerName ?? '—' },
     { key: 'rating', header: 'Điểm', cell: (r) => <Rating value={r.rating} /> },
     { key: 'body', header: 'Nội dung', cell: (r) => <div className="min-w-[240px]"><div className="font-medium">{r.title}</div><div className="text-ink-muted">{r.body}</div></div> },
-    { key: 'at', header: 'Ngày', hideOnMobile: true, cell: (r) => date(r.createdAt) },
+    { key: 'at', header: 'Ngày', cell: (r) => date(r.createdAt) },
     { key: 'status', header: 'Trạng thái', cell: (r) => <StatusChip meta={reviewStatusMeta} value={r.status} /> },
     {
       key: 'actions', header: '', align: 'right',

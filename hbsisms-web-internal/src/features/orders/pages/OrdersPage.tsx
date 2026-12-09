@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react';
+﻿import { useEffect, useMemo, useState } from 'react';
 import { Download, Plus } from 'lucide-react';
 import { Link } from 'react-router-dom';
 import { useAuth } from '@/features/auth';
@@ -195,12 +195,12 @@ export default function OrdersPage() {
         </div>
       ),
     },
-    { key: 'type', header: 'Loại', hideOnMobile: true, cell: (o) => orderTypeLabels[o.orderType] },
-    { key: 'channel', header: 'Kênh', hideOnMobile: true, cell: (o) => (o.channel ? saleChannelLabels[o.channel] : '—') },
-    { key: 'placed', header: 'Ngày đặt', hideOnMobile: true, cell: (o) => <span className="whitespace-nowrap">{dateTime(o.placedAt)}</span> },
+    { key: 'type', header: 'Loại', cell: (o) => orderTypeLabels[o.orderType] },
+    { key: 'channel', header: 'Kênh', cell: (o) => (o.channel ? saleChannelLabels[o.channel] : '—') },
+    { key: 'placed', header: 'Ngày đặt', cell: (o) => <span className="whitespace-nowrap">{dateTime(o.placedAt)}</span> },
     { key: 'total', header: 'Tổng tiền', align: 'right', cell: (o) => <span className="num whitespace-nowrap">{money(o.total)}</span> },
     { key: 'payment', header: 'Thanh toán', cell: (o) => <StatusChip meta={paymentStatusMeta} value={o.paymentStatus} /> },
-    { key: 'alloc', header: 'Giữ hàng', hideOnMobile: true, cell: (o) => <StatusChip meta={allocationStatusMeta} value={o.allocationStatus} /> },
+    { key: 'alloc', header: 'Giữ hàng', cell: (o) => <StatusChip meta={allocationStatusMeta} value={o.allocationStatus} /> },
     { key: 'state', header: 'Trạng thái', cell: (o) => <StatusChip meta={orderStateMeta} value={o.state} /> },
   ];
 

@@ -1,4 +1,4 @@
-import { useState } from 'react';
+﻿import { useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { ChevronDown, MapPin, Pencil, Plus, Trash2, Warehouse } from 'lucide-react';
 import { Link } from 'react-router-dom';
@@ -87,7 +87,7 @@ export default function WarehousesPage() {
       cell: (l) => <span className="font-medium">{l.zone ?? '—'}</span>,
     },
     { key: 'materials', header: 'Nguyên liệu', align: 'right', cell: (l) => <span className="num">{num(l.materialCount ?? 0)}</span> },
-    { key: 'note', header: 'Ghi chú', hideOnMobile: true, cell: (l) => l.note ?? '—' },
+    { key: 'note', header: 'Ghi chú', cell: (l) => l.note ?? '—' },
     {
       key: 'link', header: '', align: 'right',
       cell: (l) => (
@@ -104,8 +104,8 @@ export default function WarehousesPage() {
     { key: 'zone', header: 'Khu', cell: (l) => l.zone ?? '—' },
     { key: 'used', header: 'Đang chứa', align: 'right', cell: (l) => <span className="num">{num(l.usedQty)}</span> },
     { key: 'capacity', header: 'Sức chứa', align: 'right', cell: (l) => <span className="num">{num(l.capacity)}</span> },
-    { key: 'ratio', header: 'Lấp đầy', width: '160px', hideOnMobile: true, cell: (l) => <Meter value={l.usedQty} max={l.capacity} label={`Lấp đầy ${l.code}`} /> },
-    { key: 'note', header: 'Ghi chú', hideOnMobile: true, cell: (l) => l.note ?? '—' },
+    { key: 'ratio', header: 'Lấp đầy', width: '160px', cell: (l) => <Meter value={l.usedQty} max={l.capacity} label={`Lấp đầy ${l.code}`} /> },
+    { key: 'note', header: 'Ghi chú', cell: (l) => l.note ?? '—' },
     { key: 'actions', header: '', align: 'right', cell: (l) => actionsCell(warehouse, l) },
   ];
 

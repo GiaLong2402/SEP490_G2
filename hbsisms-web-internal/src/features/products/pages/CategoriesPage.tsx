@@ -1,4 +1,4 @@
-import { useMemo, useState } from 'react';
+﻿import { useMemo, useState } from 'react';
 import { ChevronDown, Pencil, Plus } from 'lucide-react';
 import { Link } from 'react-router-dom';
 import { isOwnerOrAdmin, useAuth } from '@/features/auth';
@@ -105,7 +105,6 @@ export default function CategoriesPage() {
     {
       key: 'description',
       header: 'Mô tả',
-      hideOnMobile: true,
       cell: (c) => <span className="line-clamp-1 text-ink-muted">{c.description ?? '—'}</span>,
     },
     {
