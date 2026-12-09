@@ -87,11 +87,15 @@ export function RawReceiptCompleteModal({ receipt, onClose }: { receipt: Receipt
         : undefined;
   const dueDate = receipt?.delivery?.dueDate ?? receipt?.expectedDate ?? null;
   const preview = !deliveredError && dueDate ? judgeDelivery(deliveredOn, dueDate) : null;
+  // Nhập kho muộn (hàng về trước hôm nay): bắt buộc ghi lý do vào ghi chú để quản lý đối chiếu.
+  const lateEntry = !deliveredError && deliveredOn < today;
+  const noteError = lateEntry && !note.trim() ? 'Hàng về trước hôm nay - ghi lý do nhập kho muộn' : undefined;
   const receivedCount = rows.filter((r) => Number(r.qtyReceived) > 0).length;
   const valid =
     rows.length > 0 &&
     !!receipt &&
     !deliveredError &&
+    !noteError &&
     rows.every((r, i) => Object.keys(errorsOf(r, today, receipt.lines[i]?.unit ?? '', deliveredOn)).length === 0) &&
     receivedCount > 0;
   const total = rows.reduce((sum, r) => sum + (Number(r.qtyReceived) > 0 ? Number(r.qtyReceived) * priceOf(r) : 0), 0);
@@ -222,7 +226,7 @@ export function RawReceiptCompleteModal({ receipt, onClose }: { receipt: Receipt
                     </span>
                   </div>
                   <div className="grid gap-3 p-3 sm:grid-cols-2 lg:grid-cols-5">
-                    <Field label={`Thực nhận (${unitLabel(line.unit)})`} required error={errors.qtyReceived} hint={`Dự kiến ${num(line.qtyExpected)} ${unitLabel(line.unit)}${piece ? ' · số nguyên' : ''}`}>
+                    <Field label={`Thực nhận (${unitLabel(line.unit)})`} required error={errors.qtyReceived} hint={`Dự kiến ${num(line.qtyExpected)} ${unitLabel(line.unit)}`}>
                       <Input
                         inputMode={piece ? 'numeric' : 'decimal'}
                         className="text-right"
@@ -255,7 +259,18 @@ export function RawReceiptCompleteModal({ receipt, onClose }: { receipt: Receipt
                     >
                       <div aria-readonly className="field-control flex cursor-not-allowed select-none items-center bg-rowalt text-ink-faint">Tự sinh khi lưu</div>
                     </Field>
-                    <Field label="Ngày sản xuất" error={errors.mfgDate}>
+                    <Field
+                      label="Ngày sản xuất"
+                      error={errors.mfgDate}
+                      tip={
+                        <>
+                          <span className="block">Ngày sản xuất do nhà cung cấp ghi trên lô hàng giao cho cửa hàng.</span>
+                          <span className="block">• Hải sản: ngày đánh bắt.</span>
+                          <span className="block">• Hàng khô (khay, túi, gia vị): ngày in trên bao bì.</span>
+                          <span className="block">Không được sau ngày hàng về.</span>
+                        </>
+                      }
+                    >
                       <DateInput
                         max={deliveredOn && deliveredOn < today ? deliveredOn : today}
                         disabled={skipped}
@@ -286,8 +301,21 @@ export function RawReceiptCompleteModal({ receipt, onClose }: { receipt: Receipt
           {touched && receivedCount === 0 && (
             <p className="mt-2 text-small text-red-fg">Phải có ít nhất một dòng thực nhận lớn hơn 0 - nếu hàng không về, hãy hủy phiếu.</p>
           )}
-          <Field label="Ghi chú nhập kho" className="mt-4">
-            <Input value={note} onChange={(e) => setNote(e.target.value)} placeholder="Ví dụ: thiếu 0,5 kg so với dự kiến" />
+          <Field
+            label="Ghi chú nhập kho"
+            className="mt-4"
+            required={lateEntry}
+            error={showErr('note') ? noteError : undefined}
+            hint={lateEntry && !(showErr('note') && noteError) ? `Hàng về ${date(deliveredOn)} nhưng nhập kho hôm nay - ghi lý do nhập muộn` : undefined}
+          >
+            <Input
+              value={note}
+              onChange={(e) => {
+                setNote(e.target.value);
+                see('note');
+              }}
+              onBlur={() => see('note')}
+            />
           </Field>
         </>
       )}

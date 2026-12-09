@@ -584,6 +584,10 @@ public class GoodsReceiptService {
             throw ApiException.badRequest("Ngày hàng về không được trước ngày lập phiếu ("
                     + createdOn.format(DateTimeFormatter.ofPattern("dd/MM/yyyy")) + ")");
         }
+        // Nhập kho muộn (hàng về trước hôm nay): bắt buộc ghi lý do vào ghi chú để quản lý đối chiếu.
+        if (deliveredOn.isBefore(today) && Strings.trimToNull(request.note()) == null) {
+            throw ApiException.badRequest("Hàng về trước hôm nay - vui lòng ghi lý do nhập kho muộn");
+        }
         // Ngày sản xuất phải bằng hoặc trước ngày hàng về: hàng chưa sản xuất thì không thể về kho.
         for (GoodsReceiptLine line : lines) {
             RawReceiptCompleteLineRequest input = inputs.get(line.getId());
@@ -638,6 +642,10 @@ public class GoodsReceiptService {
         receipt.setCompletedAt(now);
         receipt.setCompletedBy(actor);
         String note = Strings.trimToNull(request.note());
+        if (note != null && deliveredOn.isBefore(today)) {
+            // Ghi rõ là lý do nhập muộn để danh sách phiếu / chi tiết NCC hiện đúng nhãn.
+            note = "Lý do nhập muộn: " + note;
+        }
         if (note != null) {
             receipt.setNote(receipt.getNote() == null ? note : receipt.getNote() + " - " + note);
         }
@@ -655,6 +663,9 @@ public class GoodsReceiptService {
         detail.put("lines", lines.size());
         detail.put("qtyReceived", totalReceived);
         detail.put("deliveredOn", deliveredOn.toString());
+        if (note != null) {
+            detail.put("note", note);
+        }
         if (receipt.getDeliveryStatus() != null) {
             detail.put("deliveryStatus", receipt.getDeliveryStatus().code());
             detail.put("deliveryDays", receipt.getDeliveryDays());

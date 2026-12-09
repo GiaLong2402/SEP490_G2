@@ -60,6 +60,89 @@ function PriceChange({ price, previous }: { price: number | null; previous: numb
   );
 }
 
+interface DonutPart { key: string; label: string; count: number; stroke: string }
+
+const DONUT_R = 42;
+const DONUT_C = 2 * Math.PI * DONUT_R;
+
+/**
+ * Biểu đồ tròn sớm / đúng hẹn / trễ / không giao. Mở trang: vòng nền chạy một vòng rồi từng phần màu hiện ra;
+ * rê chuột (hoặc chạm) vào phần màu nào thì hiện nhãn nổi cạnh con trỏ (cùng kiểu nhãn của nút thao tác):
+ * tên, số phiếu, %. Giữa vòng luôn là tổng số phiếu.
+ */
+function DeliveryDonut({ parts, total }: { parts: DonutPart[]; total: number }) {
+  const [drawn, setDrawn] = useState(false);
+  const [hover, setHover] = useState<DonutPart | null>(null);
+  const [tipAt, setTipAt] = useState<{ x: number; y: number } | null>(null);
+  const track = (part: DonutPart, e: { clientX: number; clientY: number }) => {
+    setHover(part);
+    setTipAt({ x: e.clientX, y: e.clientY });
+  };
+  useEffect(() => {
+    const t = window.setTimeout(() => setDrawn(true), 50);
+    return () => window.clearTimeout(t);
+  }, []);
+  const shown = parts.filter((p) => p.count > 0);
+  let offset = 0;
+  const segments = shown.map((p, i) => {
+    const len = (p.count / total) * DONUT_C;
+    const seg = { part: p, len, offset, delay: 500 + i * 250 };
+    offset += len;
+    return seg;
+  });
+  const pct = hover ? Math.round((hover.count / total) * 100) : 0;
+  return (
+    <div className="relative h-28 w-28 shrink-0">
+      <svg
+        viewBox="0 0 100 100"
+        className="h-full w-full -rotate-90"
+        role="img"
+        aria-label={parts.map((p) => `${p.label} ${p.count}`).join(', ')}
+        onMouseLeave={() => {
+          setHover(null);
+          setTipAt(null);
+        }}
+      >
+        {/* Vòng nền chạy một vòng khi mở trang. */}
+        <circle
+          cx="50" cy="50" r={DONUT_R} fill="none" strokeWidth="12"
+          className="stroke-rowalt transition-[stroke-dashoffset] duration-500 ease-out motion-reduce:transition-none"
+          strokeDasharray={DONUT_C}
+          strokeDashoffset={drawn ? 0 : DONUT_C}
+        />
+        {segments.map(({ part, len, offset: start, delay }) => (
+          <circle
+            key={part.key}
+            cx="50" cy="50" r={DONUT_R} fill="none"
+            strokeWidth={hover?.key === part.key ? 15 : 12}
+            className={`${part.stroke} cursor-pointer transition-[stroke-dasharray,stroke-width] duration-500 ease-out motion-reduce:transition-none`}
+            style={{ transitionDelay: drawn && hover === null ? `${delay}ms` : '0ms' }}
+            strokeDasharray={`${drawn ? len : 0} ${DONUT_C}`}
+            strokeDashoffset={-start}
+            onMouseEnter={(e) => track(part, e)}
+            onMouseMove={(e) => track(part, e)}
+            onClick={(e) => track(part, e)}
+          />
+        ))}
+      </svg>
+      <div className="pointer-events-none absolute inset-0 flex flex-col items-center justify-center text-center">
+        <span className="text-body font-semibold tabular-nums text-ink">{num(total)}</span>
+        <span className="text-small leading-4 text-ink-muted">phiếu</span>
+      </div>
+      {hover && tipAt && (
+        <span
+          aria-hidden
+          style={{ left: tipAt.x, top: tipAt.y - 10 }}
+          className="pointer-events-none fixed z-50 w-max -translate-x-1/2 -translate-y-full whitespace-nowrap rounded-md bg-ink px-2 py-1 text-left text-card shadow-pop"
+        >
+          <span className="block text-small font-semibold leading-5">{hover.label}</span>
+          <span className="block text-small leading-5 tabular-nums text-card/75">{num(hover.count)} phiếu · {pct}%</span>
+        </span>
+      )}
+    </div>
+  );
+}
+
 /** Tỷ lệ giao không trễ → lời nhận xét ngắn + màu. */
 function reliability(rate: number) {
   if (rate >= 0.8) return { text: 'Đáng tin cậy', cls: 'text-green-fg' };
@@ -70,10 +153,10 @@ function reliability(rate: number) {
 /** Độ tin cậy giao hàng: % không trễ, thanh tỷ lệ sớm / đúng hẹn / trễ / không giao, trễ trung bình, giao thiếu. */
 function DeliveryCard({ d, overdue, onShowOverdue }: { d: SupplierDeliveryStats; overdue: number; onShowOverdue: () => void }) {
   const parts = [
-    { key: 'early', label: 'Giao sớm', count: d.early, dot: 'bg-blue-fg' },
-    { key: 'on_time', label: 'Đúng hẹn', count: d.onTime, dot: 'bg-green-fg' },
-    { key: 'late', label: 'Giao trễ', count: d.late, dot: 'bg-red-fg' },
-    { key: 'not_delivered', label: 'Không giao', count: d.notDelivered, dot: 'bg-neutral-fg' },
+    { key: 'early', label: 'Giao sớm', count: d.early, dot: 'bg-blue-fg', stroke: 'stroke-blue-fg' },
+    { key: 'on_time', label: 'Đúng hẹn', count: d.onTime, dot: 'bg-green-fg', stroke: 'stroke-green-fg' },
+    { key: 'late', label: 'Giao trễ', count: d.late, dot: 'bg-red-fg', stroke: 'stroke-red-fg' },
+    { key: 'not_delivered', label: 'Không giao', count: d.notDelivered, dot: 'bg-neutral-fg', stroke: 'stroke-neutral-fg' },
   ];
   return (
     <Card title="Giao hàng">
@@ -107,24 +190,18 @@ function DeliveryCard({ d, overdue, onShowOverdue }: { d: SupplierDeliveryStats;
               Chưa tính {num(d.noDueDate)} phiếu đã nhập không hẹn ngày giao.
             </p>
           )}
-          <div
-            className="mt-3 flex h-2.5 overflow-hidden rounded-full bg-rowalt"
-            role="img"
-            aria-label={parts.map((p) => `${p.label} ${p.count}`).join(', ')}
-          >
-            {parts.filter((p) => p.count > 0).map((p) => (
-              <div key={p.key} className={p.dot} style={{ width: `${(p.count / d.judged) * 100}%` }} title={`${p.label}: ${p.count}`} />
-            ))}
+          <div className="mt-3 flex items-center gap-4">
+            <DeliveryDonut parts={parts} total={d.judged} />
+            <dl className="min-w-0 flex-1 space-y-1.5">
+              {parts.map((p) => (
+                <div key={p.key} className="flex items-center gap-2">
+                  <span className={`h-2 w-2 shrink-0 rounded-full ${p.dot}`} aria-hidden />
+                  <dt className="text-ink-muted">{p.label}</dt>
+                  <dd className="ml-auto tabular-nums text-ink">{num(p.count)}</dd>
+                </div>
+              ))}
+            </dl>
           </div>
-          <dl className="mt-3 grid grid-cols-2 gap-x-4 gap-y-1.5">
-            {parts.map((p) => (
-              <div key={p.key} className="flex items-center gap-2">
-                <span className={`h-2 w-2 shrink-0 rounded-full ${p.dot}`} aria-hidden />
-                <dt className="text-ink-muted">{p.label}</dt>
-                <dd className="ml-auto tabular-nums text-ink">{num(p.count)}</dd>
-              </div>
-            ))}
-          </dl>
         </>
       )}
       <div className="mt-3 space-y-1.5 border-t border-line pt-3">
@@ -379,10 +456,7 @@ export default function SupplierDetailPage() {
         <StatCard
           label="Phiếu nhập"
           value={
-            <>
-              {num(allReceipts)}
-              {summary.cancelledCount > 0 && <span className="ml-1.5 text-small font-normal text-ink-faint">({num(summary.cancelledCount)} đã hủy)</span>}
-            </>
+num(allReceipts)
           }
           hint={`${num(summary.completedCount)} đã nhập · ${num(summary.pendingCount)} đang chờ${summary.cancelledCount ? ` · ${num(summary.cancelledCount)} đã hủy` : ''}`}
           onClick={() => show('history', 'all')}
