@@ -527,6 +527,8 @@ class CheckoutServiceTest {
                 NOW,
                 "KH",
                 null,
+                BigDecimal.ZERO,
+                BigDecimal.ZERO,
                 null,
                 null,
                 List.of(),

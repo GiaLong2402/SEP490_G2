@@ -43,6 +43,9 @@ class RawMaterialStockServiceTest {
     @Mock
     private com.hbsisms.feature.costing.CostingService costingService;
 
+    @Mock
+    private com.hbsisms.feature.costing.CostRunningWacService runningWacService;
+
     private RawMaterialStockService service;
     private RawMaterial ice;
 
@@ -54,6 +57,7 @@ class RawMaterialStockServiceTest {
                 rawMaterialLedgerRepository,
                 costingMovementService,
                 costingService,
+                runningWacService,
                 Clock.fixed(NOW, ZoneOffset.UTC));
         org.mockito.Mockito.lenient()
                 .when(costingService.resolveRawIssueUnitCost(org.mockito.ArgumentMatchers.any(), org.mockito.ArgumentMatchers.any()))
@@ -276,6 +280,8 @@ class RawMaterialStockServiceTest {
         assertThat(ledger.getValue().getBalanceAfter()).isEqualByComparingTo("4.5");
         assertThat(ledger.getValue().getUnitPrice()).isEqualByComparingTo("120000");
         assertThat(ledger.getValue().getNote()).contains("NVL-261124-01-TL").contains("Hết hạn");
+        verify(costingMovementService, never()).recordOutbound(any(), any(), any(), any(), any());
+        verify(runningWacService).resyncRawMaterialFromLots(3L);
     }
 
     @Test
@@ -291,6 +297,8 @@ class RawMaterialStockServiceTest {
         ArgumentCaptor<RawMaterialLedger> ledger = ArgumentCaptor.forClass(RawMaterialLedger.class);
         verify(rawMaterialLedgerRepository).save(ledger.capture());
         assertThat(ledger.getValue().getNote()).contains("Hư hỏng").contains("Tủ đông hỏng điện");
+        verify(costingMovementService).recordOutbound(any(), any(), any(), any(), any());
+        verify(runningWacService).resyncRawMaterialFromLots(3L);
     }
 
     @Test

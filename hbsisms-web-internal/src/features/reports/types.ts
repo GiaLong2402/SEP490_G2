@@ -29,10 +29,11 @@ export interface SalesReport {
   cogs: number;
   /** Lãi gộp = doanh thu − COGS. */
   profit: number;
+  /** Chi phí SX kỳ — trừ lãi ròng, không vào vốn đơn. */
   overhead: number;
-  /** Lãi ròng: OPEN = gộp − OH; CLOSED = gộp (OH đã gồm trong COGS chốt). */
+  /** Lãi ròng = lãi gộp − OH (− phí giao thực tế). */
   netProfit: number;
-  /** true = kỳ giá vốn tháng nhãn (chu kỳ 25→25) / các tháng trong khoảng đã CLOSED — không trừ OH lần 2. */
+  /** Luôn false — giữ field API tương thích. */
   overheadEmbeddedInCogs: boolean;
   orderCount: number;
   avgOrder: number;

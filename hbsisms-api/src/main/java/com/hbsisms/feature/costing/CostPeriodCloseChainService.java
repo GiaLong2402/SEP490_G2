@@ -23,12 +23,10 @@ import java.time.Instant;
 import java.time.LocalDate;
 import java.time.YearMonth;
 import java.time.ZoneOffset;
-import java.util.Comparator;
 import java.util.HashMap;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
-import java.util.Objects;
 import java.util.Optional;
 import java.util.Set;
 import org.slf4j.Logger;
@@ -37,8 +35,9 @@ import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
 /**
- * Mentor close-chain: sau finalize balance kỳ — tính lại lệnh (finishedDate trong chu kỳ OH 25→24)
- * → OH kg → TP/lô → vốn đơn → sync WAC chạy. Sổ ĐG mặt hàng vẫn theo tháng lịch.
+ * Close-chain: sau finalize balance kỳ — tính lại lệnh (finishedDate trong chu kỳ 25→24)
+ * theo NVL chốt → TP/lô → vốn đơn → sync WAC chạy.
+ * Chi phí SX (điện/nước/gas) không chia vào lệnh; trừ lãi ròng kỳ trên báo cáo.
  */
 @Service
 public class CostPeriodCloseChainService {
@@ -122,21 +121,20 @@ public class CostPeriodCloseChainService {
             materialFinalByOrder.put(order.getId(), materialFinal.setScale(MONEY, RoundingMode.HALF_UP));
         }
 
-        BigDecimal ohTotal = monthOverheadTotal(ym.toString());
-        BigDecimal sumKg = kgByOrder.values().stream().reduce(BigDecimal.ZERO, BigDecimal::add);
-        Map<Long, BigDecimal> ohByOrder = allocateOverhead(kgByOrder, sumKg, ohTotal);
+        // OH điện/nước/gas không chia vào lệnh — chỉ trừ lãi ròng theo kỳ trên báo cáo.
+        BigDecimal periodOh = monthOverheadTotal(ym.toString());
+        BigDecimal zeroOh = BigDecimal.ZERO.setScale(MONEY, RoundingMode.HALF_UP);
 
         int lotCount = 0;
         for (ProductionOrder order : orders) {
             BigDecimal mat = materialFinalByOrder.getOrDefault(order.getId(), BigDecimal.ZERO);
-            BigDecimal oh = ohByOrder.getOrDefault(order.getId(), BigDecimal.ZERO);
             order.setMaterialCostFinal(mat);
-            order.setOverheadAllocated(oh);
-            // unitCostFinal lệnh = (NVL + OH) / kg quy đổi — khớp actualQty; lô = × trayKg.
+            order.setOverheadAllocated(zeroOh);
+            // unitCostFinal lệnh = NVL chốt / kg quy đổi — khớp actualQty; lô = × trayKg.
             BigDecimal qtyKg = order.getActualQty();
             BigDecimal unitFinal = null;
             if (qtyKg != null && qtyKg.signum() > 0) {
-                unitFinal = mat.add(oh).divide(qtyKg, MONEY, RoundingMode.HALF_UP);
+                unitFinal = mat.divide(qtyKg, MONEY, RoundingMode.HALF_UP);
             }
             order.setUnitCostFinal(unitFinal);
             order.setCostClosedPeriodId(period.getId());
@@ -146,16 +144,18 @@ public class CostPeriodCloseChainService {
 
         int salesLines = applySalesFinals(from, to, finishedRate, orders);
         syncRunningFromBalances(finalizedRows);
+        // TP: ĐG chạy = tồn lô (sau khi lô đã gắn unitCostFinal) — không để sổ kỳ kéo BQ lệch.
+        runningWacService.resyncFromPhysicalLots();
 
         log.info(
-                "Close chain period {} #{}: orders={}, lots={}, salesLines={}, OH={}",
+                "Close chain period {} #{}: orders={}, lots={}, salesLines={}, periodOhNotAllocated={}",
                 ym,
                 period.getId(),
                 orders.size(),
                 lotCount,
                 salesLines,
-                ohTotal);
-        return new CloseChainStats(orders.size(), lotCount, salesLines, ohTotal);
+                periodOh);
+        return new CloseChainStats(orders.size(), lotCount, salesLines, zeroOh);
     }
 
     @Transactional
@@ -239,36 +239,6 @@ public class CostPeriodCloseChainService {
             }
         }
         return sum.setScale(MONEY, RoundingMode.HALF_UP);
-    }
-
-    private static Map<Long, BigDecimal> allocateOverhead(
-            Map<Long, BigDecimal> kgByOrder, BigDecimal sumKg, BigDecimal ohTotal) {
-        Map<Long, BigDecimal> result = new HashMap<>();
-        if (ohTotal.signum() <= 0 || sumKg.signum() <= 0 || kgByOrder.isEmpty()) {
-            for (Long id : kgByOrder.keySet()) {
-                result.put(id, BigDecimal.ZERO.setScale(MONEY, RoundingMode.HALF_UP));
-            }
-            return result;
-        }
-        BigDecimal allocated = BigDecimal.ZERO;
-        Long maxKgOrderId = kgByOrder.entrySet().stream()
-                .max(Comparator.comparing(Map.Entry::getValue))
-                .map(Map.Entry::getKey)
-                .orElse(null);
-        for (Map.Entry<Long, BigDecimal> e : kgByOrder.entrySet()) {
-            if (Objects.equals(e.getKey(), maxKgOrderId)) {
-                continue;
-            }
-            BigDecimal share = ohTotal
-                    .multiply(e.getValue())
-                    .divide(sumKg, MONEY, RoundingMode.HALF_UP);
-            result.put(e.getKey(), share);
-            allocated = allocated.add(share);
-        }
-        if (maxKgOrderId != null) {
-            result.put(maxKgOrderId, ohTotal.subtract(allocated).setScale(MONEY, RoundingMode.HALF_UP));
-        }
-        return result;
     }
 
     /** {@code unitFinalPerKg} × cân nặng khay của từng dòng phiếu → vốn chốt / khay lô. */

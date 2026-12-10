@@ -106,7 +106,6 @@ public class RevenueAnalyticsService {
                 productionOverheadService.prorateByBucket(
                         fromDate, toDate, day -> formatLocal(day, bucket)));
         BigDecimal totalOverhead = productionOverheadService.prorateTotal(fromDate, toDate);
-        boolean embedOh = overheadEmbeddedInCogsForRange(fromDate, toDate);
         BigDecimal deliveryCost = nz(deliveryRepository.sumActualCostDeliveredBetween(from, toExclusive));
 
         Map<String, OrderBucket> byPeriod = new HashMap<>();
@@ -131,7 +130,7 @@ public class RevenueAnalyticsService {
             OrderBucket order = byPeriod.getOrDefault(period, OrderBucket.EMPTY);
             BigDecimal overhead = nz(overheadByBucket.remove(period));
             BigDecimal profit = order.revenue().subtract(order.cogs());
-            BigDecimal netProfit = embedOh ? profit : profit.subtract(overhead);
+            BigDecimal netProfit = profit.subtract(overhead);
             series.add(new RevenueSeriesPointResponse(
                     period,
                     order.revenue(),
@@ -145,8 +144,8 @@ public class RevenueAnalyticsService {
         }
 
         BigDecimal totalProfit = totalRevenue.subtract(totalCogs);
-        // Kỳ CLOSED: OH đã trong COGS → không trừ lại; luôn trừ chi phí giao thực tế.
-        BigDecimal totalNet = (embedOh ? totalProfit : totalProfit.subtract(totalOverhead)).subtract(deliveryCost);
+        // Luôn: lãi ròng = gộp − OH kỳ − chi phí giao thực tế (OH không embed vào COGS).
+        BigDecimal totalNet = totalProfit.subtract(totalOverhead).subtract(deliveryCost);
         return new PeriodTotals(
                 totalRevenue,
                 totalCogs,
@@ -154,7 +153,7 @@ public class RevenueAnalyticsService {
                 totalOrders,
                 totalOverhead,
                 totalNet,
-                embedOh,
+                false,
                 List.copyOf(series));
     }
 

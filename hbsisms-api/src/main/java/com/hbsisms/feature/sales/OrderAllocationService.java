@@ -24,6 +24,7 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
+import java.util.Optional;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -289,12 +290,30 @@ public class OrderAllocationService {
         int issued = 0;
         // variantId → [costSum, qtySum] for weighted-average unitCost snapshot.
         Map<Long, BigDecimal[]> costByVariant = new HashMap<>();
+        // BQ trước mọi OUT: issueHeldOut sẽ resync từ lô → ĐG nhảy; vốn đơn phải khớp giá xuất sổ.
+        Map<Long, Optional<BigDecimal>> avgBeforeOut = new HashMap<>();
+        for (Map.Entry<HoldKey, Integer> entry : net.entrySet()) {
+            if (entry.getValue() <= 0) {
+                continue;
+            }
+            Long variantId = entry.getKey().variantId();
+            avgBeforeOut.computeIfAbsent(
+                    variantId,
+                    id -> costingService.currentFinishedAvgUnitCost(id).filter(c -> c.signum() >= 0));
+        }
         for (Map.Entry<HoldKey, Integer> entry : net.entrySet()) {
             int qty = entry.getValue();
             if (qty <= 0) {
                 continue;
             }
             HoldKey key = entry.getKey();
+            // COGS tạm = ĐG BQ chạy lúc xuất (trước resync); fallback giá lô nếu chưa có BQ.
+            BigDecimal unitCost = avgBeforeOut
+                    .getOrDefault(key.variantId(), Optional.empty())
+                    .orElseGet(() -> lotRepository
+                            .findById(key.lotId())
+                            .map(OrderAllocationService::lotTrayUnitCost)
+                            .orElse(BigDecimal.ZERO));
             stockService.issueHeldOut(StockMutation.of(
                     key.variantId(),
                     key.lotId(),
@@ -305,15 +324,6 @@ public class OrderAllocationService {
                     "Xuất kho đơn quầy " + order.getCode(),
                     actorId));
             issued += qty;
-            // COGS tạm: WAC TP chạy; fallback giá lô nếu chưa có WAC.
-            BigDecimal unitCost = costingService
-                    .currentFinishedAvgUnitCost(key.variantId())
-                    .filter(c -> c.signum() >= 0)
-                    .orElseGet(() -> lotRepository
-                            .findById(key.lotId())
-                            .map(Lot::getUnitCost)
-                            .filter(c -> c != null && c.signum() >= 0)
-                            .orElse(BigDecimal.ZERO));
             BigDecimal[] agg = costByVariant.computeIfAbsent(
                     key.variantId(), id -> new BigDecimal[] {BigDecimal.ZERO, BigDecimal.ZERO});
             agg[0] = agg[0].add(unitCost.multiply(BigDecimal.valueOf(qty)));
@@ -333,7 +343,18 @@ public class OrderAllocationService {
         return issued;
     }
 
-    /** Ghi giá vốn / khay tạm (weighted avg WAC TP lúc OUT, fallback lô) lên dòng đơn cùng variant. */
+    /** Giá / khay lô: vốn chốt nếu có, không thì vốn nhập TP. */
+    static BigDecimal lotTrayUnitCost(Lot lot) {
+        if (lot.getUnitCostFinal() != null && lot.getUnitCostFinal().signum() >= 0) {
+            return lot.getUnitCostFinal();
+        }
+        if (lot.getUnitCost() != null && lot.getUnitCost().signum() >= 0) {
+            return lot.getUnitCost();
+        }
+        return BigDecimal.ZERO;
+    }
+
+    /** Ghi giá vốn / khay tạm (BQ chạy lúc OUT, fallback lô) lên dòng đơn cùng variant. */
     private void snapshotLineUnitCosts(SalesOrder order, Map<Long, BigDecimal[]> costByVariant) {
         SalesOrder detailed = salesOrderRepository.findWithDetailsById(order.getId()).orElse(order);
         for (SalesOrderLine line : detailed.getLines()) {

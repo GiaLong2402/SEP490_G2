@@ -166,7 +166,7 @@ class RevenueAnalyticsServiceTest {
     }
 
     @Test
-    void revenue_closedPeriod_netEqualsGross_doesNotSubtractOverhead() {
+    void revenue_closedPeriod_stillSubtractsOverheadFromNet() {
         Instant day = LocalDate.of(2026, 1, 10).atStartOfDay(AnalyticsDateSupport.VN).toInstant();
         when(salesOrderRepository.aggregateCompletedRevenue(any(), any(), eq("day")))
                 .thenReturn(List.of(bucket(day, "100000", "45000", 2)))
@@ -177,22 +177,19 @@ class RevenueAnalyticsServiceTest {
         when(productionOverheadService.prorateTotal(any(), any()))
                 .thenReturn(new BigDecimal("3100.00"))
                 .thenReturn(BigDecimal.ZERO);
-        when(costPeriodRepository.findByPeriodStartBetween(any(), any()))
-                .thenReturn(List.of(closedPeriod(LocalDate.of(2026, 1, 1))))
-                .thenReturn(List.of());
 
         RevenueAnalyticsResponse res = service.revenue(
                 LocalDate.of(2026, 1, 1), LocalDate.of(2026, 1, 31), AnalyticsGroupBy.DAY);
 
         assertThat(res.profit()).isEqualByComparingTo("55000");
         assertThat(res.overhead()).isEqualByComparingTo("3100.00");
-        assertThat(res.netProfit()).isEqualByComparingTo("55000");
-        assertThat(res.overheadEmbeddedInCogs()).isTrue();
+        assertThat(res.netProfit()).isEqualByComparingTo("51900.00");
+        assertThat(res.overheadEmbeddedInCogs()).isFalse();
         var dayPoint = res.series().stream()
                 .filter(p -> p.period().equals("2026-01-10"))
                 .findFirst()
                 .orElseThrow();
-        assertThat(dayPoint.netProfit()).isEqualByComparingTo("55000");
+        assertThat(dayPoint.netProfit()).isEqualByComparingTo("51900.00");
     }
 
     @Test
@@ -203,7 +200,7 @@ class RevenueAnalyticsServiceTest {
     }
 
     @Test
-    void revenue_billingCycle_closedLabelMonth_embedsOverheadWithoutPriorMonth() {
+    void revenue_billingCycle_closedLabelMonth_stillSubtractsOverhead() {
         Instant day = LocalDate.of(2026, 11, 10).atStartOfDay(AnalyticsDateSupport.VN).toInstant();
         when(salesOrderRepository.aggregateCompletedRevenue(any(), any(), eq("day")))
                 .thenReturn(List.of(bucket(day, "100000", "45000", 2)))
@@ -214,16 +211,12 @@ class RevenueAnalyticsServiceTest {
         when(productionOverheadService.prorateTotal(any(), any()))
                 .thenReturn(new BigDecimal("3100.00"))
                 .thenReturn(BigDecimal.ZERO);
-        // Chỉ khóa tháng nhãn 11 — không có 10.
-        when(costPeriodRepository.findByPeriodStartBetween(any(), any()))
-                .thenReturn(List.of(closedPeriod(LocalDate.of(2026, 11, 1))))
-                .thenReturn(List.of());
 
         RevenueAnalyticsResponse res = service.revenue(
                 LocalDate.of(2026, 10, 25), LocalDate.of(2026, 11, 24), AnalyticsGroupBy.DAY);
 
-        assertThat(res.overheadEmbeddedInCogs()).isTrue();
-        assertThat(res.netProfit()).isEqualByComparingTo(res.profit());
+        assertThat(res.overheadEmbeddedInCogs()).isFalse();
+        assertThat(res.netProfit()).isEqualByComparingTo(res.profit().subtract(res.overhead()));
     }
 
     @Test

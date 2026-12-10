@@ -9,7 +9,7 @@ function halfKgPrice(oneKg: number) {
   return Math.round(oneKg / 2 / 1000) * 1000;
 }
 
-/** Gợi ý giá bán theo WAC + % lời — chỉ đổi listPrice khi bấm Áp dụng. */
+/** Gợi ý giá bán theo giá vốn BQ + % lời — chỉ đổi listPrice khi bấm Áp dụng. */
 export function SellPriceSuggestModal({
   open,
   variant,
@@ -69,14 +69,12 @@ export function SellPriceSuggestModal({
         <div className="space-y-4">
           <div className="flex items-center gap-1.5 text-small text-ink-muted">
             <span>
-              WAC / 1 kg + {data.markupPercent}% lời
+              Giá vốn BQ / 1 kg + {data.markupPercent}% lời
               {data.packLabel ? ` · neo ${data.packLabel}` : ''}
             </span>
-            <InfoTip label="Cách tính giá gợi ý">
-              <span className="block">
-                Đơn giá vốn bình quân (WAC) hiện hành × (1 + % lời), làm tròn 1.000 ₫ theo khay 1 kg.
-                Khay 0,5 kg = nửa giá. Chỉ đổi giá niêm yết khi bấm Áp dụng.
-              </span>
+            <InfoTip label="Cách tính">
+              Giá vốn bình quân khay 1 kg × (1 + % lời), làm tròn 1.000 ₫. Khay 0,5 kg = nửa giá.
+              Chỉ đổi giá niêm yết khi bấm Áp dụng.
             </InfoTip>
           </div>
 
@@ -96,7 +94,7 @@ export function SellPriceSuggestModal({
           </div>
 
           <dl className="grid grid-cols-[auto_1fr] gap-x-4 gap-y-1.5 border-t border-line pt-3 text-small">
-            <dt className="text-ink-muted">Giá vốn WAC / 1 kg</dt>
+            <dt className="text-ink-muted">Giá vốn BQ / 1 kg</dt>
             <dd className="num text-right text-ink">{money(data.unitCost)}</dd>
             <dt className="text-ink-muted">% lời</dt>
             <dd className="text-right text-ink">

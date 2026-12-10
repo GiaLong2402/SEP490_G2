@@ -1261,6 +1261,8 @@ class SalesOrderServiceTest {
                 h.updatedAt(),
                 h.customerName(),
                 h.customerType(),
+                h.cogs(),
+                h.grossProfit(),
                 null,
                 null,
                 List.of(),

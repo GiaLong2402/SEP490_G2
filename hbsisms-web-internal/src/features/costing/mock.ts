@@ -123,7 +123,7 @@ mock('GET', '/cost-periods/:id/overhead-allocations', ({ params }) => {
     periodId: period.id,
     yearMonth: period.yearMonth,
     periodStatus: period.status,
-    overheadTotalAllocated: period.status === 'CLOSED' ? 1_500_000 : 0,
+    overheadTotalAllocated: 0,
     lines:
       period.status === 'CLOSED'
         ? [

@@ -48,9 +48,17 @@ public record OrderListItemResponse(
         Instant createdAt,
         Instant updatedAt,
         String customerName,
-        CustomerType customerType) {
+        CustomerType customerType,
+        /** Σ coalesce(final, unit, 0) × qty_khay. */
+        BigDecimal cogs,
+        /** Σ line_total − cogs dòng. */
+        BigDecimal grossProfit) {
 
     public static OrderListItemResponse from(SalesOrder order) {
+        return from(order, BigDecimal.ZERO, BigDecimal.ZERO);
+    }
+
+    public static OrderListItemResponse from(SalesOrder order, BigDecimal cogs, BigDecimal grossProfit) {
         var customer = order.getCustomer();
         return new OrderListItemResponse(
                 order.getId(),
@@ -86,7 +94,9 @@ public record OrderListItemResponse(
                 order.getCreatedAt(),
                 order.getUpdatedAt(),
                 customerNameOf(order),
-                customer == null ? null : customer.getCustomerType());
+                customer == null ? null : customer.getCustomerType(),
+                cogs == null ? BigDecimal.ZERO : cogs,
+                grossProfit == null ? BigDecimal.ZERO : grossProfit);
     }
 
     private static String customerNameOf(SalesOrder order) {

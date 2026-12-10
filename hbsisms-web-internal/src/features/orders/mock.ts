@@ -14,10 +14,21 @@ const MANUAL_NEXT: Partial<Record<OrderState, OrderState[]>> = {
 
 const toItem = (order: (typeof db.orders)[number]) => {
   const customer = db.customers.find((c) => c.id === order.customerId);
+  const lines = db.orderLines.filter((l) => l.orderId === order.id);
+  let cogs = 0;
+  let grossProfit = 0;
+  for (const l of lines) {
+    const unit = l.finalUnitCost ?? l.unitCost ?? 0;
+    const lineCogs = unit * l.qtyKhay;
+    cogs += lineCogs;
+    grossProfit += l.lineTotal - lineCogs;
+  }
   return {
     ...order,
     customerName: order.customerName ?? customer?.name ?? 'Khách vãng lai',
     customerType: customer?.customerType ?? null,
+    cogs,
+    grossProfit,
   };
 };
 

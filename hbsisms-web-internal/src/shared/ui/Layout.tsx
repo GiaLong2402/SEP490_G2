@@ -60,7 +60,7 @@ export function StatCard({
   to,
   onClick,
 }: {
-  label: string;
+  label: ReactNode;
   value: ReactNode;
   hint?: ReactNode;
   tone?: 'danger' | 'warning';

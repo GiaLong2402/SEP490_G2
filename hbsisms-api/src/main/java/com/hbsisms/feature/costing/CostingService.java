@@ -383,7 +383,7 @@ public class CostingService {
         return CostPeriodResponse.of(period, rows.size());
     }
 
-    /** Phân bổ OH + giá chốt theo lệnh gắn kỳ (sau khóa sổ). */
+    /** Lệnh gắn kỳ sau khóa sổ (OH không chia lệnh — overheadAllocated = 0). */
     public OverheadAllocationResponse listOverheadAllocations(Long periodId) {
         CostPeriod period = requirePeriod(periodId);
         YearMonth ym = YearMonth.from(period.getPeriodStart());
@@ -576,10 +576,11 @@ public class CostingService {
         return next;
     }
 
-    /** Snapshot kho: NVL = Σ qtyRemaining × unitPrice; TP = Σ (available+held) × lot.unitCost. */
+    /** Snapshot kho: NVL = Σ lô còn hạn × unitPrice; TP = Σ (available+held) × lot.unitCost. */
     private List<CostItemBalance> snapshotPhysicalStock(CostPeriod period) {
         Map<Long, QtyValue> raw = new HashMap<>();
-        for (RawMaterialLot lot : rawMaterialLotRepository.findAllWithRemaining()) {
+        LocalDate today = LocalDate.now(clock);
+        for (RawMaterialLot lot : rawMaterialLotRepository.findAllUsableRemaining(today)) {
             if (lot.getQtyRemaining() == null || lot.getQtyRemaining().signum() <= 0) {
                 continue;
             }

@@ -20,6 +20,7 @@ import { isCollectOnDelivery } from '../cod';
 import { OrderProgress } from '../components/OrderProgress';
 import { PaymentQrDialog, orderInfoFromDetail, pendingPayosFromOrder, type PayosQrInfo } from '../components/PaymentQrDialog';
 import { useOrder } from '../hooks';
+import { hasAnyCost, lineGross, orderGrossTotals } from '../orderGross';
 import type { OrderDeliveryView, OrderLineView } from '../types';
 
 const NEXT_LABEL: Partial<Record<OrderState, string>> = { confirmed: 'Xác nhận đơn', preparing: 'Bắt đầu chuẩn bị', to_ship: 'Sẵn sàng giao', completed: 'Hoàn tất đơn' };
@@ -161,6 +162,9 @@ export default function OrderDetailPage() {
     && order.paymentStatus !== 'paid'
     && !['cancelled', 'expired', 'completed'].includes(order.state)
     && outstanding > 0;
+  const grossTotals = orderGrossTotals(order.lines);
+  const orderCogs = order.cogs ?? grossTotals.cogs;
+  const orderGrossProfit = order.grossProfit ?? grossTotals.grossProfit;
 
   const lineColumns: Column<OrderLineView>[] = [
     {
@@ -231,6 +235,26 @@ export default function OrderDetailPage() {
       align: 'right',
       width: '112px',
       cell: (l) => <span className="num font-medium whitespace-nowrap">{money(l.lineTotal)}</span>,
+    },
+    {
+      key: 'gross',
+      header: 'Lãi gộp',
+      align: 'right',
+      width: '112px',
+      cell: (l) => (
+        <span
+          className="num whitespace-nowrap"
+          title={
+            hasAnyCost(l)
+              ? l.finalUnitCost != null
+                ? 'Thành tiền − vốn chốt × SL khay'
+                : 'Thành tiền − vốn tạm × SL khay (chưa khóa sổ)'
+              : 'Chưa có vốn — lãi gộp ≈ thành tiền'
+          }
+        >
+          {money(lineGross(l))}
+        </span>
+      ),
     },
   ];
   const deliveryColumns: Column<OrderDeliveryView>[] = [
@@ -482,6 +506,20 @@ export default function OrderDetailPage() {
                       : '—'
                     : money(order.shippingFee)}
                 </span>
+              </div>
+              <div
+                className="flex items-baseline justify-end gap-6 text-ink-muted"
+                title="Σ vốn chốt (hoặc tạm) × SL khay"
+              >
+                <span>Vốn (COGS)</span>
+                <span className="num min-w-[8.5rem] text-right">{money(orderCogs)}</span>
+              </div>
+              <div
+                className="flex items-baseline justify-end gap-6 text-ink-muted"
+                title="Σ (thành tiền − vốn khay); chưa trừ phí giao / chi phí kỳ"
+              >
+                <span>Lãi gộp</span>
+                <span className="num min-w-[8.5rem] text-right">{money(orderGrossProfit)}</span>
               </div>
               <div className="flex items-baseline justify-end gap-6 border-t border-line pt-2 text-h2 text-ink">
                 <span>Tổng cộng</span>
