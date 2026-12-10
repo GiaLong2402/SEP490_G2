@@ -45,7 +45,8 @@ public record DeliveryListItemResponse(
         String shipperName,
         BigDecimal actualCost,
         DeliveryFailureReason failureReason,
-        BigDecimal redeliveryFee) {
+        BigDecimal redeliveryFee,
+        List<String> proofImageUrls) {
 
     /**
      * @param orderTotalKhay tổng khay của cả đơn — dùng khi đợt giao "Trọn đơn" không có danh sách hàng
@@ -82,7 +83,8 @@ public record DeliveryListItemResponse(
                 shipperNameOf(delivery),
                 delivery.getActualCost(),
                 delivery.getFailureReason(),
-                delivery.getRedeliveryFee());
+                delivery.getRedeliveryFee(),
+                delivery.getProofImageUrls());
     }
 
     static String shipperNameOf(Delivery delivery) {

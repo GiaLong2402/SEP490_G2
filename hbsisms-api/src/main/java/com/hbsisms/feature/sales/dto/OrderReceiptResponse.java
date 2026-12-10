@@ -12,6 +12,8 @@ public record OrderReceiptResponse(
         Long orderId,
         String code,
         Instant placedAt,
+        /** Thời điểm thanh toán thành công (biên lai ưu tiên hiển thị giờ này). */
+        Instant paidAt,
         String customerName,
         String cashierName,
         String paymentMethod,

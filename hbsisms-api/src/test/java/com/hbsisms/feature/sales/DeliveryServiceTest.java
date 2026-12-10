@@ -132,12 +132,44 @@ class DeliveryServiceTest {
         service.update(
                 34L,
                 new DeliveryUpdateRequest(
-                        DeliveryState.GOING, null, ShipperType.STAFF, "Shipper Test", null, null),
+                        DeliveryState.GOING, null, ShipperType.STAFF, "Shipper Test", null, null, null),
                 9L);
 
         assertThat(delivery.getState()).isEqualTo(DeliveryState.GOING);
         assertThat(delivery.getStartedAt()).isNotNull();
         assertThat(delivery.getShipperName()).isEqualTo("Shipper Test");
+    }
+
+    @Test
+    void update_goingWhenUtcStillYesterdayButVnIsScheduledDay_succeeds() {
+        // 17:30 UTC 09/12 = 00:30 VN 10/12 — trước đây LocalDate.now(UTC) chặn nhầm.
+        DeliveryService vnEdgeService = new DeliveryService(
+                deliveryRepository,
+                salesOrderRepository,
+                salesOrderLineRepository,
+                orderEventRepository,
+                orderAllocationService,
+                salesReturnRepository,
+                userRepository,
+                customerAddressRepository,
+                businessCodeService,
+                auditLogService,
+                shippingFeeService,
+                appConfigService,
+                Clock.fixed(Instant.parse("2026-12-09T17:30:00Z"), ZoneOffset.UTC));
+        SalesOrder order = order(35L, PaymentMethod.BANK_TRANSFER, PaymentStatus.PAID, OrderState.TO_SHIP);
+        Delivery delivery = delivery(36L, order, DeliveryState.READY);
+        delivery.setScheduledDate(java.time.LocalDate.of(2026, 12, 10));
+        when(deliveryRepository.findByIdForUpdate(36L)).thenReturn(Optional.of(delivery));
+        when(userRepository.findById(9L)).thenReturn(Optional.of(actor));
+
+        vnEdgeService.update(
+                36L,
+                new DeliveryUpdateRequest(
+                        DeliveryState.GOING, null, ShipperType.STAFF, "Shipper VN", null, null, null),
+                9L);
+
+        assertThat(delivery.getState()).isEqualTo(DeliveryState.GOING);
     }
 
     @Test
@@ -153,9 +185,10 @@ class DeliveryServiceTest {
         when(deliveryRepository.findByOrder_IdOrderByIdAsc(22L)).thenReturn(List.of(delivery));
         when(salesOrderRepository.findById(22L)).thenReturn(Optional.of(order));
 
-        service.update(32L, new DeliveryUpdateRequest(DeliveryState.DELIVERED, null), 9L);
+        service.update(32L, markDelivered(), 9L);
 
         assertThat(delivery.getState()).isEqualTo(DeliveryState.DELIVERED);
+        assertThat(delivery.getProofImageUrls()).isEqualTo(SAMPLE_PROOF);
         assertThat(order.getState()).isEqualTo(OrderState.COMPLETED);
         verify(orderAllocationService).issueOutHeldForOrder(eq(order), eq(9L));
         verify(deliveryRepository).save(delivery);
@@ -185,7 +218,7 @@ class DeliveryServiceTest {
         service.update(
                 60L,
                 new DeliveryUpdateRequest(
-                        DeliveryState.GOING, null, ShipperType.STAFF, "Nguyễn Văn A", null, null),
+                        DeliveryState.GOING, null, ShipperType.STAFF, "Nguyễn Văn A", null, null, null),
                 9L);
 
         assertThat(delivery.getState()).isEqualTo(DeliveryState.GOING);
@@ -208,12 +241,35 @@ class DeliveryServiceTest {
         service.update(
                 61L,
                 new DeliveryUpdateRequest(
-                        DeliveryState.GOING, null, ShipperType.CARRIER, "Grab Express", null, null),
+                        DeliveryState.GOING, null, ShipperType.CARRIER, "Grab Express", null, null, null),
                 9L);
 
         assertThat(delivery.getState()).isEqualTo(DeliveryState.GOING);
         assertThat(savedEvent().getDescription())
                 .isEqualTo("Bắt đầu giao Đợt 1 · Giao tận nơi · Nhà xe · Grab Express");
+    }
+
+    @Test
+    void start_beyondHandoffKm_rejectsStaffShipper() {
+        SalesOrder order = order(52L, PaymentMethod.BANK_TRANSFER, PaymentStatus.PAID, OrderState.TO_SHIP);
+        Delivery delivery = delivery(62L, order, DeliveryState.READY);
+        delivery.setDistanceKm(new java.math.BigDecimal("64.61"));
+        when(deliveryRepository.findByIdForUpdate(62L)).thenReturn(Optional.of(delivery));
+        when(userRepository.findById(9L)).thenReturn(Optional.of(actor));
+
+        assertThatThrownBy(
+                        () -> service.update(
+                                62L,
+                                new DeliveryUpdateRequest(
+                                        DeliveryState.GOING, null, ShipperType.STAFF, "NV Test", null, null, null),
+                                9L))
+                .isInstanceOf(ApiException.class)
+                .satisfies(ex -> {
+                    ApiException api = (ApiException) ex;
+                    assertThat(api.getStatus()).isEqualTo(HttpStatus.BAD_REQUEST);
+                    assertThat(api.getMessage()).contains("nhà xe");
+                });
+        assertThat(delivery.getState()).isEqualTo(DeliveryState.READY);
     }
 
     @Test
@@ -225,7 +281,7 @@ class DeliveryServiceTest {
 
         service.update(
                 65L,
-                new DeliveryUpdateRequest(null, null, ShipperType.STAFF, "Nguyễn Văn A", null, null),
+                new DeliveryUpdateRequest(null, null, ShipperType.STAFF, "Nguyễn Văn A", null, null, null),
                 9L);
 
         assertThat(delivery.getState()).isEqualTo(DeliveryState.DELIVERED);
@@ -301,7 +357,7 @@ class DeliveryServiceTest {
         Delivery delivery = delivery(66L, order, DeliveryState.DELIVERED);
         when(deliveryRepository.findByIdForUpdate(66L)).thenReturn(Optional.of(delivery));
 
-        assertConflict(() -> service.update(66L, new DeliveryUpdateRequest(null, "ghi chú"), 9L), "hoàn tất");
+        assertConflict(() -> service.update(66L, new DeliveryUpdateRequest(DeliveryState.GOING, null), 9L), "hoàn tất");
     }
 
     @Test
@@ -357,7 +413,7 @@ class DeliveryServiceTest {
         when(deliveryRepository.findByOrder_IdOrderByIdAsc(70L)).thenReturn(List.of(delivery));
         when(salesOrderRepository.findById(70L)).thenReturn(Optional.of(order));
 
-        service.update(80L, new DeliveryUpdateRequest(DeliveryState.DELIVERED, null), 9L);
+        service.update(80L, markDelivered(), 9L);
 
         assertThat(delivery.getState()).isEqualTo(DeliveryState.DELIVERED);
         assertThat(delivery.getDeliveredAt()).isEqualTo(Instant.parse("2026-11-15T10:00:00Z"));
@@ -380,11 +436,13 @@ class DeliveryServiceTest {
         when(deliveryRepository.findByOrder_IdOrderByIdAsc(73L)).thenReturn(List.of(delivery));
         when(salesOrderRepository.findById(73L)).thenReturn(Optional.of(order));
 
-        service.update(81L, new DeliveryUpdateRequest(DeliveryState.DELIVERED, null), 9L);
+        service.update(81L, markDelivered(), 9L);
 
         assertThat(order.getState()).isEqualTo(OrderState.COMPLETED);
         verify(orderAllocationService).issueOutHeldForOrder(eq(order), eq(9L));
-        assertThat(savedEventDescriptions()).contains("Khách đã nhận Đợt 1", "Đã giao đủ hàng", "Hoàn tất đơn");
+        assertThat(savedEventDescriptions())
+                .anyMatch(s -> s.startsWith("Khách đã nhận Đợt 1"))
+                .contains("Đã giao đủ hàng", "Hoàn tất đơn");
     }
 
     @Test
@@ -401,7 +459,7 @@ class DeliveryServiceTest {
         when(deliveryRepository.findByOrder_IdOrderByIdAsc(75L)).thenReturn(List.of(failed, retry));
         when(salesOrderRepository.findById(75L)).thenReturn(Optional.of(order));
 
-        service.update(83L, new DeliveryUpdateRequest(DeliveryState.DELIVERED, null), 9L);
+        service.update(83L, markDelivered(), 9L);
 
         assertThat(order.getState()).isEqualTo(OrderState.COMPLETED);
         verify(orderAllocationService).issueOutHeldForOrder(eq(order), eq(9L));
@@ -417,7 +475,7 @@ class DeliveryServiceTest {
         when(salesOrderLineRepository.findByOrder_IdOrderByIdAsc(77L)).thenReturn(List.of(line(78L, 3)));
         when(deliveryRepository.findByOrder_IdOrderByIdAsc(77L)).thenReturn(List.of(delivery));
 
-        service.update(84L, new DeliveryUpdateRequest(DeliveryState.DELIVERED, null), 9L);
+        service.update(84L, markDelivered(), 9L);
 
         assertThat(order.getState()).isEqualTo(OrderState.PARTIAL);
         verify(orderAllocationService, never()).issueOutHeldForOrder(any(), any());
@@ -596,7 +654,8 @@ class DeliveryServiceTest {
                         null,
                         null,
                         null,
-                        DeliveryFailureReason.CUSTOMER_UNAVAILABLE),
+                        DeliveryFailureReason.CUSTOMER_UNAVAILABLE,
+                        null),
                 9L);
 
         assertThat(delivery.getState()).isEqualTo(DeliveryState.FAILED);
@@ -615,23 +674,27 @@ class DeliveryServiceTest {
         when(deliveryRepository.findByOrder_IdOrderByIdAsc(104L)).thenReturn(List.of(delivery));
         when(salesOrderRepository.findById(104L)).thenReturn(Optional.of(order));
 
-        service.update(
-                105L,
-                new DeliveryUpdateRequest(
-                        DeliveryState.DELIVERED,
-                        null,
-                        null,
-                        null,
-                        new java.math.BigDecimal("25000"),
-                        null),
-                9L);
+        service.update(105L, markDelivered(new java.math.BigDecimal("25000")), 9L);
 
         assertThat(delivery.getActualCost()).isEqualByComparingTo("25000");
+        assertThat(delivery.getProofImageUrls()).isEqualTo(SAMPLE_PROOF);
         assertThat(savedEventDescriptions()).anyMatch(s -> s.contains("25000"));
     }
 
     @Test
-    void create_redelivery_afterCustomerFault_chargesFee() {
+    void delivered_withoutProof_rejects() {
+        SalesOrder order = order(107L, PaymentMethod.CASH, PaymentStatus.PAID, OrderState.TO_SHIP);
+        Delivery delivery = delivery(108L, order, DeliveryState.GOING);
+        when(deliveryRepository.findByIdForUpdate(108L)).thenReturn(Optional.of(delivery));
+        when(userRepository.findById(9L)).thenReturn(Optional.of(actor));
+
+        assertThatThrownBy(() -> service.update(108L, new DeliveryUpdateRequest(DeliveryState.DELIVERED, null), 9L))
+                .isInstanceOf(ApiException.class)
+                .hasMessageContaining("bằng chứng");
+    }
+
+    @Test
+    void create_redelivery_afterCustomerFault_isFree() {
         SalesOrder order = order(110L, PaymentMethod.CASH, PaymentStatus.PAID, OrderState.TO_SHIP);
         CustomerAddress address = attachAddress(order, 210L);
         order.setSubtotal(new java.math.BigDecimal("200000.00"));
@@ -649,21 +712,6 @@ class DeliveryServiceTest {
         when(salesOrderLineRepository.findByOrder_IdOrderByIdAsc(110L)).thenReturn(List.of(orderLine));
         when(customerAddressRepository.findById(210L)).thenReturn(Optional.of(address));
         when(businessCodeService.nextDeliveryCode()).thenReturn("DL-RED-1");
-        when(shippingFeeService.quote(any(), org.mockito.ArgumentMatchers.anyBoolean(), any()))
-                .thenReturn(new com.hbsisms.feature.sales.dto.ShippingQuoteResponse(
-                        new java.math.BigDecimal("5.00"),
-                        false,
-                        true,
-                        true,
-                        null,
-                        new java.math.BigDecimal("20000.00"),
-                        new java.math.BigDecimal("20000.00"),
-                        false,
-                        java.math.BigDecimal.ZERO,
-                        ShippingFeePayer.CUSTOMER,
-                        null,
-                        DeliveryFeeHandler.SHOP,
-                        false));
         when(deliveryRepository.save(any(Delivery.class))).thenAnswer(inv -> {
             Delivery d = inv.getArgument(0);
             setId(d, 113L);
@@ -677,10 +725,11 @@ class DeliveryServiceTest {
 
         ArgumentCaptor<Delivery> captor = ArgumentCaptor.forClass(Delivery.class);
         verify(deliveryRepository).save(captor.capture());
-        assertThat(captor.getValue().getRedeliveryFee()).isEqualByComparingTo("20000.00");
-        assertThat(order.getShippingFee()).isEqualByComparingTo("40000.00");
-        assertThat(order.getTotal()).isEqualByComparingTo("240000.00");
+        assertThat(captor.getValue().getRedeliveryFee()).isEqualByComparingTo("0");
+        assertThat(order.getShippingFee()).isEqualByComparingTo("20000.00");
+        assertThat(order.getTotal()).isEqualByComparingTo("220000.00");
         assertThat(result.code()).isEqualTo("DL-RED-1");
+        verify(shippingFeeService, never()).quote(any(), org.mockito.ArgumentMatchers.anyBoolean(), any());
     }
 
     @Test
@@ -783,6 +832,18 @@ class DeliveryServiceTest {
         d.setFulfillmentMethod(FulfillmentMethod.SHOP_DELIVERY);
         d.setItems(List.of(new DeliveryItem(40L, 1)));
         return d;
+    }
+
+    private static final List<String> SAMPLE_PROOF =
+            List.of("https://res.cloudinary.com/demo/image/upload/v1/delivery-proof.jpg");
+
+    private static DeliveryUpdateRequest markDelivered() {
+        return markDelivered(null);
+    }
+
+    private static DeliveryUpdateRequest markDelivered(java.math.BigDecimal actualCost) {
+        return new DeliveryUpdateRequest(
+                DeliveryState.DELIVERED, null, null, null, actualCost, null, SAMPLE_PROOF);
     }
 
     private static void setId(Object entity, Long id) {

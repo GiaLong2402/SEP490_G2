@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState, type FormEvent } from 'react';
 import { Fish } from 'lucide-react';
-import { Navigate, useLocation, useNavigate } from 'react-router-dom';
+import { Navigate, useNavigate } from 'react-router-dom';
 import { ApiError } from '@/shared/api/client';
 import { isMockMode } from '@/shared/api/config';
 import { isValidVietnamPhone } from '@/shared/utils/phone';
@@ -29,9 +29,7 @@ type OtpStep = 'phone' | 'code';
 
 export default function LoginPage() {
   const { user, login, loginWithOtp } = useAuth();
-  const location = useLocation();
   const navigate = useNavigate();
-  const from = (location.state as { from?: string } | null)?.from;
 
   const [mode, setMode] = useState<Mode>('otp');
 
@@ -65,8 +63,10 @@ export default function LoginPage() {
     return () => window.clearInterval(timer);
   }, [resendLeft]);
 
+  // Nội bộ: luôn về Tổng quan (không giữ URL trước đăng xuất —
+  // tránh sale vào lại /admin/audit khi owner vừa xem Nhật ký).
   if (user) {
-    return <Navigate to={from ?? homePathForRole(user.roleCode)} replace />;
+    return <Navigate to={homePathForRole(user.roleCode)} replace />;
   }
 
   const switchMode = (next: Mode) => {
@@ -95,7 +95,7 @@ export default function LoginPage() {
     setPasswordError(null);
     try {
       const loggedIn = await login({ username: username.trim(), password });
-      navigate(from ?? homePathForRole(loggedIn.roleCode), { replace: true });
+      navigate(homePathForRole(loggedIn.roleCode), { replace: true });
     } catch (e) {
       setPasswordError(e instanceof Error ? e.message : 'Không đăng nhập được');
     } finally {
@@ -141,7 +141,7 @@ export default function LoginPage() {
       const idToken = await confirmPhoneOtp(code, phone);
       const loggedIn = await loginWithOtp({ idToken });
       clearPhoneAuthSession();
-      navigate(from ?? homePathForRole(loggedIn.roleCode), { replace: true });
+      navigate(homePathForRole(loggedIn.roleCode), { replace: true });
     } catch (e) {
       if (e instanceof ApiError && e.status === 403) {
         setOtpError(e.message || 'Tài khoản chưa được cấp. Liên hệ Admin để gắn số điện thoại.');

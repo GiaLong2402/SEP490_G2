@@ -1,6 +1,6 @@
 import { Suspense, useEffect, useState, type ReactNode } from 'react';
 import { Fish, LogOut, Menu, PanelLeftClose, PanelLeftOpen, X } from 'lucide-react';
-import { NavLink, Outlet, useLocation } from 'react-router-dom';
+import { NavLink, Outlet, useLocation, useNavigate } from 'react-router-dom';
 import { useAuth } from '@/features/auth';
 import { NotificationBell } from '@/features/notifications';
 import { isMockMode } from '@/shared/api/config';
@@ -144,9 +144,15 @@ function SidebarShell({
 export function AppLayout() {
   const { user, logout } = useAuth();
   const location = useLocation();
+  const navigate = useNavigate();
   const [collapsed, setCollapsed] = useState(readCollapsed);
   const [mobileOpen, setMobileOpen] = useState(false);
   useRealtimeEvents();
+
+  const handleLogout = () => {
+    logout();
+    navigate('/login', { replace: true });
+  };
 
   useEffect(() => setMobileOpen(false), [location.pathname]);
   useEffect(() => {
@@ -206,7 +212,7 @@ export function AppLayout() {
                 <div className="text-small font-semibold">{user?.fullName}</div>
                 <div className="text-micro font-normal text-ink-muted">{user?.position ?? user?.roleName}</div>
               </div>
-              <IconButton label="Đăng xuất" onClick={logout}>
+              <IconButton label="Đăng xuất" onClick={handleLogout}>
                 <LogOut size={16} />
               </IconButton>
             </div>

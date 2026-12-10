@@ -1,11 +1,11 @@
 import { createContext, useCallback, useContext, useEffect, useMemo, useState, type ReactNode } from 'react';
 import { useQueryClient } from '@tanstack/react-query';
-import { ShieldX } from 'lucide-react';
-import { Navigate, useLocation } from 'react-router-dom';
+import { Navigate } from 'react-router-dom';
 import { setUnauthorizedHandler, tokenStore } from '@/shared/api/client';
 import type { Permission } from '@/shared/domain/enums';
-import { LinkButton, PageLoading } from '@/shared/ui';
+import { PageLoading } from '@/shared/ui';
 import { authApi } from './api';
+import { homePathForRole } from './homePath';
 import { assertInternalStaff, isCustomerRole, STAFF_ONLY_MESSAGE } from './staffGuard';
 import type { CurrentUser, LoginRequest, OtpLoginRequest } from './types';
 
@@ -96,7 +96,6 @@ export function useAuth() {
 
 export function RequireAuth({ children }: { children: ReactNode }) {
   const { user, loading, logout } = useAuth();
-  const location = useLocation();
 
   useEffect(() => {
     if (user && isCustomerRole(user.roleCode)) {
@@ -112,22 +111,16 @@ export function RequireAuth({ children }: { children: ReactNode }) {
     );
   }
   if (!user || isCustomerRole(user.roleCode)) {
-    return <Navigate to="/login" replace state={{ from: location.pathname + location.search }} />;
+    return <Navigate to="/login" replace />;
   }
   return <>{children}</>;
 }
 
 export function RequirePermission({ permission, children }: { permission?: Permission | Permission[]; children: ReactNode }) {
-  const { can } = useAuth();
+  const { can, user } = useAuth();
   if (can(permission)) return <>{children}</>;
-  return (
-    <div className="mx-auto mt-16 max-w-sm text-center">
-      <ShieldX size={32} className="mx-auto mb-3 text-ink-faint" aria-hidden />
-      <h1 className="text-h1">Bạn không có quyền truy cập</h1>
-      <p className="mb-4 mt-1 text-ink-muted">Liên hệ quản trị viên nếu bạn cần dùng chức năng này.</p>
-      <LinkButton to="/">Về trang tổng quan</LinkButton>
-    </div>
-  );
+  // Role không có quyền (vd. sale mở /admin/audit) → về trang mặc định của role.
+  return <Navigate to={homePathForRole(user?.roleCode)} replace />;
 }
 
 export { STAFF_ONLY_MESSAGE };

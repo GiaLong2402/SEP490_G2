@@ -38,6 +38,8 @@ const GROUPS: { id: GroupId; title: string; blurb: string; keys: string[] }[] = 
       'bus_handoff_km',
       'bus_fee_notice',
       'max_delivery_km',
+      'delivery_fail_refund_percent',
+      'delivery_fail_refund_percent_options',
     ],
   },
   {
@@ -116,6 +118,14 @@ const COPY: Record<string, { title: string; hint: string }> = {
   max_delivery_km: {
     title: 'Km tối đa giao tận nơi',
     hint: 'Trống = không giới hạn. Có số → ngoài mức chỉ nhận tại cửa hàng. Mặc định 150.',
+  },
+  delivery_fail_refund_percent: {
+    title: '% hoàn mặc định (giao fail — NV)',
+    hint: 'Khi nhận hàng về sau giao thất bại (nhân viên giao): mức % hoàn trên tiền hàng. Mặc định 70. Xe khách nhập số thực tế.',
+  },
+  delivery_fail_refund_percent_options: {
+    title: 'Các mức % hoàn (giao fail)',
+    hint: 'Danh sách mức cho Chủ chọn khi hoàn tiền, cách nhau bằng dấu phẩy (vd. 50,70,100).',
   },
   large_order_qty_threshold: {
     title: 'Ngưỡng SL lớn (khay/dòng)',

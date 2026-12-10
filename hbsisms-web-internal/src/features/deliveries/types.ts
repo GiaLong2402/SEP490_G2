@@ -27,6 +27,16 @@ export function maxDeliveryAttempts(
   return 2;
 }
 
+/** Trên ngưỡng nhà xe (hoặc đơn đã gắn trả cước nhà xe) → chỉ giao bằng nhà xe. */
+export function requiresCarrierShipper(
+  distanceKm: number | null | undefined,
+  handoffKm: number = DEFAULT_BUS_HANDOFF_KM,
+  shippingPayOnDelivery?: boolean | null,
+): boolean {
+  if (shippingPayOnDelivery) return true;
+  return distanceKm != null && handoffKm > 0 && distanceKm > handoffKm;
+}
+
 export const shipperTypeLabels: Record<'staff' | 'carrier', string> = {
   staff: 'Nhân viên',
   carrier: 'Nhà xe',
@@ -69,4 +79,6 @@ export interface DeliveryUpdate {
     | 'customer_refused'
     | 'other'
     | null;
+  /** URL ảnh bằng chứng (Cloudinary) — bắt buộc khi state=delivered. */
+  proofImageUrls?: string[] | null;
 }

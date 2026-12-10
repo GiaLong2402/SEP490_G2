@@ -22,6 +22,12 @@ public class AppConfigInventorySeeder implements ApplicationRunner {
     @Override
     @Transactional
     public void run(ApplicationArguments args) {
+        ensureAll();
+    }
+
+    /** Idempotent — gọi lại khi mở màn Cấu hình để key mới luôn có trong DB. */
+    @Transactional
+    public void ensureAll() {
         ensure(
                 AppConfigService.LOW_STOCK_THRESHOLD,
                 String.valueOf(AppConfigService.DEFAULT_LOW_STOCK_THRESHOLD),
@@ -106,6 +112,14 @@ public class AppConfigInventorySeeder implements ApplicationRunner {
                 AppConfigService.DEPOSIT_PAYMENT_HOURS,
                 String.valueOf(AppConfigService.DEFAULT_DEPOSIT_PAYMENT_HOURS),
                 "Hạn trả cọc (giờ)");
+        ensure(
+                AppConfigService.DELIVERY_FAIL_REFUND_PERCENT,
+                String.valueOf(AppConfigService.DEFAULT_DELIVERY_FAIL_REFUND_PERCENT),
+                "% hoàn mặc định khi nhận về sau giao thất bại (NV)");
+        ensureString(
+                AppConfigService.DELIVERY_FAIL_REFUND_PERCENT_OPTIONS,
+                AppConfigService.DEFAULT_DELIVERY_FAIL_REFUND_PERCENT_OPTIONS,
+                "Các mức % hoàn (phẩy) khi nhận về sau giao thất bại");
     }
 
     private void ensure(String key, String value, String description) {

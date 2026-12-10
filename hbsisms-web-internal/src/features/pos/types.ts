@@ -58,6 +58,8 @@ export interface Receipt {
   orderId: ID;
   code: string;
   placedAt: string;
+  /** Thời điểm thanh toán thành công — ưu tiên hiển thị trên biên lai. */
+  paidAt?: string | null;
   customerName: string;
   cashierName: string;
   paymentMethod: PosPaymentMethod;

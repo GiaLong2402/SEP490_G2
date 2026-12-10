@@ -247,13 +247,16 @@ export interface Delivery {
   actualCost?: number | null;
   failureReason?: DeliveryFailureReason | null;
   redeliveryFee?: number | null;
+  /** URL ảnh bằng chứng giao hàng (Cloudinary). */
+  proofImageUrls?: string[] | null;
 }
 
 export interface ReturnItem { variantId: ID; lotId: ID | null; qty: number; amount: number }
 
 export interface SalesReturn {
   id: ID; code: string; orderId: ID | null; deliveryId?: ID | null; customerId: ID | null; reason: string | null; amount: number; items: ReturnItem[] | null;
-  status: E.ReturnStatus; refundProofUrl?: string | null; createdBy: ID | null; createdAt: ISODateTime;
+  status: E.ReturnStatus; refundProofUrl?: string | null; refundedAmount?: number | null; refundNote?: string | null;
+  createdBy: ID | null; createdAt: ISODateTime;
 }
 
 export interface OrderEvent { id: ID; orderId: ID; eventType: string; description: string | null; createdBy: ID | null; createdAt: ISODateTime }

@@ -11,13 +11,13 @@ import java.util.Locale;
 public enum DeliveryFailureReason {
     /** Giao trễ, sai hàng, hàng hỏng — lỗi cửa hàng → giao lại miễn phí. */
     SHOP_FAULT,
-    /** Khách không nghe máy / không có nhà — thu thêm phí giao lại. */
+    /** Khách không nghe máy / không có nhà — vẫn được giao lại miễn phí (≤ ngưỡng km). */
     CUSTOMER_UNAVAILABLE,
-    /** Sai địa chỉ do khách — thu phí theo địa chỉ mới. */
+    /** Sai địa chỉ do khách — giao lại miễn phí; có thể đổi địa chỉ trên chuyến mới. */
     WRONG_ADDRESS,
     /** Khách từ chối nhận — nhập lại kho / trả hàng. */
     CUSTOMER_REFUSED,
-    /** Lý do khác — ghi chú bắt buộc; miễn phí giao lại phải có lý do trong note. */
+    /** Lý do khác — ghi chú bắt buộc; giao lại miễn phí. */
     OTHER;
 
     @JsonValue
@@ -51,8 +51,9 @@ public enum DeliveryFailureReason {
         return this == SHOP_FAULT;
     }
 
-    /** Lỗi khách → thu thêm phí giao lại (trừ từ chối nhận — xử lý trả hàng). */
+    /** @deprecated Giao lại luôn miễn phí; giữ method để tương thích gọi cũ. */
+    @Deprecated
     public boolean chargeRedelivery() {
-        return this == CUSTOMER_UNAVAILABLE || this == WRONG_ADDRESS;
+        return false;
     }
 }

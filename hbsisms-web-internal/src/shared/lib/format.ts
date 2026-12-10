@@ -28,25 +28,61 @@ export function moneyShort(value: number) {
 /** Bỏ dấu tiếng Việt để tìm kiếm phía giao diện. */
 export const foldText = (text: string) => text.normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/[đĐ]/g, 'd').toLowerCase();
 
-export function date(value: string | null | undefined) {
-  if (!value) return '—';
-  const d = new Date(value.length === 10 ? `${value}T00:00:00` : value);
-  return d.toLocaleDateString('vi-VN', { day: '2-digit', month: '2-digit', year: 'numeric' });
+/** Múi giờ cửa hàng — mọi hiển thị ngày/giờ Instant từ API theo VN. */
+export const VN_TZ = 'Asia/Ho_Chi_Minh';
+
+function vnParts(value: string | Date, options: Intl.DateTimeFormatOptions) {
+  const d = value instanceof Date ? value : new Date(value);
+  const map: Record<string, string> = {};
+  for (const p of new Intl.DateTimeFormat('en-GB', { timeZone: VN_TZ, ...options }).formatToParts(d)) {
+    if (p.type !== 'literal') map[p.type] = p.value;
+  }
+  return map;
 }
 
+export function date(value: string | null | undefined) {
+  if (!value) return '—';
+  if (/^\d{4}-\d{2}-\d{2}$/.test(value)) {
+    const [y, m, d] = value.split('-');
+    return `${d}/${m}/${y}`;
+  }
+  const p = vnParts(value, { day: '2-digit', month: '2-digit', year: 'numeric' });
+  return `${p.day}/${p.month}/${p.year}`;
+}
+
+/** ISO → "HH:mm · DD/MM/YYYY" (giờ Việt Nam). */
 export function dateTime(value: string | null | undefined) {
   if (!value) return '—';
-  const d = new Date(value);
-  const pad = (n: number) => String(n).padStart(2, '0');
-  return `${pad(d.getDate())}/${pad(d.getMonth() + 1)} ${pad(d.getHours())}:${pad(d.getMinutes())}`;
+  const p = vnParts(value, {
+    day: '2-digit',
+    month: '2-digit',
+    year: 'numeric',
+    hour: '2-digit',
+    minute: '2-digit',
+    hourCycle: 'h23',
+  });
+  return `${p.hour}:${p.minute} · ${p.day}/${p.month}/${p.year}`;
 }
 
 /** dd/mm/yyyy - hh:mm:ss: đầy đủ năm và giây (dùng ở khu Nhập kho). */
 export function dateTimeFull(value: string | null | undefined) {
   if (!value) return '-';
-  const d = new Date(value);
-  const pad = (n: number) => String(n).padStart(2, '0');
-  return `${pad(d.getDate())}/${pad(d.getMonth() + 1)}/${d.getFullYear()} - ${pad(d.getHours())}:${pad(d.getMinutes())}:${pad(d.getSeconds())}`;
+  const p = vnParts(value, {
+    day: '2-digit',
+    month: '2-digit',
+    year: 'numeric',
+    hour: '2-digit',
+    minute: '2-digit',
+    second: '2-digit',
+    hourCycle: 'h23',
+  });
+  return `${p.day}/${p.month}/${p.year} - ${p.hour}:${p.minute}:${p.second}`;
+}
+
+/** "Ngày D tháng M năm YYYY" theo giờ Việt Nam (biên lai). */
+export function receiptDateText(value: string | null | undefined) {
+  const p = vnParts(value || new Date(), { day: 'numeric', month: 'numeric', year: 'numeric' });
+  return `Ngày ${Number(p.day)} tháng ${Number(p.month)} năm ${p.year}`;
 }
 
 export function daysUntil(value: string | null | undefined) {
