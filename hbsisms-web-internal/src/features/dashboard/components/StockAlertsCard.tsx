@@ -6,10 +6,37 @@ import { num } from '@/shared/lib/format';
 import { Card, Chip } from '@/shared/ui';
 import type { DashboardSummary, DashboardTasks } from '../types';
 
-const PREVIEW = 3;
+const PREVIEW = 2;
 const qty = (v: number) => v.toLocaleString('vi-VN', { maximumFractionDigits: 2 });
 
-/** Tiêu đề nhóm gọn: icon + tên + số + Xem. */
+function SummaryLink({
+  to,
+  label,
+  count,
+  tone,
+}: {
+  to: string;
+  label: string;
+  count: number;
+  tone: 'red' | 'amber' | 'green';
+}) {
+  return (
+    <Link
+      to={to}
+      className="flex min-w-0 flex-col rounded-md border border-line bg-canvas/50 px-2.5 py-2 transition hover:border-primary/35 hover:bg-rowalt"
+    >
+      <span className="truncate text-micro text-ink-faint">{label}</span>
+      <span
+        className={`mt-0.5 text-[18px] font-semibold tabular-nums leading-none ${
+          tone === 'red' ? 'text-red-fg' : tone === 'amber' ? 'text-amber-fg' : 'text-ink'
+        }`}
+      >
+        {num(count)}
+      </span>
+    </Link>
+  );
+}
+
 function Section({
   icon,
   title,
@@ -23,16 +50,15 @@ function Section({
   link: string;
   children: ReactNode;
 }) {
+  if (count === 0) return null;
   return (
-    <section className="border-t border-line px-3 py-2.5 first:border-t-0">
+    <section className="border-t border-line px-3 py-2.5">
       <div className="mb-1.5 flex items-center gap-2">
         <span className="shrink-0 text-ink-faint" aria-hidden>
           {icon}
         </span>
-        <span className="min-w-0 flex-1 truncate text-small font-semibold leading-5 text-ink">
-          {title}
-        </span>
-        <Chip tone={count > 0 ? 'red' : 'green'}>{num(count)}</Chip>
+        <span className="min-w-0 flex-1 truncate text-small font-semibold leading-5 text-ink">{title}</span>
+        <Chip tone="red">{num(count)}</Chip>
         <Link
           to={link}
           className="flex shrink-0 items-center whitespace-nowrap text-small text-primary hover:underline"
@@ -43,15 +69,6 @@ function Section({
       </div>
       {children}
     </section>
-  );
-}
-
-function AllGood({ children }: { children: ReactNode }) {
-  return (
-    <p className="flex items-center gap-2 text-small text-ink-muted">
-      <CircleCheck size={14} className="shrink-0 text-green-fg" aria-hidden />
-      {children}
-    </p>
   );
 }
 
@@ -79,45 +96,31 @@ function ShortRow({
   need: number;
   unit: string;
 }) {
-  const ratio = need > 0 ? Math.max(0, Math.min(1, have / need)) : 0;
-  const critical = have <= 0 || ratio < 0.25;
+  const missing = Math.max(0, need - have);
+  const critical = have <= 0 || (need > 0 && have / need < 0.25);
   return (
     <li>
-      <Link to={to} className="-mx-1 block rounded px-1 py-1.5 hover:bg-rowalt">
-        <div className="flex items-center gap-2">
-          <span className="min-w-0 flex-1 truncate text-small font-medium leading-5 text-ink">
-            {name}
+      <Link to={to} className="-mx-1 flex items-center gap-2 rounded px-1 py-1.5 hover:bg-rowalt">
+        <span className="min-w-0 flex-1">
+          <span className="block truncate text-small font-medium leading-5 text-ink">{name}</span>
+          <span className="block truncate text-micro leading-4 text-ink-faint">
+            {sub}
+            {sub ? ' · ' : ''}
+            <span className="tabular-nums">
+              {qty(have)} / {qty(need)} {unit}
+            </span>
           </span>
-          <Chip tone={critical ? 'red' : 'amber'}>
-            {have <= 0 ? 'Hết' : `Thiếu ${qty(need - have)} ${unit}`}
-          </Chip>
-        </div>
-        <div
-          className="mt-1 h-1 overflow-hidden rounded-full bg-line/70"
-          role="meter"
-          aria-valuenow={Math.round(ratio * 100)}
-          aria-valuemin={0}
-          aria-valuemax={100}
-          aria-label={`${name}: còn ${qty(have)} trên mức ${qty(need)} ${unit}`}
-        >
-          <div
-            className={`h-full rounded-full ${critical ? 'bg-red-fg' : 'bg-amber-fg'}`}
-            style={{ width: `${Math.max(ratio * 100, have > 0 ? 3 : 0)}%` }}
-          />
-        </div>
-        <div className="mt-0.5 flex items-center justify-between gap-2 text-micro leading-4 text-ink-faint">
-          <span className="truncate">{sub}</span>
-          <span className="shrink-0 tabular-nums">
-            {qty(have)} / {qty(need)} {unit}
-          </span>
-        </div>
+        </span>
+        <Chip tone={critical ? 'red' : 'amber'}>
+          {have <= 0 ? 'Hết' : `Thiếu ${qty(missing)}`}
+        </Chip>
       </Link>
     </li>
   );
 }
 
 /**
- * Cảnh báo kho: HSD + tồn thấp NVL / TP. Preview ngắn để panel phải không quá dài.
+ * Cảnh báo kho: 4 ô đếm → chỉ bung chi tiết nhóm đang lệch.
  */
 export function StockAlertsCard({
   inventory,
@@ -132,26 +135,51 @@ export function StockAlertsCard({
   const finished = lowStock?.finished ?? inventory.lowStock;
   const raw = lowStock?.raw ?? [];
   const total = nearCount + expired + finished.length + raw.length;
+  const hsdCount = nearCount + expired;
   const nearShown = inventory.nearExpiry.slice(0, PREVIEW);
+  const allClear = total === 0;
 
   return (
     <Card
       title="Cảnh báo kho"
       flush
-      actions={
-        total > 0 ? <Chip tone="red">{num(total)}</Chip> : <Chip tone="green">Ổn</Chip>
-      }
+      actions={total > 0 ? <Chip tone="red">{num(total)}</Chip> : <Chip tone="green">Ổn</Chip>}
     >
-      <Section
-        icon={<Clock size={14} />}
-        title="Hạn sử dụng"
-        count={nearCount + expired}
-        link="/inventory?tab=expiry"
-      >
-        {nearCount + expired === 0 ? (
-          <AllGood>Không lô nào sắp hết hạn</AllGood>
-        ) : (
-          <>
+      <div className="grid grid-cols-2 gap-1.5 px-3 py-2.5 sm:grid-cols-4">
+        <SummaryLink
+          to="/inventory?tab=expiry"
+          label="Hết hạn"
+          count={expired}
+          tone={expired > 0 ? 'red' : 'green'}
+        />
+        <SummaryLink
+          to="/inventory?tab=expiry"
+          label="Sắp HSD"
+          count={nearCount}
+          tone={nearCount > 0 ? 'amber' : 'green'}
+        />
+        <SummaryLink
+          to="/receipts?tab=raw"
+          label="NVL thấp"
+          count={raw.length}
+          tone={raw.length > 0 ? 'red' : 'green'}
+        />
+        <SummaryLink
+          to="/inventory"
+          label="TP thấp"
+          count={finished.length}
+          tone={finished.length > 0 ? 'red' : 'green'}
+        />
+      </div>
+
+      {allClear ? (
+        <div className="flex items-center justify-center gap-2 border-t border-line px-3 py-4 text-small text-ink-muted">
+          <CircleCheck size={16} className="text-green-fg" aria-hidden />
+          Kho ổn — không cảnh báo
+        </div>
+      ) : (
+        <>
+          <Section icon={<Clock size={14} />} title="Hạn sử dụng" count={hsdCount} link="/inventory?tab=expiry">
             {expired > 0 && (
               <Link
                 to="/inventory?tab=expiry"
@@ -190,27 +218,17 @@ export function StockAlertsCard({
                 ))}
               </ul>
             )}
-            <More
-              count={nearCount - nearShown.length}
-              what="lô sắp hết hạn"
-              to="/inventory?tab=expiry"
-            />
-          </>
-        )}
-      </Section>
+            <More count={nearCount - nearShown.length} what="lô sắp hết hạn" to="/inventory?tab=expiry" />
+          </Section>
 
-      {lowStock && (
-        <Section
-          icon={<PackageMinus size={14} />}
-          title="NVL tồn thấp"
-          count={raw.length}
-          link="/receipts?tab=raw"
-        >
-          {raw.length === 0 ? (
-            <AllGood>Trên mức đặt lại</AllGood>
-          ) : (
-            <>
-              <ul className="space-y-0.5">
+          {lowStock && (
+            <Section
+              icon={<PackageMinus size={14} />}
+              title="NVL tồn thấp"
+              count={raw.length}
+              link="/receipts?tab=raw"
+            >
+              <ul>
                 {raw.slice(0, PREVIEW).map((m) => (
                   <ShortRow
                     key={m.id}
@@ -224,21 +242,11 @@ export function StockAlertsCard({
                 ))}
               </ul>
               <More count={raw.length - PREVIEW} what="nguyên liệu" to="/receipts?tab=raw" />
-            </>
+            </Section>
           )}
-        </Section>
-      )}
 
-      <Section icon={<Package size={14} />} title="TP tồn thấp" count={finished.length} link="/inventory">
-        {finished.length === 0 ? (
-          <AllGood>
-            {lowStock
-              ? `≥ ${num(lowStock.threshold)} khay`
-              : 'Không quy cách tồn thấp'}
-          </AllGood>
-        ) : (
-          <>
-            <ul className="space-y-0.5">
+          <Section icon={<Package size={14} />} title="TP tồn thấp" count={finished.length} link="/inventory">
+            <ul>
               {finished.slice(0, PREVIEW).map((s) =>
                 lowStock ? (
                   <ShortRow
@@ -266,9 +274,9 @@ export function StockAlertsCard({
               )}
             </ul>
             <More count={finished.length - PREVIEW} what="quy cách" to="/inventory" />
-          </>
-        )}
-      </Section>
+          </Section>
+        </>
+      )}
     </Card>
   );
 }

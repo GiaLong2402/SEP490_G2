@@ -18,6 +18,8 @@ import type { DashboardTasks, PendingTaskGroup } from '../types';
 type GroupKey = PendingTaskGroup['key'];
 type TaskItem = PendingTaskGroup['items'][number];
 
+const URGENT_PREVIEW = 5;
+
 /** Tên ngắn trên ô + biểu tượng. Nhóm "Cần duyệt" trước, "Việc kho" sau. */
 const groupMeta: Record<GroupKey, { short: string; icon: ReactNode; section: 'approve' | 'warehouse' }> = {
   damage_report: { short: 'Báo hỏng', icon: <TriangleAlert size={14} />, section: 'approve' },
@@ -68,12 +70,12 @@ function GroupTile({ group }: { group: PendingTaskGroup }) {
     <Link
       to={group.link}
       className={`flex min-w-0 items-center gap-2 rounded-md border px-2.5 py-2 transition-colors hover:bg-rowalt ${
-        urgent ? 'border-red-fg/35 border-l-[3px] border-l-red-fg bg-red-bg/30' : 'border-line bg-card'
+        urgent ? 'border-red-fg/35 border-l-[3px] border-l-red-fg bg-red-bg/25' : 'border-line bg-canvas/60'
       }`}
     >
       <span
-        className={`flex h-7 w-7 shrink-0 items-center justify-center rounded-full ${
-          urgent ? 'bg-red-bg text-red-fg' : 'bg-amber-bg text-amber-fg'
+        className={`flex h-7 w-7 shrink-0 items-center justify-center rounded-md ${
+          urgent ? 'bg-red-bg text-red-fg' : 'bg-card text-ink-muted'
         }`}
         aria-hidden
       >
@@ -82,22 +84,26 @@ function GroupTile({ group }: { group: PendingTaskGroup }) {
       <span className="min-w-0 flex-1">
         <span className="block truncate text-small font-medium leading-snug text-ink">{meta.short}</span>
         <span className="block text-micro leading-4 text-ink-faint">
-          {urgent ? <span className="text-red-fg">{num(group.urgentCount)} gấp</span> : 'Không gấp'}
+          {urgent ? <span className="text-red-fg">{num(group.urgentCount)} gấp</span> : `${num(group.count)} việc`}
         </span>
       </span>
-      <span className="num shrink-0 text-[20px] font-bold leading-none tabular-nums text-ink">
+      <span className="num shrink-0 text-[18px] font-semibold leading-none tabular-nums text-ink">
         {num(group.count)}
       </span>
     </Link>
   );
 }
 
-/** Việc chờ: list gấp nổi trước, ô đếm gọn theo nhóm. */
+/**
+ * Việc chờ: ô theo nhóm trước (định hướng), rồi tối đa vài việc gấp.
+ * Tránh list dài trộn BH/KK/PN/LSX chiếm cả viewport.
+ */
 export function PendingTasksCard({ pending }: { pending: NonNullable<DashboardTasks['pending']> }) {
   const urgentItems = pending.groups.flatMap((g) =>
     g.items.filter((i) => i.urgent).map((i) => ({ group: g, item: i })),
   );
-  const hiddenUrgent = pending.urgent - urgentItems.length;
+  const shownUrgent = urgentItems.slice(0, URGENT_PREVIEW);
+  const moreUrgent = Math.max(0, pending.urgent - shownUrgent.length);
 
   return (
     <Card
@@ -117,57 +123,7 @@ export function PendingTasksCard({ pending }: { pending: NonNullable<DashboardTa
           Không còn việc nào đang chờ
         </div>
       ) : (
-        <div className="space-y-4">
-          {/* Việc gấp trước — dễ nhìn, hành động ngay */}
-          <div>
-            <div className="mb-2 flex items-center justify-between gap-2">
-              <div className="text-micro font-semibold uppercase tracking-wide text-ink-faint">
-                Cần làm ngay
-              </div>
-              {urgentItems.length > 0 && (
-                <span className="text-micro text-red-fg">{num(urgentItems.length)} việc</span>
-              )}
-            </div>
-            {urgentItems.length === 0 ? (
-              <p className="rounded-md border border-line bg-canvas px-3 py-2.5 text-small text-ink-muted">
-                Không có việc gấp. Chọn nhóm bên dưới để xem danh sách.
-              </p>
-            ) : (
-              <ul className="overflow-hidden rounded-md border border-red-fg/25 bg-card">
-                {urgentItems.map(({ group, item }, idx) => (
-                  <li
-                    key={`${group.key}-${item.code ?? item.title}-${idx}`}
-                    className="border-t border-line first:border-t-0"
-                  >
-                    <Link
-                      to={item.link}
-                      className="flex items-center gap-3 px-3 py-2.5 hover:bg-rowalt"
-                    >
-                      <span className="h-2 w-2 shrink-0 rounded-full bg-red-fg" aria-hidden />
-                      <span className="min-w-0 flex-1">
-                        <span className="block truncate font-medium">
-                          {item.code && <span className="num mr-1.5 text-primary">{item.code}</span>}
-                          {item.title}
-                        </span>
-                        <span className="block truncate text-small leading-5 text-ink-muted">
-                          {groupMeta[group.key].short}
-                          {' · '}
-                          <span className="text-red-fg">{urgentReason(group.key, item)}</span>
-                        </span>
-                      </span>
-                      <ChevronRight size={14} className="shrink-0 text-ink-faint" aria-hidden />
-                    </Link>
-                  </li>
-                ))}
-                {hiddenUrgent > 0 && (
-                  <li className="border-t border-line px-3 py-2 text-small text-ink-muted">
-                    Còn {num(hiddenUrgent)} việc gấp khác — mở nhóm viền đỏ để xem hết.
-                  </li>
-                )}
-              </ul>
-            )}
-          </div>
-
+        <div className="space-y-3">
           {sections.map((s) => {
             const groups = pending.groups.filter((g) => groupMeta[g.key].section === s.key);
             if (groups.length === 0) return null;
@@ -184,6 +140,46 @@ export function PendingTasksCard({ pending }: { pending: NonNullable<DashboardTa
               </div>
             );
           })}
+
+          {pending.urgent > 0 && (
+            <div>
+              <div className="mb-1.5 flex items-center justify-between gap-2">
+                <div className="text-micro font-semibold uppercase tracking-wide text-ink-faint">
+                  Cần làm ngay
+                </div>
+                <span className="text-micro text-red-fg">{num(pending.urgent)} việc</span>
+              </div>
+              <ul className="overflow-hidden rounded-md border border-red-fg/20">
+                {shownUrgent.map(({ group, item }, idx) => (
+                  <li
+                    key={`${group.key}-${item.code ?? item.title}-${idx}`}
+                    className="border-t border-line first:border-t-0"
+                  >
+                    <Link to={item.link} className="flex items-center gap-2.5 px-3 py-2 hover:bg-rowalt">
+                      <span className="h-1.5 w-1.5 shrink-0 rounded-full bg-red-fg" aria-hidden />
+                      <span className="min-w-0 flex-1">
+                        <span className="block truncate text-small font-medium">
+                          {item.code && <span className="num mr-1.5 text-primary">{item.code}</span>}
+                          {item.title}
+                        </span>
+                        <span className="block truncate text-micro leading-4 text-ink-muted">
+                          {groupMeta[group.key].short}
+                          {' · '}
+                          <span className="text-red-fg">{urgentReason(group.key, item)}</span>
+                        </span>
+                      </span>
+                      <ChevronRight size={14} className="shrink-0 text-ink-faint" aria-hidden />
+                    </Link>
+                  </li>
+                ))}
+              </ul>
+              {moreUrgent > 0 && (
+                <p className="mt-1.5 text-micro text-ink-muted">
+                  Còn {num(moreUrgent)} việc gấp — mở nhóm viền đỏ bên trên để xem hết.
+                </p>
+              )}
+            </div>
+          )}
         </div>
       )}
     </Card>
