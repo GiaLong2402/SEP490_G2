@@ -1,6 +1,6 @@
 ﻿import { useEffect, useMemo, useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
-import { dateTime, money, num } from '@/shared/lib/format';
+import { date, dateTime, money, num } from '@/shared/lib/format';
 import {
   Card,
   Chip,
@@ -235,12 +235,18 @@ export default function WacRunningPage() {
       key: 'avg',
       header: 'ĐG vốn sau',
       align: 'right',
-      cell: (m) => (
-        <div className="text-right">
-          <div className="num font-semibold text-ink">{m.avgAfter == null ? '—' : money(m.avgAfter)}</div>
-          <div className="text-micro text-ink-faint">có hiệu lực sau GD</div>
-        </div>
-      ),
+      cell: (m) => {
+        const raw = m.docDate || m.movedAt;
+        const from = raw ? date(raw) : null;
+        return (
+          <div className="text-right">
+            <div className="num font-semibold text-ink">{m.avgAfter == null ? '—' : money(m.avgAfter)}</div>
+            <div className="text-micro text-ink-faint">
+              {from && from !== '—' ? `hiệu lực từ ${from}` : 'hiệu lực cho xuất sau'}
+            </div>
+          </div>
+        );
+      },
     },
     {
       key: 'ref',
@@ -256,12 +262,12 @@ export default function WacRunningPage() {
           <span className="inline-flex items-center gap-2">
             Giá vốn tồn kho
             <InfoTip label="Giá vốn bình quân">
-              Mỗi lần nhập/xuất, hệ thống cập nhật đơn giá vốn bình quân và ghi lại lịch sử: giá giao dịch,
-              thời điểm, đơn giá vốn sau giao dịch. Bấm mặt hàng để xem sổ.
+              Mỗi lần nhập lưu giá đầu vào + ngày chứng từ; hệ thống tính lại ĐG vốn bình quân ngay sau giao dịch.
+              ĐG sau GD có hiệu lực từ ngày CT của dòng đó cho các lần xuất tiếp theo. Bấm mặt hàng để xem lịch sử.
             </InfoTip>
           </span>
         }
-        subtitle="Đơn giá vốn bình quân hiện hành (NVL & thành phẩm). Cập nhật mỗi lần nhập/xuất — không cần mở kỳ."
+        subtitle="Lịch sử giá nhập/xuất theo chứng từ · ĐG bình quân cập nhật sau mỗi lần nhập — dùng làm giá vốn xuất."
       />
 
       <div className="mb-4 max-w-sm">
@@ -307,7 +313,7 @@ export default function WacRunningPage() {
                     <span className="font-mono text-small text-ink-faint">{selected.itemCode}</span>
                   </div>
                   <p className="text-small text-ink-muted">
-                    Lưu từng lần nhập (giá đầu vào) và xuất — kèm thời điểm và đơn giá vốn sau giao dịch.
+                    Lịch sử giá theo chứng từ: giá nhập từng lần; ĐG vốn sau có hiệu lực từ ngày CT của dòng đó cho xuất tiếp theo.
                   </p>
                 </div>
                 <div className="text-right">

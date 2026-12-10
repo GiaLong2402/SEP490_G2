@@ -199,6 +199,16 @@ export default function OrdersPage() {
     { key: 'channel', header: 'Kênh', cell: (o) => (o.channel ? saleChannelLabels[o.channel] : '—') },
     { key: 'placed', header: 'Ngày đặt', cell: (o) => <span className="whitespace-nowrap">{dateTime(o.placedAt)}</span> },
     { key: 'total', header: 'Tổng tiền', align: 'right', cell: (o) => <span className="num whitespace-nowrap">{money(o.total)}</span> },
+    {
+      key: 'grossProfit',
+      header: 'Lãi gộp',
+      align: 'right',
+      cell: (o) => (
+        <span className="num whitespace-nowrap" title="Thành tiền dòng − vốn (chốt ưu tiên, không thì tạm)">
+          {money(o.grossProfit ?? 0)}
+        </span>
+      ),
+    },
     { key: 'payment', header: 'Thanh toán', cell: (o) => <StatusChip meta={paymentStatusMeta} value={o.paymentStatus} /> },
     { key: 'alloc', header: 'Giữ hàng', cell: (o) => <StatusChip meta={allocationStatusMeta} value={o.allocationStatus} /> },
     { key: 'state', header: 'Trạng thái', cell: (o) => <StatusChip meta={orderStateMeta} value={o.state} /> },

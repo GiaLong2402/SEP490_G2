@@ -72,7 +72,7 @@ class CostPeriodCloseChainServiceTest {
     }
 
     @Test
-    void applyAfterFinalize_allocatesOverheadByKg_remainderToMaxKgOrder() {
+    void applyAfterFinalize_materialOnly_doesNotAllocateOverhead() {
         CostPeriod period = new CostPeriod();
         ReflectionTestUtils.setField(period, "id", 9L);
         period.setPeriodStart(LocalDate.of(2026, 11, 1));
@@ -114,14 +114,13 @@ class CostPeriodCloseChainServiceTest {
         CostPeriodCloseChainService.CloseChainStats stats = service.applyAfterFinalize(period, List.of(raw));
 
         assertThat(stats.orders()).isEqualTo(2);
-        assertThat(stats.overheadTotal()).isEqualByComparingTo("300.00");
-        // light: 300 * 20/100 = 60; heavy gets remainder 240
-        assertThat(light.getOverheadAllocated()).isEqualByComparingTo("60.00");
-        assertThat(heavy.getOverheadAllocated()).isEqualByComparingTo("240.00");
+        assertThat(stats.overheadTotal()).isEqualByComparingTo("0");
+        assertThat(light.getOverheadAllocated()).isEqualByComparingTo("0");
+        assertThat(heavy.getOverheadAllocated()).isEqualByComparingTo("0");
         assertThat(heavy.getMaterialCostFinal()).isEqualByComparingTo("800000.00");
         assertThat(light.getMaterialCostFinal()).isEqualByComparingTo("200000.00");
-        // (800000+240)/10 = 80024
-        assertThat(heavy.getUnitCostFinal()).isEqualByComparingTo("80024.00");
+        // 800000/10 = 80000 — không cộng OH
+        assertThat(heavy.getUnitCostFinal()).isEqualByComparingTo("80000.00");
         assertThat(heavy.getCostClosedPeriodId()).isEqualTo(9L);
         assertThat(light.getCostClosedPeriodId()).isEqualTo(9L);
         verify(productionOrderRepository).saveAll(anyList());
@@ -132,7 +131,7 @@ class CostPeriodCloseChainServiceTest {
                         any(),
                         any(),
                         eq(new BigDecimal("10000.00")));
-        // Cách A: cửa sổ lệnh = chu kỳ 25→24, không phải 1→EOM tháng lịch
+        verify(runningWacService).resyncFromPhysicalLots();
         verify(productionOrderRepository)
                 .findCompletedWithFinishedDateBetween(
                         LocalDate.of(2026, 10, 25), LocalDate.of(2026, 11, 24));

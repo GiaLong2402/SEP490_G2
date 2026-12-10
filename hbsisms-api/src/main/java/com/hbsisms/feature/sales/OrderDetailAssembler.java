@@ -123,7 +123,8 @@ public class OrderDetailAssembler {
                 && order.getState() != OrderState.PARTIAL
                 && order.getState() != OrderState.TO_SHIP;
 
-        OrderListItemResponse header = OrderListItemResponse.from(order);
+        OrderGrossMath.Totals gross = OrderGrossMath.totals(order.getLines());
+        OrderListItemResponse header = OrderListItemResponse.from(order, gross.cogs(), gross.grossProfit());
         Customer customer = order.getCustomer();
 
         return new OrderDetailResponse(
@@ -161,6 +162,8 @@ public class OrderDetailAssembler {
                 header.updatedAt(),
                 header.customerName(),
                 header.customerType(),
+                header.cogs(),
+                header.grossProfit(),
                 customer == null ? null : OrderCustomerResponse.from(customer),
                 order.getShipAddress() == null ? null : AddressResponse.from(order.getShipAddress()),
                 lines,

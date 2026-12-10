@@ -259,8 +259,8 @@ export function SummaryPanel({ order }: { order: ProductionOrder }) {
               Giá vốn tạm
               <InfoTip label="Ghi chú giá vốn tạm">
                 {mixed
-                  ? 'Tổng (NVL + VT) ÷ kg quy đổi → vốn/kg; khay 1 kg = ×1, khay 0,5 kg = ×0,5. Khóa sổ tháng mới ra giá chốt (đã gồm chi phí chung).'
-                  : 'Vốn / khay = tổng (NVL + VT) ÷ số khay đạt. Khóa sổ tháng mới ra giá vốn chốt (đã gồm chi phí chung).'}
+                  ? 'Tổng (NVL + VT) ÷ kg quy đổi → vốn/kg; khay 1 kg = ×1, khay 0,5 kg = ×0,5. Khóa sổ chốt lại NVL; chi phí SX trừ lãi ròng kỳ.'
+                  : 'Vốn / khay = tổng (NVL + VT) ÷ số khay đạt. Khóa sổ chốt lại NVL; chi phí SX trừ lãi ròng kỳ.'}
               </InfoTip>
             </>
           }
@@ -291,7 +291,7 @@ export function SummaryPanel({ order }: { order: ProductionOrder }) {
               {hasClosedCost ? 'Giá vốn chốt' : 'Tổng chi phí NVL'}
               {hasClosedCost && (
                 <InfoTip label="Giá vốn chốt">
-                  (Tiền NVL chốt + chi phí chung) ÷ kg quy đổi — sau khóa sổ tháng. Không đổi giá bán.
+                  Tiền NVL chốt ÷ kg quy đổi — sau khóa sổ. Chi phí SX không cộng vào đây.
                   {mixed ? ' Khay 1 kg = ×1; khay 0,5 kg = ×0,5.' : ''}
                 </InfoTip>
               )}
@@ -313,7 +313,6 @@ export function SummaryPanel({ order }: { order: ProductionOrder }) {
                   </div>
                 )}
                 <CostLine k="Tiền NVL chốt" v={money(order.materialCostFinal)} />
-                <CostLine k="Chi phí chung" v={money(order.overheadAllocated)} />
               </div>
             ) : (
               <div className="mt-1 space-y-1">
@@ -332,26 +331,25 @@ export function SummaryPanel({ order }: { order: ProductionOrder }) {
         <Section flush title="Vốn chốt sau khóa sổ">
           <dl className="grid gap-3 p-4 sm:grid-cols-2 lg:grid-cols-4">
             <Row k="Tiền NVL chốt" v={money(order.materialCostFinal)} />
-            <Row k="Chi phí chung" v={money(order.overheadAllocated)} sub="Điện, nhân công… chia theo kg" />
             <Row k="Kg quy đổi" v={num(order.actualQty)} sub={`${num(received)} khay vật lý`} />
             {mixed ? (
               <>
                 <Row
                   k="Vốn chốt / khay 1 kg"
                   v={money(closedOneKg)}
-                  sub="(NVL chốt + chi phí chung) ÷ kg × 1"
+                  sub="NVL chốt ÷ kg × 1"
                 />
                 <Row
                   k="Vốn chốt / khay 0,5 kg"
                   v={money(closedHalfKg)}
-                  sub="(NVL chốt + chi phí chung) ÷ kg × 0,5"
+                  sub="NVL chốt ÷ kg × 0,5"
                 />
               </>
             ) : (
               <Row
                 k="Đơn giá vốn chốt / khay"
                 v={money(closedDisplay)}
-                sub={`(NVL chốt + chi phí chung) ÷ kg × ${trayKgOf(order)} kg/khay`}
+                sub={`NVL chốt ÷ kg × ${trayKgOf(order)} kg/khay`}
               />
             )}
           </dl>

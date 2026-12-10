@@ -58,7 +58,17 @@ export function RawMaterialLotsModal({ material, onClose }: { material: LotsModa
         return <div className="whitespace-nowrap">{date(l.expDate)}{l.qtyRemaining > 0 && left <= 3 && <span className="ml-1"><Chip tone={left < 0 ? 'red' : 'amber'}>{left < 0 ? 'Hết hạn' : `Còn ${left} ngày`}</Chip></span>}</div>;
       },
     },
-    { key: 'price', header: 'Đơn giá', align: 'right', cell: (l) => (l.unitPrice === null ? <span className="text-ink-faint">Tồn đầu kỳ</span> : <span className="num">{money(l.unitPrice)}</span>) },
+    {
+      key: 'price',
+      header: 'Giá nhập',
+      align: 'right',
+      cell: (l) =>
+        l.unitPrice === null ? (
+          <span className="text-ink-faint">Tồn đầu kỳ</span>
+        ) : (
+          <span className="num">{money(l.unitPrice)}</span>
+        ),
+    },
     { key: 'in', header: 'Đã nhập', align: 'right', cell: (l) => <span className="num">{num(l.qtyReceived)} {unit}</span> },
     { key: 'left', header: 'Còn', align: 'right', cell: (l) => <span className={`num ${l.qtyRemaining > 0 ? 'font-medium' : 'text-ink-faint'}`}>{num(l.qtyRemaining)} {unit}</span> },
     {
@@ -78,7 +88,8 @@ export function RawMaterialLotsModal({ material, onClose }: { material: LotsModa
             <p className="flex flex-wrap items-center gap-1 text-small text-ink-muted">
               Tổng còn <span className="font-semibold tabular-nums text-ink">{num(material.qtyOnHand)} {unit}</span>
               {expiredQty > 0 && <> · dùng được <span className="font-semibold tabular-nums text-ink">{num(material.qtyOnHand - expiredQty)} {unit}</span> · {num(expiredQty)} {unit} đã hết hạn</>}
-              <InfoTip label="Ghi chú thứ tự lô">
+              <InfoTip label="Ghi chú lô NVL">
+                <span className="block">Giá nhập = đơn giá lúc nhận lô (lưu trên phiếu/lô) — góp vào ĐG vốn bình quân ở Giá vốn tồn kho.</span>
                 <span className="block">Mặc định sắp theo hạn dùng (FEFO) — đúng thứ tự xuất sản xuất.</span>
                 <span className="block">Bấm «Nhập gần nhất» để xem lô vừa nhập lên đầu (chỉ xem; xuất SX vẫn theo FEFO).</span>
                 <span className="block">Lô đã quá hạn không được xuất cho sản xuất. Nếu đã vứt thì bấm Bỏ lô để trừ khỏi tồn.</span>

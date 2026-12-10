@@ -20,6 +20,7 @@ import { isCollectOnDelivery } from '../cod';
 import { OrderProgress } from '../components/OrderProgress';
 import { PaymentQrDialog, orderInfoFromDetail, pendingPayosFromOrder, type PayosQrInfo } from '../components/PaymentQrDialog';
 import { useOrder } from '../hooks';
+import { hasAnyCost, lineGross, orderGrossTotals } from '../orderGross';
 import type { OrderDeliveryView, OrderLineView } from '../types';
 
 const NEXT_LABEL: Partial<Record<OrderState, string>> = { confirmed: 'Xác nhận đơn', preparing: 'Bắt đầu chuẩn bị', to_ship: 'Sẵn sàng giao', completed: 'Hoàn tất đơn' };
@@ -161,6 +162,9 @@ export default function OrderDetailPage() {
     && order.paymentStatus !== 'paid'
     && !['cancelled', 'expired', 'completed'].includes(order.state)
     && outstanding > 0;
+  const grossTotals = orderGrossTotals(order.lines);
+  const orderCogs = order.cogs ?? grossTotals.cogs;
+  const orderGrossProfit = order.grossProfit ?? grossTotals.grossProfit;
 
   const lineColumns: Column<OrderLineView>[] = [
     {
@@ -231,6 +235,26 @@ export default function OrderDetailPage() {
       align: 'right',
       width: '112px',
       cell: (l) => <span className="num font-medium whitespace-nowrap">{money(l.lineTotal)}</span>,
+    },
+    {
+      key: 'gross',
+      header: 'Lãi gộp',
+      align: 'right',
+      width: '112px',
+      cell: (l) => (
+        <span
+          className="num whitespace-nowrap"
+          title={
+            hasAnyCost(l)
+              ? l.finalUnitCost != null
+                ? 'Thành tiền − vốn chốt × SL khay'
+                : 'Thành tiền − vốn tạm × SL khay (chưa khóa sổ)'
+              : 'Chưa có vốn — lãi gộp ≈ thành tiền'
+          }
+        >
+          {money(lineGross(l))}
+        </span>
+      ),
     },
   ];
   const deliveryColumns: Column<OrderDeliveryView>[] = [
@@ -461,8 +485,18 @@ export default function OrderDetailPage() {
             <DataTable columns={lineColumns} rows={order.lines} rowKey={(l) => l.id} />
             {/* Tổng ngoài <table>: tránh phụ thuộc colSpan của hàng trong DataTable. */}
             <div className="space-y-1 border-t border-line px-3 py-2.5 text-small">
-              {([['Tạm tính', order.subtotal], ['Phí giao', order.shippingFee]] as const).map(([label, value]) => (
-                <div key={label} className="flex items-center justify-end gap-6 text-ink-muted">
+              {([['Tạm tính', order.subtotal], ['Phí giao', order.shippingFee], ['Vốn (COGS)', orderCogs], ['Lãi gộp', orderGrossProfit]] as const).map(([label, value]) => (
+                <div
+                  key={label}
+                  className="flex items-center justify-end gap-6 text-ink-muted"
+                  title={
+                    label === 'Lãi gộp'
+                      ? 'Σ (thành tiền − vốn khay); chưa trừ phí giao / chi phí kỳ'
+                      : label === 'Vốn (COGS)'
+                        ? 'Σ vốn chốt (hoặc tạm) × SL khay'
+                        : undefined
+                  }
+                >
                   <span>{label}</span>
                   <span className="num w-[7.5rem] text-right">{money(value)}</span>
                 </div>

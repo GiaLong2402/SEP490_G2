@@ -211,27 +211,53 @@ public class SalesOrderService {
             String group,
             int page,
             int pageSize) {
-        return PageResponse.from(salesOrderRepository
-                .findAll(
-                        OrderSpecifications.search(
-                                q,
-                                parseState(state),
-                                parseOrderType(orderType),
-                                parsePaymentStatus(paymentStatus),
-                                parseChannel(channel),
-                                parseAllocationStatus(allocationStatus),
-                                customerId,
-                                placedBy,
-                                variantId,
-                                parseFulfillmentMethod(fulfillmentMethod),
-                                parseDate(placedFrom),
-                                parseDate(placedTo),
-                                parseDate(deliveryFrom),
-                                parseDate(deliveryTo),
-                                timeWindow,
-                                parseGroup(group)),
-                        PageRequests.of(page, pageSize, LIST_SORT))
-                .map(OrderListItemResponse::from));
+        var result = salesOrderRepository.findAll(
+                OrderSpecifications.search(
+                        q,
+                        parseState(state),
+                        parseOrderType(orderType),
+                        parsePaymentStatus(paymentStatus),
+                        parseChannel(channel),
+                        parseAllocationStatus(allocationStatus),
+                        customerId,
+                        placedBy,
+                        variantId,
+                        parseFulfillmentMethod(fulfillmentMethod),
+                        parseDate(placedFrom),
+                        parseDate(placedTo),
+                        parseDate(deliveryFrom),
+                        parseDate(deliveryTo),
+                        timeWindow,
+                        parseGroup(group)),
+                PageRequests.of(page, pageSize, LIST_SORT));
+        Map<Long, OrderGrossMath.Totals> byId = new HashMap<>();
+        List<Long> ids = result.getContent().stream().map(SalesOrder::getId).toList();
+        if (!ids.isEmpty()) {
+            for (Object[] row : salesOrderRepository.aggregateGrossByOrderIds(ids)) {
+                if (row == null || row.length < 3 || row[0] == null) {
+                    continue;
+                }
+                Long orderId = ((Number) row[0]).longValue();
+                byId.put(orderId, new OrderGrossMath.Totals(toMoney(row[1]), toMoney(row[2])));
+            }
+        }
+        return PageResponse.from(result.map(order -> {
+            var gross = byId.get(order.getId());
+            if (gross == null) {
+                return OrderListItemResponse.from(order);
+            }
+            return OrderListItemResponse.from(order, gross.cogs(), gross.grossProfit());
+        }));
+    }
+
+    private static BigDecimal toMoney(Object value) {
+        if (value == null) {
+            return ZERO;
+        }
+        if (value instanceof BigDecimal bd) {
+            return bd;
+        }
+        return new BigDecimal(value.toString());
     }
 
     /** Inter 3 dòng 5 — đếm theo 9 tab; cùng bộ lọc list trừ state/group/page. */

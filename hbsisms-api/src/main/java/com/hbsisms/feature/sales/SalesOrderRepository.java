@@ -466,4 +466,19 @@ public interface SalesOrderRepository
             nativeQuery = true)
     Double averageCancelHours(
             @Param("fromInstant") Instant fromInstant, @Param("toExclusive") Instant toExclusive);
+
+    /**
+     * COGS / lãi gộp theo đơn — JPQL {@code Object[]} tránh native alias Postgres
+     * (camelCase bị fold → interface projection null → FE luôn 0đ).
+     * [0]=orderId, [1]=cogs, [2]=grossProfit.
+     */
+    @Query("""
+            select l.order.id,
+                   coalesce(sum(coalesce(l.finalUnitCost, coalesce(l.unitCost, 0)) * l.qtyKhay), 0),
+                   coalesce(sum(l.lineTotal - coalesce(l.finalUnitCost, coalesce(l.unitCost, 0)) * l.qtyKhay), 0)
+            from SalesOrderLine l
+            where l.order.id in :orderIds
+            group by l.order.id
+            """)
+    List<Object[]> aggregateGrossByOrderIds(@Param("orderIds") Collection<Long> orderIds);
 }

@@ -51,10 +51,19 @@ public interface RawMaterialLotRepository extends JpaRepository<RawMaterialLot, 
     @Query("select coalesce(sum(l.qtyRemaining), 0) from RawMaterialLot l where l.rawMaterial.id = :rawMaterialId")
     BigDecimal sumRemaining(@Param("rawMaterialId") Long rawMaterialId);
 
-    /** Lô còn tồn — dùng seed tồn đầu kỳ WAC (task 55). */
+    /** Lô còn tồn — dùng UI/truy xuất; BQ vốn không dùng cái này (xem {@link #findAllUsableRemaining}). */
     @EntityGraph(attributePaths = "rawMaterial")
     @Query("select l from RawMaterialLot l where l.qtyRemaining > 0")
     List<RawMaterialLot> findAllWithRemaining();
+
+    /** Lô còn tồn và còn hạn (hoặc không có HSD) — nguồn sự thật cho BQ NVL. */
+    @EntityGraph(attributePaths = "rawMaterial")
+    @Query("""
+            select l from RawMaterialLot l
+            where l.qtyRemaining > 0
+              and (l.expDate is null or l.expDate >= :today)
+            """)
+    List<RawMaterialLot> findAllUsableRemaining(@Param("today") LocalDate today);
 
     /** Tổng tồn còn dùng được (bỏ lô đã hết hạn). */
     @Query("""

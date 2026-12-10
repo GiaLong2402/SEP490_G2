@@ -138,7 +138,7 @@ export default function ProductDetailPage() {
     { key: 'price', header: 'Giá mới', align: 'right', cell: (r) => <span className="num font-medium">{money(r.listPrice)}</span> },
     {
       key: 'wac',
-      header: 'WAC',
+      header: 'Giá vốn BQ',
       align: 'right',
       cell: (r) => <span className="num">{r.unitCost == null ? '—' : money(r.unitCost)}</span>,
     },

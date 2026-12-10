@@ -8,6 +8,7 @@ import {
   Button,
   Card,
   ErrorState,
+  InfoTip,
   Input,
   PageHeader,
   PageLoading,
@@ -240,17 +241,27 @@ export default function ReportsPage() {
               to={ordersHref}
             />
             <StatCard
-              label="Lợi nhuận gộp"
+              label={
+                <span className="inline-flex items-center gap-1">
+                  Lợi nhuận gộp
+                  <InfoTip label="Công thức lãi gộp">Doanh thu − vốn hàng</InfoTip>
+                </span>
+              }
               value={money(data.profit)}
-              hint={growthHint(data.profitGrowthPct, data.previousProfit)}
             />
             <StatCard
               label="Chi phí SX"
               value={money(data.overhead)}
+              hint="Điện/nước/gas theo kỳ"
               to={productionOverheadHref(overheadYm(query))}
             />
             <StatCard
-              label="Lợi nhuận ròng"
+              label={
+                <span className="inline-flex items-center gap-1">
+                  Lợi nhuận ròng
+                  <InfoTip label="Công thức lãi ròng">Lãi gộp − chi phí SX (điện/nước/gas)</InfoTip>
+                </span>
+              }
               value={money(data.netProfit)}
               tone={data.netProfit < 0 ? 'danger' : undefined}
             />

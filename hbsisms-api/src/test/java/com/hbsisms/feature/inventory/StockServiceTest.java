@@ -45,6 +45,8 @@ class StockServiceTest {
     private UserRepository userRepository;
     @Mock
     private CostingMovementService costingMovementService;
+    @Mock
+    private com.hbsisms.feature.costing.CostRunningWacService runningWacService;
 
     private StockService stockService;
     private ProductVariant variant;
@@ -65,7 +67,8 @@ class StockServiceTest {
                 locationRepository,
                 warehouseRepository,
                 userRepository,
-                costingMovementService);
+                costingMovementService,
+                runningWacService);
         lenient().when(lotRepository.findById(anyLong())).thenAnswer(inv -> Optional.of(lot));
         Product product = new Product();
         product.setName("Tôm sú");

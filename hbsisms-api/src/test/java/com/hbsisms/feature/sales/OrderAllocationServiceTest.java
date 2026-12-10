@@ -320,8 +320,8 @@ class OrderAllocationServiceTest {
         when(stockLedgerRepository.findByRefTypeAndRefIdForAllocation("sales_order", 7L))
                 .thenReturn(List.of(ledger(LedgerEntryType.HOLD, -5)));
         when(salesOrderLineRepository.sumOutstandingByOrderId(7L)).thenReturn(0);
-        lot.setUnitCost(new BigDecimal("12000.00"));
-        when(lotRepository.findById(10L)).thenReturn(Optional.of(lot));
+        when(costingService.currentFinishedAvgUnitCost(1L))
+                .thenReturn(Optional.of(new BigDecimal("15000.00")));
 
         SalesOrder order = order(7L, SaleChannel.COUNTER, PaymentStatus.PAID, 5);
         when(salesOrderRepository.findWithDetailsById(7L)).thenReturn(Optional.of(order));
@@ -329,7 +329,8 @@ class OrderAllocationServiceTest {
 
         assertThat(issued).isEqualTo(5);
         assertThat(order.getAllocationStatus()).isEqualTo(AllocationStatus.FULL);
-        assertThat(order.getLines().get(0).getUnitCost()).isEqualByComparingTo("12000.00");
+        // Ưu tiên BQ chạy, không lấy giá lô 12000.
+        assertThat(order.getLines().get(0).getUnitCost()).isEqualByComparingTo("15000.00");
         verify(stockService).issueHeldOut(any());
     }
 

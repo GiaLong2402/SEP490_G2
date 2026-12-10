@@ -50,6 +50,8 @@ public record OrderDetailResponse(
         Instant updatedAt,
         String customerName,
         CustomerType customerType,
+        BigDecimal cogs,
+        BigDecimal grossProfit,
         OrderCustomerResponse customer,
         AddressResponse address,
         List<OrderLineViewResponse> lines,

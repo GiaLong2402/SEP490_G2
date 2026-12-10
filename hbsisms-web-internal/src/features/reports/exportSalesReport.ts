@@ -191,9 +191,7 @@ export function downloadSalesReportExcel(report: SalesReport) {
     blankRow(),
     row(
       cell(
-        report.overheadEmbeddedInCogs
-          ? 'Ghi chú: Kỳ đã chốt giá vốn — lãi ròng = lãi gộp (OH đã gồm trong COGS chốt, không trừ lần 2). Top SP/khách theo lãi gộp đã trừ hoàn.'
-          : 'Ghi chú: Kỳ chưa chốt hết — lãi ròng = lãi gộp − chi phí SX (chia đều theo chu kỳ chốt 25→25). Top SP/khách theo lãi gộp đã trừ hoàn.',
+        'Ghi chú: Lãi ròng = lãi gộp − chi phí SX kỳ (điện/nước/gas, chu kỳ 25→24) − phí giao thực tế. OH không chia vào lệnh/vốn đơn. Top SP/khách theo lãi gộp đã trừ hoàn.',
         'muted',
       ) +
         emptyCell() +

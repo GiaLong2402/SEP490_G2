@@ -280,17 +280,9 @@ export default function CostingPage() {
       cell: (r) => <span className="num text-ink-muted">{num(r.sharePercent)}%</span>,
     },
     {
-      key: 'oh',
-      header: (
-        <span title="Túi chi phí SX (25→hết 24 cùng nhãn) × (kg NVL lệnh ÷ tổng kg mọi lệnh)">Chi phí SX chia</span>
-      ),
-      align: 'right',
-      cell: (r) => <span className="num">{money(r.overheadAllocated)}</span>,
-    },
-    {
       key: 'material',
       header: (
-        <span title="kg NVL lệnh × đơn giá NVL bình quân cả tháng">NVL chốt</span>
+        <span title="kg NVL lệnh × đơn giá NVL bình quân kỳ">NVL chốt</span>
       ),
       align: 'right',
       cell: (r) => (
@@ -544,10 +536,10 @@ export default function CostingPage() {
             <section className="space-y-2 rounded-md border border-line bg-line/30 p-3">
               {selected.status === 'OPEN' ? (
                 <div className="space-y-1">
-                  <h3 className="text-body font-medium text-ink">Phân bổ chi phí SX theo lệnh</h3>
+                  <h3 className="text-body font-medium text-ink">Chi phí SX theo kỳ</h3>
                   <p className="text-small text-ink-muted">
-                    Sau khi khóa sổ kỳ này, hệ thống chia túi chi phí SX tháng vào từng lệnh đã hoàn thành
-                    (theo kg NVL). Hiện chưa có số — khóa sổ để xem bảng phân bổ.
+                    Chi phí SX (điện/nước/gas) không chia vào lệnh — trừ lãi ròng trên báo cáo theo chu kỳ
+                    25→24. Sau khóa sổ chỉ chốt lại vốn NVL trên lệnh/đơn.
                   </p>
                 </div>
               ) : (
@@ -564,37 +556,37 @@ export default function CostingPage() {
                           {ohExpanded ? <ChevronUp size={16} /> : <ChevronDown size={16} />}
                         </span>
                         <span className="min-w-0">
-                          <h3 className="text-body font-medium text-ink">Phân bổ chi phí SX theo lệnh</h3>
+                          <h3 className="text-body font-medium text-ink">Lệnh đã chốt trong kỳ</h3>
                           <p className="mt-0.5 text-small text-ink-muted">
-                            Túi chi phí SX cùng nhãn tháng (25 tháng trước → hết 24) chia vào lệnh xong trong cùng khung ngày, theo kg NVL.
+                            Vốn chốt = NVL theo ĐG khóa sổ. Chi phí SX không phân bổ vào lệnh (xem báo cáo lãi ròng).
                           </p>
                         </span>
                       </button>
                     </div>
                     <StatCard
-                      label="Tổng chi phí SX tháng"
-                      value={money(ohQ.data?.overheadTotalAllocated ?? 0)}
+                      label="Số lệnh đã chốt"
+                      value={num(ohQ.data?.lines?.length ?? 0)}
                     />
                   </div>
                   {ohExpanded && (
                     <>
                       <div className="rounded-md border border-line bg-card px-3 py-2 text-small text-ink">
-                        <p className="font-medium text-ink">Công thức</p>
+                        <p className="font-medium text-ink">Công thức (sau khóa sổ)</p>
                         <ul className="mt-1 list-disc space-y-0.5 pl-4 text-ink-muted">
-                          <li>
-                            <span className="text-ink">Chi phí SX chia</span>
-                            {' = '}
-                            Túi chi phí SX (25→hết 24 cùng nhãn) × (kg NVL lệnh ÷ tổng kg mọi lệnh)
-                          </li>
                           <li>
                             <span className="text-ink">NVL chốt</span>
                             {' = '}
-                            kg NVL lệnh × đơn giá NVL bình quân cả tháng
+                            kg NVL lệnh × đơn giá NVL bình quân kỳ
                           </li>
                           <li>
                             <span className="text-ink">Vốn/khay chốt</span>
                             {' = '}
-                            (NVL chốt + Chi phí SX chia) ÷ số khay
+                            NVL chốt ÷ số khay (không cộng chi phí SX)
+                          </li>
+                          <li>
+                            <span className="text-ink">Chi phí SX</span>
+                            {' = '}
+                            trừ lãi ròng trên báo cáo (chu kỳ 25→24), không chia lệnh
                           </li>
                         </ul>
                       </div>

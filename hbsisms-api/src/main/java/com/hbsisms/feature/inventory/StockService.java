@@ -5,6 +5,7 @@ import com.hbsisms.common.text.Strings;
 import com.hbsisms.feature.catalog.ProductVariant;
 import com.hbsisms.feature.catalog.ProductVariantRepository;
 import com.hbsisms.feature.costing.CostItemType;
+import com.hbsisms.feature.costing.CostRunningWacService;
 import com.hbsisms.feature.costing.CostingMovementService;
 import com.hbsisms.feature.user.AppUser;
 import com.hbsisms.feature.user.UserRepository;
@@ -27,6 +28,7 @@ public class StockService {
     private final WarehouseRepository warehouseRepository;
     private final UserRepository userRepository;
     private final CostingMovementService costingMovementService;
+    private final CostRunningWacService runningWacService;
 
     public StockService(
             StockRepository stockRepository,
@@ -36,7 +38,8 @@ public class StockService {
             LocationRepository locationRepository,
             WarehouseRepository warehouseRepository,
             UserRepository userRepository,
-            CostingMovementService costingMovementService) {
+            CostingMovementService costingMovementService,
+            CostRunningWacService runningWacService) {
         this.stockRepository = stockRepository;
         this.stockLedgerRepository = stockLedgerRepository;
         this.productVariantRepository = productVariantRepository;
@@ -45,6 +48,7 @@ public class StockService {
         this.warehouseRepository = warehouseRepository;
         this.userRepository = userRepository;
         this.costingMovementService = costingMovementService;
+        this.runningWacService = runningWacService;
     }
 
     @Transactional
@@ -308,6 +312,8 @@ public class StockService {
                 cmd.refId(),
                 cmd.note(),
                 cmd.actorId());
+        // Hết hạn: không còn khả dụng — căn BQ theo lô còn lại (không gọi OUT sổ kỳ).
+        runningWacService.resyncFinishedVariantFromLots(cmd.variantId());
         return requireStock(stock.getId());
     }
 
@@ -345,9 +351,11 @@ public class StockService {
                 unit,
                 cmd.refType(),
                 cmd.refId());
+        // ĐG chạy TP = BQ các lô còn khả dụng+giữ (tránh BQ lịch sử lệch lô SX).
+        runningWacService.resyncFinishedVariantFromLots(cmd.variantId());
     }
 
-    /** Task 56 — xuất TP: giá tạm = WAC kỳ mở. */
+    /** Task 56 — xuất TP: ghi sổ theo WAC rồi căn lại ĐG chạy từ lô còn lại. */
     private void postFinishedOutbound(StockMutation cmd) {
         costingMovementService.recordOutbound(
                 CostItemType.FINISHED,
@@ -355,6 +363,7 @@ public class StockService {
                 BigDecimal.valueOf(cmd.qty()),
                 cmd.refType(),
                 cmd.refId());
+        runningWacService.resyncFinishedVariantFromLots(cmd.variantId());
     }
 
     /** Move by stock row id — used by {@code POST /inventory/moves}. */

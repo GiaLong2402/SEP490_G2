@@ -192,7 +192,12 @@ export interface SalesOrder {
   id: ID; code: string; customerId: ID | null; customerName?: string | null; orderType: E.OrderType; channel: E.SaleChannel | null; sourceQuoteId: ID | null;
   paymentMethod: E.PaymentMethod; paymentTermDays: number; paymentStatus: E.PaymentStatus; allocationStatus: E.AllocationStatus;
   fulfillmentMethod: E.FulfillmentMethod; shipAddressId: ID | null; state: E.OrderState; subtotal: number; discountTotal: number;
-  shippingFee: number; total: number; voucherCode: string | null; isOverLimit: boolean; overLimitAmount: number; approvedBy: ID | null;
+  shippingFee: number; total: number;
+  /** Σ coalesce(finalUnitCost, unitCost, 0) × qtyKhay — BE list/detail. */
+  cogs?: number;
+  /** Σ lineTotal − cogs dòng — BE list/detail. */
+  grossProfit?: number;
+  voucherCode: string | null; isOverLimit: boolean; overLimitAmount: number; approvedBy: ID | null;
   placedBy: ID | null; placedAt: ISODateTime; holdExpiresAt: ISODateTime | null;
   isPreorder?: boolean;
   depositAmount?: number;

@@ -17,6 +17,8 @@ public interface CostPeriodRepository extends JpaRepository<CostPeriod, Long> {
 
     Optional<CostPeriod> findFirstByStatusOrderByPeriodStartDesc(CostPeriodStatus status);
 
+    List<CostPeriod> findAllByStatusOrderByPeriodStartAsc(CostPeriodStatus status);
+
     /** Có kỳ tháng sau {@code periodStart} không (chặn reopen / bắt hủy kỳ mở nhầm trước). */
     boolean existsByPeriodStartAfter(LocalDate periodStart);
 

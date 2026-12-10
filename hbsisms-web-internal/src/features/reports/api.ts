@@ -187,13 +187,11 @@ export const reportsApi = {
     const orderCount = Number(rev.orderCount ?? 0);
     const profit = Number(rev.profit ?? 0);
     const overhead = Number(rev.overhead ?? 0);
-    const overheadEmbeddedInCogs = Boolean(rev.overheadEmbeddedInCogs);
-    const netProfit =
-      rev.netProfit == null
-        ? overheadEmbeddedInCogs
-          ? profit
-          : profit - overhead
-        : Number(rev.netProfit);
+    // Luôn trừ OH kỳ khỏi lãi ròng. BE thấp hơn = đã trừ thêm phí giao thực tế.
+    const netAfterOh = profit - overhead;
+    const beNet = rev.netProfit == null ? netAfterOh : Number(rev.netProfit);
+    const netProfit = Math.min(beNet, netAfterOh);
+    const overheadEmbeddedInCogs = false;
 
     return {
       mode: range.mode,

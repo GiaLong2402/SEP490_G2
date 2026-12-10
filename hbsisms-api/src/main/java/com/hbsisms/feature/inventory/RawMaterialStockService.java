@@ -3,6 +3,7 @@ package com.hbsisms.feature.inventory;
 import com.hbsisms.common.exception.ApiException;
 import com.hbsisms.common.text.Strings;
 import com.hbsisms.feature.costing.CostItemType;
+import com.hbsisms.feature.costing.CostRunningWacService;
 import com.hbsisms.feature.costing.CostingMovementService;
 import com.hbsisms.feature.costing.CostingService;
 import com.hbsisms.feature.user.AppUser;
@@ -66,6 +67,7 @@ public class RawMaterialStockService {
     private final RawMaterialLedgerRepository rawMaterialLedgerRepository;
     private final CostingMovementService costingMovementService;
     private final CostingService costingService;
+    private final CostRunningWacService runningWacService;
     private final Clock clock;
 
     public RawMaterialStockService(
@@ -74,12 +76,14 @@ public class RawMaterialStockService {
             RawMaterialLedgerRepository rawMaterialLedgerRepository,
             CostingMovementService costingMovementService,
             CostingService costingService,
+            CostRunningWacService runningWacService,
             Clock clock) {
         this.rawMaterialRepository = rawMaterialRepository;
         this.rawMaterialLotRepository = rawMaterialLotRepository;
         this.rawMaterialLedgerRepository = rawMaterialLedgerRepository;
         this.costingMovementService = costingMovementService;
         this.costingService = costingService;
+        this.runningWacService = runningWacService;
         this.clock = clock;
     }
 
@@ -253,8 +257,13 @@ public class RawMaterialStockService {
 
         String ledgerNote = "Bỏ lô " + lot.getLotCode() + " · " + reason.label() + (cleanNote == null ? "" : " · " + cleanNote);
         writeLedger(material, lot, RawLedgerEntryType.DISCARD, qty.negate(), balance, REF_LOT_DISCARD, lot.getId(), actor, ledgerNote, now);
-        costingMovementService.recordOutbound(
-                CostItemType.RAW_MATERIAL, material.getId(), qty, REF_LOT_DISCARD, lot.getId());
+        // BQ chỉ gồm lô còn hạn: lô hết hạn không trừ sổ vốn lần nữa; lô còn hạn thì OUT rồi căn lại.
+        boolean usableForWac = lot.getExpDate() == null || !lot.getExpDate().isBefore(today);
+        if (usableForWac) {
+            costingMovementService.recordOutbound(
+                    CostItemType.RAW_MATERIAL, material.getId(), qty, REF_LOT_DISCARD, lot.getId());
+        }
+        runningWacService.resyncRawMaterialFromLots(material.getId());
         log.info("Discarded raw lot {} qty={} reason={}", lot.getLotCode(), qty, reason);
         // open-in-view=false: hydrate LAZY receipt trước khi controller map RawMaterialLotResponse.
         GoodsReceipt receipt = lot.getReceipt();

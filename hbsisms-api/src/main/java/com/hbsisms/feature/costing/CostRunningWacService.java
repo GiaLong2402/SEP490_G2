@@ -6,6 +6,8 @@ import com.hbsisms.feature.inventory.Stock;
 import com.hbsisms.feature.inventory.StockRepository;
 import java.math.BigDecimal;
 import java.math.RoundingMode;
+import java.time.LocalDate;
+import java.time.ZoneId;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
@@ -134,6 +136,130 @@ public class CostRunningWacService {
         runningRepository.save(row);
     }
 
+    /** ĐG vốn TP chạy = Σ (khả dụng+giữ) × giá lô (chốt ưu tiên) của đúng variant. */
+    @Transactional
+    public void resyncFinishedVariantFromLots(Long variantId) {
+        if (variantId == null) {
+            return;
+        }
+        QtyValue qv = finishedQtyValueForVariant(variantId);
+        replaceSnapshot(CostItemType.FINISHED, variantId, qv.qty(), qv.value(), null);
+    }
+
+    /** ĐG vốn NVL chạy = Σ lô còn hạn × giá nhập (bỏ lô hết hạn còn kg). */
+    @Transactional
+    public void resyncRawMaterialFromLots(Long rawMaterialId) {
+        if (rawMaterialId == null) {
+            return;
+        }
+        QtyValue qv = aggregateRawFromLots().getOrDefault(rawMaterialId, new QtyValue(BigDecimal.ZERO, BigDecimal.ZERO));
+        replaceSnapshot(CostItemType.RAW_MATERIAL, rawMaterialId, qv.qty(), qv.value(), null);
+    }
+
+    /**
+     * Đồng bộ toàn bộ WAC chạy với tồn lô (NVL + TP). Nguồn sự thật cho ĐG hiện hành trên UI / kỳ.
+     *
+     * @return số dòng running đã replace
+     */
+    @Transactional
+    public int resyncFromPhysicalLots() {
+        Map<Long, QtyValue> raw = aggregateRawFromLots();
+        Map<Long, QtyValue> finished = aggregateFinishedFromLots();
+
+        int updated = 0;
+        for (Map.Entry<Long, QtyValue> e : raw.entrySet()) {
+            replaceSnapshot(
+                    CostItemType.RAW_MATERIAL,
+                    e.getKey(),
+                    e.getValue().qty(),
+                    e.getValue().value(),
+                    null);
+            updated++;
+        }
+        for (Map.Entry<Long, QtyValue> e : finished.entrySet()) {
+            replaceSnapshot(
+                    CostItemType.FINISHED,
+                    e.getKey(),
+                    e.getValue().qty(),
+                    e.getValue().value(),
+                    null);
+            updated++;
+        }
+
+        for (CostRunningBalance row : runningRepository.findAllByOrderByItemTypeAscItemIdAsc()) {
+            boolean hasPhysical = row.getItemType() == CostItemType.RAW_MATERIAL
+                    ? raw.containsKey(row.getItemId())
+                    : finished.containsKey(row.getItemId());
+            if (hasPhysical) {
+                continue;
+            }
+            if (row.getQtyOnHand().signum() == 0 && row.getInventoryValue().signum() == 0) {
+                continue;
+            }
+            replaceSnapshot(row.getItemType(), row.getItemId(), BigDecimal.ZERO, BigDecimal.ZERO, null);
+            updated++;
+        }
+        return updated;
+    }
+
+    private Map<Long, QtyValue> aggregateRawFromLots() {
+        Map<Long, QtyValue> raw = new HashMap<>();
+        LocalDate today = LocalDate.now(ZoneId.of("Asia/Ho_Chi_Minh"));
+        for (RawMaterialLot lot : rawMaterialLotRepository.findAllUsableRemaining(today)) {
+            if (lot.getQtyRemaining() == null || lot.getQtyRemaining().signum() <= 0) {
+                continue;
+            }
+            BigDecimal price = lot.getUnitPrice() == null ? BigDecimal.ZERO : lot.getUnitPrice();
+            BigDecimal value = lot.getQtyRemaining().multiply(price).setScale(2, RoundingMode.HALF_UP);
+            raw.merge(
+                    lot.getRawMaterial().getId(),
+                    new QtyValue(lot.getQtyRemaining(), value),
+                    QtyValue::add);
+        }
+        return raw;
+    }
+
+    private Map<Long, QtyValue> aggregateFinishedFromLots() {
+        Map<Long, QtyValue> finished = new HashMap<>();
+        for (Stock stock : stockRepository.findAllWithDetails()) {
+            int qty = stock.getQtyAvailable() + stock.getQtyHeld();
+            if (qty <= 0 || stock.getLot() == null || stock.getVariant() == null) {
+                continue;
+            }
+            BigDecimal unitCost = finishedLotUnitCost(stock.getLot());
+            BigDecimal q = BigDecimal.valueOf(qty);
+            BigDecimal value = q.multiply(unitCost).setScale(2, RoundingMode.HALF_UP);
+            finished.merge(stock.getVariant().getId(), new QtyValue(q, value), QtyValue::add);
+        }
+        return finished;
+    }
+
+    private QtyValue finishedQtyValueForVariant(Long variantId) {
+        BigDecimal qty = BigDecimal.ZERO;
+        BigDecimal value = BigDecimal.ZERO;
+        for (Stock stock : stockRepository.findAllWithDetails()) {
+            if (stock.getVariant() == null || !variantId.equals(stock.getVariant().getId())) {
+                continue;
+            }
+            int q = stock.getQtyAvailable() + stock.getQtyHeld();
+            if (q <= 0 || stock.getLot() == null) {
+                continue;
+            }
+            BigDecimal unit = finishedLotUnitCost(stock.getLot());
+            BigDecimal bq = BigDecimal.valueOf(q);
+            qty = qty.add(bq);
+            value = value.add(bq.multiply(unit).setScale(2, RoundingMode.HALF_UP));
+        }
+        return new QtyValue(qty, value);
+    }
+
+    private static BigDecimal finishedLotUnitCost(com.hbsisms.feature.inventory.Lot lot) {
+        if (lot.getUnitCostFinal() != null) {
+            return lot.getUnitCostFinal();
+        }
+        return lot.getUnitCost() == null ? BigDecimal.ZERO : lot.getUnitCost();
+    }
+
     /**
      * Bootstrap lần đầu: OPEN → CLOSED mới nhất → snapshot lô vật lý.
      * Chỉ insert item chưa có dòng running.
@@ -183,18 +309,7 @@ public class CostRunningWacService {
 
     private int seedFromPhysicalSnapshot() {
         int created = 0;
-        Map<Long, QtyValue> raw = new HashMap<>();
-        for (RawMaterialLot lot : rawMaterialLotRepository.findAllWithRemaining()) {
-            if (lot.getQtyRemaining() == null || lot.getQtyRemaining().signum() <= 0) {
-                continue;
-            }
-            BigDecimal price = lot.getUnitPrice() == null ? BigDecimal.ZERO : lot.getUnitPrice();
-            BigDecimal value = lot.getQtyRemaining().multiply(price).setScale(2, RoundingMode.HALF_UP);
-            raw.merge(
-                    lot.getRawMaterial().getId(),
-                    new QtyValue(lot.getQtyRemaining(), value),
-                    QtyValue::add);
-        }
+        Map<Long, QtyValue> raw = aggregateRawFromLots();
         for (Map.Entry<Long, QtyValue> e : raw.entrySet()) {
             if (runningRepository
                     .findByItemTypeAndItemId(CostItemType.RAW_MATERIAL, e.getKey())
@@ -208,11 +323,10 @@ public class CostRunningWacService {
         Map<Long, QtyValue> finished = new HashMap<>();
         for (Stock stock : stockRepository.findAllWithDetails()) {
             int qty = stock.getQtyAvailable() + stock.getQtyHeld();
-            if (qty <= 0) {
+            if (qty <= 0 || stock.getLot() == null || stock.getVariant() == null) {
                 continue;
             }
-            BigDecimal unitCost =
-                    stock.getLot().getUnitCost() == null ? BigDecimal.ZERO : stock.getLot().getUnitCost();
+            BigDecimal unitCost = finishedLotUnitCost(stock.getLot());
             BigDecimal q = BigDecimal.valueOf(qty);
             BigDecimal value = q.multiply(unitCost).setScale(2, RoundingMode.HALF_UP);
             finished.merge(stock.getVariant().getId(), new QtyValue(q, value), QtyValue::add);
