@@ -1,4 +1,4 @@
-import { useMemo, useState } from 'react';
+import { useMemo, useState, type ReactNode } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { Link, useNavigate, useSearchParams } from 'react-router-dom';
 import { Download } from 'lucide-react';
@@ -14,8 +14,6 @@ import {
   PageLoading,
   RankBars,
   Select,
-  StatCard,
-  StatGrid,
 } from '@/shared/ui';
 import { maxReportYearMonth, previousYearMonth, reportsApi, type SalesReportQuery } from '../api';
 import { downloadSalesReportExcel } from '../exportSalesReport';
@@ -31,12 +29,10 @@ const toBars = (rows: RankRow[]) =>
     href: r.href,
   }));
 
-function growthHint(pct: number | null | undefined, _previousValue?: number | null) {
-  if (pct != null) {
-    const sign = pct > 0 ? '+' : '';
-    return `${sign}${pct}% so với kỳ trước`;
-  }
-  return undefined;
+function growthHint(pct: number | null | undefined) {
+  if (pct == null) return null;
+  const sign = pct > 0 ? '+' : '';
+  return `${sign}${pct}% so với kỳ trước`;
 }
 
 function parseMode(raw: string | null): ReportMode {
@@ -86,6 +82,70 @@ function overheadYm(query: SalesReportQuery) {
   return undefined;
 }
 
+function Metric({
+  label,
+  value,
+  hint,
+  tip,
+  to,
+  emphasize,
+  danger,
+}: {
+  label: string;
+  value: string;
+  hint?: string | null;
+  tip?: ReactNode;
+  to?: string;
+  emphasize?: boolean;
+  danger?: boolean;
+}) {
+  const body = (
+    <>
+      <div className="flex items-center gap-1 text-micro font-semibold uppercase tracking-wide text-ink-faint">
+        {label}
+        {tip ? (
+          <span
+            className="inline-flex"
+            onClick={(e) => {
+              e.preventDefault();
+              e.stopPropagation();
+            }}
+            onKeyDown={(e) => e.stopPropagation()}
+          >
+            <InfoTip label={label}>{tip}</InfoTip>
+          </span>
+        ) : null}
+      </div>
+      <div
+        className={`mt-1.5 tabular-nums tracking-tight ${
+          emphasize ? 'text-[1.65rem] font-semibold leading-none' : 'text-h2 font-semibold'
+        } ${danger ? 'text-red-fg' : 'text-ink'}`}
+      >
+        {value}
+      </div>
+      {hint ? <div className="mt-1 text-micro text-ink-faint">{hint}</div> : null}
+    </>
+  );
+  const cls =
+    'min-w-0 rounded-md border border-line bg-card px-4 py-3.5 shadow-card transition hover:border-primary/35';
+  if (to) {
+    return (
+      <Link to={to} className={`${cls} block hover:bg-rowalt/40`}>
+        {body}
+      </Link>
+    );
+  }
+  return <div className={cls}>{body}</div>;
+}
+
+function Op({ children }: { children: ReactNode }) {
+  return (
+    <div className="hidden items-center justify-center text-h2 text-ink-faint sm:flex" aria-hidden>
+      {children}
+    </div>
+  );
+}
+
 export default function ReportsPage() {
   const navigate = useNavigate();
   const [params, setParams] = useSearchParams();
@@ -130,6 +190,11 @@ export default function ReportsPage() {
     <>
       <PageHeader
         title="Báo cáo bán hàng"
+        subtitle={
+          data
+            ? `${data.label} · ${data.fromDate} → ${data.toDate}`
+            : 'Doanh thu, vốn hàng và lợi nhuận theo kỳ'
+        }
         actions={
           <div className="flex flex-wrap items-center gap-2">
             <Select
@@ -223,60 +288,113 @@ export default function ReportsPage() {
       {isLoading && <PageLoading />}
       {!!error && <ErrorState error={error} onRetry={refetch} />}
       {data && (
-        <>
-          <div className="mb-3 flex flex-wrap items-center gap-2 text-small text-ink-muted">
-            <span>
-              Kỳ: <span className="font-medium text-ink">{data.label}</span> ({data.fromDate} →{' '}
-              {data.toDate})
-            </span>
-            <Link to={ordersHref} className="text-primary hover:underline">
-              Xem đơn kỳ này
-            </Link>
-          </div>
-          <StatGrid>
-            <StatCard
-              label="Doanh thu"
-              value={money(data.revenue)}
-              hint={growthHint(data.revenueGrowthPct, data.previousRevenue)}
-              to={ordersHref}
-            />
-            <StatCard
-              label={
-                <span className="inline-flex items-center gap-1">
-                  Lợi nhuận gộp
-                  <InfoTip label="Công thức lãi gộp">Doanh thu − vốn hàng</InfoTip>
-                </span>
-              }
-              value={money(data.profit)}
-            />
-            <StatCard
-              label="Chi phí SX"
-              value={money(data.overhead)}
-              hint="Điện/nước/gas theo kỳ"
-              to={productionOverheadHref(overheadYm(query))}
-            />
-            <StatCard
-              label={
-                <span className="inline-flex items-center gap-1">
-                  Lợi nhuận ròng
-                  <InfoTip label="Công thức lãi ròng">Lãi gộp − chi phí SX (điện/nước/gas)</InfoTip>
-                </span>
-              }
-              value={money(data.netProfit)}
-              tone={data.netProfit < 0 ? 'danger' : undefined}
-            />
-            <StatCard
-              label="Số đơn"
-              value={num(data.orderCount)}
-              hint={growthHint(data.orderCountGrowthPct, data.previousOrderCount)}
-              to={ordersHref}
-            />
-            <StatCard label="Giá trị đơn trung bình" value={money(data.avgOrder)} />
-          </StatGrid>
-          <Card title={chartTitle} className="mb-4">
+        <div className="space-y-4">
+          <section className="overflow-hidden rounded-md border border-line bg-card shadow-card">
+            <header className="flex flex-wrap items-center justify-between gap-2 border-b border-line px-4 py-2.5">
+              <div>
+                <h2 className="text-h2 text-ink">Chuỗi lợi nhuận kỳ</h2>
+                <p className="text-small text-ink-muted">
+                  Doanh thu − vốn hàng = lãi gộp · lãi gộp − chi phí SX = lãi ròng
+                </p>
+              </div>
+              <Link to={ordersHref} className="text-small font-medium text-primary hover:underline">
+                Xem đơn kỳ này →
+              </Link>
+            </header>
+
+            <div className="border-b border-line px-4 py-4">
+              <div className="grid grid-cols-1 gap-3 sm:grid-cols-[1fr_auto_1fr_auto_1fr] sm:items-stretch">
+                <Metric
+                  label="Doanh thu"
+                  value={money(data.revenue)}
+                  hint={growthHint(data.revenueGrowthPct)}
+                  to={ordersHref}
+                  emphasize
+                />
+                <Op>−</Op>
+                <Metric
+                  label="Vốn hàng"
+                  value={money(data.cogs)}
+                  tip="Tổng vốn thành phẩm đã bán (ĐG lúc xuất × SL). Bấm để xem đơn."
+                  to={ordersHref}
+                  emphasize
+                />
+                <Op>=</Op>
+                <Metric
+                  label="Lợi nhuận gộp"
+                  value={money(data.profit)}
+                  tip="Doanh thu − vốn hàng"
+                  hint={growthHint(data.profitGrowthPct)}
+                  emphasize
+                />
+              </div>
+            </div>
+
+            <div className="px-4 py-4">
+              <div className="grid grid-cols-1 gap-3 sm:grid-cols-[1fr_auto_1fr_auto_1fr] sm:items-stretch">
+                <Metric
+                  label="Lãi gộp"
+                  value={money(data.profit)}
+                />
+                <Op>−</Op>
+                <Metric
+                  label="Chi phí SX"
+                  value={money(data.overhead)}
+                  tip="Điện / nước / gas theo kỳ"
+                  to={productionOverheadHref(overheadYm(query))}
+                />
+                <Op>=</Op>
+                <Metric
+                  label="Lợi nhuận ròng"
+                  value={money(data.netProfit)}
+                  tip="Lãi gộp − chi phí SX (điện/nước/gas)"
+                  hint={growthHint(data.netProfitGrowthPct)}
+                  emphasize
+                  danger={data.netProfit < 0}
+                />
+              </div>
+            </div>
+
+            <div className="grid grid-cols-2 border-t border-line sm:grid-cols-2">
+              <Link
+                to={ordersHref}
+                className="border-r border-line px-4 py-3 transition hover:bg-rowalt/50"
+              >
+                <div className="text-micro font-semibold uppercase tracking-wide text-ink-faint">
+                  Số đơn
+                </div>
+                <div className="mt-1 text-h2 font-semibold tabular-nums text-ink">
+                  {num(data.orderCount)}
+                </div>
+                {growthHint(data.orderCountGrowthPct) ? (
+                  <div className="mt-0.5 text-micro text-ink-faint">
+                    {growthHint(data.orderCountGrowthPct)}
+                  </div>
+                ) : null}
+              </Link>
+              <div className="px-4 py-3">
+                <div className="flex items-center gap-1 text-micro font-semibold uppercase tracking-wide text-ink-faint">
+                  Giá trị đơn TB
+                  <InfoTip label="AOV">Doanh thu ÷ số đơn trong kỳ</InfoTip>
+                </div>
+                <div className="mt-1 text-h2 font-semibold tabular-nums text-ink">
+                  {money(data.avgOrder)}
+                </div>
+              </div>
+            </div>
+          </section>
+
+          <Card
+            title={chartTitle}
+            actions={
+              <span className="text-micro text-ink-faint">
+                Đủ ngày trong kỳ · bấm cột để mở đơn
+              </span>
+            }
+          >
             <BarChart
               title={chartTitle}
-              height={240}
+              height={280}
               onBarClick={(_d, i) => {
                 const period = data.series[i]?.date;
                 if (!period) return;
@@ -294,15 +412,30 @@ export default function ReportsPage() {
               })}
             />
           </Card>
+
           <div className="grid gap-4 lg:grid-cols-2">
-            <Card title="Theo sản phẩm">
-              <RankBars data={toBars(data.topProducts)} />
+            <Card
+              title="Top sản phẩm"
+              actions={<span className="text-micro text-ink-faint">Theo doanh thu</span>}
+            >
+              {data.topProducts.length === 0 ? (
+                <p className="text-small text-ink-muted">Chưa có doanh thu sản phẩm trong kỳ</p>
+              ) : (
+                <RankBars data={toBars(data.topProducts)} />
+              )}
             </Card>
-            <Card title="Theo khách hàng">
-              <RankBars data={toBars(data.topCustomers)} />
+            <Card
+              title="Top khách hàng"
+              actions={<span className="text-micro text-ink-faint">Theo doanh thu</span>}
+            >
+              {data.topCustomers.length === 0 ? (
+                <p className="text-small text-ink-muted">Chưa có doanh thu khách trong kỳ</p>
+              ) : (
+                <RankBars data={toBars(data.topCustomers)} />
+              )}
             </Card>
           </div>
-        </>
+        </div>
       )}
     </>
   );

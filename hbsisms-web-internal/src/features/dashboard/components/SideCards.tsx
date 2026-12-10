@@ -5,13 +5,18 @@ import { num, todayISO } from '@/shared/lib/format';
 import { Card, StatusChip } from '@/shared/ui';
 import type { DashboardSummary } from '../types';
 
-/** Các đợt giao hôm nay còn chờ / đang đi. */
+const PREVIEW = 4;
+
+/** Các đợt giao hôm nay còn chờ / đang đi — preview ngắn. */
 export function DeliveriesTodayCard({
   deliveries,
 }: {
   deliveries: NonNullable<DashboardSummary['deliveries']>;
 }) {
   const todayBoard = `/deliveries?date=${todayISO()}`;
+  const items = deliveries.items.slice(0, PREVIEW);
+  const more = Math.max(0, deliveries.items.length - items.length);
+
   return (
     <Card
       title={`Giao hôm nay · ${num(deliveries.today)}`}
@@ -22,13 +27,13 @@ export function DeliveriesTodayCard({
         </Link>
       }
     >
-      {deliveries.items.length === 0 ? (
+      {items.length === 0 ? (
         <p className="px-3 py-2.5 text-small text-ink-muted">
           {deliveries.today > 0 ? 'Các đợt hôm nay đã giao xong' : 'Không có đợt giao nào'}
         </p>
       ) : (
         <ul>
-          {deliveries.items.map((d) => (
+          {items.map((d) => (
             <li key={d.id} className="border-t border-line first:border-t-0">
               <Link
                 to={d.code ? `${todayBoard}&q=${encodeURIComponent(d.code)}` : todayBoard}
@@ -45,6 +50,13 @@ export function DeliveriesTodayCard({
               </Link>
             </li>
           ))}
+          {more > 0 && (
+            <li className="border-t border-line px-3 py-2">
+              <Link to={todayBoard} className="text-small text-ink-muted hover:text-primary">
+                + {num(more)} đợt khác
+              </Link>
+            </li>
+          )}
         </ul>
       )}
     </Card>

@@ -169,7 +169,7 @@ export function downloadSalesReportExcel(report: SalesReport) {
       22,
     ),
     kpiRow('Doanh thu', report.revenue, report.revenueGrowthPct, report.previousRevenue),
-    kpiRow('Giá vốn (COGS)', report.cogs, null, null),
+    kpiRow('Vốn hàng', report.cogs, null, null),
     kpiRow('Lợi nhuận gộp', report.profit, report.profitGrowthPct, report.previousProfit),
     kpiRow('Chi phí sản xuất', report.overhead, null, report.previousOverhead),
     kpiRow('Lợi nhuận ròng', report.netProfit, report.netProfitGrowthPct, report.previousNetProfit),
