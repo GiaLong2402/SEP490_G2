@@ -37,13 +37,12 @@ export interface FinishedReceiptContext {
 
 /**
  * Trạng thái + kiểm tra + gửi của form nhập kho phiếu thành phẩm (dòng 52, đã chốt 24/11/2026):
- * vị trí, mã lô, NSX / HSD; số khay điền sẵn = số báo đạt và vẫn sửa được (một quy cách).
+ * vị trí, NSX / HSD; mã lô luôn máy tự sinh; số khay điền sẵn = số báo đạt và vẫn sửa được (một quy cách).
  * Nhiều quy cách (chia 1 kg / 0,5 kg): giữ đúng số từng dòng phiếu, giá vốn chia theo khối lượng.
  */
 export function useFinishedReceiptForm(receipt: ReceiptListItem | null | undefined, context: FinishedReceiptContext | null, onDone?: () => void) {
   const queryClient = useQueryClient();
   const warehouses = useFinishedWarehouses().data ?? [];
-  const [lotCode, setLotCode] = useState('');
   const [mfgDate, setMfgDate] = useState('');
   const [expDate, setExpDate] = useState('');
   const [qty, setQty] = useState('');
@@ -76,7 +75,6 @@ export function useFinishedReceiptForm(receipt: ReceiptListItem | null | undefin
 
   useEffect(() => {
     if (!receipt) return;
-    setLotCode('');
     let mfg = context?.mfgDate ?? todayISO();
     if (issuedOn && mfg < issuedOn) mfg = issuedOn;
     if (mfg > todayISO()) mfg = todayISO();
@@ -142,7 +140,7 @@ export function useFinishedReceiptForm(receipt: ReceiptListItem | null | undefin
     unitCost != null && !multiPack ? Math.round(unitCost * trayKgPreview) : unitCost;
 
   const mutation = useAction(
-    () => receiptsApi.completeFinished(receipt!.id, { lotCode: lotCode.trim() || null, mfgDate: mfgDate || null, expDate, locationId: Number(locationId), qty: n, note: null }),
+    () => receiptsApi.completeFinished(receipt!.id, { lotCode: null, mfgDate: mfgDate || null, expDate, locationId: Number(locationId), qty: n, note: null }),
     {
       success: (r) => `Đã nhập kho ${r.code} - lệnh sản xuất chuyển Hoàn thành`,
       onDone: () => {
@@ -182,9 +180,8 @@ export function useFinishedReceiptForm(receipt: ReceiptListItem | null | undefin
     multiPack, fromProduction, packItems, packTotal, packWeightKg, preferredZones, locationOffPrefer,
     issuedOn, today,
     locationText: locationLabel.get(locationId) ?? null,
-    values: { lotCode, mfgDate, expDate, qty, locationId },
+    values: { mfgDate, expDate, qty, locationId },
     set: {
-      lotCode: setLotCode,
       mfgDate: setMfgDateLocked,
       expDate: setExpDate,
       qty: setQty,
@@ -212,6 +209,8 @@ export function FinishedReceiptFields({ form, productLabel }: { form: FinishedRe
     issuedOn,
     today,
   } = form;
+  /** Cùng format BE: LOT-yyMMdd-NN — số thực tế chốt lúc lưu (nếu -01 đã dùng thì +1). */
+  const previewLotCode = `LOT-${today.slice(2).replace(/-/g, '')}-01`;
   return (
     <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-12">
       <Field label="Quy cách" className="lg:col-span-7">
@@ -228,8 +227,14 @@ export function FinishedReceiptFields({ form, productLabel }: { form: FinishedRe
           <Input value={productLabel} disabled />
         )}
       </Field>
-      <Field label="Mã lô" className="lg:col-span-5" tip="Để trống = máy tự sinh">
-        <Input placeholder={`Tự sinh: LOT-${todayISO().slice(2).replace(/-/g, '')}-01`} value={v.lotCode} onChange={(e) => set.lotCode(e.target.value)} />
+      <Field
+        label="Mã lô"
+        className="lg:col-span-5"
+        tip="Máy tự gán khi xác nhận nhập kho — không nhập tay. Nếu mã đã có sẽ lấy số tiếp theo trong ngày."
+      >
+        <div aria-readonly className="field-control flex cursor-not-allowed select-none items-center bg-rowalt font-mono text-ink">
+          {previewLotCode}
+        </div>
       </Field>
       <Field
         label="Ngày sản xuất"

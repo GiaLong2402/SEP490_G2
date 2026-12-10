@@ -31,6 +31,12 @@ import org.springframework.web.bind.annotation.RestController;
 @PreAuthorize("hasAuthority('inventory')")
 public class SupplierController {
 
+    /**
+     * Thêm / sửa / ngừng hợp tác / xóa nhà cung cấp: chỉ Chủ cửa hàng (quyền approve) và Quản trị viên.
+     * Nhân viên kho (quyền inventory) chỉ xem để chọn nhà cung cấp khi lập phiếu nhập.
+     */
+    private static final String WRITE = "hasAnyAuthority('admin', 'approve')";
+
     private final SupplierService supplierService;
     private final SupplierInsightService supplierInsightService;
     private final SupplierSuggestionService supplierSuggestionService;
@@ -91,6 +97,7 @@ public class SupplierController {
     }
 
     @PostMapping
+    @PreAuthorize(WRITE)
     @ResponseStatus(HttpStatus.CREATED)
     public SupplierResponse create(
             @Valid @RequestBody SupplierRequest request, @AuthenticationPrincipal AuthUser actor) {
@@ -98,6 +105,7 @@ public class SupplierController {
     }
 
     @PutMapping("/{id}")
+    @PreAuthorize(WRITE)
     public SupplierResponse update(
             @PathVariable Long id,
             @Valid @RequestBody SupplierRequest request,
@@ -106,6 +114,7 @@ public class SupplierController {
     }
 
     @DeleteMapping("/{id}")
+    @PreAuthorize(WRITE)
     @ResponseStatus(HttpStatus.NO_CONTENT)
     public void delete(@PathVariable Long id, @AuthenticationPrincipal AuthUser actor) {
         supplierService.delete(id, actor == null ? null : actor.id());

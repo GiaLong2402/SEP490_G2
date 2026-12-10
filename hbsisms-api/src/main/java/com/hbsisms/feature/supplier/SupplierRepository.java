@@ -56,7 +56,9 @@ public interface SupplierRepository extends JpaRepository<Supplier, Long>, JpaSp
     @Query("""
             select r.deliveryStatus, count(r), coalesce(sum(r.deliveryDays), 0)
             from GoodsReceipt r
-            where r.supplier.id = :id and r.deliveryStatus is not null
+            where r.supplier.id = :id
+              and r.deliveryStatus in (com.hbsisms.feature.inventory.DeliveryStatus.EARLY,
+                  com.hbsisms.feature.inventory.DeliveryStatus.ON_TIME, com.hbsisms.feature.inventory.DeliveryStatus.LATE)
             group by r.deliveryStatus
             """)
     List<Object[]> deliveryStats(@Param("id") Long id);

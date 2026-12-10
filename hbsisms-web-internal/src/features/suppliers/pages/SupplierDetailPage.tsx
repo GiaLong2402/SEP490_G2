@@ -6,6 +6,8 @@ import { receiptStatusMeta, supplierTypeMeta } from '@/shared/domain/enums';
 import { date, money, num } from '@/shared/lib/format';
 import { Button, Card, Chip, DataTable, DateInput, ErrorState, FilterBar, FilterSelect, InfoList, InfoTip, LinkButton, PageHeader, PageLoading, Pagination, StatCard, StatGrid, StatusChip, Tabs, enumOptions, type Column } from '@/shared/ui';
 import { SupplierFormModal } from '../components/SupplierFormModal';
+import { useCanManageSuppliers } from '../permissions';
+import { SUPPLIER_DELIVERY_POLICY } from '../policy';
 import { useSupplierPrices, useSupplierSummary } from '../hooks';
 import type { SupplierDeliveryStats, SupplierPrice } from '../types';
 
@@ -72,7 +74,7 @@ const DONUT_R = 42;
 const DONUT_C = 2 * Math.PI * DONUT_R;
 
 /**
- * Biểu đồ tròn sớm / đúng hẹn / trễ / không giao. Mở trang: vòng nền chạy một vòng rồi từng phần màu hiện ra;
+ * Biểu đồ tròn sớm / đúng hẹn / trễ. Mở trang: vòng nền chạy một vòng rồi từng phần màu hiện ra;
  * rê chuột (hoặc chạm) vào phần màu nào thì hiện nhãn nổi cạnh con trỏ (cùng kiểu nhãn của nút thao tác):
  * tên, số phiếu, %. Giữa vòng luôn là tổng số phiếu.
  */
@@ -156,16 +158,18 @@ function reliability(rate: number) {
   return { text: 'Hay trễ hẹn', cls: 'text-red-fg' };
 }
 
-/** Độ tin cậy giao hàng: % không trễ, thanh tỷ lệ sớm / đúng hẹn / trễ / không giao, trễ trung bình, giao thiếu. */
+/** Độ tin cậy giao hàng: % không trễ, thanh tỷ lệ sớm / đúng hẹn / trễ, trễ trung bình, giao thiếu. */
 function DeliveryCard({ d, overdue, onShowOverdue }: { d: SupplierDeliveryStats; overdue: number; onShowOverdue: () => void }) {
   const parts = [
     { key: 'early', label: 'Giao sớm', count: d.early, dot: 'bg-blue-fg', stroke: 'stroke-blue-fg' },
     { key: 'on_time', label: 'Đúng hẹn', count: d.onTime, dot: 'bg-green-fg', stroke: 'stroke-green-fg' },
     { key: 'late', label: 'Giao trễ', count: d.late, dot: 'bg-red-fg', stroke: 'stroke-red-fg' },
-    { key: 'not_delivered', label: 'Không giao', count: d.notDelivered, dot: 'bg-neutral-fg', stroke: 'stroke-neutral-fg' },
   ];
   return (
     <Card title="Giao hàng">
+      <p className="mb-3 rounded-md bg-rowalt px-3 py-2 text-small text-ink-muted">
+        <span className="font-medium text-ink">Quy định:</span> {SUPPLIER_DELIVERY_POLICY}
+      </p>
       {d.judged === 0 || d.onTimeRate === null ? (
         <p className="text-ink-muted">
           {d.noDueDate > 0
@@ -179,8 +183,8 @@ function DeliveryCard({ d, overdue, onShowOverdue }: { d: SupplierDeliveryStats;
               <div className="flex items-center gap-1 text-small text-ink-muted">
                 Giao không trễ
                 <InfoTip label="Cách tính tỷ lệ giao hàng">
-                  <span className="block">Tỷ lệ phiếu giao sớm hoặc đúng hẹn trên tổng số phiếu đã có kết quả.</span>
-                  <span className="block">• Phiếu cửa hàng tự hủy (đặt nhầm, không cần nữa) không tính.</span>
+                  <span className="block">Tỷ lệ phiếu giao sớm hoặc đúng hẹn trên tổng số phiếu đã giao.</span>
+                  <span className="block">• Phiếu đã hủy (do cửa hàng: đặt nhầm, tạo trùng, không cần nữa...) không tính.</span>
                   <span className="block">• Phiếu không hẹn ngày giao thì không biết sớm hay trễ nên không tính.</span>
                 </InfoTip>
               </div>
@@ -277,6 +281,7 @@ export default function SupplierDetailPage() {
     requestAnimationFrame(() => tabsRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' }));
   };
   const [editing, setEditing] = useState(false);
+  const canManage = useCanManageSuppliers();
   const unitLabel = useUnitLabel();
 
   if (isLoading) return <PageLoading />;
@@ -453,7 +458,7 @@ export default function SupplierDetailPage() {
         actions={
           <>
             <LinkButton to={`/receipts?supplierId=${s.id}`} icon={<ExternalLink size={14} />}>Xem ở Nhập kho</LinkButton>
-            <Button icon={<Pencil size={14} />} onClick={() => setEditing(true)}>Sửa</Button>
+            {canManage && <Button icon={<Pencil size={14} />} onClick={() => setEditing(true)}>Sửa</Button>}
           </>
         }
       />

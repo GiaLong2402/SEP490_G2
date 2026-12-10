@@ -122,8 +122,11 @@ export default function RequestsPage() {
   );
 
   const shipDistanceKm = useMemo(
-    () => matchDistanceKm(customerAddresses.data ?? [], feasibility?.contactAddress ?? shipAddressText),
-    [customerAddresses.data, feasibility?.contactAddress, shipAddressText],
+    // Cùng nguồn với portal khách: shipping quote (Goong đường đi). Fallback sổ địa chỉ nếu chưa có shipping.
+    () =>
+      feasibility?.shipping?.distanceKm
+      ?? matchDistanceKm(customerAddresses.data ?? [], feasibility?.contactAddress ?? shipAddressText),
+    [feasibility?.shipping?.distanceKm, customerAddresses.data, feasibility?.contactAddress, shipAddressText],
   );
 
   useEffect(() => {
@@ -349,7 +352,7 @@ export default function RequestsPage() {
                     : customerAddresses.isLoading
                       ? 'Đang tính…'
                       : shipDistanceKm != null
-                        ? `~${num(shipDistanceKm)} km`
+                        ? `~${num(shipDistanceKm)} km${feasibility.shipping?.distanceEstimated ? ' (ước tính)' : ''}`
                         : (
                           <span className="space-y-1">
                             <span className="block text-ink-muted">Chưa gắn khoảng cách trên sổ địa chỉ</span>

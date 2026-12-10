@@ -58,7 +58,7 @@ public class SupplierSchemaRunner implements ApplicationRunner {
         exec(
                 "goods_receipt.for_production_order_code",
                 "alter table " + T + "goods_receipt add column if not exists for_production_order_code varchar(30)");
-        // Theo dõi giao hàng của nhà cung cấp (sớm / đúng hẹn / trễ / không giao).
+        // Theo dõi giao hàng của nhà cung cấp (sớm / đúng hẹn / trễ).
         exec(
                 "goods_receipt.delivered_on",
                 "alter table " + T + "goods_receipt add column if not exists delivered_on date");

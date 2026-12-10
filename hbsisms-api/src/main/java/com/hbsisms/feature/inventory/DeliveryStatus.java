@@ -8,7 +8,8 @@ import java.util.Locale;
 /**
  * Tình trạng giao hàng của nhà cung cấp trên phiếu nhập nguyên liệu (tính theo ngày, so với ngày hẹn ban đầu).
  *
- * <p>{@code EARLY} / {@code ON_TIME} / {@code LATE} / {@code NOT_DELIVERED} được lưu lại lúc nhập kho / hủy phiếu.
+ * <p>{@code EARLY} / {@code ON_TIME} / {@code LATE} được lưu lại lúc nhập kho (nhà cung cấp luôn giao, hủy phiếu là
+ * quyết định của cửa hàng nên không có kết quả giao hàng).
  * {@code WAITING} / {@code OVERDUE} không lưu — tính theo ngày hôm nay khi phiếu còn chờ nhập.
  */
 public enum DeliveryStatus {
@@ -19,7 +20,11 @@ public enum DeliveryStatus {
     EARLY,
     ON_TIME,
     LATE,
-    /** Hủy phiếu vì nhà cung cấp không giao. */
+    /**
+     * Dữ liệu cũ: phiếu hủy vì "nhà cung cấp không giao" (đã bỏ). Chỉ còn để đọc được các dòng cũ trong DB; không ghi
+     * mới, không lọc, không tính thống kê. Xóa khi đã dọn DB.
+     */
+    @Deprecated
     NOT_DELIVERED;
 
     @JsonValue
@@ -34,7 +39,7 @@ public enum DeliveryStatus {
         }
         String normalized = code.trim().toLowerCase(Locale.ROOT);
         return Arrays.stream(values())
-                .filter(status -> status.code().equals(normalized))
+                .filter(status -> status != NOT_DELIVERED && status.code().equals(normalized))
                 .findFirst()
                 .orElseThrow(() -> ApiException.badRequest("Tình trạng giao hàng không hợp lệ"));
     }
