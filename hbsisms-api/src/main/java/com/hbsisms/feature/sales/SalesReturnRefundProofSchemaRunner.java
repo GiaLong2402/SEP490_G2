@@ -24,32 +24,46 @@ public class SalesReturnRefundProofSchemaRunner implements ApplicationRunner {
 
     @Override
     public void run(ApplicationArguments args) {
+        addColumn("refund_proof_url", "varchar(1000)");
+        widenRefundProofUrl();
+        addColumn("refunded_amount", "numeric(14,2)");
+        addColumn("refund_note", "varchar(500)");
+    }
+
+    private void addColumn(String column, String ddlType) {
         try {
             var rows = jdbc.queryForList(
                     """
                     select 1
                     from information_schema.columns
-                    where table_schema = ? and table_name = 'sales_return' and column_name = 'refund_proof_url'
+                    where table_schema = ? and table_name = 'sales_return' and column_name = ?
                     """,
-                    SCHEMA);
-            if (rows.isEmpty()) {
-                jdbc.execute(
-                        "alter table \""
-                                + SCHEMA
-                                + "\".sales_return add column if not exists refund_proof_url varchar(1000)");
-                log.info("Added {}.sales_return.refund_proof_url", SCHEMA);
-            } else {
-                try {
-                    jdbc.execute(
-                            "alter table \""
-                                    + SCHEMA
-                                    + "\".sales_return alter column refund_proof_url type varchar(1000)");
-                } catch (Exception ignored) {
-                    // cột đã đủ dài hoặc dialect khác — bỏ qua
-                }
+                    SCHEMA,
+                    column);
+            if (!rows.isEmpty()) {
+                return;
             }
+            jdbc.execute(
+                    "alter table \""
+                            + SCHEMA
+                            + "\".sales_return add column if not exists "
+                            + column
+                            + " "
+                            + ddlType);
+            log.info("Added {}.sales_return.{}", SCHEMA, column);
         } catch (Exception ex) {
-            log.warn("Could not add sales_return.refund_proof_url: {}", ex.getMessage());
+            log.warn("Could not add sales_return.{}: {}", column, ex.getMessage());
+        }
+    }
+
+    private void widenRefundProofUrl() {
+        try {
+            jdbc.execute(
+                    "alter table \""
+                            + SCHEMA
+                            + "\".sales_return alter column refund_proof_url type varchar(1000)");
+        } catch (Exception ignored) {
+            // cột đã đủ dài hoặc dialect khác — bỏ qua
         }
     }
 }

@@ -7,15 +7,20 @@ import com.hbsisms.feature.sales.dto.ShippingCarrierInputRequest;
 import com.hbsisms.feature.sales.dto.StaffShipperOptionResponse;
 import com.hbsisms.feature.user.AppUser;
 import com.hbsisms.feature.user.UserRepository;
+import com.hbsisms.feature.user.UserType;
 import java.text.Collator;
 import java.util.Comparator;
 import java.util.List;
 import java.util.Locale;
+import java.util.Set;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
 @Service
 public class ShippingCarrierService {
+
+    /** Role được chọn làm người giao — không gồm admin / owner. */
+    private static final Set<String> SHIPPER_STAFF_ROLES = Set.of(DefaultRoles.SALES, DefaultRoles.WAREHOUSE);
 
     private final ShippingCarrierRepository carrierRepository;
     private final UserRepository userRepository;
@@ -61,13 +66,14 @@ public class ShippingCarrierService {
     }
 
     /**
-     * Người giao loại «Nhân viên»: chỉ role sales (Nhân viên bán hàng).
-     * Không lấy owner / admin / warehouse / tài khoản nội bộ khác.
+     * Người giao loại «Nhân viên»: chỉ role nhân viên ({@code sales}, {@code warehouse}).
+     * Không lấy admin / owner / customer.
      */
     @Transactional(readOnly = true)
     public List<StaffShipperOptionResponse> staffOptions() {
         Collator nameOrder = Collator.getInstance(Locale.forLanguageTag("vi"));
-        return userRepository.findByRole_CodeAndActiveTrue(DefaultRoles.SALES).stream()
+        return userRepository.findByRole_CodeInAndActiveTrue(SHIPPER_STAFF_ROLES).stream()
+                .filter(u -> u.getUserType() == UserType.STAFF)
                 .sorted(Comparator.comparing(
                         u -> u.getFullName() == null ? "" : u.getFullName(), nameOrder))
                 .map(ShippingCarrierService::toStaffOption)

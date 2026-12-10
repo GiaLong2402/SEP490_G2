@@ -30,7 +30,10 @@ import com.hbsisms.feature.sales.dto.ReturnLineInput;
 import com.hbsisms.feature.sales.dto.ReturnListItemResponse;
 import com.hbsisms.feature.sales.dto.ReturnableLineResponse;
 import com.hbsisms.feature.sales.dto.ReturnableOrderResponse;
+import com.hbsisms.feature.sales.dto.ShippingQuoteResponse;
+import com.hbsisms.feature.system.AppConfigService;
 import com.hbsisms.feature.system.AuditLogService;
+import com.hbsisms.feature.system.OwnerNotifier;
 import com.hbsisms.feature.user.AppUser;
 import com.hbsisms.feature.user.UserRepository;
 import java.math.BigDecimal;
@@ -92,6 +95,9 @@ public class SalesReturnService {
     private final PaymentService paymentService;
     private final PaymentRepository paymentRepository;
     private final PayosLinkCanceller payosLinkCanceller;
+    private final ShippingFeeService shippingFeeService;
+    private final AppConfigService appConfigService;
+    private final OwnerNotifier ownerNotifier;
     private final Clock clock;
 
     public SalesReturnService(
@@ -111,6 +117,9 @@ public class SalesReturnService {
             PaymentService paymentService,
             PaymentRepository paymentRepository,
             PayosLinkCanceller payosLinkCanceller,
+            ShippingFeeService shippingFeeService,
+            AppConfigService appConfigService,
+            OwnerNotifier ownerNotifier,
             Clock clock) {
         this.salesReturnRepository = salesReturnRepository;
         this.salesOrderRepository = salesOrderRepository;
@@ -128,6 +137,9 @@ public class SalesReturnService {
         this.paymentService = paymentService;
         this.paymentRepository = paymentRepository;
         this.payosLinkCanceller = payosLinkCanceller;
+        this.shippingFeeService = shippingFeeService;
+        this.appConfigService = appConfigService;
+        this.ownerNotifier = ownerNotifier;
         this.clock = clock;
     }
 
@@ -322,7 +334,7 @@ public class SalesReturnService {
      */
     @Transactional
     public void setStatus(Long id, ReturnStatus target, List<ReturnInspectLine> inspections, Long actorId) {
-        setStatus(id, target, inspections, null, actorId);
+        setStatus(id, target, inspections, null, null, null, actorId);
     }
 
     @Transactional
@@ -331,6 +343,18 @@ public class SalesReturnService {
             ReturnStatus target,
             List<ReturnInspectLine> inspections,
             String refundProofUrl,
+            Long actorId) {
+        setStatus(id, target, inspections, refundProofUrl, null, null, actorId);
+    }
+
+    @Transactional
+    public void setStatus(
+            Long id,
+            ReturnStatus target,
+            List<ReturnInspectLine> inspections,
+            String refundProofUrl,
+            BigDecimal refundAmount,
+            String refundNote,
             Long actorId) {
         SalesReturn row = salesReturnRepository
                 .findWithDetailsById(id)
@@ -353,7 +377,7 @@ public class SalesReturnService {
             row.setInspectedAt(Instant.now(clock));
         }
         if (target == ReturnStatus.REFUNDED) {
-            applyRefund(row, refundProofUrl, actorId);
+            applyRefund(row, refundProofUrl, refundAmount, refundNote, actorId);
         }
 
         row.setStatus(target);
@@ -378,6 +402,15 @@ public class SalesReturnService {
                     ? "nhận hàng về phiếu " + row.getCode()
                     : "bỏ hàng phiếu " + row.getCode();
             closeOrderAfterFailedDeliveryReceiveBack(row.getOrder(), actor, closeReason);
+        }
+
+        if (target == ReturnStatus.RECEIVED && row.getDelivery() != null && canRefundSalesReturn(row.getOrder())) {
+            String orderCode = row.getOrder() == null ? row.getCode() : row.getOrder().getCode();
+            ownerNotifier.notifyOwners(
+                    "return_refund",
+                    "Cần hoàn tiền — " + row.getCode(),
+                    "Đã nhận hàng về từ giao thất bại đơn #" + orderCode + ". Vui lòng hoàn tiền cho khách.",
+                    "/returns");
         }
 
         auditLogService.record(actorId, "update", "sales_return", row.getId(), Map.of("status", target.code()));
@@ -457,10 +490,11 @@ public class SalesReturnService {
     }
 
     /**
-     * Task #31 — ghi nhận hoàn đủ giá trị phiếu (không PayOS). Bắt buộc ảnh bill CK
-     * ({@code refundProofUrl}). PaymentService còn cắt theo net paid nếu cần.
+     * Task #31 — ghi nhận hoàn (không PayOS). Bắt buộc ảnh bill CK.
+     * Receive-back NV: mặc định % tiền hàng; xe khách: số thực tế; trả thường: đủ giá trị phiếu.
      */
-    private void applyRefund(SalesReturn row, String refundProofUrl, Long actorId) {
+    private void applyRefund(
+            SalesReturn row, String refundProofUrl, BigDecimal refundAmount, String refundNote, Long actorId) {
         SalesOrder order = row.getOrder();
         if (order == null) {
             throw ApiException.badRequest("Phiếu trả thiếu đơn hàng");
@@ -479,9 +513,40 @@ public class SalesReturnService {
         if (slip.compareTo(BigDecimal.ZERO) <= 0) {
             throw ApiException.badRequest("Giá trị phiếu trả phải lớn hơn 0");
         }
+
+        String mode = resolveRefundMode(row);
+        BigDecimal net = paymentService.netPaid(order.getId());
+        BigDecimal amount;
+        if ("carrier_manual".equals(mode)) {
+            if (refundAmount == null || refundAmount.compareTo(BigDecimal.ZERO) <= 0) {
+                throw ApiException.badRequest("Vui lòng nhập số tiền hoàn thực tế cho đơn xe khách");
+            }
+            amount = refundAmount.setScale(2, RoundingMode.HALF_UP);
+        } else if ("staff_percent".equals(mode)) {
+            if (refundAmount != null && refundAmount.compareTo(BigDecimal.ZERO) > 0) {
+                amount = refundAmount.setScale(2, RoundingMode.HALF_UP);
+            } else {
+                amount = suggestedStaffRefund(row, order);
+            }
+        } else {
+            amount = slip.setScale(2, RoundingMode.HALF_UP);
+        }
+
+        if (amount.compareTo(BigDecimal.ZERO) <= 0) {
+            throw ApiException.badRequest("Số tiền hoàn phải lớn hơn 0");
+        }
+        if (net.compareTo(BigDecimal.ZERO) <= 0) {
+            throw ApiException.conflict("Đơn không còn số đã thu để hoàn");
+        }
+        if (amount.compareTo(net) > 0) {
+            throw ApiException.badRequest(
+                    "Số tiền hoàn không được vượt số đã thu còn lại (" + net.toPlainString() + "₫)");
+        }
+
         row.setRefundProofUrl(proof);
-        paymentService.recordRefundForSalesReturn(
-                order.getId(), slip, row.getCode(), actorId);
+        row.setRefundedAmount(amount);
+        row.setRefundNote(Strings.trimToNull(refundNote));
+        paymentService.recordRefundForSalesReturn(order.getId(), amount, row.getCode(), actorId);
     }
 
     /**
@@ -876,8 +941,93 @@ public class SalesReturnService {
                     return ReturnItemViewResponse.of(item, sku, productName);
                 })
                 .toList();
-        return ReturnListItemResponse.from(row, items);
+
+        String mode = resolveRefundMode(row);
+        SalesOrder order = row.getOrder();
+        Delivery delivery = row.getDelivery();
+        BigDecimal merchandise = merchandiseBase(row, order);
+        BigDecimal netPaid = order == null ? BigDecimal.ZERO : paymentService.netPaid(order.getId());
+        CarrierHint carrier = carrierHint(order);
+        BigDecimal suggested =
+                switch (mode) {
+                    case "staff_percent" -> suggestedStaffRefund(row, order).min(netPaid);
+                    case "carrier_manual" -> netPaid.max(BigDecimal.ZERO);
+                    default -> (row.getAmount() == null ? BigDecimal.ZERO : row.getAmount()).min(netPaid);
+                };
+        List<Integer> options =
+                "staff_percent".equals(mode) ? appConfigService.deliveryFailRefundPercentOptions() : List.of();
+        Integer defaultPct = "staff_percent".equals(mode) ? appConfigService.deliveryFailRefundPercent() : null;
+
+        return ReturnListItemResponse.from(
+                row,
+                items,
+                mode,
+                suggested,
+                options,
+                defaultPct,
+                merchandise,
+                netPaid,
+                carrier.feeReference(),
+                carrier.payOnDelivery(),
+                delivery == null ? null : delivery.getShipperType());
     }
+
+    /** full | staff_percent | carrier_manual */
+    private String resolveRefundMode(SalesReturn row) {
+        if (row.getDelivery() == null) {
+            return "full";
+        }
+        Delivery delivery = row.getDelivery();
+        if (delivery.getShipperType() == ShipperType.CARRIER) {
+            return "carrier_manual";
+        }
+        CarrierHint hint = carrierHint(row.getOrder());
+        if (hint.payOnDelivery()) {
+            return "carrier_manual";
+        }
+        SalesOrder order = row.getOrder();
+        if (order != null && order.getDistanceKm() != null) {
+            int handoff = appConfigService.busHandoffKm();
+            if (handoff > 0 && order.getDistanceKm().compareTo(BigDecimal.valueOf(handoff)) > 0) {
+                return "carrier_manual";
+            }
+        }
+        return "staff_percent";
+    }
+
+    private BigDecimal merchandiseBase(SalesReturn row, SalesOrder order) {
+        BigDecimal slip = row.getAmount() == null ? BigDecimal.ZERO : row.getAmount();
+        if (order == null || order.getSubtotal() == null) {
+            return slip;
+        }
+        return slip.min(order.getSubtotal()).max(BigDecimal.ZERO);
+    }
+
+    private BigDecimal suggestedStaffRefund(SalesReturn row, SalesOrder order) {
+        BigDecimal base = merchandiseBase(row, order);
+        int pct = appConfigService.deliveryFailRefundPercent();
+        return base.multiply(BigDecimal.valueOf(pct))
+                .divide(BigDecimal.valueOf(100), 2, RoundingMode.HALF_UP);
+    }
+
+    private CarrierHint carrierHint(SalesOrder order) {
+        if (order == null || order.getDistanceKm() == null) {
+            return new CarrierHint(BigDecimal.ZERO, false);
+        }
+        try {
+            ShippingQuoteResponse quote = shippingFeeService.quote(
+                    order.getDistanceKm(), order.isDistanceEstimated(), order.getSubtotal());
+            if (quote.customerPaysCarrier()) {
+                BigDecimal ref = quote.feeBeforeWaiver() == null ? BigDecimal.ZERO : quote.feeBeforeWaiver();
+                return new CarrierHint(ref, true);
+            }
+        } catch (RuntimeException ignored) {
+            // fall through
+        }
+        return new CarrierHint(BigDecimal.ZERO, false);
+    }
+
+    private record CarrierHint(BigDecimal feeReference, boolean payOnDelivery) {}
 
     private String nextCode() {
         String year = LocalDate.now(clock).format(DateTimeFormatter.ofPattern("yyyy"));

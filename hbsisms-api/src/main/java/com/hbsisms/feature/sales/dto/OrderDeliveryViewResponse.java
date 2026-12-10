@@ -33,7 +33,8 @@ public record OrderDeliveryViewResponse(
         String shipperName,
         BigDecimal actualCost,
         com.hbsisms.feature.sales.DeliveryFailureReason failureReason,
-        BigDecimal redeliveryFee) {
+        BigDecimal redeliveryFee,
+        List<String> proofImageUrls) {
 
     public static OrderDeliveryViewResponse from(Delivery delivery) {
         var order = delivery.getOrder();
@@ -86,6 +87,7 @@ public record OrderDeliveryViewResponse(
                 shipperName,
                 delivery.getActualCost(),
                 delivery.getFailureReason(),
-                delivery.getRedeliveryFee());
+                delivery.getRedeliveryFee(),
+                delivery.getProofImageUrls());
     }
 }

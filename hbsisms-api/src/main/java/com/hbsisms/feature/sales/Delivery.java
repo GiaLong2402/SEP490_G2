@@ -110,6 +110,11 @@ public class Delivery {
     @Column(name = "redelivery_fee", precision = 14, scale = 2)
     private BigDecimal redeliveryFee;
 
+    /** URL ảnh bằng chứng giao hàng (Cloudinary), bắt buộc khi xác nhận Đã giao. */
+    @JdbcTypeCode(SqlTypes.JSON)
+    @Column(name = "proof_image_urls")
+    private List<String> proofImageUrls = new ArrayList<>();
+
     @JdbcTypeCode(SqlTypes.JSON)
     private List<DeliveryItem> items = new ArrayList<>();
 
@@ -131,5 +136,13 @@ public class Delivery {
 
     public void setItems(List<DeliveryItem> items) {
         this.items = items == null ? new ArrayList<>() : new ArrayList<>(items);
+    }
+
+    public List<String> getProofImageUrls() {
+        return proofImageUrls == null ? List.of() : List.copyOf(proofImageUrls);
+    }
+
+    public void setProofImageUrls(List<String> proofImageUrls) {
+        this.proofImageUrls = proofImageUrls == null ? new ArrayList<>() : new ArrayList<>(proofImageUrls);
     }
 }

@@ -435,6 +435,8 @@ function seed(): MockDb {
     cfg('bus_handoff_km', '30', 'int', 'Ngưỡng km gửi nhà xe'),
     cfg('bus_fee_notice', 'Thường khoảng 40.000 – 70.000đ, bạn trả trực tiếp cho nhà xe khi nhận hàng.', 'string', 'Câu báo cước nhà xe cho khách'),
     cfg('max_delivery_km', '150', 'string', 'Km tối đa giao tận nơi'),
+    cfg('delivery_fail_refund_percent', '70', 'int', '% hoàn mặc định khi nhận về sau giao thất bại (NV)'),
+    cfg('delivery_fail_refund_percent_options', '50,70,100', 'string', 'Các mức % hoàn (phẩy) khi nhận về sau giao thất bại'),
     cfg('currency', 'VND', 'string', 'Đơn vị tiền tệ'), cfg('integration.payos', '{"status":"connected","name":"PayOS — QR/chuyển khoản"}', 'json', 'Cổng thanh toán PayOS'),
     cfg('integration.einvoice', '{"status":"coming","name":"Kế toán / Hóa đơn điện tử"}', 'json', 'Hóa đơn điện tử'),
   ];

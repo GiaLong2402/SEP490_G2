@@ -9,6 +9,7 @@ import com.fasterxml.jackson.databind.ObjectMapper;
 import java.math.BigDecimal;
 import java.math.RoundingMode;
 import java.util.LinkedHashMap;
+import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
@@ -51,6 +52,10 @@ public class AppConfigService {
     public static final String DEPOSIT_PERCENT_MIN = "deposit_percent_min";
     public static final String DEPOSIT_PERCENT_MAX = "deposit_percent_max";
     public static final String DEPOSIT_PAYMENT_HOURS = "deposit_payment_hours";
+    /** % hoàn mặc định khi nhận về sau giao thất bại (NV giao) — trên tiền hàng. */
+    public static final String DELIVERY_FAIL_REFUND_PERCENT = "delivery_fail_refund_percent";
+    /** Danh sách mức % hoàn (phẩy), vd. 50,70,100. */
+    public static final String DELIVERY_FAIL_REFUND_PERCENT_OPTIONS = "delivery_fail_refund_percent_options";
 
     public static final int DEFAULT_LOW_STOCK_THRESHOLD = 50;
     public static final int DEFAULT_EXPIRY_WARNING_DAYS = 5;
@@ -77,25 +82,31 @@ public class AppConfigService {
     public static final int DEFAULT_DEPOSIT_PERCENT_MIN = 20;
     public static final int DEFAULT_DEPOSIT_PERCENT_MAX = 50;
     public static final int DEFAULT_DEPOSIT_PAYMENT_HOURS = 24;
+    public static final int DEFAULT_DELIVERY_FAIL_REFUND_PERCENT = 70;
+    public static final String DEFAULT_DELIVERY_FAIL_REFUND_PERCENT_OPTIONS = "50,70,100";
 
     private final AppConfigRepository appConfigRepository;
     private final UserRepository userRepository;
     private final AuditLogService auditLogService;
     private final ObjectMapper objectMapper;
+    private final AppConfigInventorySeeder appConfigInventorySeeder;
 
     public AppConfigService(
             AppConfigRepository appConfigRepository,
             UserRepository userRepository,
             AuditLogService auditLogService,
-            ObjectMapper objectMapper) {
+            ObjectMapper objectMapper,
+            AppConfigInventorySeeder appConfigInventorySeeder) {
         this.appConfigRepository = appConfigRepository;
         this.userRepository = userRepository;
         this.auditLogService = auditLogService;
         this.objectMapper = objectMapper;
+        this.appConfigInventorySeeder = appConfigInventorySeeder;
     }
 
-    /** Danh sách cấu hình cho màn Admin. */
+    /** Danh sách cấu hình cho màn Admin — seed key thiếu trước khi trả về. */
     public List<AppConfigResponse> listAll() {
+        appConfigInventorySeeder.ensureAll();
         return appConfigRepository.findAllByOrderByKeyAsc().stream().map(this::toResponse).toList();
     }
 
@@ -215,6 +226,42 @@ public class AppConfigService {
     /** Ngưỡng km gửi nhà xe (mặc định 30). */
     public int busHandoffKm() {
         return Math.max(0, getInt(BUS_HANDOFF_KM, DEFAULT_BUS_HANDOFF_KM));
+    }
+
+    /** % hoàn mặc định (tiền hàng) khi nhận về sau giao fail — NV giao (1–100, mặc định 70). */
+    public int deliveryFailRefundPercent() {
+        int pct = getInt(DELIVERY_FAIL_REFUND_PERCENT, DEFAULT_DELIVERY_FAIL_REFUND_PERCENT);
+        return Math.min(100, Math.max(1, pct));
+    }
+
+    /** Các mức % hoàn cho UI chọn (đã lọc 1–100, sắp tăng dần). */
+    public List<Integer> deliveryFailRefundPercentOptions() {
+        String raw = appConfigRepository
+                .findById(DELIVERY_FAIL_REFUND_PERCENT_OPTIONS)
+                .map(AppConfig::getValue)
+                .map(Strings::trimToNull)
+                .orElse(DEFAULT_DELIVERY_FAIL_REFUND_PERCENT_OPTIONS);
+        LinkedHashSet<Integer> set = new LinkedHashSet<>();
+        for (String part : raw.split(",")) {
+            String p = part.trim();
+            if (p.isEmpty()) {
+                continue;
+            }
+            try {
+                int n = Integer.parseInt(p);
+                if (n >= 1 && n <= 100) {
+                    set.add(n);
+                }
+            } catch (NumberFormatException ignored) {
+                // skip
+            }
+        }
+        if (set.isEmpty()) {
+            set.add(DEFAULT_DELIVERY_FAIL_REFUND_PERCENT);
+        }
+        int def = deliveryFailRefundPercent();
+        set.add(def);
+        return set.stream().sorted().toList();
     }
 
     /** Câu báo cước nhà xe cho khách. */

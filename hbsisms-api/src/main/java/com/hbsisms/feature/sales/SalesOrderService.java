@@ -641,11 +641,9 @@ public class SalesOrderService {
                     line.getLineTotal()));
         }
 
-        String paymentMethod = switch (order.getPaymentMethod()) {
-            case CASH -> "cash";
-            case CREDIT_NET -> "credit_net";
-            default -> "bank_transfer";
-        };
+        // Không dùng switch-expression (tạo class synthetic $1) — tránh NoClassDefFoundError
+        // khi spring-boot:run / hot-reload thiếu file class.
+        String paymentMethod = receiptPaymentMethodCode(order.getPaymentMethod());
 
         String cashierName = order.getPlacedBy() == null ? "—" : order.getPlacedBy().getFullName();
         String customerName = Strings.trimToNull(order.getCustomerName()) != null
@@ -665,6 +663,12 @@ public class SalesOrderService {
             shipAddressText = formatShipAddressText(addr);
         }
 
+        Instant paidAt = paymentRepository.findByOrder_IdOrderByPaidAtAscIdAsc(order.getId()).stream()
+                .filter(p -> p.getStatus() == PayTxnStatus.SUCCESS && p.getPaidAt() != null)
+                .map(Payment::getPaidAt)
+                .reduce((first, second) -> second)
+                .orElse(order.getPlacedAt());
+
         Map<String, Object> auditDetail = new HashMap<>();
         auditDetail.put("code", order.getCode());
         auditLogService.record(actorId, "print_receipt", REF_TYPE, order.getId(), auditDetail);
@@ -673,6 +677,7 @@ public class SalesOrderService {
                 order.getId(),
                 order.getCode(),
                 order.getPlacedAt(),
+                paidAt,
                 customerName,
                 cashierName,
                 paymentMethod,
@@ -1138,6 +1143,18 @@ public class SalesOrderService {
     private String nextB2cCustomerCode() {
         String prefix = CustomerCodeGenerator.prefixFor(CustomerType.B2C);
         return CustomerCodeGenerator.nextCode(CustomerType.B2C, customerRepository.findCodesByPrefix(prefix));
+    }
+
+    /** Mã phương thức thanh toán trên biên lai (FE: cash | bank_transfer). */
+    private static String receiptPaymentMethodCode(PaymentMethod method) {
+        if (method == PaymentMethod.CASH) {
+            return "cash";
+        }
+        if (method == PaymentMethod.CREDIT_NET) {
+            return "credit_net";
+        }
+        // PAYOS / BANK_TRANSFER / COD → nhãn chuyển khoản trên biên lai in.
+        return "bank_transfer";
     }
 
     /** Ghép địa chỉ giao cho biên lai (line1 · ward · province). */

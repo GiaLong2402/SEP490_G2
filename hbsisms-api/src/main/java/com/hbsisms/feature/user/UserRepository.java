@@ -1,6 +1,7 @@
 package com.hbsisms.feature.user;
 
 import java.time.Instant;
+import java.util.Collection;
 import java.util.List;
 import java.util.Optional;
 import org.springframework.data.domain.Page;
@@ -42,6 +43,9 @@ public interface UserRepository extends JpaRepository<AppUser, Long>, JpaSpecifi
 
     /** Tài khoản đang hoạt động theo mã vai trò (vd. {@code owner}) — dùng để gửi thông báo. */
     List<AppUser> findByRole_CodeAndActiveTrue(String roleCode);
+
+    /** Nhiều mã vai trò (vd. sales + warehouse khi chọn người giao). */
+    List<AppUser> findByRole_CodeInAndActiveTrue(Collection<String> roleCodes);
 
     @Override
     @EntityGraph(attributePaths = "role")

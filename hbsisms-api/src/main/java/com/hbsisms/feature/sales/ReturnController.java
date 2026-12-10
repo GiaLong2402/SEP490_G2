@@ -82,6 +82,8 @@ public class ReturnController {
                 request.status(),
                 request.inspections(),
                 request.refundProofUrl(),
+                request.refundAmount(),
+                request.refundNote(),
                 actor == null ? null : actor.id());
     }
 

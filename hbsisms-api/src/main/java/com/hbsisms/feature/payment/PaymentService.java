@@ -460,7 +460,8 @@ public class PaymentService {
                 .orElseThrow(() -> ApiException.badRequest("Khách hàng không tồn tại"));
     }
 
-    private BigDecimal netPaid(Long orderId) {
+    /** Đã thu − đã hoàn (SUCCESS). Dùng khi hoàn phiếu trả / validate số hoàn. */
+    public BigDecimal netPaid(Long orderId) {
         BigDecimal in = paymentRepository.sumSuccessfulInByOrderId(orderId);
         BigDecimal refund = paymentRepository.sumSuccessfulRefundByOrderId(orderId);
         BigDecimal inAmt = in == null ? ZERO : in.setScale(2, RoundingMode.HALF_UP);

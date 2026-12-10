@@ -225,9 +225,12 @@ mock('DELETE', '/shipping/carriers/:id', ({ params }) => {
 });
 
 mock('GET', '/shipping/staff-options', () => {
-  const salesRoleId = db.roles.find((r) => r.code === 'sales')?.id;
+  // Chỉ role nhân viên (sales / warehouse) — không admin / owner.
+  const staffRoleIds = new Set(
+    db.roles.filter((r) => r.code === 'sales' || r.code === 'warehouse').map((r) => r.id),
+  );
   return db.users
-    .filter((u) => u.isActive && salesRoleId != null && u.roleId === salesRoleId)
+    .filter((u) => u.isActive && u.roleId != null && staffRoleIds.has(u.roleId))
     .sort((a, b) => a.fullName.localeCompare(b.fullName, 'vi'))
     .map((u) => ({ id: u.id, fullName: u.fullName, employeeCode: u.employeeCode }));
 });

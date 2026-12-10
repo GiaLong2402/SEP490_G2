@@ -4,6 +4,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.Mockito.lenient;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
@@ -86,6 +87,12 @@ class SalesReturnServiceTest {
     private PaymentRepository paymentRepository;
     @Mock
     private PayosLinkCanceller payosLinkCanceller;
+    @Mock
+    private ShippingFeeService shippingFeeService;
+    @Mock
+    private com.hbsisms.feature.system.AppConfigService appConfigService;
+    @Mock
+    private com.hbsisms.feature.system.OwnerNotifier ownerNotifier;
 
     private SalesReturnService service;
     private SalesOrder order;
@@ -111,7 +118,15 @@ class SalesReturnServiceTest {
                 paymentService,
                 paymentRepository,
                 payosLinkCanceller,
+                shippingFeeService,
+                appConfigService,
+                ownerNotifier,
                 Clock.fixed(NOW, ZoneOffset.UTC));
+
+        lenient().when(appConfigService.deliveryFailRefundPercent()).thenReturn(70);
+        lenient().when(appConfigService.deliveryFailRefundPercentOptions()).thenReturn(List.of(50, 70, 100));
+        lenient().when(appConfigService.busHandoffKm()).thenReturn(30);
+        lenient().when(paymentService.netPaid(any())).thenReturn(new BigDecimal("100000.00"));
 
         actor = TestFixtures.staff(7L, "khoi", TestFixtures.role((short) 3, "sales", java.util.Set.of()));
         when(userRepository.findById(7L)).thenReturn(Optional.of(actor));
@@ -471,6 +486,7 @@ class SalesReturnServiceTest {
         SalesReturn row = pendingReturn(null);
         row.setStatus(ReturnStatus.RECEIVED);
         when(salesReturnRepository.findWithDetailsById(50L)).thenReturn(Optional.of(row));
+        when(paymentService.netPaid(100L)).thenReturn(new BigDecimal("200000.00"));
 
         service.setStatus(50L, ReturnStatus.REFUNDED, null, "https://cdn.example/bill.jpg", 7L);
 
@@ -478,6 +494,7 @@ class SalesReturnServiceTest {
                 .recordRefundForSalesReturn(100L, new BigDecimal("200000.00"), "TH-2026-0001", 7L);
         assertThat(row.getStatus()).isEqualTo(ReturnStatus.REFUNDED);
         assertThat(row.getRefundProofUrl()).isEqualTo("https://cdn.example/bill.jpg");
+        assertThat(row.getRefundedAmount()).isEqualByComparingTo("200000.00");
         verify(stockService, never()).receiveReturn(any());
     }
 

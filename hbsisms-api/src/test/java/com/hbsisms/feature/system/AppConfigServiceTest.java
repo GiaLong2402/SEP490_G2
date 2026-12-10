@@ -28,12 +28,15 @@ class AppConfigServiceTest {
     private UserRepository userRepository;
     @Mock
     private AuditLogService auditLogService;
+    @Mock
+    private AppConfigInventorySeeder appConfigInventorySeeder;
 
     private AppConfigService service;
 
     @BeforeEach
     void setUp() {
-        service = new AppConfigService(appConfigRepository, userRepository, auditLogService, new ObjectMapper());
+        service = new AppConfigService(
+                appConfigRepository, userRepository, auditLogService, new ObjectMapper(), appConfigInventorySeeder);
     }
 
     @Test

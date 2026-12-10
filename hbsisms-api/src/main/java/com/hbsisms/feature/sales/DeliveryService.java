@@ -21,11 +21,14 @@ import java.math.BigDecimal;
 import java.time.Clock;
 import java.time.Instant;
 import java.time.LocalDate;
+import java.time.ZoneId;
 import java.time.format.DateTimeFormatter;
 import java.time.format.DateTimeParseException;
+import java.util.ArrayList;
 import java.util.EnumSet;
 import java.util.HashMap;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
 import java.util.Set;
 import java.util.stream.Collectors;
@@ -64,6 +67,9 @@ public class DeliveryService {
     static final String WHOLE_ORDER_LABEL = "Trọn đơn";
 
     private static final DateTimeFormatter EVENT_DATE = DateTimeFormatter.ofPattern("dd/MM/yyyy");
+
+    /** Ngày lịch cửa hàng — khớp FE {@code todayISO()} / cột {@code scheduledDate}. */
+    private static final ZoneId VN = ZoneId.of("Asia/Ho_Chi_Minh");
 
     private final DeliveryRepository deliveryRepository;
     private final SalesOrderRepository salesOrderRepository;
@@ -224,7 +230,7 @@ public class DeliveryService {
         if (scheduledDate == null) {
             throw ApiException.badRequest("Vui lòng chọn ngày giao");
         }
-        if (scheduledDate.isBefore(LocalDate.now(clock))) {
+        if (scheduledDate.isBefore(todayVn())) {
             throw ApiException.badRequest("Ngày giao không được ở quá khứ");
         }
         String timeWindow = Strings.trimToNull(request.timeWindow());
@@ -403,19 +409,23 @@ public class DeliveryService {
         return full;
     }
 
+    private static final int MAX_PROOF_IMAGES = 5;
+
     /**
-     * Cập nhật đợt giao: bắt đầu (có người giao) / đã giao (chi phí thực tế) / thất bại (lý do).
+     * Cập nhật đợt giao: bắt đầu (có người giao) / đã giao (ảnh bằng chứng + chi phí thực tế) / thất bại (lý do).
      */
     @Transactional
     public void update(Long id, DeliveryUpdateRequest request, Long actorId) {
         String note = request == null ? null : Strings.trimToNull(request.note());
+        List<String> proofUrls = request == null ? List.of() : normalizeProofUrls(request.proofImageUrls());
         if (request == null
                 || (request.state() == null
                         && note == null
                         && request.shipperType() == null
                         && Strings.trimToNull(request.shipperName()) == null
                         && request.actualCost() == null
-                        && request.failureReason() == null)) {
+                        && request.failureReason() == null
+                        && proofUrls.isEmpty())) {
             throw ApiException.badRequest("Không có trường nào để cập nhật");
         }
         Delivery delivery = deliveryRepository
@@ -429,12 +439,13 @@ public class DeliveryService {
         if (delivery.getState() == DeliveryState.FAILED && request.state() != null) {
             throw ApiException.conflict("Đợt giao đã thất bại, không thể đổi trạng thái");
         }
-        // Đã giao: vẫn cho bổ sung/sửa người giao + chi phí thật (không đổi trạng thái).
+        // Đã giao: vẫn cho bổ sung/sửa người giao + chi phí thật + ảnh bằng chứng (không đổi trạng thái).
         if (delivered
                 && request.shipperType() == null
                 && Strings.trimToNull(request.shipperName()) == null
                 && request.actualCost() == null
-                && note == null) {
+                && note == null
+                && proofUrls.isEmpty()) {
             throw ApiException.conflict("Đợt giao đã hoàn tất");
         }
 
@@ -443,7 +454,7 @@ public class DeliveryService {
             delivery.setNote(note);
         }
         if (request.state() != null) {
-            applyState(delivery, request, note, actor, actorId);
+            applyState(delivery, request, note, proofUrls, actor, actorId);
         } else {
             if (request.shipperType() != null || Strings.trimToNull(request.shipperName()) != null) {
                 applyShipper(delivery, request.shipperType(), request.shipperName());
@@ -451,13 +462,21 @@ public class DeliveryService {
             if (request.actualCost() != null) {
                 delivery.setActualCost(request.actualCost().max(java.math.BigDecimal.ZERO));
             }
+            if (!proofUrls.isEmpty()) {
+                delivery.setProofImageUrls(proofUrls);
+            }
         }
         deliveryRepository.save(delivery);
         emitDelivery(delivery);
     }
 
     private void applyState(
-            Delivery delivery, DeliveryUpdateRequest request, String note, AppUser actor, Long actorId) {
+            Delivery delivery,
+            DeliveryUpdateRequest request,
+            String note,
+            List<String> proofUrls,
+            AppUser actor,
+            Long actorId) {
         DeliveryState target = request.state();
         DeliveryState current = delivery.getState();
         boolean pickup = delivery.getFulfillmentMethod().normalized() == FulfillmentMethod.PICKUP;
@@ -475,7 +494,7 @@ public class DeliveryService {
 
         if (target == DeliveryState.GOING) {
             LocalDate scheduled = delivery.getScheduledDate();
-            LocalDate today = LocalDate.now(clock);
+            LocalDate today = todayVn();
             if (scheduled != null && scheduled.isAfter(today)) {
                 throw ApiException.conflict(
                         "Chưa đến ngày giao (" + scheduled.format(EVENT_DATE) + ") — chưa thể bắt đầu giao");
@@ -484,6 +503,7 @@ public class DeliveryService {
             if (delivery.getShipperType() == null || Strings.trimToNull(delivery.getShipperName()) == null) {
                 throw ApiException.badRequest("Giao tận nơi cần chọn người giao (nhân viên hoặc đơn vị vận chuyển)");
             }
+            requireCarrierBeyondHandoff(delivery);
         }
 
         if (target == DeliveryState.DELIVERED
@@ -504,8 +524,17 @@ public class DeliveryService {
             delivery.setFailureReason(failureReason);
         }
 
-        if (target == DeliveryState.DELIVERED && request.actualCost() != null) {
-            delivery.setActualCost(request.actualCost().max(java.math.BigDecimal.ZERO));
+        if (target == DeliveryState.DELIVERED) {
+            if (proofUrls.isEmpty()) {
+                throw ApiException.badRequest(
+                        pickup
+                                ? "Vui lòng tải ảnh bằng chứng khách đã nhận hàng"
+                                : "Vui lòng tải ảnh bằng chứng đã giao hàng");
+            }
+            delivery.setProofImageUrls(proofUrls);
+            if (request.actualCost() != null) {
+                delivery.setActualCost(request.actualCost().max(java.math.BigDecimal.ZERO));
+            }
         }
 
         delivery.setState(target);
@@ -541,7 +570,16 @@ public class DeliveryService {
             String costNote = delivery.getActualCost() == null
                     ? ""
                     : " · chi phí thực tế " + delivery.getActualCost().toPlainString() + "₫";
-            addEvent(order, "delivery", (pickup ? "Khách đã nhận " : "Đã giao ") + leg + costNote, actor);
+            addEvent(
+                    order,
+                    "delivery",
+                    (pickup ? "Khách đã nhận " : "Đã giao ")
+                            + leg
+                            + costNote
+                            + " · "
+                            + proofUrls.size()
+                            + " ảnh bằng chứng",
+                    actor);
             syncOrderAfterDelivery(order, actor, actorId);
         }
 
@@ -560,7 +598,35 @@ public class DeliveryService {
         if (delivery.getActualCost() != null) {
             detail.put("actualCost", delivery.getActualCost());
         }
+        if (!proofUrls.isEmpty()) {
+            detail.put("proofImageUrls", proofUrls);
+        }
         auditLogService.record(actorId, "update", "delivery", delivery.getId(), detail);
+    }
+
+    /** Chuẩn hoá URL ảnh bằng chứng: bỏ trống, tối đa {@link #MAX_PROOF_IMAGES}, chỉ https. */
+    static List<String> normalizeProofUrls(List<String> raw) {
+        if (raw == null || raw.isEmpty()) {
+            return List.of();
+        }
+        List<String> out = new ArrayList<>();
+        for (String item : raw) {
+            String url = Strings.trimToNull(item);
+            if (url == null) {
+                continue;
+            }
+            String lower = url.toLowerCase(Locale.ROOT);
+            if (!lower.startsWith("https://")) {
+                throw ApiException.badRequest("Ảnh bằng chứng phải là đường dẫn https");
+            }
+            if (!out.contains(url)) {
+                out.add(url);
+            }
+            if (out.size() > MAX_PROOF_IMAGES) {
+                throw ApiException.badRequest("Tối đa " + MAX_PROOF_IMAGES + " ảnh bằng chứng");
+            }
+        }
+        return List.copyOf(out);
     }
 
     private static void applyShipper(Delivery delivery, ShipperType type, String name) {
@@ -574,38 +640,25 @@ public class DeliveryService {
         }
     }
 
-    /** Gán phí giao lại theo lý do thất bại chuyến trước. */
+    /** Trên ngưỡng {@code bus_handoff_km} chỉ được chọn nhà xe (không giao NV). */
+    private void requireCarrierBeyondHandoff(Delivery delivery) {
+        if (delivery.getShipperType() != ShipperType.STAFF) {
+            return;
+        }
+        BigDecimal km = delivery.getDistanceKm();
+        int handoffKm = Math.max(0, appConfigService.busHandoffKm());
+        if (km != null && handoffKm > 0 && km.compareTo(java.math.BigDecimal.valueOf(handoffKm)) > 0) {
+            throw ApiException.badRequest(
+                    "Đơn trên " + handoffKm + " km — chỉ giao bằng nhà xe (không chọn nhân viên)");
+        }
+    }
+
+    /**
+     * Giao lại luôn miễn phí — cước đã thu lúc đặt (NV) hoặc khách trả nhà xe ngoài đơn.
+     * Giữ cột {@code redeliveryFee = 0} để audit / hiển thị «giao lại miễn phí».
+     */
     private void applyRedeliveryFee(Delivery delivery, SalesOrder order, List<Delivery> existing) {
-        Delivery lastFailed = existing.stream()
-                .filter(d -> d.getState() == DeliveryState.FAILED)
-                .reduce((a, b) -> b)
-                .orElse(null);
-        if (lastFailed == null || lastFailed.getFailureReason() == null) {
-            delivery.setRedeliveryFee(java.math.BigDecimal.ZERO);
-            return;
-        }
-        DeliveryFailureReason reason = lastFailed.getFailureReason();
-        if (reason.shopFault() || reason == DeliveryFailureReason.CUSTOMER_REFUSED) {
-            delivery.setRedeliveryFee(java.math.BigDecimal.ZERO);
-            return;
-        }
-        if (reason == DeliveryFailureReason.OTHER) {
-            // Mặc định miễn phí; nhân viên đã ghi lý do trên chuyến thất bại.
-            delivery.setRedeliveryFee(java.math.BigDecimal.ZERO);
-            return;
-        }
-        // Lỗi khách: thu thêm phí theo quote hiện tại.
-        var quote = shippingFeeService.quote(
-                order.getDistanceKm() != null ? order.getDistanceKm() : delivery.getDistanceKm(),
-                order.isDistanceEstimated(),
-                order.getSubtotal());
-        java.math.BigDecimal fee = quote.fee() == null ? java.math.BigDecimal.ZERO : quote.fee();
-        delivery.setRedeliveryFee(fee);
-        if (fee.signum() > 0) {
-            order.setShippingFee(order.getShippingFee().add(fee));
-            order.setTotal(order.getTotal().add(fee));
-            salesOrderRepository.save(order);
-        }
+        delivery.setRedeliveryFee(java.math.BigDecimal.ZERO);
     }
 
     /** Nhãn cách giao (khớp {@code fulfillmentLabels} của web nội bộ). */
@@ -718,6 +771,11 @@ public class DeliveryService {
         } catch (IllegalArgumentException ex) {
             throw ApiException.badRequest(ex.getMessage());
         }
+    }
+
+    /** «Hôm nay» theo lịch VN — tránh lệch UTC (nửa đêm VN vẫn là hôm trước theo UTC). */
+    private LocalDate todayVn() {
+        return LocalDate.now(clock.withZone(VN));
     }
 
     private static LocalDate parseDate(String raw) {

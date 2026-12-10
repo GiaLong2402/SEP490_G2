@@ -36,8 +36,8 @@ export default function DeliveriesPage() {
       list.setFilter('date', 'all');
       return;
     }
-    // Bật «Hôm nay»: lọc đúng ngày + bỏ lọc trạng thái để hiện cả Chờ giao / Đang giao / Đã giao.
-    list.setFilters({ date: today, state: '' });
+    // Bật «Hôm nay»: lọc đúng ngày + bỏ lọc trạng thái / cách giao để hiện đủ đợt chờ giao (kể cả quá hạn).
+    list.setFilters({ date: today, state: '', method: '' });
   };
 
   const columns: Column<DeliveryListItem>[] = [
@@ -142,9 +142,6 @@ export default function DeliveriesPage() {
               {d.shipperName}
               {d.shipperType ? ` · ${shipperTypeLabels[d.shipperType]}` : ''}
             </div>
-          )}
-          {d.actualCost != null && (
-            <div className="mt-0.5 text-micro text-ink-faint">Chi phí {money(d.actualCost)}</div>
           )}
           {d.redeliveryFee != null && d.redeliveryFee > 0 && (
             <div className="mt-0.5 text-micro text-ink-faint">Phí giao lại {money(d.redeliveryFee)}</div>

@@ -4,14 +4,14 @@ import { Link, useSearchParams } from 'react-router-dom';
 import { useAuth } from '@/features/auth';
 import { useAction } from '@/shared/api/useAction';
 import { returnStatusMeta } from '@/shared/domain/enums';
-import { date, money } from '@/shared/lib/format';
+import { date, formatThousands, money, parseThousands } from '@/shared/lib/format';
 import { uploadImageToCloudinary } from '@/shared/media/cloudinaryUpload';
-import { Button, Card, ConfirmDialog, DataTable, Field, FilterBar, FilterSelect, Input, Modal, PageHeader, Pagination, SearchBox, StatusChip, enumOptions, useListParams, type Column } from '@/shared/ui';
+import { Button, Card, ConfirmDialog, DataTable, Field, FilterBar, FilterSelect, Input, Modal, PageHeader, Pagination, SearchBox, Select, StatusChip, enumOptions, useListParams, type Column } from '@/shared/ui';
 import { useToast } from '@/shared/ui/Toast';
 import { returnsApi } from '../api';
 import { ReturnableOrderSearchField } from '../components/ReturnableOrderSearchField';
 import { useReturns } from '../hooks';
-import type { ReturnListItem, ReturnStatus, ReturnableOrder } from '../types';
+import type { ReturnListItem, ReturnRefundMode, ReturnStatus, ReturnableOrder } from '../types';
 
 type ConfirmTarget = {
   id: number;
@@ -19,8 +19,15 @@ type ConfirmTarget = {
   code?: string;
   /** Phiếu nhận về từ giao thất bại — toast HOLD. */
   receiveBack?: boolean;
-  /** Giá trị phiếu — hoàn đủ số này. */
+  /** Giá trị hàng trên phiếu. */
   amount?: number;
+  refundMode?: ReturnRefundMode | null;
+  suggestedRefundAmount?: number | null;
+  refundPercentOptions?: number[] | null;
+  defaultRefundPercent?: number | null;
+  merchandiseBase?: number | null;
+  netPaid?: number | null;
+  shippingFeeReference?: number | null;
 };
 
 type EvidenceTarget = {
@@ -28,6 +35,7 @@ type EvidenceTarget = {
   code: string;
   reason: string | null;
   amount: number;
+  refundedAmount?: number | null;
   refundProofUrl: string | null;
 };
 
@@ -35,7 +43,7 @@ function statusToast(status: ReturnStatus, receiveBack?: boolean) {
   switch (status) {
     case 'received':
       return receiveBack
-        ? 'Đã nhận về — nhả HOLD (nếu còn) hoặc cộng tồn về vị trí đã xuất. F5 Tồn kho.'
+        ? 'Đã nhận về — nhả HOLD (nếu còn) hoặc cộng tồn về vị trí đã xuất. Chủ sẽ được thông báo để hoàn tiền.'
         : 'Đã nhận hàng — cộng tồn về vị trí đã xuất. F5 Tồn kho.';
     case 'discarded':
       return receiveBack
@@ -44,7 +52,7 @@ function statusToast(status: ReturnStatus, receiveBack?: boolean) {
     case 'rejected':
       return 'Đã hủy phiếu — không thay đổi tồn kho.';
     case 'refunded':
-      return 'Đã ghi nhận hoàn tiền đủ giá trị phiếu (kèm bill CK). Tồn không đổi — F5 Thanh toán.';
+      return 'Đã ghi nhận hoàn tiền (kèm bill CK). Tồn không đổi — F5 Thanh toán.';
     default:
       return 'Đã cập nhật phiếu trả';
   }
@@ -70,6 +78,9 @@ export default function ReturnsPage() {
   const [touched, setTouched] = useState(false);
   const [confirm, setConfirm] = useState<ConfirmTarget | null>(null);
   const [refundProofUrl, setRefundProofUrl] = useState<string | null>(null);
+  const [refundAmountInput, setRefundAmountInput] = useState('');
+  const [refundPercent, setRefundPercent] = useState<number | ''>('');
+  const [refundNote, setRefundNote] = useState('');
   const [refundTouched, setRefundTouched] = useState(false);
   const [uploadingProof, setUploadingProof] = useState(false);
   const proofInputRef = useRef<HTMLInputElement>(null);
@@ -160,6 +171,9 @@ export default function ReturnsPage() {
   const resetRefundForm = () => {
     setConfirm(null);
     setRefundProofUrl(null);
+    setRefundAmountInput('');
+    setRefundPercent('');
+    setRefundNote('');
     setRefundTouched(false);
     setUploadingProof(false);
     if (proofInputRef.current) proofInputRef.current.value = '';
@@ -186,8 +200,26 @@ export default function ReturnsPage() {
   );
 
   const setStatus = useAction(
-    ({ id, status, proofUrl }: { id: number; status: ReturnStatus; proofUrl?: string | null }) =>
-      returnsApi.setStatus(id, status, status === 'refunded' ? proofUrl : undefined),
+    ({
+      id,
+      status,
+      proofUrl,
+      refundAmount,
+      note,
+    }: {
+      id: number;
+      status: ReturnStatus;
+      proofUrl?: string | null;
+      refundAmount?: number | null;
+      note?: string | null;
+    }) =>
+      returnsApi.setStatus(
+        id,
+        status,
+        status === 'refunded'
+          ? { refundProofUrl: proofUrl, refundAmount, refundNote: note }
+          : undefined,
+      ),
     {
       success: () => statusToast(confirm?.status ?? 'received', confirm?.receiveBack),
       onDone: () => {
@@ -197,7 +229,25 @@ export default function ReturnsPage() {
   );
 
   const openRefund = (r: ReturnListItem) => {
-    setConfirm({ id: r.id, status: 'refunded', code: r.code, amount: r.amount });
+    const mode = r.refundMode ?? (r.deliveryId ? 'staff_percent' : 'full');
+    const suggested = Number(r.suggestedRefundAmount ?? r.amount ?? 0);
+    const pct = r.defaultRefundPercent ?? 70;
+    setConfirm({
+      id: r.id,
+      status: 'refunded',
+      code: r.code,
+      amount: r.amount,
+      refundMode: mode,
+      suggestedRefundAmount: suggested,
+      refundPercentOptions: r.refundPercentOptions ?? [50, 70, 100],
+      defaultRefundPercent: pct,
+      merchandiseBase: r.merchandiseBase ?? r.amount,
+      netPaid: r.netPaid ?? suggested,
+      shippingFeeReference: r.shippingFeeReference ?? null,
+    });
+    setRefundAmountInput(parseThousands(String(Math.round(suggested))));
+    setRefundPercent(mode === 'staff_percent' ? pct : '');
+    setRefundNote('');
     setRefundProofUrl(null);
     setRefundTouched(false);
   };
@@ -208,6 +258,7 @@ export default function ReturnsPage() {
       code: r.code,
       reason: r.reason,
       amount: r.amount,
+      refundedAmount: r.refundedAmount ?? null,
       refundProofUrl: r.refundProofUrl ?? null,
     });
   };
@@ -285,7 +336,19 @@ export default function ReturnsPage() {
       },
     },
     { key: 'at', header: 'Ngày tạo', cell: (r) => date(r.createdAt) },
-    { key: 'amount', header: 'Giá trị', align: 'right', cell: (r) => <span className="num">{money(r.amount)}</span> },
+    {
+      key: 'amount',
+      header: 'Giá trị',
+      align: 'right',
+      cell: (r) => (
+        <div className="text-right">
+          <div className="num">{money(r.amount)}</div>
+          {r.status === 'refunded' && r.refundedAmount != null && (
+            <div className="text-micro text-ink-faint">Đã hoàn {money(r.refundedAmount)}</div>
+          )}
+        </div>
+      ),
+    },
     {
       key: 'status',
       header: 'Trạng thái',
@@ -345,13 +408,36 @@ export default function ReturnsPage() {
           }
         : {
             title: 'Ghi nhận hoàn tiền?',
-            message: `Phiếu ${confirm?.code ?? ''}: hoàn đủ giá trị phiếu ngoài hệ thống (CK/tiền mặt). Đính kèm ảnh bill làm minh chứng. Không gọi PayOS. Tồn kho không đổi.`,
+            message:
+              confirm?.refundMode === 'carrier_manual'
+                ? `Phiếu ${confirm?.code ?? ''}: nhập số đã chuyển thực tế cho khách (sau thỏa thuận nhà xe), kèm bill CK.`
+                : confirm?.refundMode === 'staff_percent'
+                  ? `Phiếu ${confirm?.code ?? ''}: hoàn theo mức % trên tiền hàng (mặc định cấu hình), kèm bill CK.`
+                  : `Phiếu ${confirm?.code ?? ''}: hoàn đủ giá trị phiếu, kèm bill CK. Không gọi PayOS.`,
             confirmLabel: 'Đã hoàn tiền',
             danger: false,
           };
 
-  const slipAmount = confirm?.amount ?? 0;
+  const mode = confirm?.refundMode ?? 'full';
+  const netPaid = Number(confirm?.netPaid ?? 0);
+  const merchandiseBase = Number(confirm?.merchandiseBase ?? confirm?.amount ?? 0);
+  const parsedRefundAmount = Number(parseThousands(refundAmountInput) || 'NaN');
+  const refundAmountValid =
+    Number.isFinite(parsedRefundAmount)
+    && parsedRefundAmount > 0
+    && (netPaid <= 0 || parsedRefundAmount <= netPaid + 0.001);
+  const suggestedFromPercent =
+    typeof refundPercent === 'number' && merchandiseBase > 0
+      ? Math.round((merchandiseBase * refundPercent) / 100)
+      : null;
+  const amountDiffersFromSuggest =
+    mode === 'staff_percent'
+    && suggestedFromPercent != null
+    && Math.round(parsedRefundAmount) !== suggestedFromPercent;
   const proofMissing = confirm?.status === 'refunded' && !refundProofUrl;
+  const refundAmountMissing = confirm?.status === 'refunded' && !refundAmountValid;
+  const refundNoteMissing =
+    confirm?.status === 'refunded' && amountDiffersFromSuggest && !refundNote.trim();
 
   return (
     <>
@@ -375,8 +461,14 @@ export default function ReturnsPage() {
           onClose={resetRefundForm}
           onSubmit={() => {
             setRefundTouched(true);
-            if (!confirm || !refundProofUrl || uploadingProof) return;
-            setStatus.mutate({ id: confirm.id, status: 'refunded', proofUrl: refundProofUrl });
+            if (!confirm || !refundProofUrl || uploadingProof || !refundAmountValid || refundNoteMissing) return;
+            setStatus.mutate({
+              id: confirm.id,
+              status: 'refunded',
+              proofUrl: refundProofUrl,
+              refundAmount: parsedRefundAmount,
+              note: refundNote.trim() || null,
+            });
           }}
           footer={
             <>
@@ -385,7 +477,7 @@ export default function ReturnsPage() {
                 type="submit"
                 variant="primary"
                 loading={setStatus.isPending || uploadingProof}
-                disabled={proofMissing && refundTouched}
+                disabled={refundTouched && (proofMissing || refundAmountMissing || refundNoteMissing)}
               >
                 {confirmCopy.confirmLabel}
               </Button>
@@ -393,10 +485,74 @@ export default function ReturnsPage() {
           }
         >
           <p className="text-body text-ink-muted">{confirmCopy.message}</p>
-          <Field label="Số tiền hoàn (₫)" className="mt-3">
-            <Input type="text" readOnly disabled className="text-right" value={money(slipAmount)} />
+          <div className="mt-3 space-y-1 text-small text-ink-faint">
+            <p>Giá trị hàng trên phiếu: {money(confirm.amount ?? 0)}</p>
+            {netPaid > 0 && <p>Đã thu còn lại: {money(netPaid)}</p>}
+            {mode === 'carrier_manual' && Number(confirm.shippingFeeReference) > 0 && (
+              <p>Cước nhà xe (tham chiếu): {money(confirm.shippingFeeReference)} — không tự trừ; nhập số đã chuyển thực tế.</p>
+            )}
+          </div>
+
+          {mode === 'staff_percent' && (
+            <Field label="Mức hoàn (% tiền hàng)" className="mt-3">
+              <Select
+                value={refundPercent === '' ? '' : String(refundPercent)}
+                onChange={(e) => {
+                  const next = Number(e.target.value);
+                  setRefundPercent(next);
+                  if (merchandiseBase > 0 && Number.isFinite(next)) {
+                    setRefundAmountInput(parseThousands(String(Math.round((merchandiseBase * next) / 100))));
+                  }
+                }}
+              >
+                {(confirm.refundPercentOptions ?? [50, 70, 100]).map((p) => (
+                  <option key={p} value={p}>{p}%</option>
+                ))}
+              </Select>
+            </Field>
+          )}
+
+          <Field
+            label="Số tiền hoàn (₫)"
+            required
+            className="mt-3"
+            error={
+              refundTouched && refundAmountMissing
+                ? netPaid > 0
+                  ? `Nhập số > 0 và ≤ ${money(netPaid)}`
+                  : 'Vui lòng nhập số tiền hoàn'
+                : undefined
+            }
+          >
+            <Input
+              type="text"
+              inputMode="numeric"
+              className="text-right"
+              value={formatThousands(refundAmountInput)}
+              readOnly={mode === 'full'}
+              disabled={mode === 'full'}
+              onChange={(e) => setRefundAmountInput(parseThousands(e.target.value))}
+            />
           </Field>
-          <p className="mt-1 text-small text-ink-faint">Hoàn đủ giá trị phiếu — không chỉnh sửa số tiền.</p>
+          {mode === 'full' && (
+            <p className="mt-1 text-small text-ink-faint">Trả hàng thường — hoàn đủ giá trị phiếu.</p>
+          )}
+          {mode === 'staff_percent' && amountDiffersFromSuggest && (
+            <Field
+              label="Ghi chú (lệch mức %)"
+              required
+              className="mt-3"
+              error={refundTouched && refundNoteMissing ? 'Vui lòng ghi chú khi chỉnh số lệch mức %' : undefined}
+            >
+              <Input value={refundNote} onChange={(e) => setRefundNote(e.target.value)} placeholder="Lý do chỉnh số hoàn" />
+            </Field>
+          )}
+          {mode === 'carrier_manual' && (
+            <Field label="Ghi chú (tuỳ chọn)" className="mt-3">
+              <Input value={refundNote} onChange={(e) => setRefundNote(e.target.value)} placeholder="Vd. đã trừ cước nhà xe 2 chiều" />
+            </Field>
+          )}
+
           <Field
             label="Ảnh bill chuyển khoản"
             required
@@ -445,7 +601,10 @@ export default function ReturnsPage() {
             </div>
             <div>
               <p className="text-small text-ink-faint">Số tiền đã hoàn</p>
-              <p className="text-h2 tabular-nums">{money(evidence.amount)}</p>
+              <p className="text-h2 tabular-nums">{money(evidence.refundedAmount ?? evidence.amount)}</p>
+              {evidence.refundedAmount != null && evidence.refundedAmount !== evidence.amount && (
+                <p className="text-small text-ink-faint">Giá trị hàng trên phiếu: {money(evidence.amount)}</p>
+              )}
             </div>
             <div>
               <p className="mb-2 text-small text-ink-faint">Ảnh bill chuyển khoản (Cloudinary)</p>
