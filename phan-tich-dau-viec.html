@@ -1,0 +1,869 @@
+<!doctype html>
+<html lang="vi">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Phân tích nghiệp vụ</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Be+Vietnam+Pro:wght@400;500;600;700&family=Lora:wght@500;600;700&display=swap" rel="stylesheet">
+<style>
+:root{
+  --bg:#f6f1e7; --surface:#fffdf8; --surface-2:#efe7d8; --ink:#1f2a2c; --muted:#5f6b6c; --line:#ddd2bf;
+  --std:#0f6b5e; --std-soft:#dcefe9; --code:#b4561c; --code-soft:#f8e4d4; --bad:#b3261e; --bad-soft:#f7dcd9;
+  --accent:#20414a; --mark:#f1d48a;
+  --radius:14px; --shadow:0 1px 2px rgba(31,42,44,.06),0 8px 24px rgba(31,42,44,.07);
+  --serif:"Lora","Noto Serif","Times New Roman",serif; --sans:"Be Vietnam Pro",system-ui,-apple-system,"Segoe UI",sans-serif;
+}
+@media (prefers-color-scheme:dark){:root:not([data-theme="light"]){
+  --bg:#141a1b; --surface:#1c2425; --surface-2:#243032; --ink:#e9e4d8; --muted:#a2acab; --line:#34413f;
+  --std:#5cc7b2; --std-soft:#183a35; --code:#f0a46b; --code-soft:#43291a; --bad:#ff8a80; --bad-soft:#47201d;
+  --accent:#cfe3e0; --mark:#6b5a24; --shadow:none;}}
+:root[data-theme="dark"]{
+  --bg:#141a1b; --surface:#1c2425; --surface-2:#243032; --ink:#e9e4d8; --muted:#a2acab; --line:#34413f;
+  --std:#5cc7b2; --std-soft:#183a35; --code:#f0a46b; --code-soft:#43291a; --bad:#ff8a80; --bad-soft:#47201d;
+  --accent:#cfe3e0; --mark:#6b5a24; --shadow:none;}
+*{box-sizing:border-box}
+html{scroll-behavior:smooth}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.65 var(--sans);-webkit-font-smoothing:antialiased}
+.wrap{max-width:1080px;margin:0 auto;padding:0 16px}
+h1,h2,h3{font-family:var(--serif);line-height:1.25;margin:0}
+h2{font-size:clamp(1.5rem,1.1rem + 1.6vw,2.1rem);margin-bottom:.4rem}
+h3{font-size:1.15rem}
+p{margin:.5rem 0}
+code{font:0.86em/1.4 ui-monospace,Consolas,monospace;background:var(--surface-2);padding:.1em .35em;border-radius:5px;word-break:break-word}
+.muted{color:var(--muted)}
+.num{font-variant-numeric:tabular-nums;white-space:nowrap}
+
+/* hero */
+header.hero{padding:56px 0 28px;border-bottom:1px solid var(--line)}
+.kicker{font-size:.8rem;letter-spacing:.14em;text-transform:uppercase;color:var(--std);font-weight:700}
+.hero h1{font-size:clamp(2rem,1.2rem + 3.6vw,3.4rem);margin:.4rem 0 .8rem;max-width:16ch}
+.hero .lead{font-size:1.08rem;max-width:62ch;color:var(--muted)}
+nav.toc{display:flex;flex-wrap:wrap;gap:8px;margin-top:22px}
+nav.toc a{color:var(--ink);text-decoration:none;font-size:.88rem;padding:6px 12px;border:1px solid var(--line);border-radius:999px;background:var(--surface);transition:background .15s,border-color .15s}
+nav.toc a:hover{border-color:var(--accent)}
+nav.toc a:focus-visible,button:focus-visible,input:focus-visible{outline:3px solid var(--mark);outline-offset:2px}
+.theme-btn{position:absolute;top:16px;right:16px;border:1px solid var(--line);background:var(--surface);color:var(--ink);border-radius:999px;padding:6px 12px;font:inherit;font-size:.82rem;cursor:pointer}
+
+section{padding:48px 0;border-bottom:1px solid var(--line)}
+.sec-no{font-family:var(--serif);color:var(--std);font-size:.95rem;font-weight:700}
+.intro{max-width:70ch;color:var(--muted);margin-bottom:22px}
+
+.card{background:var(--surface);border:1px solid var(--line);border-radius:var(--radius);padding:20px;box-shadow:var(--shadow)}
+.grid{display:grid;gap:16px}
+.g2{grid-template-columns:repeat(auto-fit,minmax(280px,1fr))}
+.g3{grid-template-columns:repeat(auto-fit,minmax(240px,1fr))}
+
+/* formula */
+.formula{background:var(--accent);color:var(--bg);border-radius:var(--radius);padding:24px;margin:8px 0 18px}
+.formula .eq{font-family:var(--serif);font-size:clamp(1.05rem,.9rem + .9vw,1.5rem);display:flex;flex-wrap:wrap;align-items:center;gap:12px}
+.frac{display:inline-flex;flex-direction:column;text-align:center}
+.frac span:first-child{border-bottom:2px solid currentColor;padding:0 6px 4px}
+.frac span:last-child{padding:4px 6px 0}
+.tag{display:inline-block;font-size:.72rem;font-weight:700;letter-spacing:.06em;text-transform:uppercase;padding:3px 9px;border-radius:999px}
+.tag.std{background:var(--std-soft);color:var(--std)}
+.tag.code{background:var(--code-soft);color:var(--code)}
+.tag.bad{background:var(--bad-soft);color:var(--bad)}
+.card.std{border-top:4px solid var(--std)}
+.card.code{border-top:4px solid var(--code)}
+
+.timeline{display:flex;gap:0;margin-top:18px;border-radius:var(--radius);overflow:hidden;border:1px solid var(--line)}
+.timeline div{flex:1;padding:14px 16px;background:var(--surface)}
+.timeline div+div{border-left:1px dashed var(--line)}
+.timeline .end{background:var(--std-soft)}
+.timeline b{display:block;font-size:.8rem;color:var(--muted);font-weight:600}
+
+/* walkthrough */
+.walk{display:grid;gap:22px}
+.blk{background:var(--surface);border:1px solid var(--line);border-radius:var(--radius);padding:22px;box-shadow:var(--shadow)}
+.blk-h{display:flex;align-items:center;gap:12px;margin-bottom:6px}
+.blk-h .n{width:32px;height:32px;border-radius:50%;background:var(--std);color:var(--surface);display:grid;place-items:center;font-weight:700;flex:none}
+.blk > p{max-width:72ch}
+.calc{margin:16px 0 4px;padding:14px 18px;background:var(--std-soft);border-radius:10px;display:grid;gap:8px}
+.calc .t{font-size:.76rem;letter-spacing:.08em;text-transform:uppercase;font-weight:700;color:var(--std)}
+.calc .res{font-weight:700;color:var(--std)}
+.note{margin-top:14px;padding:10px 14px;border-left:3px solid var(--mark);background:var(--surface-2);border-radius:0 9px 9px 0;font-size:.93rem}
+.qm{color:var(--muted)}
+.flow{display:flex;flex-wrap:wrap;align-items:center;gap:8px;margin-top:10px}
+.flow span{padding:8px 14px;border-radius:999px;background:var(--surface);border:1px solid var(--line);font-weight:600;font-size:.92rem}
+.flow i{color:var(--muted);font-style:normal}
+.stats{display:grid;grid-template-columns:repeat(auto-fit,minmax(210px,1fr));gap:12px}
+.stat{padding:16px 18px;border-radius:12px;background:var(--surface);border:1px solid var(--line);border-top:4px solid var(--muted)}
+.stat b{display:block;font-family:var(--serif);font-size:1.45rem;margin:4px 0}
+.stat span{font-size:.86rem;color:var(--muted)}
+.stat.std{border-top-color:var(--std)} .stat.std b{color:var(--std)}
+.stat.code{border-top-color:var(--code)} .stat.code b{color:var(--code)}
+
+.tbl-wrap{overflow-x:auto;-webkit-overflow-scrolling:touch;border-radius:10px}
+table{width:100%;border-collapse:collapse;font-size:.92rem}
+th,td{padding:8px 10px;text-align:left;border-bottom:1px solid var(--line);vertical-align:top}
+th{font-size:.76rem;text-transform:uppercase;letter-spacing:.06em;color:var(--muted);font-weight:700}
+td.r,th.r{text-align:right}
+tr.total td{font-weight:700;border-top:2px solid var(--ink)}
+.mini td,.mini th{padding:5px 4px;font-size:.84rem}
+
+/* compare */
+.cmp td.std{color:var(--std);font-weight:600}
+.cmp td.code{color:var(--code);font-weight:600}
+.diff.pos{color:var(--bad)} .diff.neg{color:var(--bad)} .diff.zero{color:var(--muted)}
+
+/* lanes */
+.lane{display:flex;flex-direction:column;gap:6px}
+.lane .where{font-size:.84rem;color:var(--muted)}
+.store td:nth-child(2),.store td:nth-child(3){white-space:nowrap}
+.ok{color:var(--std);font-weight:700} .no{color:var(--bad);font-weight:700}
+ol.issues{padding-left:0;list-style:none;counter-reset:iss;display:grid;gap:12px;margin:0}
+ol.issues li{counter-increment:iss;position:relative;padding:14px 16px 14px 52px;background:var(--surface);border:1px solid var(--line);border-left:4px solid var(--bad);border-radius:10px}
+ol.issues li::before{content:counter(iss);position:absolute;left:14px;top:14px;width:26px;height:26px;border-radius:50%;background:var(--bad-soft);color:var(--bad);font-weight:700;display:grid;place-items:center;font-size:.85rem}
+ol.issues .file{display:block;font-size:.8rem;color:var(--muted);margin-top:4px}
+
+/* fix */
+.principle{border-left:5px solid var(--std);background:var(--std-soft);padding:16px 20px;border-radius:0 var(--radius) var(--radius) 0;margin-bottom:22px;font-size:1.02rem}
+ol.steps{list-style:none;padding:0;margin:0;counter-reset:s;position:relative}
+ol.steps li{counter-increment:s;position:relative;padding:0 0 18px 50px}
+ol.steps li::before{content:counter(s);position:absolute;left:0;top:0;width:32px;height:32px;border-radius:50%;background:var(--accent);color:var(--bg);font-weight:700;display:grid;place-items:center;font-size:.9rem}
+ol.steps li::after{content:"";position:absolute;left:15px;top:34px;bottom:2px;width:2px;background:var(--line)}
+ol.steps li:last-child::after{display:none}
+ol.steps b{display:block}
+.chk{list-style:none;padding:0;margin:0;display:grid;gap:8px}
+.chk li{padding-left:28px;position:relative}
+.chk li::before{content:"✓";position:absolute;left:4px;color:var(--std);font-weight:700}
+.q li::before{content:"?";color:var(--code)}
+footer{padding:32px 0 48px;color:var(--muted);font-size:.86rem}
+@media (max-width:600px){
+  .timeline{flex-direction:column}
+  .timeline div+div{border-left:0;border-top:1px dashed var(--line)}
+}
+
+/* app shell */
+.app{display:grid;grid-template-columns:268px minmax(0,1fr);min-height:100vh}
+.side{position:sticky;top:0;height:100vh;overflow-y:auto;background:var(--surface);border-right:1px solid var(--line);padding:22px 14px;display:flex;flex-direction:column;gap:18px}
+.brand{font-family:var(--serif);font-weight:700;font-size:1.15rem;padding:0 10px}
+.brand span{display:block;font-family:var(--sans);font-weight:500;font-size:.8rem;color:var(--muted)}
+.side nav{display:flex;flex-direction:column;gap:4px}
+.menu{display:flex;gap:12px;align-items:flex-start;padding:12px;border-radius:12px;color:var(--ink);text-decoration:none;border:1px solid transparent;transition:background .15s,border-color .15s}
+.menu:hover{background:var(--surface-2)}
+.menu.active{background:var(--std-soft);border-color:var(--std)}
+.menu .ic{width:34px;height:34px;border-radius:9px;display:grid;place-items:center;background:var(--surface-2);color:var(--std);flex:none}
+.menu.active .ic{background:var(--std);color:var(--surface)}
+.menu b{display:block;font-size:.95rem;line-height:1.3}
+.menu small{display:block;color:var(--muted);font-size:.78rem;line-height:1.35;margin-top:2px}
+.sub{display:none;flex-direction:column;margin:2px 0 10px 28px;border-left:2px solid var(--line)}
+.sub.open{display:flex}
+.sub a{color:var(--muted);text-decoration:none;font-size:.85rem;padding:5px 12px;margin-left:-2px;border-left:2px solid transparent}
+.sub a:hover{color:var(--ink)}
+.sub a.cur{color:var(--ink);border-left-color:var(--std);font-weight:600}
+.side .theme-btn{position:static;margin-top:auto;align-self:flex-start}
+.page{display:none}
+.content,.side,.menu{min-width:0}
+.menu b{overflow:hidden;text-overflow:ellipsis}
+.page.show{display:block}
+.menu:focus-visible,.sub a:focus-visible{outline:3px solid var(--mark);outline-offset:2px}
+.quote{margin:8px 0 18px;padding:18px 22px;border-left:5px solid var(--code);background:var(--code-soft);border-radius:0 var(--radius) var(--radius) 0;font-family:var(--serif);font-size:1.12rem;line-height:1.55}
+ul.dot{gap:6px;margin:8px 0}
+ul.dot li::before{content:"•";color:var(--muted)}
+.zones{display:grid;grid-template-columns:8fr 7fr 15fr 14fr 10fr;border-radius:var(--radius);overflow:hidden;border:1px solid var(--line)}
+.z{padding:14px 12px;min-width:0}
+.z b{display:block;font-size:.95rem}
+.z span{font-size:.8rem;color:var(--muted)}
+.z.shop{background:var(--std-soft)} .z.shop b{color:var(--std)}
+.z.partner{background:var(--code-soft);border-left:1px dashed var(--line)} .z.partner b{color:var(--code)}
+.z.l2{border-left:1px dashed var(--line)} .z.l3{border-left:1px dashed var(--line)}
+.z.far{border-left:1px dashed var(--line);background:repeating-linear-gradient(135deg,var(--std-soft) 0 10px,var(--surface) 10px 20px)} .z.far b{color:var(--std)}
+.z.stop{background:var(--surface-2);border-left:2px solid var(--muted)}
+@media (max-width:860px){
+  .app{grid-template-columns:minmax(0,1fr)}
+  .side{position:sticky;top:0;z-index:5;height:auto;flex-direction:row;align-items:center;gap:8px;padding:8px 12px;border-right:0;border-bottom:1px solid var(--line)}
+  .brand,.sub{display:none!important}
+  .side nav{flex-direction:row;flex:1;gap:6px}
+  .menu{flex:1;padding:8px 10px;align-items:center;gap:8px}
+  .menu small{display:none}
+  .menu .ic{width:28px;height:28px}
+  .side .theme-btn{margin:0;padding:6px 10px;font-size:0;flex:none}
+  .side .theme-btn::before{content:"◐";font-size:1rem}
+  .zones{grid-template-columns:1fr 1fr}
+  .z.stop{grid-column:1/-1;border-left:0;border-top:2px solid var(--muted)}
+}
+@media (prefers-reduced-motion:reduce){*{transition:none!important;scroll-behavior:auto!important}}
+</style>
+</head>
+<body>
+<div class="app">
+<aside class="side">
+  <div class="brand">HBSISMS<span>Phân tích nghiệp vụ</span></div>
+  <nav aria-label="Đầu task">
+    <a class="menu" href="#page-giavon" data-page="page-giavon"><span class="ic"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M15 9.5c-.5-1-1.6-1.5-3-1.5-1.7 0-3 .9-3 2s1.3 1.7 3 2 3 .9 3 2-1.3 2-3 2c-1.4 0-2.5-.5-3-1.5M12 6v2M12 16v2"/></svg></span><span><b>Giá vốn bình quân</b><small>Cách tính, code hiện tại, hướng sửa</small></span></a>
+    <div class="sub" data-for="page-giavon">
+      <a href="#khai-niem">Khái niệm</a>
+      <a href="#vi-du">Ví dụ chả cá</a>
+      <a href="#thang-dau">Tháng đầu & giá bán</a>
+      <a href="#code">Code hiện tại</a>
+      <a href="#so-sanh">So sánh</a>
+      <a href="#huong-sua">Hướng sửa</a>
+      <a href="#can-chot">Cần chốt</a>
+    </div>
+    <a class="menu" href="#page-giaohang" data-page="page-giaohang"><span class="ic"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 6h11v10H3zM14 9h4l3 3v4h-7"/><circle cx="7" cy="17.5" r="1.8"/><circle cx="17" cy="17.5" r="1.8"/></svg></span><span><b>Giao hàng</b><small>Số km, phí giao, người nhận</small></span></a>
+    <div class="sub" data-for="page-giaohang">
+      <a href="#gh-nhan-xet">Nhận xét</a>
+      <a href="#gh-hien-trang">Code hiện tại</a>
+      <a href="#gh-nguyen-tac">Hướng an toàn</a>
+      <a href="#gh-gia-dinh">Bảng giả định</a>
+      <a href="#gh-that-bai">Giao thất bại</a>
+      <a href="#gh-nguoi-nhan">Người nhận</a>
+      <a href="#gh-thay-doi">Database & API</a>
+      <a href="#gh-thu-tu">Thứ tự làm</a>
+    </div>
+  </nav>
+  <button class="theme-btn" id="themeBtn" type="button" aria-label="Đổi giao diện sáng tối">◐ Sáng / tối</button>
+</aside>
+<div class="content">
+<div class="page" id="page-giavon">
+
+<header class="hero">
+  <div class="wrap">
+    <div class="kicker">HBSISMS · Giá vốn hàng tồn kho</div>
+    <h1>Bình quân gia quyền theo tháng</h1>
+    <p class="lead">Cách tính đúng chuẩn qua một ví dụ cụ thể, cách code hiện tại đang tính, và hướng sửa.</p>
+  </div>
+</header>
+
+<main>
+<!-- 1 -->
+<section id="khai-niem">
+  <div class="wrap">
+    <div class="sec-no">01</div>
+    <h2>Bình quân gia quyền là gì</h2>
+    <p class="intro">Mọi đơn vị hàng cùng loại trong kho có <b>chung một giá</b>, bằng tổng tiền chia tổng số lượng. Hàng nhập giá cao và giá thấp được trộn đều với nhau.</p>
+    <div class="formula" role="img" aria-label="Đơn giá bình quân tháng bằng giá trị tồn đầu kỳ cộng giá trị nhập trong kỳ, chia cho số lượng tồn đầu kỳ cộng số lượng nhập trong kỳ">
+      <div class="eq">
+        <span>Đơn giá bình quân tháng =</span>
+        <span class="frac"><span>Giá trị tồn đầu tháng + Giá trị nhập trong tháng</span><span>Số lượng tồn đầu tháng + Số lượng nhập trong tháng</span></span>
+      </div>
+    </div>
+    <div class="grid g2">
+      <div class="card std">
+        <span class="tag std">Đã chốt dùng</span>
+        <h3 style="margin:10px 0 6px">Bình quân cuối kỳ (theo tháng)</h3>
+        <p>Cuối tháng tính <b>một giá</b> cho cả tháng. Mọi lần xuất trong tháng đều dùng giá đó. Trong tháng chỉ có <b>giá tạm</b>.</p>
+      </div>
+      <div class="card code">
+        <span class="tag code">Cách khác</span>
+        <h3 style="margin:10px 0 6px">Bình quân sau mỗi lần nhập</h3>
+        <p>Mỗi lần nhập thì tính lại giá ngay. Lần xuất nào dùng giá tại thời điểm xuất. Biết lãi ngay khi bán, nhưng giá thay đổi liên tục.</p>
+      </div>
+    </div>
+    <div class="timeline" aria-label="Vòng đời giá trong một tháng">
+      <div><b>01 → 30/11</b>Ghi số lượng và tiền từng lần nhập, xuất. Lãi đơn hàng là <i>tạm tính</i>.</div>
+      <div class="end"><b>Cuối tháng</b>Chủ bấm <b>Khóa sổ</b>: tính giá chính thức, cập nhật lại lệnh SX, thành phẩm, đơn bán.</div>
+      <div><b>Tháng sau</b>Tồn cuối đã chốt thành tồn đầu. Sửa sai thì mở lại kỳ (ghi lý do) hoặc điều chỉnh ở kỳ sau.</div>
+    </div>
+    <p class="muted" style="font-size:.86rem;margin-top:12px">Cơ sở: VAS 02 và Thông tư 200/2014, 133/2016 cho phép bình quân gia quyền (cuối kỳ hoặc sau mỗi lần nhập). Độ dài kỳ (tháng/quý) nên khớp với kế toán của cửa hàng.</p>
+  </div>
+</section>
+
+<!-- 2 -->
+<section id="vi-du">
+  <div class="wrap">
+    <div class="sec-no">02</div>
+    <h2>Ví dụ: xưởng chả cá, tháng 11</h2>
+    <p class="intro">Nguyên liệu là cá thu (kg), thành phẩm là chả cá khay 1 kg. Giá chốt chảy theo chuỗi: <b>giá cá → chi phí lệnh SX → giá thành phẩm → giá vốn đơn bán</b>. Số liệu là giả định.</p>
+
+    <div class="walk">
+      <article class="blk">
+        <div class="blk-h"><span class="n">1</span><h3>Nguyên liệu "Cá thu" (tính theo kg)</h3></div>
+        <div class="tbl-wrap"><table>
+          <tr><th>Ngày</th><th>Việc</th><th class="r">Số lượng</th><th class="r">Đơn giá</th><th class="r">Thành tiền</th></tr>
+          <tr><td>01/11</td><td>Tồn đầu tháng</td><td class="r num">100 kg</td><td class="r num">80.000</td><td class="r num">8.000.000</td></tr>
+          <tr><td>05/11</td><td>Nhập từ nhà cung cấp</td><td class="r num">200 kg</td><td class="r num">90.000</td><td class="r num">18.000.000</td></tr>
+          <tr><td>10/11</td><td><b>Xuất cho lệnh SX A</b></td><td class="r num">150 kg</td><td class="r qm">?</td><td class="r qm">?</td></tr>
+          <tr><td>18/11</td><td>Nhập (giá cá lên)</td><td class="r num">100 kg</td><td class="r num">100.000</td><td class="r num">10.000.000</td></tr>
+          <tr><td>22/11</td><td><b>Xuất cho lệnh SX B</b></td><td class="r num">150 kg</td><td class="r qm">?</td><td class="r qm">?</td></tr>
+        </table></div>
+        <div class="note">Ngày 10/11 chưa biết giá chính thức, nên hệ thống dùng <b>giá tạm</b> = giá bình quân lúc đó: (8tr + 18tr) / 300 kg ≈ 86.667 đ/kg.</div>
+        <div class="calc">
+          <div class="t">Khóa sổ cuối tháng</div>
+          <div>Giá cá tháng 11 = (8tr + 18tr + 10tr) / (100 + 200 + 100) = 36tr / 400 = <span class="res">90.000 đ/kg</span></div>
+          <div>Lệnh A: 150 kg × 90.000 = <span class="res">13.500.000</span></div>
+          <div>Lệnh B: 150 kg × 90.000 = <span class="res">13.500.000</span></div>
+          <div>Tồn cuối: 100 kg × 90.000 = <span class="res">9.000.000</span>, chuyển thành tồn đầu tháng 12</div>
+        </div>
+        <p style="margin-top:14px">Hai lệnh dùng cá ở hai ngày khác nhau, giá nhập khác nhau, nhưng cuối tháng <b>cùng một giá 90.000</b>. Đây là đặc điểm của bình quân theo tháng.</p>
+      </article>
+
+      <article class="blk">
+        <div class="blk-h"><span class="n">2</span><h3>Chi phí lệnh sản xuất</h3></div>
+        <p>Ngoài cá, lệnh sản xuất còn tốn tiền điện, nhân công, gia vị, bao bì. Giả sử chi phí chung tháng 11 là <b>6.000.000</b>, chia cho các lệnh theo số kg cá đã dùng (mỗi lệnh 150/300 kg, tức một nửa).</p>
+        <div class="tbl-wrap"><table>
+          <tr><th></th><th class="r">Lệnh A</th><th class="r">Lệnh B</th></tr>
+          <tr><td>Cá (giá đã chốt)</td><td class="r num">13.500.000</td><td class="r num">13.500.000</td></tr>
+          <tr><td>Chi phí chung được chia</td><td class="r num">3.000.000</td><td class="r num">3.000.000</td></tr>
+          <tr class="total"><td>Tổng chi phí lệnh</td><td class="r num">16.500.000</td><td class="r num">16.500.000</td></tr>
+          <tr><td>Số khay làm ra</td><td class="r num">120 khay</td><td class="r num">125 khay</td></tr>
+          <tr><td>Giá mỗi khay của lệnh</td><td class="r num">137.500</td><td class="r num">132.000</td></tr>
+        </table></div>
+        <p style="margin-top:12px">Lệnh B làm ra nhiều khay hơn từ cùng lượng cá, nên giá mỗi khay rẻ hơn.</p>
+      </article>
+
+      <article class="blk">
+        <div class="blk-h"><span class="n">3</span><h3>Thành phẩm "Chả cá khay 1 kg"</h3></div>
+        <div class="tbl-wrap"><table>
+          <tr><th></th><th class="r">Số khay</th><th class="r">Thành tiền</th></tr>
+          <tr><td>Tồn đầu tháng</td><td class="r num">55</td><td class="r num">7.500.000</td></tr>
+          <tr><td>Nhập từ lệnh A</td><td class="r num">120</td><td class="r num">16.500.000</td></tr>
+          <tr><td>Nhập từ lệnh B</td><td class="r num">125</td><td class="r num">16.500.000</td></tr>
+          <tr class="total"><td>Cộng</td><td class="r num">300</td><td class="r num">40.500.000</td></tr>
+        </table></div>
+        <div class="calc">
+          <div>Giá thành phẩm tháng 11 = 40.500.000 / 300 = <span class="res">135.000 đ/khay</span></div>
+          <div>Trong tháng bán 200 khay → giá vốn hàng bán = 200 × 135.000 = <span class="res">27.000.000</span></div>
+          <div>Tồn cuối: 100 khay × 135.000 = <span class="res">13.500.000</span>, chuyển sang tháng 12</div>
+        </div>
+      </article>
+
+      <article class="blk">
+        <div class="blk-h"><span class="n">4</span><h3>Giá vốn và lãi của từng đơn bán</h3></div>
+        <p>Ngày 08/11 bán cho khách X <b>20 khay</b>, giá 180.000/khay:</p>
+        <div class="tbl-wrap"><table>
+          <tr><th></th><th class="r">Lúc bán (giá tạm)</th><th class="r">Sau khóa sổ</th></tr>
+          <tr><td>Doanh thu</td><td class="r num">3.600.000</td><td class="r num">3.600.000</td></tr>
+          <tr><td>Giá vốn</td><td class="r num">20 × 136.364 = 2.727.280</td><td class="r num"><b>20 × 135.000 = 2.700.000</b></td></tr>
+          <tr class="total"><td>Lãi gộp</td><td class="r num">872.720</td><td class="r num">900.000</td></tr>
+        </table></div>
+        <div class="note">Giá tạm 136.364 là giá bình quân lúc đó (tồn đầu 7,5tr / 55 khay). Cả tháng: doanh thu 200 × 180.000 = 36tr, giá vốn 27tr, <b>lãi gộp 9tr</b>.</div>
+      </article>
+
+      <article class="blk">
+        <div class="blk-h"><span class="n">!</span><h3>Vì sao phải tính theo thứ tự</h3></div>
+        <div class="flow"><span>Giá cá</span><i>→</i><span>Chi phí lệnh SX</span><i>→</i><span>Giá thành phẩm</span><i>→</i><span>Giá vốn đơn bán</span><i>→</i><span>Lợi nhuận</span></div>
+        <p style="margin-top:12px">Bước sau phụ thuộc bước trước. Nếu khóa sổ chỉ chốt giá cá mà không tính lại các bước sau, giá thành phẩm và lợi nhuận vẫn dựa trên giá tạm. Đây là chỗ code hiện tại đang thiếu.</p>
+      </article>
+    </div>
+  </div>
+</section>
+
+<!-- thang dau -->
+<section id="thang-dau">
+  <div class="wrap">
+    <div class="sec-no">03</div>
+    <h2>Tháng đầu tiên: giá bán thế nào</h2>
+    <p class="intro"><b>Giá bán do Chủ đặt</b>, không tính ra từ cách tính giá vốn. Giá vốn chỉ để Chủ biết mình lãi bao nhiêu. Tháng đầu chưa có giá chốt của tháng trước, nên Chủ đặt giá dựa trên <b>giá vốn tạm</b>.</p>
+    <div class="walk">
+      <article class="blk">
+        <div class="blk-h"><span class="n">1</span><h3>Trong tháng: đặt giá theo giá vốn tạm</h3></div>
+        <p>Ví dụ kho chưa có gì, tháng 11 là tháng đầu dùng hệ thống.</p>
+        <div class="tbl-wrap"><table>
+          <tr><th>Ngày</th><th>Việc</th><th class="r">Giá vốn tạm</th><th>Giá bán</th></tr>
+          <tr><td>05/11</td><td>Nhập 200 kg cá, giá 90.000/kg</td><td class="r num">cá 90.000/kg</td><td class="qm">chưa có</td></tr>
+          <tr><td>10/11</td><td>Lệnh A dùng 150 kg, làm ra 120 khay. Chi phí = 150 × 90.000 + 3tr (điện, nhân công) = 16,5tr</td><td class="r num"><b>137.500/khay</b></td><td>Gợi ý 137.500 × 1,3 = 178.750 → <b>179.000</b>. Chủ chốt <b>180.000</b></td></tr>
+          <tr><td>18/11</td><td>Nhập thêm 100 kg cá, giá 100.000/kg</td><td class="r num">cá ≈ 96.667/kg</td><td>giữ 180.000</td></tr>
+          <tr><td>22/11</td><td>Lệnh B dùng 150 kg, làm ra 125 khay. Chi phí = 150 × 96.667 + 3tr = 17,5tr</td><td class="r num">140.000/khay</td><td>giữ 180.000</td></tr>
+        </table></div>
+        <div class="note">Giá vốn tạm đổi theo từng lần nhập, nhưng <b>giá bán không cần đổi theo</b>. Chủ chỉ xem giá tạm để biết mình vẫn còn lãi.</div>
+      </article>
+
+      <article class="blk">
+        <div class="blk-h"><span class="n">2</span><h3>Cuối tháng: khóa sổ, kiểm tra lãi thật</h3></div>
+        <div class="calc">
+          <div>Giá cá chốt = (18tr + 10tr) / (200 + 100) = 28tr / 300 = <span class="res">93.333 đ/kg</span></div>
+          <div>Mỗi lệnh = 150 kg × 93.333 + 3tr = <span class="res">17.000.000</span></div>
+          <div>Giá thành phẩm chốt = 34tr / (120 + 125) khay ≈ <span class="res">138.776 đ/khay</span></div>
+          <div>Bán 180.000 → lãi thực = (180.000 − 138.776) / 138.776 ≈ <span class="res">29,7%</span> trên giá vốn</div>
+        </div>
+        <p style="margin-top:12px">Chủ thấy mức lãi này ổn thì giữ giá. Thấy thấp thì tăng giá <b>từ tháng sau</b>; đơn đã bán trong tháng không đổi giá bán, chỉ đổi giá vốn.</p>
+      </article>
+
+      <article class="blk">
+        <div class="blk-h"><span class="n">3</span><h3>Từ tháng thứ hai: có mốc ổn định</h3></div>
+        <div class="stats">
+          <div class="stat std"><span>Mốc đặt giá</span><b>Giá chốt tháng trước</b><span>Ổn định, không nhảy theo từng lần nhập</span></div>
+          <div class="stat"><span>Khi nào xem lại giá</span><b>Lệch &gt; 5%</b><span>Giá vốn tạm tháng này lệch quá ngưỡng so với giá chốt (ngưỡng do Chủ chọn)</span></div>
+          <div class="stat code"><span>Cần có thêm</span><b>Cảnh báo</b><span>Báo khi giá bán gần hoặc dưới giá vốn</span></div>
+        </div>
+      </article>
+
+      <article class="blk">
+        <div class="blk-h"><span class="n">!</span><h3>Hai lưu ý với code hiện tại</h3></div>
+        <ul class="chk">
+          <li><b>Kho đã có hàng trước khi dùng hệ thống:</b> phải kiểm kê và nhập giá cho hàng tồn đầu. Code định giá tồn đầu kỳ đầu tiên theo giá trên từng lô; lô không có giá bị tính bằng 0, làm giá vốn tháng đầu thấp sai và lãi bị báo cao hơn thực tế.</li>
+          <li><b>Chủ chưa gõ được giá tay:</b> code chỉ cho bấm "Áp dụng" giá gợi ý = giá vốn × (1 + % lời), làm tròn nghìn (% lời lấy theo sản phẩm → danh mục → mặc định 30%). Muốn bán 180.000 thay vì 179.000 thì phải chỉnh % lời. Nên cho Chủ nhập giá tay, có lưu lịch sử.</li>
+        </ul>
+      </article>
+    </div>
+  </div>
+</section>
+
+<!-- 3 -->
+<section id="code">
+  <div class="wrap">
+    <div class="sec-no">04</div>
+    <h2>Code hiện tại đang tính thế nào</h2>
+    <p class="intro">Đọc từ module <code>costing</code> của team (không chạy code). Có đủ khung mở kỳ / khóa sổ, nhưng <b>3 cách tính giá chạy song song</b> và không ăn khớp với nhau.</p>
+    <div class="grid g3">
+      <div class="card code lane">
+        <span class="tag code">Dùng thật hằng ngày</span>
+        <h3>1. Bình quân sau mỗi lần nhập</h3>
+        <span class="where"><code>cost_running_balance</code></span>
+        <p>Xuất cá cho lệnh SX, chi phí lệnh, gợi ý giá bán, <b>tồn đầu kỳ sau</b>.</p>
+      </div>
+      <div class="card code lane">
+        <span class="tag code">Dùng cho lợi nhuận</span>
+        <h3>2. Giá theo từng lô</h3>
+        <span class="where"><code>lot.unit_cost</code> → <code>sales_order_line.unit_cost</code></span>
+        <p>Giá vốn đơn bán và báo cáo lãi lấy giá của lô xuất ra (hạn dùng gần nhất trước).</p>
+      </div>
+      <div class="card lane" style="border-top:4px solid var(--muted)">
+        <span class="tag bad">Không chảy đi đâu</span>
+        <h3>3. Bình quân theo tháng</h3>
+        <span class="where"><code>cost_period</code> + <code>cost_item_balance</code></span>
+        <p>Tính đúng công thức khi khóa sổ, nhưng <b>chỉ nằm trong sổ kỳ</b>: không sửa lệnh SX, đơn bán hay tồn kỳ sau.</p>
+      </div>
+    </div>
+
+    <h3 style="margin:30px 0 10px">Dữ liệu đang lưu</h3>
+    <div class="tbl-wrap card" style="padding:6px 14px">
+      <table class="store">
+        <tr><th>Thông tin</th><th>Nguyên liệu</th><th>Thành phẩm</th><th>Nằm ở đâu</th></tr>
+        <tr><td>Giá nhập từng lần + ngày</td><td class="ok">Có</td><td class="ok">Có (theo lô)</td><td><code>goods_receipt_line</code>, <code>raw_material_lot</code>, <code>raw_material_ledger</code>, <code>lot</code></td></tr>
+        <tr><td>Đơn giá trên sổ nhập xuất</td><td class="ok">Có</td><td class="no">Không</td><td><code>raw_material_ledger.unit_price</code>; <code>stock_ledger</code> chỉ có số lượng</td></tr>
+        <tr><td>Giá trị tồn / giá bình quân sau từng giao dịch</td><td class="no">Không</td><td class="no">Không</td><td>Sổ chỉ lưu số lượng tồn sau giao dịch</td></tr>
+        <tr><td>Giá bình quân hiện hành</td><td class="ok">1 dòng</td><td class="ok">1 dòng</td><td><code>cost_running_balance</code>, bị ghi đè mỗi lần nhập/xuất</td></tr>
+        <tr><td>Lịch sử giá bình quân</td><td class="no">Không</td><td class="no">Không</td><td>Chỉ có tổng theo tháng trong <code>cost_item_balance</code></td></tr>
+        <tr><td>Giá vốn chính thức của lệnh SX / đơn bán</td><td colspan="2" class="no">Không có cột</td><td>Chỉ có giá chốt lúc phát sinh, không cập nhật sau khóa sổ</td></tr>
+      </table>
+    </div>
+
+    <h3 style="margin:30px 0 12px">Các điểm sai so với bình quân theo tháng</h3>
+    <ol class="issues">
+      <li><b>Khóa sổ không tính lại theo chuỗi.</b> Chỉ tính lại từng mặt hàng riêng lẻ. Giá cá chốt không được đưa vào chi phí lệnh SX, nên giá thành phẩm vẫn dựa trên giá cá tạm.<span class="file">costing/CostingService.java → closePeriod()</span></li>
+      <li><b>Giá vốn đơn bán lấy giá lô</b>, không lấy giá bình quân, và không cập nhật sau khóa sổ. Báo cáo lãi lệch với sổ kỳ.<span class="file">sales/OrderAllocationService.java → snapshotLineUnitCosts()</span></li>
+      <li><b>Mở kỳ sau lấy tồn từ bảng bình quân chạy</b>, không lấy tồn cuối đã chốt. Kết quả khóa sổ coi như bị bỏ.<span class="file">costing/CostingService.java → seedOpeningBalances()</span></li>
+      <li><b>Chi phí chung tháng không vào giá thành phẩm</b>, chỉ hiện ở báo cáo doanh thu. Giá thành = cá + chi phí nhập tay khi báo hoàn thành. Có nguy cơ tính 2 lần nếu nhập cùng khoản ở cả hai chỗ.<span class="file">inventory/GoodsReceiptService.java; analytics/RevenueAnalyticsService.java</span></li>
+      <li><b>Cá dư trả về kho lệch giá:</b> xuất theo giá bình quân, nhập lại theo giá lô gốc.<span class="file">production/ProductionOrderService.java → nhập lô dư</span></li>
+      <li><b>Lệch sổ mà không báo:</b> sổ kỳ thiếu tồn thì bỏ qua lần xuất (chỉ ghi log). Mặt hàng chưa có giá bình quân thì xuất giá 0.<span class="file">costing/CostingMovementService.java; CostRunningBalance.applyOutbound()</span></li>
+      <li><b>Không có cơ chế tính lại</b> khi giá nhập sai hoặc nhập lùi ngày: phiếu nhập chỉ có hoàn tất / hủy.<span class="file">inventory/GoodsReceiptController.java</span></li>
+    </ol>
+  </div>
+</section>
+
+<!-- 4 -->
+<section id="so-sanh">
+  <div class="wrap">
+    <div class="sec-no">05</div>
+    <h2>Cùng ví dụ, hai kết quả</h2>
+    <p class="intro">Chạy lại đúng ví dụ chả cá ở mục 2 theo cách code đang làm. Giả định thêm: khi báo hoàn thành, người dùng nhập tay chi phí sản xuất 3.000.000 cho mỗi lệnh.</p>
+    <div class="tbl-wrap card" style="padding:6px 14px">
+      <table class="cmp">
+        <tr><th>Chỉ tiêu</th><th class="r">Đúng chuẩn</th><th class="r">Code hiện tại</th><th>Vì sao khác</th></tr>
+        <tr><td>Giá cá xuất cho lệnh A</td><td class="r num std">13.500.000</td><td class="r num code">13.000.000</td><td>Code chốt giá lúc xuất: 150 × 86.667, không tính lại</td></tr>
+        <tr><td>Giá cá xuất cho lệnh B</td><td class="r num std">13.500.000</td><td class="r num code">13.800.000</td><td>150 × 92.000 (giá sau lần nhập 18/11)</td></tr>
+        <tr><td>Chi phí lệnh A / B</td><td class="r num std">16.500.000 / 16.500.000</td><td class="r num code">16.000.000 / 16.800.000</td><td>Cá giá tạm + chi phí nhập tay; chi phí chung tháng không vào lệnh</td></tr>
+        <tr><td>Giá mỗi khay lệnh A / B</td><td class="r num std">137.500 / 132.000</td><td class="r num code">133.333 / 134.400</td><td>Ngược chiều: lệnh B thành đắt hơn A</td></tr>
+        <tr><td>Giá bình quân thành phẩm</td><td class="r num std">135.000</td><td class="r num code">134.333</td><td>Sổ kỳ tính đúng công thức nhưng trên giá trị nhập tạm</td></tr>
+        <tr><td>Giá vốn 200 khay đã bán</td><td class="r num std">27.000.000</td><td class="r num code">26.860.000</td><td>Lấy giá từng lô: 55 khay tồn đầu (7,5tr) + 120 khay lô A (16,0tr) + 25 khay lô B (3,36tr)</td></tr>
+        <tr><td>Đơn 08/11, 20 khay</td><td class="r num std">2.700.000</td><td class="r num code">2.727.280</td><td>Giá lô tồn đầu; không đổi sau khóa sổ</td></tr>
+        <tr class="total"><td>Lãi gộp tháng</td><td class="r num std">9.000.000</td><td class="r num code">9.140.000</td><td>Báo cáo lãi dùng giá vốn theo lô</td></tr>
+        <tr><td>Tồn cá mang sang tháng 12</td><td class="r num std">9.000.000</td><td class="r num code">9.200.000</td><td>Mở kỳ sau lấy từ bảng bình quân chạy, bỏ qua kết quả khóa sổ</td></tr>
+      </table>
+    </div>
+    <h3 style="margin:28px 0 10px">Một tháng, ba con số giá vốn hàng bán</h3>
+    <div class="stats">
+      <div class="stat std"><span>Đúng chuẩn</span><b class="num">27.000.000</b><span>Bình quân tháng, tính lại theo chuỗi</span></div>
+      <div class="stat"><span>Sổ kỳ của code</span><b class="num">26.866.667</b><span>Đúng công thức nhưng dùng giá nhập tạm</span></div>
+      <div class="stat code"><span>Báo cáo lãi của code</span><b class="num">26.860.000</b><span>Giá theo từng lô</span></div>
+    </div>
+    <p class="muted" style="font-size:.9rem;margin-top:12px">Ở ví dụ này chênh ít vì giá cá chỉ dao động 80–100 nghìn. Tháng nào giá nguyên liệu biến động mạnh hoặc chi phí chung lớn, chênh lệch sẽ rõ hơn nhiều.</p>
+  </div>
+</section>
+
+<!-- 5 -->
+<section id="huong-sua">
+  <div class="wrap">
+    <div class="sec-no">06</div>
+    <h2>Hướng sửa</h2>
+    <div class="principle"><b>Một nguồn số liệu gốc:</b> sổ nhập xuất có lưu cả tiền. Bình quân chạy chỉ là giá tạm. Khóa sổ tính lại toàn bộ từ sổ gốc rồi ghi kết quả chính thức vào lệnh SX, thành phẩm, đơn bán.</div>
+
+    <h3 style="margin-bottom:10px">Sửa database: chỉ thêm cột</h3>
+    <div class="tbl-wrap card" style="padding:6px 14px;margin-bottom:26px">
+      <table>
+        <tr><th>Bảng</th><th>Thêm</th><th>Để làm gì</th></tr>
+        <tr><td><code>raw_material_ledger</code></td><td><code>value_delta</code>, <code>value_after</code>, <code>avg_after</code>, <code>final_unit_cost</code>, <code>doc_date</code></td><td>Giá trị và giá bình quân sau từng giao dịch; giá chính thức cho từng lần xuất</td></tr>
+        <tr><td><code>stock_ledger</code></td><td><code>unit_cost</code>, <code>value_delta</code>, <code>value_after</code>, <code>avg_after</code>, <code>final_unit_cost</code>, <code>doc_date</code></td><td>Sổ thành phẩm hiện không có tiền</td></tr>
+        <tr><td><code>production_order</code></td><td><code>material_cost_final</code>, <code>overhead_allocated</code>, <code>total_cost_final</code>, <code>unit_cost_final</code></td><td>Giữ chi phí tạm, thêm chi phí chính thức</td></tr>
+        <tr><td><code>sales_order_line</code></td><td><code>final_unit_cost</code>, <code>cost_period_id</code></td><td>Báo cáo lấy giá chính thức, chưa có thì lấy giá tạm</td></tr>
+        <tr><td><code>cost_period</code></td><td>trạng thái <code>CLOSING</code>, <code>recalculated_at</code></td><td>Chặn nhập/xuất vào kỳ trong lúc khóa sổ</td></tr>
+      </table>
+    </div>
+    <p class="muted" style="margin-top:-14px;margin-bottom:24px;font-size:.88rem"><code>doc_date</code> = ngày chứng từ, để nhập lùi ngày vẫn rơi đúng tháng. Nên thêm Flyway để viết migration (production đang chạy <code>ddl-auto=validate</code>).</p>
+
+    <div class="grid g2">
+      <div class="card">
+        <span class="tag code">Trong tháng · giá tạm</span>
+        <h3 style="margin:10px 0">Ghi đủ, không cần chính xác ngay</h3>
+        <ul class="chk">
+          <li>Nhập cá: giá trị = số lượng × giá nhập; ghi thêm giá trị và giá bình quân sau giao dịch.</li>
+          <li>Xuất cá cho SX: giá tạm = bình quân chạy (giữ như hiện tại).</li>
+          <li>Cá dư trả về: tính là <b>giảm số xuất</b>, đúng giá lúc xuất.</li>
+          <li>Thành phẩm nhập kho: ghi đơn giá vào <code>stock_ledger</code>.</li>
+          <li>Bán hàng: giá vốn tạm = <b>bình quân chạy của thành phẩm</b>; giá lô chỉ để truy xuất.</li>
+          <li>Màn hình ghi rõ <b>"giá tạm"</b> cho lãi đơn và giá gợi ý.</li>
+        </ul>
+      </div>
+      <div class="card">
+        <span class="tag std">Sửa sai</span>
+        <h3 style="margin:10px 0">Mở lại kỳ, nhập lùi ngày</h3>
+        <ul class="chk">
+          <li>Kỳ chưa khóa: sửa thoải mái, giá tạm tự chạy lại.</li>
+          <li>Kỳ đã khóa: mở lại (ghi lý do, code đã có) → sửa → khóa lại, hệ thống tính lại toàn bộ.</li>
+          <li>Kỳ sau cũng đã khóa: không sửa kỳ cũ, ghi dòng điều chỉnh vào kỳ hiện tại.</li>
+          <li>Khóa sổ <b>luôn tính lại từ đầu</b> dựa trên sổ gốc, không cộng dồn.</li>
+        </ul>
+      </div>
+    </div>
+
+    <h3 style="margin:30px 0 14px">Khóa sổ: tính lại theo chuỗi</h3>
+    <ol class="steps">
+      <li><b>Kiểm tra</b>Không tồn âm, không còn phiếu nhập/xuất của tháng đang treo. Có thì báo danh sách, dừng.</li>
+      <li><b>Chốt giá nguyên liệu</b>(Giá trị đầu + nhập) / (SL đầu + nhập); ghi <code>final_unit_cost</code> cho mọi lần xuất.</li>
+      <li><b>Chi phí cá của lệnh SX</b>Số lượng xuất × giá chốt, trừ phần cá dư trả về.</li>
+      <li><b>Chia chi phí chung tháng</b>Theo kg hoặc khay cho các lệnh hoàn thành trong tháng. Chọn một trong hai: nhập tay ở lệnh, hoặc chia chi phí tháng.</li>
+      <li><b>Giá trị thành phẩm nhập kho</b>Tổng chi phí chính thức của lệnh, chia cho các quy cách theo khối lượng.</li>
+      <li><b>Chốt giá thành phẩm</b>(Giá trị đầu + nhập chính thức) / (SL đầu + nhập).</li>
+      <li><b>Cập nhật đơn bán</b><code>final_unit_cost</code> cho mọi dòng xuất trong tháng; hàng trả lại theo giá vốn đơn gốc.</li>
+      <li><b>Tồn cuối</b>SL × đơn giá; chênh lệch làm tròn dồn vào giá trị xuất.</li>
+      <li><b>Đặt lại bảng bình quân chạy</b>Bằng số tồn cuối đã chốt; kỳ sau mở ra lấy tồn cuối kỳ đã khóa.</li>
+      <li><b>Nhật ký + bảng chênh lệch</b>Giá tạm so với giá chính thức theo từng mặt hàng để Chủ xem.</li>
+    </ol>
+
+    <div class="card std" style="margin-top:20px">
+      <span class="tag std">Test chuẩn</span>
+      <p style="margin-top:10px">Lấy ví dụ mục 2 làm test bắt buộc. Kết quả phải đúng: cá <b>90.000 đ/kg</b>, mỗi lệnh <b>16.500.000</b>, thành phẩm <b>135.000 đ/khay</b>, giá vốn hàng bán <b>27.000.000</b>, tồn cá mang sang <b>9.000.000</b>.</p>
+    </div>
+  </div>
+</section>
+
+<!-- 6 -->
+<section id="can-chot">
+  <div class="wrap">
+    <div class="sec-no">07</div>
+    <h2>Cần chốt trước khi giao việc</h2>
+    <div class="grid g2">
+      <ul class="chk q card">
+        <li><b>Bình quân theo tháng</b> hay <b>sau mỗi lần nhập</b>? Hỏi kế toán của cửa hàng. Nếu sau mỗi lần nhập: chỉ cần sổ có tiền, giá vốn đơn lấy bình quân chạy, mở kỳ lấy tồn đã chốt.</li>
+        <li>Kỳ là <b>tháng hay quý</b>? Cửa hàng là doanh nghiệp hay hộ kinh doanh?</li>
+        <li>Chi phí điện, nhân công: <b>nhập tay từng lệnh</b> hay <b>chia chi phí chung tháng</b>?</li>
+      </ul>
+      <ul class="chk q card">
+        <li>Chia chi phí chung theo <b>kg nguyên liệu</b> hay theo <b>số khay</b>?</li>
+        <li>Giá bán: cho Chủ <b>nhập giá tay</b> (có lịch sử) hay chỉ áp dụng giá gợi ý như code hiện tại?</li>
+        <li>Giữa tháng, báo cáo lãi hiện <b>số tạm</b> có ghi chú là đủ chưa?</li>
+      </ul>
+    </div>
+  </div>
+</section>
+</main>
+
+<footer>
+  <div class="wrap">Đọc từ code SEP490_G2 bản ngày 01/12/2026 (không chạy code). Số liệu ví dụ là giả định. Đây là phân tích nghiệp vụ, không phải tư vấn kế toán hay thuế chính thức.</div>
+</footer>
+</div>
+<div class="page" id="page-giaohang">
+<header class="hero">
+  <div class="wrap">
+    <div class="kicker">HBSISMS · Giao hàng</div>
+    <h1>Giao hàng: khoảng cách, phí, người nhận</h1>
+    <p class="lead">Nhận xét cần xử lý, code hiện tại đang làm gì, và hướng an toàn để code khi chưa hỏi được Chủ.</p>
+  </div>
+</header>
+
+<main>
+<section id="gh-nhan-xet">
+  <div class="wrap">
+    <div class="sec-no">01</div>
+    <h2>Nhận xét cần xử lý</h2>
+    <blockquote class="quote">Sinh viên cần khảo sát lại nghiệp vụ giao hàng: có ràng buộc gì về số km không? Chi phí giao hàng do ai chịu trách nhiệm chi trả? Thông tin người nhận hàng chưa được thể hiện trên giao diện.</blockquote>
+    <div class="flow"><span>Ràng buộc số km</span><span>Ai trả phí giao</span><span>Thông tin người nhận</span></div>
+    <p class="muted" style="margin-top:14px">Nhận xét này đúng: cả ba ý đều là chỗ code còn thiếu hoặc làm chưa đúng.</p>
+  </div>
+</section>
+
+<section id="gh-hien-trang">
+  <div class="wrap">
+    <div class="sec-no">02</div>
+    <h2>Code hiện tại đang làm gì</h2>
+    <p class="intro">Đọc từ code SEP490_G2 bản 01/12/2026 (không chạy code).</p>
+    <div class="grid g3">
+      <div class="card code lane">
+        <span class="tag code">Có một phần</span>
+        <h3>Giới hạn số km</h3>
+        <ul class="chk dot">
+          <li>Có bán kính tự giao <b>8 km</b> (biến <code>DELIVERY_RADIUS_KM</code>).</li>
+          <li>Đo theo <b>đường chim bay</b>, không theo đường đi thật.</li>
+          <li>Đơn nhân viên tạo từ báo giá: ngoài 8 km tự chuyển sang giao qua đối tác.</li>
+          <li><b>Web khách không chặn, không đổi gì</b> khi ngoài bán kính.</li>
+        </ul>
+        <span class="where">goong/GeoDistance.java · storefront/CheckoutService.java</span>
+      </div>
+      <div class="card lane" style="border-top:4px solid var(--bad)">
+        <span class="tag bad">Chưa đúng</span>
+        <h3>Phí giao và ai chịu</h3>
+        <ul class="chk dot">
+          <li>Web khách: <b>cố định 20.000</b>, không theo km. Giao diện khách lại ghi "tính theo khoảng cách".</li>
+          <li>Đơn nhân viên: phí <b>tự gõ</b>, backend nhận nguyên, không kiểm tra.</li>
+          <li>Chỉ có phí thu khách; <b>không lưu chi phí giao thực tế</b> cửa hàng phải trả.</li>
+          <li>Đơn vị vận chuyển là ô chữ tự do.</li>
+        </ul>
+        <span class="where">app_config shipping_fee_delivery · sales/SalesOrderService.java</span>
+      </div>
+      <div class="card lane" style="border-top:4px solid var(--bad)">
+        <span class="tag bad">Thiếu trên giao diện</span>
+        <h3>Thông tin người nhận</h3>
+        <ul class="chk dot">
+          <li>Dữ liệu có ở địa chỉ khách: <code>recipientName</code>, <code>phone</code>.</li>
+          <li>Danh sách giao hàng chỉ hiện <b>tên khách + địa chỉ</b>; API cũng không trả người nhận.</li>
+          <li>Chi tiết đơn hiện số điện thoại <b>khách đặt</b>, không phải người nhận.</li>
+          <li>Đơn chỉ trỏ tới địa chỉ khách: <b>khách sửa địa chỉ thì đơn cũ đổi theo</b>. (Web khách thì có hiện người nhận.)</li>
+        </ul>
+        <span class="where">sales/dto/DeliveryListItemResponse.java · DeliveriesPage.tsx · OrderDetailPage.tsx</span>
+      </div>
+    </div>
+  </div>
+</section>
+
+<section id="gh-nguyen-tac">
+  <div class="wrap">
+    <div class="sec-no">03</div>
+    <h2>Hướng an toàn khi chưa hỏi được Chủ</h2>
+    <div class="principle"><b>Không chốt cứng con số nào.</b> Mọi ngưỡng nằm trong cấu hình, giá trị mặc định chọn theo cách làm phổ biến. Khi bị hỏi: <i>"Đây là mặc định hợp lý, Chủ chỉnh trong màn Cấu hình, không phải sửa code."</i></div>
+    <ol class="steps">
+      <li><b>Không gõ cứng con số trong code</b>Ngưỡng km, bảng phí, ngưỡng miễn phí đều nằm trong cấu hình.</li>
+      <li><b>Backend tự tính phí</b>Không nhận số phí từ giao diện gửi lên; sửa luôn lỗi nhân viên gõ phí tùy ý.</li>
+      <li><b>Lưu bản riêng lúc đặt đơn</b>Người nhận, số điện thoại, địa chỉ, km, mức phí. Khách sửa địa chỉ hay Chủ đổi bảng phí thì đơn cũ vẫn giữ nguyên.</li>
+      <li><b>Mọi ngoại lệ có quyền, lý do, nhật ký</b>Sửa phí, miễn phí, miễn phí giao lại.</li>
+      <li><b>Có bảng "Giả định đã chọn" trong tài liệu</b>Chính là bảng ở mục 04, để chỉ ra khi được hỏi.</li>
+    </ol>
+  </div>
+</section>
+
+<section id="gh-gia-dinh">
+  <div class="wrap">
+    <div class="sec-no">04</div>
+    <h2>Bảng giả định đã chọn</h2>
+    <p class="intro">Chỉ có <b>một cách giao: "Giao tận nơi"</b> (ngoài "Nhận tại cửa hàng"). Phí chỉ phụ thuộc số km. Ai đi giao, nhân viên cửa hàng hay đơn vị vận chuyển, là việc nội bộ: cửa hàng chọn khi phân công chuyến, khách không phải chọn và phí không đổi. Các con số là mặc định, Chủ chỉnh được.</p>
+
+    <div class="zones" role="img" aria-label="Bậc phí giao tận nơi theo khoảng cách">
+      <div class="z shop"><b>0 – 8 km</b><span>20.000 · có miễn phí</span></div>
+      <div class="z shop l2"><b>8 – 15 km</b><span>35.000</span></div>
+      <div class="z shop l3"><b>15 – 30 km</b><span>50.000</span></div>
+      <div class="z shop far"><b>&gt; 30 km</b><span>Tính theo km</span></div>
+      <div class="z stop"><b>Km tối đa</b><span>Mặc định trống = không giới hạn</span></div>
+    </div>
+
+    <div class="grid g2" style="margin-top:20px">
+      <div class="card">
+        <h3 style="margin-bottom:8px">Bảng phí giao</h3>
+        <div class="tbl-wrap"><table>
+          <tr><th>Khoảng cách</th><th class="r">Phí</th></tr>
+          <tr><td>≤ 8 km</td><td class="r num">20.000</td></tr>
+          <tr><td style="white-space:nowrap">8 – 15 km</td><td class="r num">35.000</td></tr>
+          <tr><td style="white-space:nowrap">15 – 30 km</td><td class="r num">50.000</td></tr>
+          <tr><td>&gt; 30 km</td><td class="r">50.000 + 2.000/km vượt 30</td></tr>
+          <tr><td colspan="2">Vượt km tối đa (nếu Chủ đặt): không giao, chỉ nhận tại cửa hàng</td></tr>
+        </table></div>
+        <p class="muted" style="font-size:.88rem;margin-top:8px">Đơn từ <b>500.000</b> trong 8 km: miễn phí, ghi "cửa hàng chịu 20.000".</p>
+      </div>
+      <div class="card">
+        <h3 style="margin-bottom:8px">Ví dụ tính phí</h3>
+        <div class="calc" style="margin-top:0">
+          <div>5 km, đơn 300.000 → <span class="res">20.000</span></div>
+          <div>5 km, đơn 600.000 → <span class="res">miễn phí</span> (cửa hàng chịu 20.000)</div>
+          <div>12 km → <span class="res">35.000</span></div>
+          <div>45 km → 50.000 + 15 × 2.000 = <span class="res">80.000</span></div>
+        </div>
+        <div class="note">Trên 30 km, web hiện nhắc: <i>"Giao xa, thời gian giao có thể lâu hơn."</i> Chả cá là hàng tươi/đông lạnh, có câu này thì có căn cứ khi khách khiếu nại chất lượng.</div>
+      </div>
+    </div>
+
+    <h3 style="margin:28px 0 10px">Từng câu chưa hỏi được → mặc định để code</h3>
+    <div class="tbl-wrap card" style="padding:6px 14px">
+      <table>
+        <tr><th>Câu hỏi</th><th>Mặc định</th><th>Vì sao khó bị bắt bẻ</th></tr>
+        <tr><td>Cách giao</td><td>Một cách duy nhất <b>"Giao tận nơi"</b>, phí theo km; ô "km tối đa" để trống</td><td>Khách chỉ chọn giao hay tự đến lấy; Chủ muốn giới hạn thì điền số</td></tr>
+        <tr><td>Ai đi giao</td><td>Cửa hàng chọn khi phân công chuyến: <b>nhân viên</b> hoặc <b>đơn vị vận chuyển</b></td><td>Việc nội bộ, không làm đổi phí của khách</td></tr>
+        <tr><td>Cách đo km</td><td>Theo <b>đường đi thật</b> (Goong). Goong lỗi thì tạm dùng chim bay, đánh dấu "ước tính"</td><td>Đường chim bay ngắn hơn thực tế, dễ bị hỏi</td></tr>
+        <tr><td>Cách tính phí</td><td>Bậc km như bảng trên; miễn phí đơn từ 500.000 trong 8 km</td><td>Cách làm phổ biến của các bên giao hàng</td></tr>
+        <tr><td>Khách sỉ (B2B)</td><td>Cùng bảng phí; nhân viên được sửa phí, <b>bắt buộc ghi lý do</b></td><td>Khách sỉ hay thỏa thuận riêng; có lý do và nhật ký</td></tr>
+        <tr><td>Ai trả phí</td><td><b>Khách trả</b> số phí hiện trên đơn; miễn phí thì ghi "cửa hàng chịu" + số tiền</td><td>Khách thấy trước khi đặt; cửa hàng biết mình chịu bao nhiêu</td></tr>
+        <tr><td>Chi phí giao thực tế</td><td>Ô <b>"chi phí giao thực tế"</b> trên chuyến giao (tiền xăng, tiền trả đơn vị vận chuyển), nhập khi giao xong, không bắt buộc</td><td>Có số để tính lãi thật, không chặn quy trình</td></tr>
+        <tr><td>Giao thất bại</td><td>Theo lý do: lỗi cửa hàng thì giao lại miễn phí; lỗi khách thì giao lại thu thêm phí (xem mục 05)</td><td>Phân định theo lỗi; ngoại lệ có dấu vết</td></tr>
+        <tr><td>Giữ lạnh</td><td>Không code; dùng câu nhắc khi giao xa</td><td>Tránh làm thứ chưa có yêu cầu</td></tr>
+        <tr><td>Người nhận</td><td>Được khác người đặt; <b>bắt buộc tên + số điện thoại</b> khi giao tận nơi (xem mục 06)</td><td>Giống mọi trang bán hàng; shipper cần số để gọi</td></tr>
+      </table>
+    </div>
+  </div>
+</section>
+
+<section id="gh-that-bai">
+  <div class="wrap">
+    <div class="sec-no">05</div>
+    <h2>Giao thất bại: ai chịu phí</h2>
+    <p class="intro">Khi báo giao thất bại, nhân viên <b>chọn lý do từ danh sách</b>. Lý do quyết định ai chịu phí.</p>
+    <div class="tbl-wrap card" style="padding:6px 14px">
+      <table>
+        <tr><th>Lý do</th><th>Lỗi bên nào</th><th>Phí lần đầu</th><th>Giao lại</th></tr>
+        <tr><td>Giao trễ, giao sai hàng, hàng hỏng</td><td><span class="tag code">Cửa hàng</span></td><td>Giữ như đơn</td><td><b>Miễn phí</b></td></tr>
+        <tr><td>Khách không nghe máy, không có nhà</td><td><span class="tag bad">Khách</span></td><td>Không hoàn</td><td>Thu thêm phí giao</td></tr>
+        <tr><td>Sai địa chỉ do khách</td><td><span class="tag bad">Khách</span></td><td>Không hoàn</td><td>Thu thêm phí theo địa chỉ mới</td></tr>
+        <tr><td>Khách từ chối nhận</td><td><span class="tag bad">Khách</span></td><td>Không hoàn</td><td>Hàng nhập lại kho; xử lý như trả hàng</td></tr>
+        <tr><td>Lý do khác</td><td>Nhân viên ghi chú</td><td>Theo quyết định</td><td>Miễn phí phải ghi lý do, lưu nhật ký</td></tr>
+      </table>
+    </div>
+  </div>
+</section>
+
+<section id="gh-nguoi-nhan">
+  <div class="wrap">
+    <div class="sec-no">06</div>
+    <h2>Thông tin người nhận</h2>
+    <div class="grid g3">
+      <div class="card std">
+        <span class="tag std">Lưu gì</span>
+        <ul class="chk" style="margin-top:10px">
+          <li>Tên người nhận, số điện thoại</li>
+          <li>Địa chỉ đầy đủ, tọa độ, số km</li>
+          <li>Ghi chú giao hàng</li>
+          <li>Lưu <b>bản riêng</b> trên đơn và chuyến giao, không chỉ trỏ tới địa chỉ khách</li>
+        </ul>
+      </div>
+      <div class="card std">
+        <span class="tag std">Hiện ở đâu</span>
+        <ul class="chk" style="margin-top:10px">
+          <li>Danh sách giao hàng</li>
+          <li>Chi tiết đơn (web nội bộ)</li>
+          <li>Phiếu soạn hàng, phiếu giao</li>
+          <li>Số điện thoại bấm để gọi</li>
+          <li>Người nhận khác người đặt thì hiện cả hai</li>
+        </ul>
+      </div>
+      <div class="card std">
+        <span class="tag std">Quy tắc</span>
+        <ul class="chk" style="margin-top:10px">
+          <li>Tự điền sẵn theo thông tin khách, sửa được</li>
+          <li>Giao tận nơi: <b>bắt buộc</b> tên + số điện thoại</li>
+          <li>Số điện thoại đúng dạng Việt Nam (10 số, bắt đầu bằng 0)</li>
+          <li>Nhận tại cửa hàng: không bắt buộc</li>
+        </ul>
+      </div>
+    </div>
+  </div>
+</section>
+
+<section id="gh-thay-doi">
+  <div class="wrap">
+    <div class="sec-no">07</div>
+    <h2>Thay đổi database và API</h2>
+    <div class="tbl-wrap card" style="padding:6px 14px;margin-bottom:20px">
+      <table>
+        <tr><th>Chỗ</th><th>Thêm</th><th>Để làm gì</th></tr>
+        <tr><td><code>app_config</code></td><td><code>free_ship_max_km</code> = 8, <code>free_ship_threshold</code> = 500.000, <code>max_delivery_km</code> = trống</td><td>Điều kiện miễn phí và giới hạn km, Chủ chỉnh</td></tr>
+        <tr><td>Bảng mới <code>delivery_fee_rule</code></td><td><code>from_km</code>, <code>to_km</code>, <code>fee</code>, <code>per_km_over</code>, <code>active</code></td><td>Bảng phí theo bậc km</td></tr>
+        <tr><td><code>sales_order</code></td><td><code>recipient_name</code>, <code>recipient_phone</code>, <code>ship_address_text</code>, <code>ship_lat</code>, <code>ship_lng</code>, <code>distance_km</code>, <code>distance_estimated</code>, <code>shipping_fee_payer</code>, <code>shipping_fee_waived</code>, <code>shipping_fee_override_reason</code></td><td>Bản riêng người nhận và phí tại lúc đặt</td></tr>
+        <tr><td><code>delivery</code></td><td><code>recipient_name</code>, <code>recipient_phone</code>, <code>address_text</code>, <code>shipper_type</code> (nhân viên / đơn vị vận chuyển), <code>shipper_name</code>, <code>actual_cost</code>, <code>failure_reason</code>, <code>redelivery_fee</code></td><td>Người nhận trên phiếu giao; ai đi giao; chi phí thật; lý do thất bại</td></tr>
+      </table>
+    </div>
+    <ul class="chk">
+      <li><code>GET /shipping/quote?addressId=&amp;subtotal=</code> trả khoảng cách, vùng, ai giao, phí, có miễn phí không, câu nhắc. Web khách và form nhân viên <b>dùng chung</b>.</li>
+      <li>Tạo đơn (web khách và nhân viên): backend tự gọi quote, <b>bỏ qua phí giao diện gửi lên</b>; sửa phí cần quyền + lý do, lưu nhật ký.</li>
+      <li>API danh sách / chi tiết giao hàng trả thêm <code>recipientName</code>, <code>recipientPhone</code>.</li>
+      <li>Đo km bằng API quãng đường của Goong; lỗi thì dùng chim bay và bật <code>distance_estimated</code>.</li>
+      <li><b>Gộp cách giao:</b> <code>PARTNER_DELIVERY</code> gộp vào <code>SHOP_DELIVERY</code>, hiển thị là "Giao tận nơi" (đơn cũ đổi bằng script migration). Bỏ đoạn tự chuyển sang giao qua đối tác khi ngoài 8 km.</li>
+    </ul>
+  </div>
+</section>
+
+<section id="gh-thu-tu">
+  <div class="wrap">
+    <div class="sec-no">08</div>
+    <h2>Thứ tự làm</h2>
+    <div class="grid g2">
+      <div class="card std">
+        <span class="tag std">Làm trước · đúng chỗ đang thiếu</span>
+        <ul class="chk" style="margin-top:10px">
+          <li>Lưu người nhận vào đơn và chuyến giao; hiện trên danh sách giao, chi tiết đơn, phiếu giao</li>
+          <li>Backend tính phí theo bảng bậc km; bỏ phí nhân viên tự gõ</li>
+          <li>Gộp giao qua đối tác vào "Giao tận nơi"; một bảng phí cho web khách và đơn nhân viên; chặn khi vượt km tối đa (nếu có)</li>
+        </ul>
+      </div>
+      <div class="card">
+        <span class="tag code">Làm sau</span>
+        <ul class="chk" style="margin-top:10px">
+          <li>Đo km theo đường đi thật</li>
+          <li>Ô chi phí giao thực tế, đưa vào báo cáo lãi</li>
+          <li>Phí giao lại theo lý do thất bại</li>
+        </ul>
+      </div>
+    </div>
+  </div>
+</section>
+
+</main>
+<footer>
+  <div class="wrap">Đọc từ code SEP490_G2 bản ngày 01/12/2026 (không chạy code). Các con số phí và khoảng cách là giá trị mặc định, chỉnh được trong cấu hình.</div>
+</footer>
+</div>
+</div>
+</div>
+
+<script>
+(function () {
+  "use strict";
+  var pages = Array.prototype.slice.call(document.querySelectorAll(".page"));
+  var menus = Array.prototype.slice.call(document.querySelectorAll(".menu"));
+  var subs = Array.prototype.slice.call(document.querySelectorAll(".sub"));
+  var links = Array.prototype.slice.call(document.querySelectorAll(".sub a"));
+
+  function pageOf(id) {
+    var el = id && document.getElementById(id);
+    if (!el) return { page: pages[0], target: null };
+    var page = el.classList.contains("page") ? el : el.closest(".page");
+    return { page: page || pages[0], target: el.classList.contains("page") ? null : el };
+  }
+
+  function route() {
+    go(decodeURIComponent(location.hash.slice(1)));
+  }
+
+  document.querySelector(".side nav").addEventListener("click", function (e) {
+    var a = e.target.closest("a[href^='#']");
+    if (!a) return;
+    e.preventDefault();
+    var id = a.getAttribute("href").slice(1);
+    go(id);
+    try { history.pushState(null, "", "#" + id); } catch (err) { /* data: or sandboxed URL */ }
+  });
+
+  function go(id) {
+    var r = pageOf(id);
+    pages.forEach(function (p) { p.classList.toggle("show", p === r.page); });
+    menus.forEach(function (m) {
+      var on = m.getAttribute("data-page") === r.page.id;
+      m.classList.toggle("active", on);
+      if (on) m.setAttribute("aria-current", "page"); else m.removeAttribute("aria-current");
+    });
+    subs.forEach(function (s) { s.classList.toggle("open", s.getAttribute("data-for") === r.page.id); });
+    links.forEach(function (a) { a.classList.toggle("cur", a.getAttribute("href") === "#" + id); });
+    if (r.target) r.target.scrollIntoView(); else window.scrollTo(0, 0);
+  }
+  window.addEventListener("hashchange", route);
+  route();
+
+  document.getElementById("themeBtn").addEventListener("click", function () {
+    var root = document.documentElement;
+    var dark = root.getAttribute("data-theme") === "dark" ||
+      (!root.getAttribute("data-theme") && window.matchMedia("(prefers-color-scheme: dark)").matches);
+    root.setAttribute("data-theme", dark ? "light" : "dark");
+  });
+})();
+</script>
+</body>
+</html>

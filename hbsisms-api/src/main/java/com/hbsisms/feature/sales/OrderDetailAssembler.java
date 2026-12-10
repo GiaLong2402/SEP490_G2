@@ -15,6 +15,7 @@ import com.hbsisms.feature.sales.dto.OrderLineViewResponse;
 import com.hbsisms.feature.sales.dto.OrderListItemResponse;
 import com.hbsisms.feature.sales.dto.OrderReturnViewResponse;
 import com.hbsisms.feature.sales.dto.PaymentViewResponse;
+import com.hbsisms.feature.sales.dto.ShippingQuoteResponse;
 import com.hbsisms.feature.system.AuditLogRepository;
 import java.math.BigDecimal;
 import java.math.RoundingMode;
@@ -38,16 +39,19 @@ public class OrderDetailAssembler {
     private final OrderEventRepository orderEventRepository;
     private final SalesReturnRepository salesReturnRepository;
     private final AuditLogRepository auditLogRepository;
+    private final ShippingFeeService shippingFeeService;
 
     public OrderDetailAssembler(
             DeliveryRepository deliveryRepository,
             PaymentRepository paymentRepository,
             OrderEventRepository orderEventRepository,
             SalesReturnRepository salesReturnRepository,
-            AuditLogRepository auditLogRepository) {
+            AuditLogRepository auditLogRepository,
+            ShippingFeeService shippingFeeService) {
         this.deliveryRepository = deliveryRepository;
         this.paymentRepository = paymentRepository;
         this.orderEventRepository = orderEventRepository;
+        this.shippingFeeService = shippingFeeService;
         this.salesReturnRepository = salesReturnRepository;
         this.auditLogRepository = auditLogRepository;
     }
@@ -126,6 +130,7 @@ public class OrderDetailAssembler {
         OrderGrossMath.Totals gross = OrderGrossMath.totals(order.getLines());
         OrderListItemResponse header = OrderListItemResponse.from(order, gross.cogs(), gross.grossProfit());
         Customer customer = order.getCustomer();
+        ShippingDisplay shippingDisplay = resolveShippingDisplay(order);
 
         return new OrderDetailResponse(
                 header.id(),
@@ -185,6 +190,40 @@ public class OrderDetailAssembler {
                 order.isDistanceEstimated(),
                 order.getShippingFeePayer(),
                 order.getShippingFeeWaived(),
-                order.getShippingFeeOverrideReason());
+                order.getShippingFeeOverrideReason(),
+                shippingDisplay.feeReference(),
+                shippingDisplay.payOnDelivery());
     }
+
+    /**
+     * Phí hiển thị: ship cửa hàng trên đơn; nhà xe → cước tham chiếu bảng km + thanh toán khi nhận.
+     */
+    private ShippingDisplay resolveShippingDisplay(SalesOrder order) {
+        FulfillmentMethod method =
+                order.getFulfillmentMethod() == null ? null : order.getFulfillmentMethod().normalized();
+        if (method == null || method == FulfillmentMethod.PICKUP) {
+            return new ShippingDisplay(ZERO, false);
+        }
+        BigDecimal charged = order.getShippingFee() == null ? ZERO : order.getShippingFee();
+        if (order.getDistanceKm() != null) {
+            try {
+                ShippingQuoteResponse quote = shippingFeeService.quote(
+                        order.getDistanceKm(), order.isDistanceEstimated(), order.getSubtotal());
+                if (quote.customerPaysCarrier()) {
+                    BigDecimal ref = quote.feeBeforeWaiver() == null ? ZERO : quote.feeBeforeWaiver();
+                    return new ShippingDisplay(ref, true);
+                }
+                if (quote.waived()) {
+                    return new ShippingDisplay(ZERO, false);
+                }
+                BigDecimal fee = quote.fee() == null ? charged : quote.fee();
+                return new ShippingDisplay(fee, false);
+            } catch (RuntimeException ignored) {
+                // fall through — dùng phí đã lưu trên đơn
+            }
+        }
+        return new ShippingDisplay(charged, false);
+    }
+
+    private record ShippingDisplay(BigDecimal feeReference, boolean payOnDelivery) {}
 }

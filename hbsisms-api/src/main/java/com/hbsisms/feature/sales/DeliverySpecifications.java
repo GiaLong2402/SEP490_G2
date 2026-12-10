@@ -54,7 +54,16 @@ public final class DeliverySpecifications {
             specs.add((root, query, cb) -> cb.equal(root.get("state"), state));
         }
         if (date != null) {
-            specs.add((root, query, cb) -> cb.equal(root.get("scheduledDate"), date));
+            // Đúng ngày đã chọn + đợt Chờ giao / Đang giao quá hạn (lịch trước ngày lọc).
+            // Khớp subtitle màn Giao hàng: «Hôm nay gồm cả đợt chờ giao».
+            specs.add((root, query, cb) -> {
+                var onDay = cb.equal(root.get("scheduledDate"), date);
+                var open = root.get("state").in(DeliveryState.READY, DeliveryState.GOING);
+                var overdue = cb.or(
+                        cb.isNull(root.get("scheduledDate")),
+                        cb.lessThan(root.get("scheduledDate"), date));
+                return cb.or(onDay, cb.and(open, overdue));
+            });
         }
         String window = Strings.trimToNull(timeWindow);
         if (window != null) {

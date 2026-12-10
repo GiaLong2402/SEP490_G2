@@ -49,19 +49,20 @@
   font-weight: 600;
 }
 
-/* Hàng 2 cột */
-.bulk-order__row {
-  display: grid;
-  grid-template-columns: 1fr 1fr;
-  gap: 14px;
-}
-
 .bulk-order__field {
   display: grid;
   gap: 6px;
   color: var(--color-brand);
   font-size: 15px;
   font-weight: 600;
+}
+
+.bulk-order__stock-hint {
+  display: block;
+  color: var(--color-muted);
+  font-size: 13px;
+  font-weight: 400;
+  line-height: 1.35;
 }
 
 .bulk-order__field input,
@@ -154,12 +155,6 @@
   color: var(--color-danger);
   font-size: 13px;
   font-weight: 500;
-}
-
-@media (max-width: 560px) {
-  .bulk-order__row {
-    grid-template-columns: 1fr;
-  }
 }
 
 .bulk-order__field select {

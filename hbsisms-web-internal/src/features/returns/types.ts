@@ -1,4 +1,4 @@
-import type { ID, SalesReturn } from '@/shared/domain/entities';
+import type { ID, SalesReturn, ShipperType } from '@/shared/domain/entities';
 import type { ReturnStatus } from '@/shared/domain/enums';
 
 export interface ReturnItemView {
@@ -10,6 +10,8 @@ export interface ReturnItemView {
   productName: string;
 }
 
+export type ReturnRefundMode = 'full' | 'staff_percent' | 'carrier_manual';
+
 export interface ReturnListItem extends Omit<SalesReturn, 'items'> {
   orderCode: string | null;
   customerName: string | null;
@@ -17,6 +19,17 @@ export interface ReturnListItem extends Omit<SalesReturn, 'items'> {
   items: ReturnItemView[];
   /** URL ảnh bill CK khi đã hoàn tiền. */
   refundProofUrl?: string | null;
+  refundedAmount?: number | null;
+  refundNote?: string | null;
+  refundMode?: ReturnRefundMode | null;
+  suggestedRefundAmount?: number | null;
+  refundPercentOptions?: number[] | null;
+  defaultRefundPercent?: number | null;
+  merchandiseBase?: number | null;
+  netPaid?: number | null;
+  shippingFeeReference?: number | null;
+  shippingPayOnDelivery?: boolean | null;
+  shipperType?: ShipperType | null;
 }
 
 export interface ReturnInput {

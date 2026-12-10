@@ -332,7 +332,6 @@ export default function OrderDetailPage() {
           <div className="min-w-0 max-w-[180px]">
             <StatusChip meta={deliveryStateMeta} value={d.state} />
             {text ? <div className={`mt-0.5 text-micro leading-snug ${d.state === 'failed' ? 'text-coral' : 'text-ink-muted'}`}>{text}</div> : null}
-            {d.actualCost != null && <div className="text-micro text-ink-faint">Chi phí: {money(d.actualCost)}</div>}
             {d.redeliveryFee != null && d.redeliveryFee > 0 && (
               <div className="text-micro text-ink-faint">Phí giao lại: {money(d.redeliveryFee)}</div>
             )}
@@ -346,8 +345,12 @@ export default function OrderDetailPage() {
       align: 'right',
       cell: (d) => (
         <DeliveryStateActions
-          delivery={d}
+          delivery={{
+            ...d,
+            distanceKm: d.distanceKm ?? order.distanceKm ?? order.address?.distanceKm ?? null,
+          }}
           orderState={order.state}
+          shippingPayOnDelivery={order.shippingPayOnDelivery}
           receiveBackSuperseded={
             d.state === 'failed'
             && (hasActiveDelivery || (latestFailedId != null && d.id !== latestFailedId))
@@ -485,25 +488,42 @@ export default function OrderDetailPage() {
             <DataTable columns={lineColumns} rows={order.lines} rowKey={(l) => l.id} />
             {/* Tổng ngoài <table>: tránh phụ thuộc colSpan của hàng trong DataTable. */}
             <div className="space-y-1 border-t border-line px-3 py-2.5 text-small">
-              {([['Tạm tính', order.subtotal], ['Phí giao', order.shippingFee], ['Vốn (COGS)', orderCogs], ['Lãi gộp', orderGrossProfit]] as const).map(([label, value]) => (
-                <div
-                  key={label}
-                  className="flex items-center justify-end gap-6 text-ink-muted"
-                  title={
-                    label === 'Lãi gộp'
-                      ? 'Σ (thành tiền − vốn khay); chưa trừ phí giao / chi phí kỳ'
-                      : label === 'Vốn (COGS)'
-                        ? 'Σ vốn chốt (hoặc tạm) × SL khay'
-                        : undefined
-                  }
-                >
-                  <span>{label}</span>
-                  <span className="num w-[7.5rem] text-right">{money(value)}</span>
-                </div>
-              ))}
-              <div className="flex items-center justify-end gap-6 border-t border-line pt-2 text-h2 text-ink">
+              <div className="flex items-baseline justify-end gap-6 text-ink-muted">
+                <span>Tạm tính</span>
+                <span className="num min-w-[8.5rem] text-right">{money(order.subtotal)}</span>
+              </div>
+              <div className="flex items-baseline justify-end gap-6 text-ink-muted">
+                <span className="text-right">
+                  {order.shippingPayOnDelivery ? 'Cước nhà xe' : 'Phí giao'}
+                  {order.shippingPayOnDelivery ? (
+                    <span className="mt-0.5 block text-micro font-normal text-ink-faint">Tham chiếu · trả khi nhận</span>
+                  ) : null}
+                </span>
+                <span className="num min-w-[8.5rem] text-right tabular-nums">
+                  {order.shippingPayOnDelivery
+                    ? Number(order.shippingFeeReference) > 0
+                      ? money(order.shippingFeeReference)
+                      : '—'
+                    : money(order.shippingFee)}
+                </span>
+              </div>
+              <div
+                className="flex items-baseline justify-end gap-6 text-ink-muted"
+                title="Σ vốn chốt (hoặc tạm) × SL khay"
+              >
+                <span>Vốn (COGS)</span>
+                <span className="num min-w-[8.5rem] text-right">{money(orderCogs)}</span>
+              </div>
+              <div
+                className="flex items-baseline justify-end gap-6 text-ink-muted"
+                title="Σ (thành tiền − vốn khay); chưa trừ phí giao / chi phí kỳ"
+              >
+                <span>Lãi gộp</span>
+                <span className="num min-w-[8.5rem] text-right">{money(orderGrossProfit)}</span>
+              </div>
+              <div className="flex items-baseline justify-end gap-6 border-t border-line pt-2 text-h2 text-ink">
                 <span>Tổng cộng</span>
-                <span className="tabular-nums w-[7.5rem] text-right">{money(order.total)}</span>
+                <span className="tabular-nums min-w-[8.5rem] text-right">{money(order.total)}</span>
               </div>
             </div>
           </Card>
@@ -563,9 +583,19 @@ export default function OrderDetailPage() {
               ['Khoảng cách', (order.distanceKm ?? order.address?.distanceKm) != null
                 ? `${order.distanceKm ?? order.address?.distanceKm} km${order.distanceEstimated ? ' (ước tính)' : ''}`
                 : null],
-              ...(order.shippingFeeWaived
-                ? ([['Miễn phí (cửa hàng chịu)', money(order.shippingFeeWaived)]] as [string, string][])
-                : []),
+              ...(order.shippingPayOnDelivery && Number(order.shippingFeeReference) > 0
+                ? ([
+                    [
+                      'Cước nhà xe',
+                      <span className="block">
+                        <span className="num whitespace-nowrap">{money(order.shippingFeeReference)}</span>
+                        <span className="mt-0.5 block text-micro font-normal text-ink-faint">Tham chiếu · trả khi nhận</span>
+                      </span>,
+                    ],
+                  ] as [string, ReactNode][])
+                : order.shippingFeeWaived
+                  ? ([['Miễn phí (cửa hàng chịu)', money(order.shippingFeeWaived)]] as [string, string][])
+                  : []),
             ]} />
             {(order.shipAddressText || order.address) && (
               <p className="mt-2 border-t border-line pt-2 text-ink-muted">

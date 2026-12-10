@@ -550,6 +550,8 @@ class CheckoutServiceTest {
                 false,
                 null,
                 BigDecimal.ZERO,
-                null);
+                null,
+                BigDecimal.ZERO,
+                false);
     }
 }

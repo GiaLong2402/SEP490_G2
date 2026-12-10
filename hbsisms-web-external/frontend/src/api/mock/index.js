@@ -11,6 +11,7 @@
  * Mặc định: 2 lần hỏi đầu PENDING, từ lần 3 PAID (giả lập webhook PayOS đến chậm).
  */
 import { ApiError } from '../client'
+import { DEFAULT_POLICY_SETTINGS } from '@/content/storePolicies'
 import { addresses, orders, salesRequests } from './data'
 
 export const NOT_MOCKED = Symbol('NOT_MOCKED')
@@ -326,12 +327,31 @@ export async function mockRequest(method, path, { body, query, headers } = {}) {
   const handled =
     (root === 'me' && ['addresses', 'orders', 'sales-requests'].includes(second)) ||
     root === 'checkout' ||
-    (root === 'payments' && second === 'payos')
+    (root === 'payments' && second === 'payos') ||
+    (root === 'storefront' && second === 'policy-settings' && method === 'GET')
   if (!handled) return NOT_MOCKED
 
   await delay()
   let result = NOT_MOCKED
-  if (root === 'me' && second === 'addresses') result = addressRoutes(method, parts, body)
+  if (root === 'storefront' && second === 'policy-settings' && method === 'GET') {
+    result = {
+      ...DEFAULT_POLICY_SETTINGS,
+      // alwaysFreeShipMaxKm trong DEFAULT = 3 → FE tự chèn dòng 0–3 freeship trên bảng chính sách
+      feeBands: [
+        { fromKm: 0, toKm: 8, fee: 15000, handler: 'SHOP', customerPaysCarrier: false, note: null },
+        { fromKm: 8, toKm: 15, fee: 25000, handler: 'SHOP', customerPaysCarrier: false, note: null },
+        { fromKm: 15, toKm: 30, fee: 35000, handler: 'SHOP', customerPaysCarrier: false, note: null },
+        {
+          fromKm: 30,
+          toKm: 150,
+          fee: 60000,
+          handler: 'BUS',
+          customerPaysCarrier: true,
+          note: 'Tham chiếu — khách trả nhà xe',
+        },
+      ],
+    }
+  } else if (root === 'me' && second === 'addresses') result = addressRoutes(method, parts, body)
   else if (root === 'me' && second === 'orders') result = orderRoutes(method, parts)
   else if (root === 'me' && second === 'sales-requests') result = requestRoutes(method, parts, body)
   else if (root === 'checkout' && method === 'POST') result = checkout(body, headers)

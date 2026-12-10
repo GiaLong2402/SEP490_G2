@@ -1,20 +1,29 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { PaymentFormModal } from '@/features/payments';
 import { returnsApi } from '@/features/returns/api';
+import { api } from '@/shared/api/client';
 import { useAction } from '@/shared/api/useAction';
 import { shippingApi } from '@/shared/api/shipping';
 import type { Delivery, DeliveryFailureReason, ID, ShipperType } from '@/shared/domain/entities';
 import type { DeliveryState, FulfillmentMethod, OrderState, PaymentMethod, PaymentStatus } from '@/shared/domain/enums';
 import { date, todayISO } from '@/shared/lib/format';
+import { uploadImageToCloudinary } from '@/shared/media/cloudinaryUpload';
 import { Button, ConfirmDialog, Field, Input, LinkButton, Modal, Select } from '@/shared/ui';
+import { useToast } from '@/shared/ui/Toast';
 import { isCollectOnDelivery } from '@/features/orders/cod';
 import { deliveriesApi } from '../api';
-import { failureReasonLabels, shipperTypeLabels } from '../types';
+import {
+  DEFAULT_BUS_HANDOFF_KM,
+  failureReasonLabels,
+  requiresCarrierShipper,
+  shipperTypeLabels,
+} from '../types';
 
 const SHIPPING_ORDER_STATES: OrderState[] = ['to_ship', 'partial'];
 const BEFORE_SHIP_STATES: OrderState[] = ['pending', 'confirmed', 'preparing'];
 const ROW_BTN = '!h-7 !px-2.5 text-small';
+const MAX_PROOF_IMAGES = 5;
 
 type CodCollectContext = {
   paymentMethod: PaymentMethod;
@@ -33,40 +42,70 @@ export function DeliveryStateActions({
   orderState,
   codCollect,
   receiveBackSuperseded = false,
+  shippingPayOnDelivery = false,
 }: {
-  delivery: Pick<Delivery, 'id' | 'orderId' | 'state' | 'legLabel' | 'fulfillmentMethod' | 'scheduledDate' | 'shipperName' | 'shipperType'> & {
+  delivery: Pick<
+    Delivery,
+    | 'id'
+    | 'orderId'
+    | 'state'
+    | 'legLabel'
+    | 'fulfillmentMethod'
+    | 'scheduledDate'
+    | 'shipperName'
+    | 'shipperType'
+    | 'proofImageUrls'
+    | 'distanceKm'
+  > & {
     orderCode?: string;
   };
   orderState?: OrderState | null;
   codCollect?: CodCollectContext | null;
   /** Đã có chuyến giao lại / không phải fail mới nhất → ẩn «Nhận về». */
   receiveBackSuperseded?: boolean;
+  /** Đơn đã gắn trả cước nhà xe ngoài — khóa loại người giao = nhà xe. */
+  shippingPayOnDelivery?: boolean;
 }) {
+  const toast = useToast();
+  const proofInputRef = useRef<HTMLInputElement>(null);
   const [starting, setStarting] = useState(false);
-  const [delivering, setDelivering] = useState(false);
   const [failing, setFailing] = useState(false);
+  const [delivering, setDelivering] = useState(false);
+  const [viewingProof, setViewingProof] = useState(false);
   const [paymentOpen, setPaymentOpen] = useState(false);
   const [shipperType, setShipperType] = useState<ShipperType>('staff');
   const [shipperName, setShipperName] = useState('');
-  const [actualCost, setActualCost] = useState('');
   const [failureReason, setFailureReason] = useState<DeliveryFailureReason>('customer_unavailable');
   const [failNote, setFailNote] = useState('');
   const [touched, setTouched] = useState(false);
+  const [proofUrls, setProofUrls] = useState<string[]>([]);
+  const [uploadingProof, setUploadingProof] = useState(false);
+
+  const { data: policySettings } = useQuery({
+    queryKey: ['storefront-policy-settings'],
+    queryFn: () => api.get<{ busHandoffKm?: number }>('/storefront/policy-settings'),
+    staleTime: 60_000,
+    enabled: starting,
+  });
+  const handoffKm = policySettings?.busHandoffKm ?? DEFAULT_BUS_HANDOFF_KM;
+  const carrierOnly = requiresCarrierShipper(delivery.distanceKm, handoffKm, shippingPayOnDelivery);
 
   useEffect(() => {
     if (starting) {
-      setShipperType(delivery.shipperType ?? 'staff');
+      const initialType: ShipperType =
+        carrierOnly || delivery.shipperType === 'carrier' ? 'carrier' : (delivery.shipperType ?? 'staff');
+      setShipperType(initialType);
       setShipperName(delivery.shipperName ?? '');
       setTouched(false);
     }
-  }, [starting, delivery.shipperName, delivery.shipperType]);
+  }, [starting, delivery.shipperName, delivery.shipperType, carrierOnly]);
 
   useEffect(() => {
-    if (delivering) {
-      setActualCost('');
-      setTouched(false);
+    if (starting && carrierOnly && shipperType !== 'carrier') {
+      setShipperType('carrier');
+      setShipperName('');
     }
-  }, [delivering]);
+  }, [starting, carrierOnly, shipperType]);
 
   useEffect(() => {
     if (failing) {
@@ -76,21 +115,30 @@ export function DeliveryStateActions({
     }
   }, [failing]);
 
+  useEffect(() => {
+    if (delivering) {
+      setProofUrls([]);
+      setTouched(false);
+      setUploadingProof(false);
+      if (proofInputRef.current) proofInputRef.current.value = '';
+    }
+  }, [delivering]);
+
   const update = useAction(
     (body: {
       state?: DeliveryState;
       note?: string;
       shipperType?: ShipperType;
       shipperName?: string;
-      actualCost?: number | null;
       failureReason?: DeliveryFailureReason;
+      proofImageUrls?: string[];
     }) => deliveriesApi.update(delivery.id, body),
     {
       success: 'Đã cập nhật giao hàng',
       onDone: () => {
         setStarting(false);
-        setDelivering(false);
         setFailing(false);
+        setDelivering(false);
         setPaymentOpen(false);
       },
     },
@@ -142,8 +190,50 @@ export function DeliveryStateActions({
     staleTime: 60_000,
   });
 
-  // Đã giao: người giao đã nhập lúc «Bắt đầu giao» — không còn hành động trên dòng.
-  if (delivery.state === 'delivered') return null;
+  const pickup = delivery.fulfillmentMethod === 'pickup';
+  const savedProofs = delivery.proofImageUrls?.filter(Boolean) ?? [];
+
+  // Đã giao: xem lại ảnh bằng chứng (nếu có).
+  if (delivery.state === 'delivered') {
+    return (
+      <>
+        <div className="flex justify-end gap-1.5">
+          <Button
+            className={ROW_BTN}
+            variant={savedProofs.length ? 'secondary' : 'ghost'}
+            onClick={() => setViewingProof(true)}
+            title={savedProofs.length ? 'Xem ảnh bằng chứng giao hàng' : 'Chưa có ảnh bằng chứng'}
+          >
+            {savedProofs.length ? `Bằng chứng (${savedProofs.length})` : 'Bằng chứng'}
+          </Button>
+        </div>
+        <Modal
+          open={viewingProof}
+          title={`Bằng chứng giao hàng — ${delivery.legLabel ?? delivery.orderCode ?? ''}`}
+          onClose={() => setViewingProof(false)}
+          footer={<Button onClick={() => setViewingProof(false)}>Đóng</Button>}
+        >
+          {savedProofs.length === 0 ? (
+            <p className="text-small text-ink-muted">Chuyến này chưa có ảnh bằng chứng đính kèm.</p>
+          ) : (
+            <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+              {savedProofs.map((url) => (
+                <a
+                  key={url}
+                  href={url}
+                  target="_blank"
+                  rel="noreferrer"
+                  className="block overflow-hidden rounded-md border border-line"
+                >
+                  <img src={url} alt="Bằng chứng giao hàng" className="max-h-72 w-full object-contain bg-surface-2" />
+                </a>
+              ))}
+            </div>
+          )}
+        </Modal>
+      </>
+    );
+  }
 
   if (failed) {
     if (receiveBackSuperseded) {
@@ -195,7 +285,6 @@ export function DeliveryStateActions({
     return <span className="whitespace-nowrap text-small text-ink-faint">Chờ đơn sang Chờ giao</span>;
   }
 
-  const pickup = delivery.fulfillmentMethod === 'pickup';
   const scheduled = delivery.scheduledDate?.slice(0, 10) ?? null;
   const beforeSchedule = !!scheduled && scheduled > todayISO();
 
@@ -210,28 +299,17 @@ export function DeliveryStateActions({
       setPaymentOpen(true);
       return;
     }
-    if (pickup) {
-      update.mutate({ state: 'delivered' });
-      return;
-    }
     setDelivering(true);
   };
 
   const confirmStart = () => {
     setTouched(true);
     if (!shipperName.trim()) return;
+    const type: ShipperType = carrierOnly ? 'carrier' : shipperType;
     update.mutate({
       state: 'going',
-      shipperType,
+      shipperType: type,
       shipperName: shipperName.trim(),
-    });
-  };
-
-  const confirmDeliver = () => {
-    const cost = actualCost.trim() === '' ? null : Number(actualCost.replace(/\D/g, ''));
-    update.mutate({
-      state: 'delivered',
-      actualCost: cost != null && Number.isFinite(cost) ? cost : null,
     });
   };
 
@@ -244,6 +322,38 @@ export function DeliveryStateActions({
       note: failNote.trim() || undefined,
     });
   };
+
+  const confirmDeliver = () => {
+    setTouched(true);
+    if (proofUrls.length === 0 || uploadingProof) return;
+    update.mutate({ state: 'delivered', proofImageUrls: proofUrls });
+  };
+
+  async function handleProofFiles(files: FileList | null) {
+    if (!files?.length) return;
+    const remaining = MAX_PROOF_IMAGES - proofUrls.length;
+    if (remaining <= 0) {
+      toast.error(`Tối đa ${MAX_PROOF_IMAGES} ảnh bằng chứng`);
+      return;
+    }
+    const batch = Array.from(files).slice(0, remaining);
+    setUploadingProof(true);
+    try {
+      const uploaded: string[] = [];
+      for (const file of batch) {
+        const result = await uploadImageToCloudinary(file, { folder: 'delivery-proofs' });
+        uploaded.push(result.secureUrl);
+      }
+      setProofUrls((prev) => [...prev, ...uploaded].slice(0, MAX_PROOF_IMAGES));
+    } catch (err) {
+      toast.error(err);
+    } finally {
+      setUploadingProof(false);
+      if (proofInputRef.current) proofInputRef.current.value = '';
+    }
+  }
+
+  const proofMissing = touched && proofUrls.length === 0;
 
   return (
     <div className="flex justify-end gap-1.5">
@@ -287,7 +397,15 @@ export function DeliveryStateActions({
         }
       >
         <div className="space-y-3">
-          <Field label="Loại người giao" required>
+          <Field
+            label="Loại người giao"
+            required
+            hint={
+              carrierOnly
+                ? `Khoảng cách ${delivery.distanceKm != null ? `${delivery.distanceKm} km` : ''} vượt ngưỡng nhà xe (${handoffKm} km) — chỉ chọn nhà xe.`
+                : undefined
+            }
+          >
             <div
               className="grid grid-cols-2 overflow-hidden rounded-lg border border-line bg-card"
               role="radiogroup"
@@ -298,21 +416,31 @@ export function DeliveryStateActions({
                 ['carrier', shipperTypeLabels.carrier],
               ] as const).map(([value, label], idx) => {
                 const active = shipperType === value;
+                const locked = carrierOnly && value === 'staff';
                 return (
                   <button
                     key={value}
                     type="button"
                     role="radio"
                     aria-checked={active}
+                    aria-disabled={locked || undefined}
+                    disabled={locked}
+                    title={
+                      locked
+                        ? `Đơn trên ${handoffKm} km — chỉ giao bằng nhà xe`
+                        : undefined
+                    }
                     className={[
                       'px-3 py-2.5 text-small font-semibold transition-colors',
                       idx === 0 ? 'border-r border-line' : '',
-                      active
-                        ? 'bg-primary text-card'
-                        : 'bg-card text-ink-muted hover:bg-rowalt hover:text-ink',
+                      locked
+                        ? 'cursor-not-allowed bg-rowalt text-ink-faint'
+                        : active
+                          ? 'bg-primary text-card'
+                          : 'bg-card text-ink-muted hover:bg-rowalt hover:text-ink',
                     ].join(' ')}
                     onClick={() => {
-                      if (value === shipperType) return;
+                      if (locked || value === shipperType) return;
                       setShipperType(value);
                       setShipperName('');
                     }}
@@ -422,26 +550,60 @@ export function DeliveryStateActions({
 
       <Modal
         open={delivering}
-        title={`Đã giao: ${delivery.legLabel ?? ''}`}
+        title={pickup ? `Khách đã nhận: ${delivery.legLabel ?? ''}` : `Đã giao: ${delivery.legLabel ?? ''}`}
         onClose={() => setDelivering(false)}
         onSubmit={confirmDeliver}
         footer={
           <>
             <Button onClick={() => setDelivering(false)}>Hủy bỏ</Button>
-            <Button type="submit" variant="primary" loading={update.isPending}>
-              Xác nhận đã giao
+            <Button
+              type="submit"
+              variant="primary"
+              loading={update.isPending}
+              disabled={uploadingProof || proofUrls.length === 0}
+            >
+              {pickup ? 'Xác nhận đã nhận' : 'Xác nhận đã giao'}
             </Button>
           </>
         }
       >
-        <Field label="Chi phí giao thực tế (₫)">
-          <Input
-            inputMode="numeric"
-            value={actualCost}
-            onChange={(e) => setActualCost(e.target.value.replace(/[^\d]/g, ''))}
-            placeholder="Không bắt buộc — tiền xăng / trả đơn vị vận chuyển"
-          />
-        </Field>
+        <div className="space-y-3">
+          <p className="text-small text-ink-muted">
+            Tải ảnh bằng chứng lên Cloudinary (tối đa {MAX_PROOF_IMAGES} ảnh). Bắt buộc trước khi xác nhận.
+          </p>
+          <Field
+            label="Ảnh bằng chứng"
+            required
+            error={proofMissing ? 'Vui lòng tải ít nhất một ảnh bằng chứng' : undefined}
+          >
+            <input
+              ref={proofInputRef}
+              type="file"
+              accept="image/*"
+              multiple
+              className="block w-full text-small file:mr-3 file:rounded-md file:border-0 file:bg-surface-2 file:px-3 file:py-1.5 file:text-small file:font-medium"
+              disabled={uploadingProof || update.isPending || proofUrls.length >= MAX_PROOF_IMAGES}
+              onChange={(e) => void handleProofFiles(e.target.files)}
+            />
+          </Field>
+          {uploadingProof && <p className="text-small text-ink-muted">Đang tải lên Cloudinary…</p>}
+          {proofUrls.length > 0 && (
+            <div className="grid grid-cols-2 gap-2">
+              {proofUrls.map((url) => (
+                <div key={url} className="relative overflow-hidden rounded-md border border-line">
+                  <img src={url} alt="Bằng chứng" className="max-h-40 w-full object-contain bg-surface-2" />
+                  <button
+                    type="button"
+                    className="absolute right-1 top-1 rounded bg-ink/70 px-1.5 py-0.5 text-micro text-card"
+                    onClick={() => setProofUrls((prev) => prev.filter((u) => u !== url))}
+                  >
+                    Xóa
+                  </button>
+                </div>
+              ))}
+            </div>
+          )}
+        </div>
       </Modal>
 
       <Modal
@@ -470,11 +632,11 @@ export function DeliveryStateActions({
             </Select>
           </Field>
           <p className="text-small text-ink-muted">
-            {failureReason === 'shop_fault' && 'Lỗi cửa hàng → giao lại miễn phí.'}
-            {failureReason === 'customer_unavailable' && 'Lỗi khách → thu thêm phí giao lại.'}
-            {failureReason === 'wrong_address' && 'Lỗi khách → thu phí theo địa chỉ mới.'}
+            {failureReason === 'shop_fault' && 'Lỗi cửa hàng → giao lại miễn phí (trong bán kính).'}
+            {failureReason === 'customer_unavailable' && 'Lỗi khách → vẫn giao lại miễn phí; sau nhận về có thể hoàn theo mức cấu hình.'}
+            {failureReason === 'wrong_address' && 'Lỗi khách → giao lại miễn phí; cập nhật địa chỉ trên chuyến mới nếu cần.'}
             {failureReason === 'customer_refused' && 'Nhập hàng về kho / xử lý trả hàng.'}
-            {failureReason === 'other' && 'Ghi chú bắt buộc. Miễn phí giao lại cần nêu rõ trong ghi chú.'}
+            {failureReason === 'other' && 'Ghi chú bắt buộc. Giao lại miễn phí.'}
           </p>
           <Field
             label="Ghi chú"
@@ -512,7 +674,10 @@ export function DeliveryStateActions({
               ? 'cash'
               : 'bank_transfer'
           }
-          onSuccess={() => update.mutate({ state: 'delivered' })}
+          onSuccess={() => {
+            setPaymentOpen(false);
+            setDelivering(true);
+          }}
         />
       )}
     </div>

@@ -62,7 +62,7 @@ mock('POST', '/pos/checkout', ({ body, userId }) => {
   audit(cashier.id, 'create', 'sales_order', id, { channel: 'pos', total });
 
   const receipt = {
-    orderId: id, code: order.code, placedAt: now, customerName: customer?.name ?? 'Khách lẻ', cashierName: cashier.fullName, paymentMethod: body.paymentMethod,
+    orderId: id, code: order.code, placedAt: now, paidAt: now, customerName: customer?.name ?? 'Khách lẻ', cashierName: cashier.fullName, paymentMethod: body.paymentMethod,
     fulfillmentMethod: 'pickup',
     fulfillmentLabel: 'Khách đến lấy',
     shipRecipientName: null,

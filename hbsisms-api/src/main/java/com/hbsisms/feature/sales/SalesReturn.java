@@ -81,6 +81,14 @@ public class SalesReturn {
     @Column(name = "refund_proof_url", length = 1000)
     private String refundProofUrl;
 
+    /** Số tiền đã hoàn thực tế (có thể &lt; {@link #amount} giá trị hàng nhận về). */
+    @Column(name = "refunded_amount", precision = 14, scale = 2)
+    private BigDecimal refundedAmount;
+
+    /** Ghi chú khi Chủ chỉnh số hoàn lệch mức mặc định. */
+    @Column(name = "refund_note", length = 500)
+    private String refundNote;
+
     @CreationTimestamp
     @Column(nullable = false, updatable = false)
     private Instant createdAt;

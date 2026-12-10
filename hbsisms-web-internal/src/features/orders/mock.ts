@@ -461,10 +461,14 @@ mock('GET', '/orders/:id/receipt', ({ params, userId }) => {
     partner_delivery: 'Đối tác giao',
   };
   const isPickup = order.fulfillmentMethod === 'pickup';
+  const paid =
+    db.payments.find((p) => p.orderId === order.id && p.status === 'success' && p.paidAt)?.paidAt
+    ?? order.placedAt;
   return {
     orderId: order.id,
     code: order.code,
     placedAt: order.placedAt,
+    paidAt: paid,
     customerName: order.customerName ?? customer?.name ?? 'Khách vãng lai',
     cashierName: userName(order.placedBy) ?? '—',
     paymentMethod,

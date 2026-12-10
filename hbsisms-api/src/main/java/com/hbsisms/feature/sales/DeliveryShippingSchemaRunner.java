@@ -45,6 +45,7 @@ public class DeliveryShippingSchemaRunner implements ApplicationRunner {
         addDeliveryColumn("actual_cost", "numeric(14,2)");
         addDeliveryColumn("failure_reason", "varchar(40)");
         addDeliveryColumn("redelivery_fee", "numeric(14,2)");
+        addDeliveryColumn("proof_image_urls", "jsonb");
 
         ensureFeeRuleTable();
         ensureShippingCarrierTable();

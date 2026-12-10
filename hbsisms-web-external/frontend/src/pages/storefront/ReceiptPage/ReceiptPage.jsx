@@ -6,7 +6,7 @@ import { ROUTES, orderDetailPath } from '@/constants/routes'
 import LoadState from '@/components/ui/LoadState'
 import { ordersApi } from '@/api/orders'
 import { useAsync } from '@/hooks/useAsync'
-import { formatDateTime } from '@/utils/date'
+import { formatDateTime, receiptDateText } from '@/utils/date'
 import { formatPrice } from '@/utils/formatPrice'
 import { moneyToWords } from '@/utils/numberToWords'
 import './ReceiptPage.css'
@@ -16,11 +16,6 @@ const STORE_INFO = {
   name: 'HẢI SẢN HÒA BÌNH',
   address: 'Hải Phòng',
   phone: 'Đang cập nhật',
-}
-
-function receiptDateText(value) {
-  const d = value ? new Date(value) : new Date()
-  return `Ngày ${d.getDate()} tháng ${d.getMonth() + 1} năm ${d.getFullYear()}`
 }
 
 /**

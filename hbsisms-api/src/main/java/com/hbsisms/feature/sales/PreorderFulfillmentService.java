@@ -593,23 +593,28 @@ public class PreorderFulfillmentService {
         int count = 0;
         for (SalesOrder order : overdue) {
             try {
+                Long orderId = order.getId();
                 orderAllocationService.releaseForOrder(order, null, "Hết hạn trả cọc");
-                order.setState(OrderState.CANCELLED);
-                order.setPaymentStatus(PaymentStatus.UNPAID);
-                order.setHoldExpiresAt(null);
-                order.setDepositDueAt(null);
-                salesOrderRepository.save(order);
+                // releaseForOrder đã save + bump @Version — load lại trước CANCELLED.
+                SalesOrder fresh = salesOrderRepository
+                        .findWithDetailsById(orderId)
+                        .orElse(order);
+                fresh.setState(OrderState.CANCELLED);
+                fresh.setPaymentStatus(PaymentStatus.UNPAID);
+                fresh.setHoldExpiresAt(null);
+                fresh.setDepositDueAt(null);
+                salesOrderRepository.save(fresh);
 
                 OrderEvent event = new OrderEvent();
-                event.setOrder(order);
+                event.setOrder(fresh);
                 event.setEventType("deposit_expired");
                 event.setDescription("Hủy đơn đặt trước — quá hạn trả cọc");
                 orderEventRepository.save(event);
-                emitOrder(order);
+                emitOrder(fresh);
                 if (customerOrderNotifier != null) {
-                    String code = order.getCode() == null ? "" : order.getCode();
+                    String code = fresh.getCode() == null ? "" : fresh.getCode();
                     customerOrderNotifier.notify(
-                            order,
+                            fresh,
                             "order-cancelled",
                             "Đơn hết hạn cọc",
                             "Đơn #" + code + " đã hủy vì quá hạn trả cọc đặt trước.");

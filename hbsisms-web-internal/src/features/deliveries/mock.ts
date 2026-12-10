@@ -43,7 +43,14 @@ mock('GET', '/deliveries', ({ query }) => {
     .filter((d) => matches(query.q, d.code, d.orderCode, d.customerName))
     .filter((d) => !query.state || d.state === query.state)
     .filter((d) => !query.fulfillmentMethod || d.fulfillmentMethod === query.fulfillmentMethod)
-    .filter((d) => !dateFilter || (d.scheduledDate ?? '').slice(0, 10) === dateFilter)
+    .filter((d) => {
+      if (!dateFilter) return true;
+      const scheduled = (d.scheduledDate ?? '').slice(0, 10);
+      if (scheduled === dateFilter) return true;
+      // Chờ giao / Đang giao quá hạn (lịch trước ngày lọc) — khớp BE «Hôm nay gồm cả đợt chờ giao».
+      if ((d.state === 'ready' || d.state === 'going') && (!scheduled || scheduled < dateFilter)) return true;
+      return false;
+    })
     .sort((a, b) => {
       // Lọc theo ngày (vd. Hôm nay): ưu tiên Chờ giao / Đang giao trước lịch sử đã xong.
       if (dateFilter) {
@@ -114,6 +121,13 @@ mock('PATCH', '/deliveries/:id', ({ params, body, userId }) => {
     (row as { actualCost?: number | null }).actualCost = Math.max(0, Number(body.actualCost));
   }
   if (body.failureReason) (row as { failureReason?: string }).failureReason = body.failureReason;
+  if (Array.isArray(body.proofImageUrls)) {
+    const urls = body.proofImageUrls
+      .map((u: unknown) => (typeof u === 'string' ? u.trim() : ''))
+      .filter((u: string) => u.startsWith('https://'))
+      .slice(0, 5);
+    (row as { proofImageUrls?: string[] }).proofImageUrls = urls;
+  }
   if (body.state) {
     const order = db.orders.find((o) => o.id === row.orderId);
     if (order && order.state !== 'to_ship' && order.state !== 'partial') {
@@ -130,6 +144,10 @@ mock('PATCH', '/deliveries/:id', ({ params, body, userId }) => {
       if (row.fulfillmentMethod !== 'pickup' && !name) {
         fail(400, 'Giao tận nơi cần chọn người giao (nhân viên hoặc đơn vị vận chuyển)');
       }
+    }
+    if (body.state === 'delivered') {
+      const proofs = (row as { proofImageUrls?: string[] }).proofImageUrls ?? [];
+      if (proofs.length === 0) fail(400, 'Vui lòng tải ảnh bằng chứng đã giao hàng');
     }
     row.state = body.state;
     if (body.state === 'delivered') {

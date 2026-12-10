@@ -1,5 +1,6 @@
 import { Link } from 'react-router-dom'
-import { POLICY_ANCHORS, policyHash } from '@/content/storePolicies'
+import { POLICY_PATH } from '@/content/storePolicies'
+import { useStorePolicySettings } from '@/hooks/useStorePolicySettings'
 import { formatPrice } from '@/utils/formatPrice'
 import './DepositTermsCard.css'
 
@@ -19,10 +20,13 @@ function displayShipFee(shipping) {
 }
 
 /**
- * Điều kiện đặt cọc & giao hàng — khoảng cách/phí của địa chỉ yêu cầu; chi tiết bảng phí xem chính sách.
+ * Chính sách cửa hàng — số liệu policy-settings + khoảng cách/phí địa chỉ yêu cầu.
  * @param {{ compact?: boolean, className?: string, shipping?: object | null }} props
  */
 export default function DepositTermsCard({ compact = false, className = '', shipping = null }) {
+  const { settings } = useStorePolicySettings()
+  const pct = settings.depositPercent
+  const hours = settings.depositPaymentHours
   const shipFee = displayShipFee(shipping)
   const paysCarrier =
     shipping &&
@@ -30,9 +34,9 @@ export default function DepositTermsCard({ compact = false, className = '', ship
 
   return (
     <aside className={`deposit-terms ${compact ? 'deposit-terms--compact' : ''} ${className}`.trim()}>
-      <h3 className="deposit-terms__title">Điều kiện đặt cọc & giao hàng</h3>
+      <h3 className="deposit-terms__title">Chính sách cửa hàng</h3>
       <p className="deposit-terms__lead">
-        Cọc mặc định <strong>30%</strong> theo khoảng cách giao. Hạn nộp khoảng <strong>24 giờ</strong> sau khi
+        Cọc mặc định <strong>{pct}%</strong> theo khoảng cách giao. Hạn nộp <strong>{hours}h</strong> sau khi
         tạo đơn.
       </p>
 
@@ -61,24 +65,9 @@ export default function DepositTermsCard({ compact = false, className = '', ship
         </div>
       )}
 
-      <p className="deposit-terms__hint">
-        Bảng phí / cước theo km xem chi tiết tại{' '}
-        <Link to={policyHash(POLICY_ANCHORS.delivery)} target="_blank" rel="noopener noreferrer">
-          chính sách giao hàng
-        </Link>
-        .
-      </p>
       <p className="deposit-terms__links">
-        <Link to={policyHash(POLICY_ANCHORS.deposit)} target="_blank" rel="noopener noreferrer">
-          Đặt cọc
-        </Link>
-        {' · '}
-        <Link to={policyHash(POLICY_ANCHORS.delivery)} target="_blank" rel="noopener noreferrer">
-          Giao hàng
-        </Link>
-        {' · '}
-        <Link to={policyHash(POLICY_ANCHORS.cancel)} target="_blank" rel="noopener noreferrer">
-          Hủy đơn
+        <Link to={POLICY_PATH} target="_blank" rel="noopener noreferrer">
+          * Chính sách cửa hàng
         </Link>
       </p>
     </aside>

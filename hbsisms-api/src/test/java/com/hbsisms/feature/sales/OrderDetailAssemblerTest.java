@@ -42,6 +42,9 @@ class OrderDetailAssemblerTest {
     @Mock
     private AuditLogRepository auditLogRepository;
 
+    @Mock
+    private ShippingFeeService shippingFeeService;
+
     @InjectMocks
     private OrderDetailAssembler assembler;
 

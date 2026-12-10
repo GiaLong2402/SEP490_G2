@@ -889,6 +889,8 @@ class SalesOrderServiceTest {
         assertThat(order.getState()).isEqualTo(OrderState.CANCELLED);
         assertThat(order.getPaymentStatus()).isEqualTo(PaymentStatus.REFUND_PENDING);
         verify(orderAllocationService).releaseForOrder(eq(order), eq(9L), any());
+        // reload sau release trước khi CANCELLED (tránh OptimisticLock trên @Version)
+        verify(salesOrderRepository, org.mockito.Mockito.atLeast(2)).findWithDetailsById(15L);
         verify(orderEventRepository).save(any(OrderEvent.class));
         verify(auditLogService).record(eq(9L), eq("cancel"), eq("sales_order"), eq(15L), any());
     }
@@ -1282,7 +1284,9 @@ class SalesOrderServiceTest {
                 order.isDistanceEstimated(),
                 order.getShippingFeePayer(),
                 order.getShippingFeeWaived(),
-                order.getShippingFeeOverrideReason());
+                order.getShippingFeeOverrideReason(),
+                order.getShippingFee() == null ? BigDecimal.ZERO : order.getShippingFee(),
+                false);
     }
 
     private static void setId(Object entity, Long id) {
