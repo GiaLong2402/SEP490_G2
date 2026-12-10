@@ -67,8 +67,7 @@ class SupplierInsightServiceTest {
         when(supplierRepository.deliveryStats(2L)).thenReturn(List.of(
                 new Object[] {DeliveryStatus.EARLY, 1L, 2L},
                 new Object[] {DeliveryStatus.ON_TIME, 5L, 0L},
-                new Object[] {DeliveryStatus.LATE, 2L, 3L},
-                new Object[] {DeliveryStatus.NOT_DELIVERED, 1L, 0L}));
+                new Object[] {DeliveryStatus.LATE, 2L, 3L}));
         when(supplierRepository.countShortDelivered(2L)).thenReturn(2L);
         when(supplierRepository.countCompletedWithoutDueDate(2L)).thenReturn(1L);
 
@@ -84,14 +83,13 @@ class SupplierInsightServiceTest {
         assertThat(res.firstReceiptAt()).isEqualTo(first);
         assertThat(res.lastReceiptAt()).isEqualTo(lastPending);
         SupplierSummaryResponse.DeliveryStats d = res.delivery();
-        assertThat(d.judged()).isEqualTo(9);
+        assertThat(d.judged()).isEqualTo(8);
         assertThat(d.early()).isEqualTo(1);
         assertThat(d.onTime()).isEqualTo(5);
         assertThat(d.late()).isEqualTo(2);
-        assertThat(d.notDelivered()).isEqualTo(1);
         assertThat(d.shortDelivered()).isEqualTo(2);
-        // Không trễ = sớm + đúng hẹn = 6 / 9 phiếu có kết quả.
-        assertThat(d.onTimeRate()).isEqualTo(6.0 / 9);
+        // Không trễ = sớm + đúng hẹn = 6 / 8 phiếu đã giao (phiếu hủy không tính).
+        assertThat(d.onTimeRate()).isEqualTo(6.0 / 8);
         // 2 lần trễ, tổng 3 ngày.
         assertThat(d.avgLateDays()).isEqualTo(1.5);
         // Phiếu đã nhập nhưng không hẹn ngày giao: không tính vào tỷ lệ, báo riêng.

@@ -64,15 +64,6 @@
   background: #b93f00;
 }
 
-.receipt-toast {
-  margin: -6px 0 14px;
-  padding: 10px 14px;
-  border-radius: 10px;
-  background: var(--color-surface);
-  color: var(--color-brand);
-  font-size: 14px;
-}
-
 /* ===== Tờ biên lai (giữ nguyên mẫu, màu trung tính để in) ===== */
 .receipt {
   padding: 40px 44px 32px;

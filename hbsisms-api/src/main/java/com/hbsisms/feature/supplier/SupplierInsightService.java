@@ -25,7 +25,7 @@ import org.springframework.transaction.annotation.Transactional;
 
 /**
  * Trang chi tiết nhà cung cấp: lịch sử mua bán với cửa hàng, độ tin cậy giao hàng (sớm / đúng hẹn / trễ /
- * không giao) và giá mua từng nguyên liệu.
+ * trễ) và giá mua từng nguyên liệu.
  */
 @Service
 @Transactional(readOnly = true)
@@ -145,15 +145,14 @@ public class SupplierInsightService {
         long early = count(counts, DeliveryStatus.EARLY);
         long onTime = count(counts, DeliveryStatus.ON_TIME);
         long late = count(counts, DeliveryStatus.LATE);
-        long notDelivered = count(counts, DeliveryStatus.NOT_DELIVERED);
-        long judged = early + onTime + late + notDelivered;
+        // Nhà cung cấp luôn giao (sớm / đúng hẹn / trễ); phiếu hủy là do cửa hàng nên không tính.
+        long judged = early + onTime + late;
         long lateDays = counts.containsKey(DeliveryStatus.LATE) ? counts.get(DeliveryStatus.LATE)[1] : 0;
         return new DeliveryStats(
                 judged,
                 early,
                 onTime,
                 late,
-                notDelivered,
                 supplierRepository.countShortDelivered(id),
                 judged == 0 ? null : (double) (early + onTime) / judged,
                 late == 0 ? null : (double) lateDays / late,

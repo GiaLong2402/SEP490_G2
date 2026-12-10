@@ -6,7 +6,7 @@ import { useVariantOptions } from '@/features/products';
 import { useRequest } from '@/features/requests';
 import { useAction } from '@/shared/api/useAction';
 import { requestStatusMeta, saleChannelLabels, sellUnitLabels } from '@/shared/domain/enums';
-import { date, dateTime, money, num, todayISO } from '@/shared/lib/format';
+import { date, datePlusDaysISO, dateTime, money, num, todayISO } from '@/shared/lib/format';
 import { Alert, Button, Card, Chip, Field, Input, PageHeader, PageLoading, Select, StatusChip, Textarea } from '@/shared/ui';
 import { quotesApi } from '../api';
 import { useQuote } from '../hooks';
@@ -26,12 +26,13 @@ export default function QuoteFormPage() {
   const requestIdFromQuery = params.get('requestId') ? Number(params.get('requestId')) : null;
   const requestId = existing?.requestId ?? requestIdFromQuery;
   const [customerId, setCustomerId] = useState<number | null>(params.get('customerId') ? Number(params.get('customerId')) : null);
-  const [validUntil, setValidUntil] = useState(() => todayISO(7));
+  const [validUntil, setValidUntil] = useState(() => todayISO(1));
   const [note, setNote] = useState('');
   const [lines, setLines] = useState<EditableLine[]>([newLine()]);
   const [touched, setTouched] = useState(false);
   const prefilledRef = useRef(false);
   const customerFromRequestRef = useRef(false);
+  const validUntilFromRequestRef = useRef(false);
   const editLoadedRef = useRef(false);
 
   const requestQuery = useRequest(requestId);
@@ -70,6 +71,13 @@ export default function QuoteFormPage() {
       setCustomerId(request.customerId);
     }
   }, [isEdit, request, customerId]);
+
+  /** Gợi ý hiệu lực = 1 ngày sau thời điểm tiếp nhận yêu cầu (có thể sửa tay). */
+  useEffect(() => {
+    if (isEdit || !request || validUntilFromRequestRef.current) return;
+    validUntilFromRequestRef.current = true;
+    setValidUntil(datePlusDaysISO(request.receivedAt ?? request.neededDate, 1));
+  }, [isEdit, request]);
 
   useEffect(() => {
     if (isEdit || !request || prefilledRef.current) return;
@@ -250,7 +258,12 @@ export default function QuoteFormPage() {
                 </Select>
               )}
             </Field>
-            <Field label="Hiệu lực đến"><Input type="date" min={todayISO()} value={validUntil} onChange={(e) => setValidUntil(e.target.value)} /></Field>
+            <Field
+              label="Hiệu lực đến"
+              hint={request?.receivedAt ? `Gợi ý: 1 ngày sau tiếp nhận (${dateTime(request.receivedAt)})` : undefined}
+            >
+              <Input type="date" min={todayISO()} value={validUntil} onChange={(e) => setValidUntil(e.target.value)} />
+            </Field>
             <Field label="Ghi chú"><Textarea rows={1} value={note} onChange={(e) => setNote(e.target.value)} /></Field>
           </div>
         </Card>

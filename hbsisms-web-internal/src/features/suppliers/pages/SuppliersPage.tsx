@@ -5,6 +5,7 @@ import { GOODS_GROUPS, goodsGroupMeta, supplierTypeMeta, type SupplierType } fro
 import { date, num } from '@/shared/lib/format';
 import { Button, Card, Chip, ConfirmDialog, DataTable, FilterBar, FilterSelect, PageHeader, Pagination, RowAction, SearchBox, useListParams, type Column } from '@/shared/ui';
 import { SupplierFormModal } from '../components/SupplierFormModal';
+import { useCanManageSuppliers } from '../permissions';
 import { suppliersApi } from '../api';
 import { useSuppliers } from '../hooks';
 import { useAction } from '@/shared/api/useAction';
@@ -23,8 +24,9 @@ export default function SuppliersPage() {
     onDone: () => setRemoving(null),
   });
   const navigate = useNavigate();
+  const canManage = useCanManageSuppliers();
 
-  const columns: Column<SupplierListItem>[] = [
+  const allColumns: Column<SupplierListItem>[] = [
     {
       key: 'code',
       header: (
@@ -95,12 +97,15 @@ export default function SuppliersPage() {
     },
   ];
 
+  // Nhân viên kho chỉ xem: ẩn cột Sửa / Xóa.
+  const columns = canManage ? allColumns : allColumns.filter((c) => c.key !== 'edit');
+
   return (
     <>
       <PageHeader
         title="Nhà cung cấp"
         subtitle="Nơi cửa hàng mua nguyên liệu: tàu, chợ, đại lý…"
-        actions={<Button variant="primary" icon={<Plus size={15} />} onClick={() => setForm({})}>Thêm nhà cung cấp</Button>}
+        actions={canManage ? <Button variant="primary" icon={<Plus size={15} />} onClick={() => setForm({})}>Thêm nhà cung cấp</Button> : undefined}
       />
       <Card flush>
         <FilterBar>
@@ -125,7 +130,7 @@ export default function SuppliersPage() {
           error={error}
           onRetry={refetch}
           emptyText="Không có nhà cung cấp phù hợp"
-          emptyAction={<Button onClick={() => setForm({})}>Thêm nhà cung cấp</Button>}
+          emptyAction={canManage ? <Button onClick={() => setForm({})}>Thêm nhà cung cấp</Button> : undefined}
         />
         {data && <Pagination page={data.page} pageSize={data.pageSize} total={data.total} onChange={list.setPage} />}
       </Card>

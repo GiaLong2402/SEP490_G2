@@ -1,12 +1,12 @@
 import { useEffect, useRef, useState } from 'react';
 import { ArrowDown, ArrowUp, Lightbulb, ChevronDown, ChevronUp, Layers, Lock, PackageCheck, Pencil, Plus, Trash2, X, XCircle } from 'lucide-react';
 import { useNavigate, useSearchParams } from 'react-router-dom';
-import { SupplierFormModal, SupplierPicker, buildPickerSuggestions, goodsGroupLabel, materialGoodsGroup, suppliersApi, useSupplierOptions, useSupplierSuggestionsFor, type SupplierSuggestionList } from '@/features/suppliers';
+import { EXPECTED_DATE_LEAD_DAYS, SupplierFormModal, useCanManageSuppliers, SupplierPicker, buildPickerSuggestions, goodsGroupLabel, materialGoodsGroup, suppliersApi, useSupplierOptions, useSupplierSuggestionsFor, type SupplierSuggestionList } from '@/features/suppliers';
 import { useQueryClient } from '@tanstack/react-query';
 import { useRawZones } from '@/features/warehouses';
 import { useAction } from '@/shared/api/useAction';
 import { receiptStatusMeta, receiptTypeLabels } from '@/shared/domain/enums';
-import { dateTimeFull, money, num } from '@/shared/lib/format';
+import { dateTimeFull, money, num, todayISO } from '@/shared/lib/format';
 import { isPieceUnit } from '@/shared/lib/units';
 import { Button, Card, Chip, DataTable, DateInput, Field, FilterBar, FilterSelect, IconButton, InfoTip, Input, Modal, PageHeader, Pagination, RowAction, SearchBox, Select, StatusChip, Tabs, enumOptions, useListParams, type Column } from '@/shared/ui';
 import { useToast } from '@/shared/ui/Toast';
@@ -111,6 +111,8 @@ export default function ReceiptsPage() {
   const [forOrder, setForOrder] = useState<{ id: number; code: string } | null>(null);
   /** Khung đang bấm "Thêm nhà cung cấp mới" (tạo xong tự điền vào khung đó) + tên vừa gõ để điền sẵn. */
   const [supplierFormFor, setSupplierFormFor] = useState<{ key: number; name?: string } | null>(null);
+  // Nhân viên kho chỉ chọn nhà cung cấp có sẵn; thêm mới là việc của Chủ cửa hàng / Quản trị viên.
+  const canManageSuppliers = useCanManageSuppliers();
   const [touched, setTouched] = useState(false);
   /** Khung đang mở "Chi tiết" của dòng gợi ý nhà cung cấp. */
   const [tipOpen, setTipOpen] = useState<Set<number>>(() => new Set());
@@ -244,6 +246,7 @@ export default function ReceiptsPage() {
     (g, gi) =>
       !!g.supplierId &&
       !!g.expectedDate &&
+      g.expectedDate >= todayISO() &&
       !duplicateSource(g, gi) &&
       offGroupOf(g).length === 0 &&
       new Set(g.lines.map((l) => l.rawMaterialId)).size === g.lines.length &&
@@ -540,7 +543,13 @@ export default function ReceiptsPage() {
                     ? 'Nhà cung cấp này đã có ở khung trên - thêm nguyên liệu vào khung đó.'
                     : undefined
                 : undefined;
-            const dateErr = showErr(`date-${g.key}`) && !g.expectedDate ? 'Chọn ngày nhà cung cấp hẹn giao' : undefined;
+            const dateErr = !showErr(`date-${g.key}`)
+              ? undefined
+              : !g.expectedDate
+                ? 'Chọn ngày nhà cung cấp hẹn giao'
+                : g.expectedDate < todayISO()
+                  ? 'Ngày hẹn giao không được trước hôm nay'
+                  : undefined;
             const accent = GROUP_ACCENTS[gi % GROUP_ACCENTS.length];
             const chosen = supplierOptions.find((x) => String(x.id) === g.supplierId);
             const supplierName = chosen?.name;
@@ -701,6 +710,7 @@ export default function ReceiptsPage() {
                       error={sourceErr}
                       tip="Chọn nguyên liệu trước để gợi ý xếp đúng. Nhà cung cấp từng bán các món trong khung nằm trên cùng, xếp theo tỷ lệ giao không trễ (bằng nhau thì giá bình quân rẻ hơn trước). Tiếp theo là nhà cung cấp cùng nhóm hàng. Chỉ là gợi ý, bạn vẫn tự chọn."
                       hint={
+                        canManageSuppliers && (
                         <button
                           type="button"
                           className="inline-flex items-center gap-1 font-medium text-primary hover:underline"
@@ -708,6 +718,7 @@ export default function ReceiptsPage() {
                         >
                           <Plus size={12} aria-hidden /> Thêm nhà cung cấp mới
                         </button>
+                        )
                       }
                     >
                       <SupplierPicker
@@ -719,17 +730,24 @@ export default function ReceiptsPage() {
                           patchGroup({ supplierId: id });
                           see(`src-${g.key}`);
                         }}
-                        onCreate={(name) => setSupplierFormFor({ key: g.key, name })}
+                        onCreate={canManageSuppliers ? (name) => setSupplierFormFor({ key: g.key, name }) : undefined}
                       />
                     </Field>
                     <Field
                       label="Ngày hẹn giao"
                       required
                       error={dateErr}
-                      tip="Ngày nhà cung cấp này hứa giao hàng. Hệ thống dựa vào ngày này để biết họ giao sớm, đúng hẹn hay trễ. Phiếu chưa cộng vào kho cho tới khi bấm “Nhập kho”."
+                      tip={
+                        <>
+                          <span className="block">• Ngày nhà cung cấp này hứa giao hàng.</span>
+                          <span className="block">• Hệ thống dựa vào ngày này để biết họ giao sớm, đúng hẹn hay trễ.</span>
+                          <span className="block">• Nên hẹn trước ngày cần hàng ít nhất {EXPECTED_DATE_LEAD_DAYS} ngày, vì nhà cung cấp phải giao đúng ngày hẹn và có thể trễ tối đa 2 ngày.</span>
+                          <span className="block">• Phiếu chưa cộng vào kho cho tới khi bấm “Nhập kho”.</span>
+                        </>
+                      }
                     >
                       <DateInput
-                        /* TẠM ĐỂ TEST giao hàng: cho chọn ngày hẹn trong quá khứ. Trả lại min={todayISO()} (và import todayISO) trước khi commit. */
+                        min={todayISO()}
                         value={g.expectedDate}
                         onChange={(v) => {
                           patchGroup({ expectedDate: v });

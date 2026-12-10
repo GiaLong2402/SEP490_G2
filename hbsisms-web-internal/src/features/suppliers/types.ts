@@ -33,13 +33,12 @@ export interface SupplierInput {
   goodsGroups: GoodsGroup[];
 }
 
-/** Thống kê giao hàng trên các phiếu đã có kết quả (sớm / đúng hẹn / trễ / không giao). */
+/** Thống kê giao hàng trên các phiếu đã có kết quả (sớm / đúng hẹn / trễ; phiếu hủy không tính). */
 export interface SupplierDeliveryStats {
   judged: number;
   early: number;
   onTime: number;
   late: number;
-  notDelivered: number;
   /** Số phiếu đã nhập có món nhận ít hơn số đặt. */
   shortDelivered: number;
   /** (sớm + đúng hẹn) / judged, 0..1; null khi chưa có phiếu nào có kết quả. */

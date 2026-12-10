@@ -1,7 +1,6 @@
-import { useState } from 'react'
 import { Link, useParams } from 'react-router-dom'
 import PageBanner from '@/components/storefront/PageBanner/PageBanner'
-import { ArrowLeftIcon, CheckIcon, MailIcon } from '@/components/icons/Icons'
+import { ArrowLeftIcon, CheckIcon } from '@/components/icons/Icons'
 import { ROUTES, orderDetailPath } from '@/constants/routes'
 import LoadState from '@/components/ui/LoadState'
 import { ordersApi } from '@/api/orders'
@@ -24,7 +23,6 @@ const STORE_INFO = {
 export default function ReceiptPage() {
   const { code } = useParams()
   const { data: order, loading, error, reload } = useAsync((signal) => ordersApi.getMine(code, signal), [code])
-  const [emailNote, setEmailNote] = useState('')
 
   const breadcrumbs = [
     { label: 'Trang chủ', to: ROUTES.HOME },
@@ -73,13 +71,6 @@ export default function ReceiptPage() {
             <ArrowLeftIcon size={18} /> Quay lại đơn hàng
           </Link>
           <div className="receipt-toolbar__actions">
-            <button
-              type="button"
-              className="receipt-btn"
-              onClick={() => setEmailNote('Gửi biên lai qua email sẽ có khi hệ thống email được nối.')}
-            >
-              <MailIcon size={18} /> Gửi qua email
-            </button>
             <button type="button" className="receipt-btn" onClick={() => window.print()}>
               In biên lai
             </button>
@@ -89,11 +80,6 @@ export default function ReceiptPage() {
             </button>
           </div>
         </div>
-        {emailNote && (
-          <p className="receipt-toast" role="status">
-            {emailNote}
-          </p>
-        )}
 
         {/* ===== Tờ biên lai ===== */}
         <article className="receipt" aria-label="Biên lai bán hàng">

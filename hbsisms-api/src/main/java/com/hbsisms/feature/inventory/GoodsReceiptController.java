@@ -112,13 +112,9 @@ public class GoodsReceiptController {
     @PostMapping("/{id}/cancel")
     public GoodsReceiptResponse cancel(
             @PathVariable Long id,
-            @Valid @RequestBody(required = false) ReceiptCancelRequest request,
+            @Valid @RequestBody ReceiptCancelRequest request,
             @AuthenticationPrincipal AuthUser actor) {
-        return goodsReceiptService.cancel(
-                id,
-                request == null ? null : request.reason(),
-                request != null && Boolean.TRUE.equals(request.supplierNoShow()),
-                actor == null ? null : actor.id());
+        return goodsReceiptService.cancel(id, request.reason(), actor == null ? null : actor.id());
     }
 
     private <T> T read(JsonNode body, Class<T> type) {

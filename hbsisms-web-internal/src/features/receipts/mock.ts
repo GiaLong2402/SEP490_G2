@@ -43,7 +43,7 @@ const lineView = (line: MockLine) => {
 const links = new Map<number, { supplierId: number; forProductionOrderId: number | null }>();
 
 /** Mock: theo dõi giao hàng của phiếu nguyên liệu (ngày hẹn, ngày hàng về, kết quả đã chốt). */
-type MockDeliveryStatus = 'waiting' | 'overdue' | 'early' | 'on_time' | 'late' | 'not_delivered';
+type MockDeliveryStatus = 'waiting' | 'overdue' | 'early' | 'on_time' | 'late';
 const deliveries = new Map<number, { original: string | null; deliveredOn: string | null; status: MockDeliveryStatus | null; days: number | null }>();
 const vnToday = () => new Date().toLocaleDateString('en-CA', { timeZone: 'Asia/Ho_Chi_Minh' });
 const dayDiff = (from: string, to: string) => Math.round((Date.parse(to) - Date.parse(from)) / 86_400_000);
@@ -220,6 +220,7 @@ mock('POST', '/goods-receipts', ({ body, userId }) => {
   if (!supplier) fail(400, 'Vui lòng chọn nhà cung cấp');
   if (!supplier.isActive) fail(400, `Nhà cung cấp ${supplier.name} đã ngừng hợp tác, vui lòng chọn nơi khác`);
   if (!body.expectedDate) fail(400, 'Vui lòng chọn ngày nhà cung cấp hẹn giao');
+  if (String(body.expectedDate) < new Date().toLocaleDateString('en-CA', { timeZone: 'Asia/Ho_Chi_Minh' })) fail(400, 'Ngày hẹn giao không được trước hôm nay');
   const source = supplier.name;
   const id = nextId(db.receipts);
   const now = new Date().toISOString();
@@ -389,18 +390,14 @@ mock('POST', '/goods-receipts/:id/complete', ({ params, body, userId }) => {
 });
 
 mock('POST', '/goods-receipts/:id/cancel', ({ params, body, userId }) => {
+  const reason = String(body?.reason ?? '').trim();
+  if (!reason) fail(400, 'Vui lòng nhập lý do hủy phiếu');
   const { row, extra } = pendingRow(Number(params.id));
   extra.status = 'cancelled';
   extra.completedAt = new Date().toISOString();
   extra.completedBy = userId;
-  const reason = String(body?.reason ?? '').trim();
-  const noShow = !!body?.supplierNoShow && row.receiptType === 'raw';
-  if (noShow) {
-    const track = deliveries.get(row.id) ?? { original: extra.expectedDate, deliveredOn: null, status: null, days: null };
-    deliveries.set(row.id, { ...track, status: 'not_delivered', days: null });
-  }
-  const cancelNote = noShow ? `Hủy (nhà cung cấp không giao)${reason ? `: ${reason}` : ''}` : reason ? `Hủy: ${reason}` : '';
-  if (cancelNote) row.note = row.note ? `${row.note} - ${cancelNote}` : cancelNote;
+  const cancelNote = `Hủy: ${reason}`;
+  row.note = row.note ? `${row.note} - ${cancelNote}` : cancelNote;
   audit(userId, 'cancel', 'goods_receipt', row.id);
   return toItem(row);
 });

@@ -115,7 +115,7 @@ class SupplierSuggestionServiceTest {
 
     private void onTime(long supplierId, double rate) {
         when(insightService.deliveryStats(supplierId))
-                .thenReturn(new DeliveryStats(10, 0, 10, 0, 0, 0, rate, null, 1.0, 0));
+                .thenReturn(new DeliveryStats(10, 0, 10, 0, 0, rate, null, 1.0, 0));
     }
 
     private List<GoodsReceiptLine> buys(Supplier supplier, int times, String qty, String price) {

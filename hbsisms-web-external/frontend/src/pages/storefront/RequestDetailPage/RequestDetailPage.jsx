@@ -267,6 +267,12 @@ function RequestDetail({ req, onChanged }) {
                 <span>Tổng báo giá</span>
                 <strong>{formatPrice(quote.total)}</strong>
               </div>
+              {quote.validUntil && (
+                <p className="rq-quote__valid">
+                  Hiệu lực đến <strong>{formatDate(quote.validUntil)}</strong>
+                  {canDecide ? ' — vui lòng Đồng ý trước ngày này.' : null}
+                </p>
+              )}
               {needsDeposit && canDecide && <DepositTermsCard shipping={req.shipping} />}
             </div>
           )}
