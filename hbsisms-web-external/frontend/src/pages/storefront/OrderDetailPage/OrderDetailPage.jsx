@@ -41,6 +41,7 @@ const JOURNEY_STEP = {
   awaiting_settlement: 1,
   preparing: 2,
   shipping: 3,
+  awaiting_receipt: 4,
   completed: 4,
   cancelled: -1,
   expired: -1,
@@ -51,6 +52,7 @@ const HEADLINE = {
   awaiting_settlement: 'Hàng đã sẵn sàng — vui lòng tất toán phần còn lại',
   preparing: 'Cửa hàng đang sơ chế và đóng khay',
   shipping: 'Đơn hàng đang trên đường đến bạn',
+  awaiting_receipt: 'Cửa hàng đã giao đủ — vui lòng xác nhận đã nhận hàng',
   completed: 'Đơn hàng đã hoàn tất',
   cancelled: 'Đơn hàng đã bị hủy',
   expired: 'Đơn đã hết hạn thanh toán',
@@ -109,6 +111,8 @@ export default function OrderDetailPage() {
 
 function OrderDetail({ order, onChanged }) {
   const [cancelOpen, setCancelOpen] = useState(false)
+  const [confirmBusy, setConfirmBusy] = useState(false)
+  const [confirmError, setConfirmError] = useState('')
   const [now, setNow] = useState(() => Date.now())
   // Đơn chờ thanh toán: QR đóng → "Đang kiểm tra thanh toán" → hết hạn, tự đổi khi trang đang mở
   const { uiStatus, checking } = liveOrderStatus(order, now)
@@ -120,6 +124,7 @@ function OrderDetail({ order, onChanged }) {
   const schedule = formatSchedule(order.schedule)
   const awaitingPayment = uiStatus === 'awaiting_payment' && !checking
   const awaitingSettlement = uiStatus === 'awaiting_settlement'
+  const awaitingReceipt = uiStatus === 'awaiting_receipt' || order.canConfirmReceived
   const awaitingDeposit = awaitingPayment && order.isPreorder && order.paymentStatus === 'UNPAID'
   const canCancel = order.canCancel && !checking
   const depositDue = order.depositDueAt || order.holdExpiresAt
@@ -156,6 +161,19 @@ function OrderDetail({ order, onChanged }) {
       ac.abort()
     }
   }, [checking, order.code, onChanged])
+
+  async function handleConfirmReceived() {
+    setConfirmBusy(true)
+    setConfirmError('')
+    try {
+      const updated = await ordersApi.confirmReceived(order.code)
+      onChanged(updated)
+    } catch (err) {
+      setConfirmError(err?.message || 'Không xác nhận được. Vui lòng thử lại.')
+    } finally {
+      setConfirmBusy(false)
+    }
+  }
 
   return (
     <div className="od">
@@ -479,7 +497,9 @@ function OrderDetail({ order, onChanged }) {
               ? 'Thanh toán tiền cọc để cửa hàng giữ hàng và sản xuất phần thiếu'
               : awaitingPayment
                 ? 'Hoàn tất thanh toán để cửa hàng chuẩn bị hàng'
-                : 'Cần hỗ trợ với đơn hàng?'}
+                : awaitingReceipt
+                  ? 'Xác nhận đã nhận hàng để hoàn tất đơn'
+                  : 'Cần hỗ trợ với đơn hàng?'}
           </strong>
           <span>
             {checking
@@ -488,20 +508,23 @@ function OrderDetail({ order, onChanged }) {
                 ? 'Cửa hàng đã nhận tiền nhưng đơn không thể giao. Cửa hàng sẽ liên hệ để hoàn tiền cho bạn.'
                   : awaitingSettlement
                     ? 'Hàng đã đủ. Thanh toán phần còn lại để cửa hàng chuẩn bị giao.'
-                    : canCancel
-                      ? awaitingSettlement
-                        ? 'Hủy lúc này bạn sẽ mất tiền cọc; hàng giữ sẽ trả kho để bán lại.'
-                        : awaitingDeposit
-                          ? 'Bạn có thể hủy đơn khi chưa thanh toán cọc.'
-                          : 'Bạn có thể hủy đơn khi chưa thanh toán.'
-                      : uiStatus === 'cancelled' || uiStatus === 'expired'
-                        ? uiStatus === 'expired'
-                          ? 'Đơn hết hạn thanh toán, hàng đã trả kho. Bạn có thể đặt lại đơn mới.'
-                          : order.isDeposited
-                            ? 'Đơn đã hủy. Tiền cọc không được hoàn; hàng đã trả kho.'
-                            : 'Đơn đã hủy. Liên hệ cửa hàng nếu bạn cần hỗ trợ thêm.'
-                        : 'Đơn đã thanh toán không tự hủy được — liên hệ cửa hàng nếu cần đổi hoặc hủy.'}
+                    : awaitingReceipt
+                      ? 'Cửa hàng đã giao đủ. Bấm «Đã nhận hàng» khi bạn đã nhận đủ sản phẩm.'
+                      : canCancel
+                        ? awaitingSettlement
+                          ? 'Hủy lúc này bạn sẽ mất tiền cọc; hàng giữ sẽ trả kho để bán lại.'
+                          : awaitingDeposit
+                            ? 'Bạn có thể hủy đơn khi chưa thanh toán cọc.'
+                            : 'Bạn có thể hủy đơn khi chưa thanh toán.'
+                        : uiStatus === 'cancelled' || uiStatus === 'expired'
+                          ? uiStatus === 'expired'
+                            ? 'Đơn hết hạn thanh toán, hàng đã trả kho. Bạn có thể đặt lại đơn mới.'
+                            : order.isDeposited
+                              ? 'Đơn đã hủy. Tiền cọc không được hoàn; hàng đã trả kho.'
+                              : 'Đơn đã hủy. Liên hệ cửa hàng nếu bạn cần hỗ trợ thêm.'
+                          : 'Đơn đã thanh toán không tự hủy được — liên hệ cửa hàng nếu cần đổi hoặc hủy.'}
           </span>
+          {confirmError && <span className="od-muted" role="alert">{confirmError}</span>}
         </div>
         <div className="od-help__actions">
           {canCancel && (
@@ -514,7 +537,16 @@ function OrderDetail({ order, onChanged }) {
               <ClipboardIcon size={18} /> Xem biên lai
             </Link>
           )}
-          {awaitingPayment || awaitingSettlement ? (
+          {awaitingReceipt ? (
+            <button
+              type="button"
+              className="btn btn--primary btn--pill"
+              onClick={handleConfirmReceived}
+              disabled={confirmBusy}
+            >
+              <CheckIcon size={18} /> {confirmBusy ? 'Đang xác nhận…' : 'Đã nhận hàng'}
+            </button>
+          ) : awaitingPayment || awaitingSettlement ? (
             <Link to={resumePaymentPath(order.code)} className="btn btn--primary btn--pill">
               {awaitingDeposit ? 'Thanh toán cọc' : awaitingSettlement ? 'Tất toán PayOS' : 'Thanh toán ngay'}
             </Link>

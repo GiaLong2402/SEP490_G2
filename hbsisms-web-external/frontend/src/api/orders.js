@@ -19,6 +19,11 @@ export const ordersApi = {
     return fromOrderDto(await api.post(`/me/orders/${encodeURIComponent(code)}/cancel`))
   },
 
+  /** Khách xác nhận đã nhận hàng (DELIVERED → COMPLETED). */
+  async confirmReceived(code) {
+    return fromOrderDto(await api.post(`/me/orders/${encodeURIComponent(code)}/confirm-received`))
+  },
+
   /** Tạo / lấy lại link PayOS đúng số tiền cọc (đơn đặt trước). */
   async createDepositPayosLink(code) {
     const data = await api.post(`/me/orders/${encodeURIComponent(code)}/deposit-payos-link`)

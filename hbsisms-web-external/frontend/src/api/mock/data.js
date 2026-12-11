@@ -80,7 +80,12 @@ function order({ code, state, paymentStatus, fulfillment, hoursAgo, lines, sched
         scheduledDate: scheduled,
         timeWindow,
         fulfillmentMethod: fulfillment,
-        state: state === 'TO_SHIP' ? 'GOING' : state === 'COMPLETED' ? 'DELIVERED' : 'READY',
+        state:
+          state === 'TO_SHIP'
+            ? 'GOING'
+            : state === 'COMPLETED' || state === 'DELIVERED'
+              ? 'DELIVERED'
+              : 'READY',
       },
     ],
     payments: payment ? [payment] : [],
@@ -89,6 +94,7 @@ function order({ code, state, paymentStatus, fulfillment, hoursAgo, lines, sched
     canCancel:
       (state === 'PENDING' && paymentStatus !== 'PAID') ||
       (state === 'AWAITING_SETTLEMENT' && paymentStatus === 'DEPOSITED'),
+    canConfirmReceived: state === 'DELIVERED',
   }
 }
 
@@ -160,14 +166,14 @@ export const orders = [
   }),
   order({
     code: 'HB00112',
-    state: 'COMPLETED',
+    state: 'DELIVERED',
     paymentStatus: 'PAID',
     fulfillment: 'SHOP_DELIVERY',
     hoursAgo: 24 * 5,
     scheduled: dayIso(-5),
     timeWindow: '08:00-10:00',
     lines: [line(12, 'Chả mực Hạ Long', 'Khay 500g', 2, 110000, IMG.cha)],
-    events: [ev(3, 24 * 5 - 3, 'Đã giao hàng'), ev(2, 24 * 5 - 0.5, 'Thanh toán thành công qua PayOS'), ev(1, 24 * 5, 'Đặt hàng thành công')],
+    events: [ev(3, 24 * 5 - 3, 'Đã giao đủ hàng'), ev(2, 24 * 5 - 0.5, 'Thanh toán thành công qua PayOS'), ev(1, 24 * 5, 'Đặt hàng thành công')],
     payment: paid(24 * 5 - 0.5),
   }),
   order({

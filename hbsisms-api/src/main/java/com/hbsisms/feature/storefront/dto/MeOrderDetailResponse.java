@@ -34,6 +34,8 @@ public record MeOrderDetailResponse(
         Instant depositDueAt,
         String note,
         boolean canCancel,
+        /** Khách có thể bấm xác nhận đã nhận hàng (đơn đang DELIVERED). */
+        boolean canConfirmReceived,
         String customerName,
         MeCustomer customer,
         AddressResponse address,

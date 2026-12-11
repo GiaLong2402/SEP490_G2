@@ -79,6 +79,7 @@ export function fromOrderDto(dto) {
     depositPercent: num(dto.depositPercent),
     depositDueAt: dto.depositDueAt || null,
     canCancel: Boolean(dto.canCancel),
+    canConfirmReceived: Boolean(dto.canConfirmReceived),
     isDelivery,
     fulfillmentMethod,
     subtotal: num(dto.subtotal),

@@ -13,6 +13,18 @@ function rowTone(row) {
   return null
 }
 
+/** Render `**text**` → <strong>text</strong> trong đoạn chính sách. */
+function richText(text) {
+  if (text == null || text === '') return text
+  const parts = String(text).split(/(\*\*[^*]+\*\*)/g)
+  return parts.map((part, i) => {
+    if (part.startsWith('**') && part.endsWith('**') && part.length > 4) {
+      return <strong key={i}>{part.slice(2, -2)}</strong>
+    }
+    return part
+  })
+}
+
 function PolicyTable({ table }) {
   if (!table?.headers?.length) return null
   const isPrice = table.caption === 'Bảng Giá'
@@ -158,12 +170,12 @@ export default function PolicyPage() {
                     <h2>{section.title}</h2>
                   </header>
                   {section.paragraphs?.map((p) => (
-                    <p key={p.slice(0, 48)}>{p}</p>
+                    <p key={p.slice(0, 48)}>{richText(p)}</p>
                   ))}
                   {section.bullets?.length > 0 && (
                     <ul className="policy-page__bullets">
                       {section.bullets.map((b) => (
-                        <li key={b.slice(0, 48)}>{b}</li>
+                        <li key={b.slice(0, 48)}>{richText(b)}</li>
                       ))}
                     </ul>
                   )}
