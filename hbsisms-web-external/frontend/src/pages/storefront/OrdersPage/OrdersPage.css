@@ -31,10 +31,10 @@
   background: var(--color-action);
 }
 
-/* Bộ lọc: desktop một hàng chip; mobile dùng select (không wrap / không cuộn ngang) */
+/* Bộ lọc: desktop chip (có thể wrap); ≤1100px dùng select */
 .orders-filter {
   display: flex;
-  flex-wrap: nowrap;
+  flex-wrap: wrap;
   align-items: center;
   gap: 6px;
   margin-bottom: 14px;
@@ -42,7 +42,7 @@
 
 .orders-filter__chips {
   display: flex;
-  flex-wrap: nowrap;
+  flex-wrap: wrap;
   align-items: center;
   gap: 6px;
   min-width: 0;

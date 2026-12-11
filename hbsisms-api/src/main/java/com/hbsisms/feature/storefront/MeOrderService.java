@@ -270,6 +270,31 @@ public class MeOrderService {
                 null);
     }
 
+    /**
+     * Khách xác nhận đã nhận hàng: {@link OrderState#DELIVERED} → {@link OrderState#COMPLETED}.
+     */
+    @Transactional
+    public MeOrderDetailResponse confirmReceivedMine(Customer customer, String code) {
+        SalesOrder order = requireOwned(customer, code);
+        if (order.getState() != OrderState.DELIVERED) {
+            throw ApiException.conflict("Chỉ xác nhận nhận hàng khi cửa hàng đã giao đủ (trạng thái Đã giao)");
+        }
+        Long orderId = order.getId();
+        order.setState(OrderState.COMPLETED);
+        salesOrderRepository.save(order);
+
+        OrderEvent event = new OrderEvent();
+        event.setOrder(order);
+        event.setEventType("completed");
+        event.setDescription("Khách xác nhận đã nhận hàng — hoàn tất đơn");
+        event.setCreatedBy(customer.getAccountUser());
+        orderEventRepository.save(event);
+        if (realtimeEvents != null) {
+            realtimeEvents.orderUpdated(order);
+        }
+        return toMeDetail(requireDetailed(orderId));
+    }
+
     @Transactional
     public MeOrderDetailResponse cancelMine(Customer customer, String code) {
         SalesOrder order = requireOwned(customer, code);
@@ -445,6 +470,7 @@ public class MeOrderService {
                 order.getDepositDueAt(),
                 order.getNote() == null ? "" : order.getNote(),
                 portalCanCancel(order),
+                order.getState() == OrderState.DELIVERED,
                 customer == null ? null : customer.getName(),
                 meCustomer,
                 order.getShipAddress() == null ? null : AddressResponse.from(order.getShipAddress()),

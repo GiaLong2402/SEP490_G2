@@ -11,6 +11,7 @@ export const ORDER_STATUS = {
   awaiting_settlement: { label: 'Chờ tất toán', tone: 'warning', Icon: ClockIcon },
   preparing: { label: 'Đang chuẩn bị', tone: 'info', Icon: PackageIcon },
   shipping: { label: 'Đang giao', tone: 'accent', Icon: TruckIcon },
+  awaiting_receipt: { label: 'Chờ xác nhận', tone: 'accent', Icon: PackageIcon },
   completed: { label: 'Hoàn thành', tone: 'success', Icon: CheckIcon },
   cancelled: { label: 'Đã hủy', tone: 'muted', Icon: CloseIcon },
   expired: { label: 'Hết hạn', tone: 'danger', Icon: ClockIcon },
@@ -25,6 +26,7 @@ export const ORDER_FILTERS = [
   'awaiting_settlement',
   'preparing',
   'shipping',
+  'awaiting_receipt',
   'completed',
   'expired',
   'cancelled',
@@ -80,7 +82,9 @@ export function orderUiStatus(state, paymentStatus, holdExpiresAt, expiredEvent 
     if (unpaid && (expiredEvent || paymentPhase(holdExpiresAt, now) === 'lapsed')) return 'expired'
     return 'cancelled'
   }
-  if (state === 'COMPLETED' || state === 'DELIVERED') return 'completed'
+  if (state === 'COMPLETED') return 'completed'
+  // Cửa hàng đã giao đủ — chờ khách bấm «Đã nhận hàng»
+  if (state === 'DELIVERED') return 'awaiting_receipt'
   if (state === 'TO_SHIP' || state === 'PARTIAL') return 'shipping'
   // Chờ PayOS: PENDING hoặc CONFIRMED (đơn cũ từ báo giá) khi chưa trả
   if ((state === 'PENDING' || state === 'CONFIRMED') && unpaid) {
@@ -126,4 +130,5 @@ export const REQUEST_STATUS = {
 export const REQUEST_FILTERS = ['NEW', 'QUOTING', 'ORDERED', 'REJECTED', 'CLOSED']
 
 /** Trạng thái khách cần làm gì đó (thanh toán) → làm nổi */
-export const needsCustomerAction = (uiStatus) => uiStatus === 'awaiting_payment' || uiStatus === 'ORDERED'
+export const needsCustomerAction = (uiStatus) =>
+  uiStatus === 'awaiting_payment' || uiStatus === 'awaiting_receipt' || uiStatus === 'ORDERED'

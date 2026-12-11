@@ -759,16 +759,16 @@ public class DeliveryService {
             orderAllocationService.issueOutHeldForOrder(order, actorId);
             // clearAutomatically trong issueOutHeld detach order — reload trước khi set state.
             SalesOrder current = salesOrderRepository.findById(orderIdForSave).orElse(order);
-            // Giao đủ → hoàn tất luôn (không dừng ở Đã giao chờ bấm tay).
-            current.setState(OrderState.COMPLETED);
+            // Giao đủ → Đã giao; khách (hoặc sale) xác nhận nhận hàng mới COMPLETED.
+            current.setState(OrderState.DELIVERED);
             salesOrderRepository.save(current);
             addEvent(current, "delivered", "Đã giao đủ hàng", actor);
-            addEvent(current, "completed", "Hoàn tất đơn", actor);
             notifyCustomerDelivery(
                     current,
                     "order-delivered",
                     "Đã giao hàng",
-                    "Đơn #" + codeOf(current) + " đã giao đủ. Cảm ơn bạn!");
+                    "Đơn #" + codeOf(current)
+                            + " đã giao đủ. Vui lòng mở đơn và bấm «Đã nhận hàng» để hoàn tất.");
         } else {
             order.setState(OrderState.PARTIAL);
             salesOrderRepository.save(order);

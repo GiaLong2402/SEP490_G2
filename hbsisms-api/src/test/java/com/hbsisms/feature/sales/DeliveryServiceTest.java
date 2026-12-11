@@ -193,7 +193,7 @@ class DeliveryServiceTest {
 
         assertThat(delivery.getState()).isEqualTo(DeliveryState.DELIVERED);
         assertThat(delivery.getProofImageUrls()).isEqualTo(SAMPLE_PROOF);
-        assertThat(order.getState()).isEqualTo(OrderState.COMPLETED);
+        assertThat(order.getState()).isEqualTo(OrderState.DELIVERED);
         verify(orderAllocationService).issueOutHeldForOrder(eq(order), eq(9L));
         verify(deliveryRepository).save(delivery);
     }
@@ -471,9 +471,10 @@ class DeliveryServiceTest {
 
         assertThat(delivery.getState()).isEqualTo(DeliveryState.DELIVERED);
         assertThat(delivery.getDeliveredAt()).isEqualTo(Instant.parse("2026-11-15T10:00:00Z"));
-        assertThat(order.getState()).isEqualTo(OrderState.COMPLETED);
+        assertThat(order.getState()).isEqualTo(OrderState.DELIVERED);
         verify(orderAllocationService).issueOutHeldForOrder(eq(order), eq(9L));
-        assertThat(savedEventDescriptions()).contains("Đã giao đủ hàng", "Hoàn tất đơn");
+        assertThat(savedEventDescriptions()).contains("Đã giao đủ hàng");
+        assertThat(savedEventDescriptions()).doesNotContain("Hoàn tất đơn");
     }
 
     @Test
@@ -492,11 +493,12 @@ class DeliveryServiceTest {
 
         service.update(81L, markDelivered(), 9L);
 
-        assertThat(order.getState()).isEqualTo(OrderState.COMPLETED);
+        assertThat(order.getState()).isEqualTo(OrderState.DELIVERED);
         verify(orderAllocationService).issueOutHeldForOrder(eq(order), eq(9L));
         assertThat(savedEventDescriptions())
                 .anyMatch(s -> s.startsWith("Khách đã nhận Đợt 1"))
-                .contains("Đã giao đủ hàng", "Hoàn tất đơn");
+                .contains("Đã giao đủ hàng");
+        assertThat(savedEventDescriptions()).doesNotContain("Hoàn tất đơn");
     }
 
     @Test
@@ -515,7 +517,7 @@ class DeliveryServiceTest {
 
         service.update(83L, markDelivered(), 9L);
 
-        assertThat(order.getState()).isEqualTo(OrderState.COMPLETED);
+        assertThat(order.getState()).isEqualTo(OrderState.DELIVERED);
         verify(orderAllocationService).issueOutHeldForOrder(eq(order), eq(9L));
     }
 
