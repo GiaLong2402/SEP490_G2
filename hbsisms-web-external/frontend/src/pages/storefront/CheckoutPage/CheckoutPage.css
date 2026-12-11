@@ -572,6 +572,47 @@
   line-height: 1.45;
 }
 
+/* Callout cước nhà xe — nổi bật hơn hint xám mặc định */
+.checkout-sum__bus-alert {
+  grid-column: 1 / -1;
+  margin: 4px 0 2px;
+  padding: 12px 14px;
+  border-radius: var(--radius-md);
+  border: 1.5px solid var(--color-action);
+  background: var(--color-peach);
+  color: var(--color-brand);
+  font-size: 14px;
+  line-height: 1.45;
+  box-shadow: 0 0 0 3px rgba(255, 101, 13, 0.12);
+}
+
+.cart-summary__rows .checkout-sum__bus-alert strong {
+  display: block;
+  margin-bottom: 4px;
+  color: var(--color-action-hover);
+  font-size: 15px;
+  font-weight: 700;
+}
+
+.cart-summary__rows .checkout-sum__bus-alert p {
+  display: block;
+  justify-content: initial;
+  margin: 0;
+  color: var(--color-brand);
+}
+
+.checkout-bus-modal__list {
+  margin: 0;
+  padding-left: 1.2em;
+  color: var(--color-text);
+  font-size: 15px;
+  line-height: 1.55;
+}
+
+.checkout-bus-modal__list li + li {
+  margin-top: 8px;
+}
+
 .checkout-sum__block {
   margin: 8px 0 0;
   color: var(--color-action-hover);

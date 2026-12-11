@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { Pencil, Plus, Trash2 } from 'lucide-react';
 import { useAction } from '@/shared/api/useAction';
@@ -9,7 +9,11 @@ import {
   type DeliveryFeeRuleInput,
   type ShippingCarrier,
   type ShippingCarrierInput,
+  type ShippingCarrierStop,
+  type ShippingCarrierStopInput,
 } from '@/shared/api/shipping';
+import { geoApi, type GeoPlaceSuggestion } from '@/shared/api/geo';
+import { GoongMapPicker } from '@/shared/maps/GoongMapPicker';
 import { money } from '@/shared/lib/format';
 import {
   Button,
@@ -33,6 +37,9 @@ const CONFIG_KEYS = [
   'free_ship_max_km',
   'free_ship_threshold',
 ] as const;
+
+const STOP_AUTOCOMPLETE_MS = 350;
+const STOP_REVERSE_MS = 450;
 
 const CONFIG_COPY: Record<string, { title: string; hint: string; unit?: string }> = {
   max_delivery_km: {
@@ -78,11 +85,27 @@ type CarrierForm = {
   active: boolean;
 };
 
+type StopForm = {
+  name: string;
+  addressText: string;
+  latitude: number | null;
+  longitude: number | null;
+  active: boolean;
+};
+
 const emptyCarrierForm = (): CarrierForm => ({
   name: '',
   route: '',
   phone: '',
   note: '',
+  active: true,
+});
+
+const emptyStopForm = (): StopForm => ({
+  name: '',
+  addressText: '',
+  latitude: null,
+  longitude: null,
   active: true,
 });
 
@@ -102,6 +125,30 @@ function carrierToInput(form: CarrierForm, sortOrder: number): ShippingCarrierIn
     route: form.route.trim() || null,
     phone: form.phone.trim() || null,
     note: form.note.trim() || null,
+    active: form.active,
+    sortOrder,
+  };
+}
+
+function stopToForm(row: ShippingCarrierStop): StopForm {
+  return {
+    name: row.name,
+    addressText: row.addressText,
+    latitude: row.latitude,
+    longitude: row.longitude,
+    active: row.active,
+  };
+}
+
+function stopToInput(form: StopForm, sortOrder: number): ShippingCarrierStopInput {
+  if (form.latitude == null || form.longitude == null) {
+    throw new Error('Điểm dừng cần chọn vị trí trên bản đồ');
+  }
+  return {
+    name: form.name.trim(),
+    addressText: form.addressText.trim(),
+    latitude: form.latitude,
+    longitude: form.longitude,
     active: form.active,
     sortOrder,
   };
@@ -221,6 +268,99 @@ export default function ShippingSettingsPage() {
   const [editingCarrier, setEditingCarrier] = useState<ShippingCarrier | 'new' | null>(null);
   const [carrierForm, setCarrierForm] = useState<CarrierForm>(emptyCarrierForm);
   const [deletingCarrier, setDeletingCarrier] = useState<ShippingCarrier | null>(null);
+  const [editingStop, setEditingStop] = useState<ShippingCarrierStop | 'new' | null>(null);
+  const [stopForm, setStopForm] = useState<StopForm>(emptyStopForm());
+  const [deletingStop, setDeletingStop] = useState<ShippingCarrierStop | null>(null);
+  const [stopSuggestions, setStopSuggestions] = useState<GeoPlaceSuggestion[]>([]);
+  const [stopSuggestOpen, setStopSuggestOpen] = useState(false);
+  const [stopLocating, setStopLocating] = useState(false);
+  const [stopGeoError, setStopGeoError] = useState<string | null>(null);
+  const stopPinFromMapRef = useRef(false);
+  const stopSelectedPlaceRef = useRef(false);
+  const stopSuggestSeqRef = useRef(0);
+
+  const shopQ = useQuery({
+    queryKey: ['geo-shop'],
+    queryFn: ({ signal }) => geoApi.shop(signal),
+    staleTime: 60_000,
+  });
+  const shopCenter = useMemo(
+    () => ({
+      lat: shopQ.data?.latitude ?? 20.8449,
+      lng: shopQ.data?.longitude ?? 106.6881,
+    }),
+    [shopQ.data],
+  );
+
+  const editingCarrierId = editingCarrier != null && editingCarrier !== 'new' ? editingCarrier.id : null;
+  const stopModalOpen = editingStop != null && editingCarrierId != null;
+
+  const stopsQ = useQuery({
+    queryKey: ['admin-carrier-stops', editingCarrierId],
+    queryFn: ({ signal }) => shippingApi.listStops(editingCarrierId!, signal),
+    enabled: editingCarrierId != null,
+  });
+
+  // Gõ địa chỉ → gợi ý Goong Autocomplete.
+  useEffect(() => {
+    if (!stopModalOpen) return;
+    const q = stopForm.addressText.trim();
+    if (q.length < 2 || stopSelectedPlaceRef.current) {
+      setStopSuggestions([]);
+      return;
+    }
+    const seq = ++stopSuggestSeqRef.current;
+    const t = window.setTimeout(async () => {
+      try {
+        const rows = await geoApi.autocomplete(q, {
+          latitude: shopCenter.lat,
+          longitude: shopCenter.lng,
+        });
+        if (seq !== stopSuggestSeqRef.current) return;
+        setStopSuggestions(rows);
+        setStopSuggestOpen(rows.length > 0);
+        setStopGeoError(null);
+      } catch (err) {
+        if (seq !== stopSuggestSeqRef.current) return;
+        setStopSuggestions([]);
+        setStopGeoError(err instanceof Error ? err.message : 'Không gợi ý được địa chỉ');
+      }
+    }, STOP_AUTOCOMPLETE_MS);
+    return () => window.clearTimeout(t);
+  }, [stopModalOpen, stopForm.addressText, shopCenter.lat, shopCenter.lng]);
+
+  // Click / kéo map → reverse địa chỉ.
+  useEffect(() => {
+    if (!stopModalOpen || !stopPinFromMapRef.current) return;
+    if (stopForm.latitude == null || stopForm.longitude == null) return;
+    const lat = stopForm.latitude;
+    const lng = stopForm.longitude;
+    const t = window.setTimeout(async () => {
+      setStopLocating(true);
+      setStopGeoError(null);
+      try {
+        const hit = await geoApi.reverse(lat, lng);
+        const address =
+          hit.formattedAddress
+          || [hit.line1, hit.ward, hit.province].filter(Boolean).join(', ');
+        stopSelectedPlaceRef.current = true;
+        setStopForm((f) => ({
+          ...f,
+          addressText: address || f.addressText,
+          latitude: Number(hit.latitude),
+          longitude: Number(hit.longitude),
+        }));
+        setStopSuggestions([]);
+        setStopSuggestOpen(false);
+      } catch (err) {
+        setStopGeoError(err instanceof Error ? err.message : 'Không đọc được địa chỉ từ bản đồ');
+      } finally {
+        setStopLocating(false);
+        stopPinFromMapRef.current = false;
+      }
+    }, STOP_REVERSE_MS);
+    return () => window.clearTimeout(t);
+  }, [stopModalOpen, stopForm.latitude, stopForm.longitude]);
 
   const configRows = useMemo(() => {
     const all = configQ.data ?? [];
@@ -307,29 +447,49 @@ export default function ShippingSettingsPage() {
   const openNewCarrier = () => {
     setEditingCarrier('new');
     setCarrierForm(emptyCarrierForm());
+    setEditingStop(null);
+    setDeletingStop(null);
   };
   const openEditCarrier = (row: ShippingCarrier) => {
     setEditingCarrier(row);
     setCarrierForm(carrierToForm(row));
+    setEditingStop(null);
+    setDeletingStop(null);
+  };
+
+  const closeCarrierModal = () => {
+    setEditingCarrier(null);
+    setEditingStop(null);
+    setDeletingStop(null);
   };
 
   const saveCarrier = useAction(
-    () => {
+    async () => {
       if (!carrierForm.name.trim()) {
-        return Promise.reject(new Error('Tên nhà xe bắt buộc'));
+        throw new Error('Tên nhà xe bắt buộc');
       }
       const sortOrder =
         editingCarrier === 'new'
           ? (carriersQ.data?.length ?? 0) * 10 + 10
           : (editingCarrier as ShippingCarrier).sortOrder;
       const body = carrierToInput(carrierForm, sortOrder);
-      return editingCarrier === 'new'
-        ? shippingApi.createCarrier(body)
-        : shippingApi.updateCarrier((editingCarrier as ShippingCarrier).id, body);
+      if (editingCarrier === 'new') {
+        const created = await shippingApi.createCarrier(body);
+        setEditingCarrier(created);
+        return created;
+      }
+      return shippingApi.updateCarrier((editingCarrier as ShippingCarrier).id, body);
     },
     {
-      success: editingCarrier === 'new' ? 'Đã thêm nhà xe' : 'Đã cập nhật nhà xe',
-      onDone: () => setEditingCarrier(null),
+      success: editingCarrier === 'new' ? 'Đã thêm nhà xe — tiếp tục thêm điểm dừng' : 'Đã cập nhật nhà xe',
+      onDone: (row) => {
+        if (editingCarrier === 'new' && row) {
+          setEditingCarrier(row);
+          void carriersQ.refetch();
+          return;
+        }
+        closeCarrierModal();
+      },
     },
   );
 
@@ -337,6 +497,94 @@ export default function ShippingSettingsPage() {
     success: 'Đã xóa nhà xe',
     onDone: () => setDeletingCarrier(null),
   });
+
+  const resetStopGeoUi = () => {
+    setStopSuggestions([]);
+    setStopSuggestOpen(false);
+    setStopLocating(false);
+    setStopGeoError(null);
+    stopPinFromMapRef.current = false;
+    stopSelectedPlaceRef.current = false;
+  };
+
+  const openNewStop = () => {
+    resetStopGeoUi();
+    setEditingStop('new');
+    setStopForm(emptyStopForm());
+  };
+  const openEditStop = (row: ShippingCarrierStop) => {
+    resetStopGeoUi();
+    stopSelectedPlaceRef.current = true;
+    setEditingStop(row);
+    setStopForm(stopToForm(row));
+  };
+
+  const pickStopSuggestion = async (row: GeoPlaceSuggestion) => {
+    setStopSuggestOpen(false);
+    setStopSuggestions([]);
+    setStopLocating(true);
+    setStopGeoError(null);
+    try {
+      const detail = await geoApi.placeDetail(row.placeId);
+      stopSelectedPlaceRef.current = true;
+      stopPinFromMapRef.current = false;
+      setStopForm((f) => ({
+        ...f,
+        name: f.name.trim() || detail.name || row.mainText || f.name,
+        addressText: detail.formattedAddress || row.description,
+        latitude: Number(detail.latitude),
+        longitude: Number(detail.longitude),
+      }));
+    } catch (err) {
+      setStopGeoError(err instanceof Error ? err.message : 'Không lấy được tọa độ địa điểm');
+    } finally {
+      setStopLocating(false);
+    }
+  };
+
+  const saveStop = useAction(
+    () => {
+      if (editingCarrierId == null) {
+        return Promise.reject(new Error('Lưu nhà xe trước khi thêm điểm dừng'));
+      }
+      if (!stopForm.name.trim() || !stopForm.addressText.trim()) {
+        return Promise.reject(new Error('Tên và địa chỉ điểm dừng bắt buộc'));
+      }
+      const sortOrder =
+        editingStop === 'new'
+          ? (stopsQ.data?.length ?? 0) * 10 + 10
+          : (editingStop as ShippingCarrierStop).sortOrder;
+      let body: ShippingCarrierStopInput;
+      try {
+        body = stopToInput(stopForm, sortOrder);
+      } catch (err) {
+        return Promise.reject(err instanceof Error ? err : new Error('Thiếu tọa độ điểm dừng'));
+      }
+      return editingStop === 'new'
+        ? shippingApi.createStop(editingCarrierId, body)
+        : shippingApi.updateStop(editingCarrierId, (editingStop as ShippingCarrierStop).id, body);
+    },
+    {
+      success: editingStop === 'new' ? 'Đã thêm điểm dừng' : 'Đã cập nhật điểm dừng',
+      onDone: () => {
+        setEditingStop(null);
+        void stopsQ.refetch();
+        void carriersQ.refetch();
+      },
+    },
+  );
+
+  const deleteStop = useAction(
+    () => shippingApi.deleteStop(editingCarrierId!, deletingStop!.id),
+    {
+      success: 'Đã xóa điểm dừng',
+      onDone: () => {
+        setDeletingStop(null);
+        void stopsQ.refetch();
+        void carriersQ.refetch();
+      },
+    },
+  );
 
   if (configQ.isLoading || rulesQ.isLoading) return <PageLoading />;
   if (configQ.error || rulesQ.error) {
@@ -486,7 +734,7 @@ export default function ShippingSettingsPage() {
           }
         >
           <p className="mb-3 text-small text-ink-muted">
-            Dùng khi «Bắt đầu giao» chọn loại Nhà xe — ví dụ «Nhà xe Hải Âu (HN - HP)».
+            Dùng khi «Bắt đầu giao» chọn loại Nhà xe. Mỗi nhà xe cần điểm dừng có tọa độ để gợi ý điểm nhận gần khách.
           </p>
           {carriersQ.isLoading ? (
             <p className="py-6 text-center text-small text-ink-muted">Đang tải danh bạ…</p>
@@ -499,6 +747,7 @@ export default function ShippingSettingsPage() {
                   <tr>
                     <th className="py-2 pr-3 font-medium">Tên hiển thị</th>
                     <th className="py-2 pr-3 font-medium">SĐT</th>
+                    <th className="py-2 pr-3 font-medium">Điểm dừng</th>
                     <th className="py-2 pr-3 font-medium">Trạng thái</th>
                     <th className="py-2 pr-3 font-medium">Ghi chú</th>
                     <th className="py-2 font-medium" />
@@ -509,6 +758,10 @@ export default function ShippingSettingsPage() {
                     <tr key={row.id}>
                       <td className="py-2.5 pr-3 font-medium text-ink">{row.displayName}</td>
                       <td className="py-2.5 pr-3 tabular-nums text-ink-muted">{row.phone || '—'}</td>
+                      <td className="py-2.5 pr-3 tabular-nums text-ink-muted">
+                        {(row.stops ?? []).filter((s) => s.active).length}
+                        <span className="text-ink-faint"> / {(row.stops ?? []).length}</span>
+                      </td>
                       <td className="py-2.5 pr-3">
                         <Chip tone={row.active ? 'green' : 'neutral'}>{row.active ? 'Đang dùng' : 'Tắt'}</Chip>
                       </td>
@@ -530,7 +783,7 @@ export default function ShippingSettingsPage() {
                   ))}
                   {carriers.length === 0 && (
                     <tr>
-                      <td colSpan={5} className="py-6 text-center text-ink-muted">
+                      <td colSpan={6} className="py-6 text-center text-ink-muted">
                         Chưa có nhà xe. Bấm Thêm nhà xe để tạo danh bạ.
                       </td>
                     </tr>
@@ -675,7 +928,7 @@ export default function ShippingSettingsPage() {
 
       <Modal
         open={editingCarrier != null}
-        onClose={() => setEditingCarrier(null)}
+        onClose={closeCarrierModal}
         title={editingCarrier === 'new' ? 'Thêm nhà xe' : 'Sửa nhà xe'}
       >
         <form
@@ -732,12 +985,183 @@ export default function ShippingSettingsPage() {
             />
             <span>Đang dùng (hiện trong form giao hàng)</span>
           </label>
+
+          {editingCarrierId != null && (
+            <div className="space-y-2 border-t border-line pt-3">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <div>
+                  <p className="text-small font-medium text-ink">Điểm dừng trên tuyến</p>
+                  <p className="text-micro text-ink-muted">
+                    Bắt buộc tọa độ — hệ thống so với địa chỉ khách để gợi ý điểm nhận.
+                  </p>
+                </div>
+                <Button type="button" variant="ghost" icon={<Plus size={14} />} onClick={openNewStop}>
+                  Thêm điểm
+                </Button>
+              </div>
+              {stopsQ.isLoading ? (
+                <p className="text-small text-ink-muted">Đang tải điểm dừng…</p>
+              ) : (stopsQ.data ?? []).length === 0 ? (
+                <p className="text-small text-ink-muted">Chưa có điểm dừng.</p>
+              ) : (
+                <ul className="divide-y divide-line rounded-md border border-line">
+                  {(stopsQ.data ?? []).map((stop) => (
+                    <li key={stop.id} className="flex flex-wrap items-start justify-between gap-2 px-3 py-2">
+                      <div className="min-w-0">
+                        <p className="text-small font-medium text-ink">
+                          {stop.name}{' '}
+                          <Chip tone={stop.active ? 'green' : 'neutral'}>
+                            {stop.active ? 'Dùng' : 'Tắt'}
+                          </Chip>
+                        </p>
+                        <p className="text-micro text-ink-muted">{stop.addressText}</p>
+                      </div>
+                      <div className="shrink-0">
+                        <Button type="button" variant="ghost" icon={<Pencil size={14} />} onClick={() => openEditStop(stop)}>
+                          Sửa
+                        </Button>
+                        <Button
+                          type="button"
+                          variant="ghost"
+                          icon={<Trash2 size={14} />}
+                          onClick={() => setDeletingStop(stop)}
+                        >
+                          Xóa
+                        </Button>
+                      </div>
+                    </li>
+                  ))}
+                </ul>
+              )}
+            </div>
+          )}
+
           <div className="flex justify-end gap-2 pt-2">
-            <Button type="button" variant="ghost" onClick={() => setEditingCarrier(null)}>
-              Hủy
+            <Button type="button" variant="ghost" onClick={closeCarrierModal}>
+              {editingCarrier === 'new' ? 'Hủy' : 'Đóng'}
             </Button>
             <Button type="submit" loading={saveCarrier.isPending}>
-              Lưu
+              {editingCarrier === 'new' ? 'Lưu nhà xe' : 'Lưu thông tin'}
+            </Button>
+          </div>
+        </form>
+      </Modal>
+
+      <Modal
+        open={stopModalOpen}
+        onClose={() => {
+          resetStopGeoUi();
+          setEditingStop(null);
+        }}
+        title={editingStop === 'new' ? 'Thêm điểm dừng' : 'Sửa điểm dừng'}
+      >
+        <form
+          className="space-y-3"
+          onSubmit={(e) => {
+            e.preventDefault();
+            saveStop.mutate();
+          }}
+        >
+          <label className="block text-small">
+            <span className="text-ink-muted">Tên điểm</span>
+            <Input
+              className="mt-1"
+              value={stopForm.name}
+              onChange={(e) => setStopForm((f) => ({ ...f, name: e.target.value }))}
+              placeholder="VD: Bến xe Mỹ Đình"
+              required
+            />
+          </label>
+          <div className="relative block text-small">
+            <span className="text-ink-muted">Địa chỉ</span>
+            <Input
+              className="mt-1"
+              value={stopForm.addressText}
+              onChange={(e) => {
+                stopSelectedPlaceRef.current = false;
+                setStopForm((f) => ({ ...f, addressText: e.target.value }));
+              }}
+              onFocus={() => {
+                if (stopSuggestions.length > 0) setStopSuggestOpen(true);
+              }}
+              onBlur={() => {
+                window.setTimeout(() => setStopSuggestOpen(false), 150);
+              }}
+              placeholder="Gõ để gợi ý — vd. Bến xe Mỹ Đình, Hà Nội"
+              autoComplete="off"
+              required
+            />
+            <p className="mt-1 text-micro text-ink-muted">
+              Chọn một gợi ý để gắn tọa độ; hoặc bấm/kéo trên bản đồ.
+            </p>
+            {stopSuggestOpen && stopSuggestions.length > 0 && (
+              <ul
+                className="absolute z-20 mt-1 max-h-56 w-full overflow-auto rounded-md border border-line bg-card shadow-md"
+                role="listbox"
+              >
+                {stopSuggestions.map((s) => (
+                  <li key={s.placeId}>
+                    <button
+                      type="button"
+                      className="w-full px-3 py-2 text-left hover:bg-rowalt"
+                      onMouseDown={(e) => e.preventDefault()}
+                      onClick={() => void pickStopSuggestion(s)}
+                    >
+                      <div className="font-medium text-ink">{s.mainText || s.description}</div>
+                      {s.secondaryText ? (
+                        <div className="text-micro text-ink-muted">{s.secondaryText}</div>
+                      ) : null}
+                    </button>
+                  </li>
+                ))}
+              </ul>
+            )}
+          </div>
+          <div className="space-y-1">
+            <p className="text-small text-ink-muted">Vị trí trên bản đồ (bắt buộc)</p>
+            {stopLocating ? (
+              <p className="text-micro text-ink-muted">Đang lấy vị trí…</p>
+            ) : stopForm.latitude != null && stopForm.longitude != null ? (
+              <p className="text-micro tabular-nums text-ink-muted">
+                {stopForm.latitude.toFixed(6)}, {stopForm.longitude.toFixed(6)}
+              </p>
+            ) : (
+              <p className="text-micro text-red-fg">Chưa có tọa độ — chọn gợi ý địa chỉ hoặc bấm trên bản đồ.</p>
+            )}
+            {stopGeoError ? <p className="text-micro text-red-fg">{stopGeoError}</p> : null}
+            <GoongMapPicker
+              open={stopModalOpen}
+              latitude={stopForm.latitude}
+              longitude={stopForm.longitude}
+              fallbackCenter={shopCenter}
+              onChange={(pos) => {
+                stopPinFromMapRef.current = true;
+                stopSelectedPlaceRef.current = false;
+                setStopForm((f) => ({ ...f, latitude: pos.lat, longitude: pos.lng }));
+              }}
+            />
+          </div>
+          <label className="flex items-center gap-2 text-small">
+            <input
+              type="checkbox"
+              checked={stopForm.active}
+              onChange={(e) => setStopForm((f) => ({ ...f, active: e.target.checked }))}
+            />
+            <span>Đang dùng (đưa vào gợi ý giao hàng)</span>
+          </label>
+          <div className="flex justify-end gap-2 pt-2">
+            <Button
+              type="button"
+              variant="ghost"
+              onClick={() => {
+                resetStopGeoUi();
+                setEditingStop(null);
+              }}
+            >
+              Hủy
+            </Button>
+            <Button type="submit" loading={saveStop.isPending || stopLocating}>
+              Lưu điểm dừng
             </Button>
           </div>
         </form>
@@ -747,10 +1171,20 @@ export default function ShippingSettingsPage() {
         open={deletingCarrier != null}
         danger
         title="Xóa nhà xe?"
-        message={deletingCarrier ? `Xóa «${deletingCarrier.displayName}» khỏi danh bạ?` : ''}
+        message={deletingCarrier ? `Xóa «${deletingCarrier.displayName}» và toàn bộ điểm dừng?` : ''}
         confirmLabel="Xóa"
         onConfirm={() => deleteCarrier.mutate()}
         onClose={() => setDeletingCarrier(null)}
+      />
+
+      <ConfirmDialog
+        open={deletingStop != null}
+        danger
+        title="Xóa điểm dừng?"
+        message={deletingStop ? `Xóa «${deletingStop.name}»?` : ''}
+        confirmLabel="Xóa"
+        onConfirm={() => deleteStop.mutate()}
+        onClose={() => setDeletingStop(null)}
       />
     </>
   );

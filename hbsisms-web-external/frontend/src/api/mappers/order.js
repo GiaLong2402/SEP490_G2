@@ -8,6 +8,42 @@ const REQUIRED_LINE = ['productName', 'qtyKhay', 'unitPrice', 'lineTotal']
 
 const num = (v) => (v == null ? 0 : Number(v))
 
+/** Snapshot nhà xe / điểm nhận từ deliveries; fallback parse lịch sử nếu API thiếu field. */
+function resolveCarrierPickup(dto) {
+  const d = [...(dto.deliveries || [])]
+    .reverse()
+    .find(
+      (x) =>
+        x?.shipperName
+        || x?.pickupStopName
+        || String(x?.shipperType || '').toLowerCase() === 'carrier',
+    )
+  if (d && (d.shipperName || d.pickupStopName || String(d.shipperType || '').toLowerCase() === 'carrier')) {
+    return {
+      shipperType: d.shipperType == null ? 'carrier' : String(d.shipperType).toLowerCase(),
+      shipperName: d.shipperName || null,
+      carrierPhone: d.carrierPhone || null,
+      pickupStopName: d.pickupStopName || null,
+      pickupStopAddressText: d.pickupStopAddressText || null,
+      pickupStopDistanceKm:
+        d.pickupStopDistanceKm == null ? null : Number(d.pickupStopDistanceKm),
+      state: d.state == null ? null : String(d.state).toUpperCase(),
+    }
+  }
+  const ev = [...(dto.events || [])].find((e) => /Nhà xe/i.test(String(e?.description || '')))
+  if (!ev) return null
+  const m = String(ev.description).match(/Nhà xe\s*[·\-]\s*(.+?)\s*$/i)
+  return {
+    shipperType: 'carrier',
+    shipperName: m ? m[1].trim() : 'Nhà xe',
+    carrierPhone: null,
+    pickupStopName: null,
+    pickupStopAddressText: null,
+    pickupStopDistanceKm: null,
+    state: null,
+  }
+}
+
 /**
  * OrderDetailResponse / OrderListItemResponse (backend) → đơn dùng trên giao diện.
  * Field nào backend chưa trả thì để mặc định, trang không bị vỡ.
@@ -64,6 +100,8 @@ export function fromOrderDto(dto) {
     schedule: delivery
       ? { date: delivery.scheduledDate || null, timeWindow: delivery.timeWindow || '' }
       : { date: null, timeWindow: '' },
+    /** Điểm nhận nhà xe — chỉ có sau khi cửa hàng bắt đầu gửi. */
+    carrierPickup: resolveCarrierPickup(dto),
     lines: (dto.lines || []).map((l) => ({
       id: l.id,
       variantId: l.variantId,

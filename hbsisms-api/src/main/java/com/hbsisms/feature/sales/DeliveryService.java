@@ -4,6 +4,8 @@ import com.hbsisms.common.exception.ApiException;
 import com.hbsisms.common.text.Strings;
 import com.hbsisms.feature.customer.CustomerAddress;
 import com.hbsisms.feature.customer.CustomerAddressRepository;
+import com.hbsisms.feature.goong.GeoDistance;
+import com.hbsisms.feature.goong.GeoPoint;
 import com.hbsisms.feature.payment.PaymentStatus;
 import com.hbsisms.common.web.PageRequests;
 import com.hbsisms.common.web.PageResponse;
@@ -82,6 +84,7 @@ public class DeliveryService {
     private final BusinessCodeService businessCodeService;
     private final AuditLogService auditLogService;
     private final ShippingFeeService shippingFeeService;
+    private final ShippingCarrierService shippingCarrierService;
     private final AppConfigService appConfigService;
     private final Clock clock;
     private RealtimeEventService realtimeEvents;
@@ -122,6 +125,7 @@ public class DeliveryService {
             BusinessCodeService businessCodeService,
             AuditLogService auditLogService,
             ShippingFeeService shippingFeeService,
+            ShippingCarrierService shippingCarrierService,
             AppConfigService appConfigService,
             Clock clock) {
         this.deliveryRepository = deliveryRepository;
@@ -135,6 +139,7 @@ public class DeliveryService {
         this.businessCodeService = businessCodeService;
         this.auditLogService = auditLogService;
         this.shippingFeeService = shippingFeeService;
+        this.shippingCarrierService = shippingCarrierService;
         this.appConfigService = appConfigService;
         this.clock = clock;
     }
@@ -504,6 +509,11 @@ public class DeliveryService {
                 throw ApiException.badRequest("Giao tận nơi cần chọn người giao (nhân viên hoặc đơn vị vận chuyển)");
             }
             requireCarrierBeyondHandoff(delivery);
+            if (delivery.getShipperType() == ShipperType.CARRIER) {
+                applyCarrierPickupStop(delivery, request.carrierStopId());
+            } else {
+                clearCarrierPickupStop(delivery);
+            }
         }
 
         if (target == DeliveryState.DELIVERED
@@ -638,6 +648,39 @@ public class DeliveryService {
             delivery.setShipperName(trimmed);
             delivery.setCarrier(trimmed);
         }
+    }
+
+    /** Gắn snapshot điểm dừng nhà xe khi bắt đầu gửi. */
+    private void applyCarrierPickupStop(Delivery delivery, Long carrierStopId) {
+        ShippingCarrierStop stop = shippingCarrierService.requireActiveStop(carrierStopId);
+        ShippingCarrier carrier = stop.getCarrier();
+        String displayName = carrier.displayName();
+        delivery.setShipperType(ShipperType.CARRIER);
+        delivery.setShipperName(displayName);
+        delivery.setCarrier(displayName);
+        delivery.setCarrierPhone(Strings.trimToNull(carrier.getPhone()));
+        delivery.setCarrierStopId(stop.getId());
+        delivery.setPickupStopName(stop.getName());
+        delivery.setPickupStopAddressText(stop.getAddressText());
+        delivery.setPickupStopLat(stop.getLatitude());
+        delivery.setPickupStopLng(stop.getLongitude());
+        GeoPoint customer = ShippingCarrierService.resolveCustomerPoint(delivery);
+        if (customer != null) {
+            delivery.setPickupStopDistanceKm(
+                    GeoDistance.kmBetween(customer, new GeoPoint(stop.getLatitude(), stop.getLongitude())));
+        } else {
+            delivery.setPickupStopDistanceKm(null);
+        }
+    }
+
+    private static void clearCarrierPickupStop(Delivery delivery) {
+        delivery.setCarrierStopId(null);
+        delivery.setCarrierPhone(null);
+        delivery.setPickupStopName(null);
+        delivery.setPickupStopAddressText(null);
+        delivery.setPickupStopLat(null);
+        delivery.setPickupStopLng(null);
+        delivery.setPickupStopDistanceKm(null);
     }
 
     /** Trên ngưỡng {@code bus_handoff_km} chỉ được chọn nhà xe (không giao NV). */

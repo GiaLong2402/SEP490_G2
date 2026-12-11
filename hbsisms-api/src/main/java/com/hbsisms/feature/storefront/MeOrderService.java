@@ -417,7 +417,7 @@ public class MeOrderService {
                 : new MeCustomer(customer.getName(), customer.getPhone());
 
         List<MeDelivery> meDeliveries = deliveries.stream()
-                .map(d -> new MeDelivery(d.getScheduledDate(), d.getTimeWindow()))
+                .map(MeOrderService::toMeDelivery)
                 .toList();
 
         ShippingDisplay shippingDisplay = resolveShippingDisplay(order);
@@ -485,6 +485,23 @@ public class MeOrderService {
     }
 
     private record ShippingDisplay(BigDecimal feeReference, boolean payOnDelivery) {}
+
+    private static MeDelivery toMeDelivery(Delivery d) {
+        String shipperName = Strings.trimToNull(d.getShipperName());
+        if (shipperName == null) {
+            shipperName = Strings.trimToNull(d.getCarrier());
+        }
+        return new MeDelivery(
+                d.getScheduledDate(),
+                d.getTimeWindow(),
+                d.getState() == null ? null : d.getState().name(),
+                d.getShipperType() == null ? null : d.getShipperType().code(),
+                shipperName,
+                Strings.trimToNull(d.getCarrierPhone()),
+                Strings.trimToNull(d.getPickupStopName()),
+                Strings.trimToNull(d.getPickupStopAddressText()),
+                d.getPickupStopDistanceKm());
+    }
 
     private MeLine toLine(SalesOrderLine line) {
         var variant = line.getVariant();

@@ -285,7 +285,17 @@ export default function OrderDetailPage() {
                 <div className="leading-snug">{d.shipperName}</div>
                 <div className="text-micro text-ink-faint">
                   {d.shipperType === 'carrier' ? 'Nhà xe' : d.shipperType === 'staff' ? 'Nhân viên' : null}
+                  {d.shipperType === 'carrier' && d.carrierPhone ? ` · ${d.carrierPhone}` : null}
                 </div>
+                {d.shipperType === 'carrier' && d.pickupStopName ? (
+                  <div className="mt-0.5 text-micro text-ink-muted">
+                    Nhận tại: {d.pickupStopName}
+                    {d.pickupStopAddressText ? ` · ${d.pickupStopAddressText}` : ''}
+                    {d.pickupStopDistanceKm != null
+                      ? ` (~${Number(d.pickupStopDistanceKm).toFixed(1)} km)`
+                      : ''}
+                  </div>
+                ) : null}
               </>
             ) : (
               <span className="text-ink-faint">—</span>

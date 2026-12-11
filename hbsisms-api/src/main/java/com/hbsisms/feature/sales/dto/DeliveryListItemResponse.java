@@ -43,10 +43,15 @@ public record DeliveryListItemResponse(
         int totalKhay,
         ShipperType shipperType,
         String shipperName,
+        String carrierPhone,
         BigDecimal actualCost,
         DeliveryFailureReason failureReason,
         BigDecimal redeliveryFee,
-        List<String> proofImageUrls) {
+        List<String> proofImageUrls,
+        Long carrierStopId,
+        String pickupStopName,
+        String pickupStopAddressText,
+        BigDecimal pickupStopDistanceKm) {
 
     /**
      * @param orderTotalKhay tổng khay của cả đơn — dùng khi đợt giao "Trọn đơn" không có danh sách hàng
@@ -81,10 +86,15 @@ public record DeliveryListItemResponse(
                 items.isEmpty() && orderTotalKhay != null ? orderTotalKhay : totalKhayOf(items),
                 delivery.getShipperType(),
                 shipperNameOf(delivery),
+                delivery.getCarrierPhone(),
                 delivery.getActualCost(),
                 delivery.getFailureReason(),
                 delivery.getRedeliveryFee(),
-                delivery.getProofImageUrls());
+                delivery.getProofImageUrls(),
+                delivery.getCarrierStopId(),
+                delivery.getPickupStopName(),
+                delivery.getPickupStopAddressText(),
+                delivery.getPickupStopDistanceKm());
     }
 
     static String shipperNameOf(Delivery delivery) {

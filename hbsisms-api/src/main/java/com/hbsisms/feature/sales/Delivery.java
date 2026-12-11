@@ -98,6 +98,30 @@ public class Delivery {
     @Column(name = "shipper_name", length = 160)
     private String shipperName;
 
+    /** Điểm dừng nhà xe đã chọn lúc bắt đầu gửi (nullable — đơn NV / lịch sử cũ). */
+    @Column(name = "carrier_stop_id")
+    private Long carrierStopId;
+
+    /** SĐT nhà xe snapshot lúc bắt đầu gửi (từ danh bạ). */
+    @Column(name = "carrier_phone", length = 20)
+    private String carrierPhone;
+
+    @Column(name = "pickup_stop_name", length = 160)
+    private String pickupStopName;
+
+    @Column(name = "pickup_stop_address_text", length = 500)
+    private String pickupStopAddressText;
+
+    @Column(name = "pickup_stop_lat", precision = 9, scale = 6)
+    private BigDecimal pickupStopLat;
+
+    @Column(name = "pickup_stop_lng", precision = 9, scale = 6)
+    private BigDecimal pickupStopLng;
+
+    /** Khoảng cách khách → điểm dừng (km) lúc snapshot. */
+    @Column(name = "pickup_stop_distance_km", precision = 8, scale = 2)
+    private BigDecimal pickupStopDistanceKm;
+
     /** Chi phí giao thực tế (xăng / trả đơn vị vận chuyển) — nhập khi giao xong, không bắt buộc. */
     @Column(name = "actual_cost", precision = 14, scale = 2)
     private BigDecimal actualCost;

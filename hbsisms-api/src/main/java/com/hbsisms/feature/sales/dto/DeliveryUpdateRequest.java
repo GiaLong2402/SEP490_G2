@@ -8,7 +8,7 @@ import java.util.List;
 
 /**
  * Body {@code PATCH /deliveries/{id}}.
- * Bắt đầu giao: shipperType + shipperName (giao tận nơi).
+ * Bắt đầu giao: shipperType + shipperName (giao tận nơi); nhà xe cần {@code carrierStopId}.
  * Đã giao: proofImageUrls (bắt buộc, Cloudinary) + actualCost (tuỳ chọn).
  * Thất bại: failureReason (+ note khi OTHER).
  */
@@ -19,10 +19,23 @@ public record DeliveryUpdateRequest(
         String shipperName,
         BigDecimal actualCost,
         DeliveryFailureReason failureReason,
-        List<String> proofImageUrls) {
+        List<String> proofImageUrls,
+        Long carrierStopId) {
 
     /** Tương thích body cũ chỉ có state + note. */
     public DeliveryUpdateRequest(DeliveryState state, String note) {
-        this(state, note, null, null, null, null, null);
+        this(state, note, null, null, null, null, null, null);
+    }
+
+    /** Tương thích body 7 field (trước khi thêm carrierStopId). */
+    public DeliveryUpdateRequest(
+            DeliveryState state,
+            String note,
+            ShipperType shipperType,
+            String shipperName,
+            BigDecimal actualCost,
+            DeliveryFailureReason failureReason,
+            List<String> proofImageUrls) {
+        this(state, note, shipperType, shipperName, actualCost, failureReason, proofImageUrls, null);
     }
 }

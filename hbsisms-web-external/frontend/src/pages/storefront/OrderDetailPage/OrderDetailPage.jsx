@@ -267,13 +267,50 @@ function OrderDetail({ order, onChanged }) {
             </li>
             <li className="od-info__sep">
               {order.isDelivery ? <TruckIcon size={18} /> : <StoreIcon size={18} />}
-              {order.isDelivery ? 'Giao tận nơi' : 'Nhận tại cửa hàng'}
+              {order.isDelivery
+                ? order.shippingPayOnDelivery || order.carrierPickup?.shipperType === 'carrier'
+                  ? 'Gửi nhà xe — nhận tại điểm dừng'
+                  : 'Giao tận nơi'
+                : 'Nhận tại cửa hàng'}
             </li>
             {schedule && (
               <li>
                 <CalendarIcon size={18} /> {schedule}
               </li>
             )}
+            {order.carrierPickup && (order.carrierPickup.shipperName || order.carrierPickup.pickupStopName) ? (
+              <li>
+                <TruckIcon size={18} />
+                <span>
+                  {order.carrierPickup.shipperName ? (
+                    <>
+                      Nhà xe: <strong>{order.carrierPickup.shipperName}</strong>
+                      {order.carrierPickup.carrierPhone
+                        ? ` · ${order.carrierPickup.carrierPhone}`
+                        : ''}
+                    </>
+                  ) : (
+                    <strong>Nhà xe</strong>
+                  )}
+                  {order.carrierPickup.pickupStopName ? (
+                    <>
+                      <br />
+                      Điểm nhận: <strong>{order.carrierPickup.pickupStopName}</strong>
+                      {order.carrierPickup.pickupStopAddressText
+                        ? ` — ${order.carrierPickup.pickupStopAddressText}`
+                        : ''}
+                      {order.carrierPickup.pickupStopDistanceKm != null
+                        ? ` (~${Number(order.carrierPickup.pickupStopDistanceKm).toFixed(1)} km)`
+                        : ''}
+                    </>
+                  ) : null}
+                  <br />
+                  <span className="od-muted">
+                    Muốn nhận điểm khác trên tuyến: tự thỏa thuận với nhà xe.
+                  </span>
+                </span>
+              </li>
+            ) : null}
             {order.note && (
               <li>
                 <ClipboardIcon size={18} /> {order.note}

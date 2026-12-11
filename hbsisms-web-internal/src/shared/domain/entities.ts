@@ -249,6 +249,14 @@ export interface Delivery {
   addressText?: string | null;
   shipperType?: ShipperType | null;
   shipperName?: string | null;
+  /** SĐT nhà xe snapshot lúc bắt đầu gửi. */
+  carrierPhone?: string | null;
+  carrierStopId?: ID | null;
+  pickupStopName?: string | null;
+  pickupStopAddressText?: string | null;
+  pickupStopLat?: number | null;
+  pickupStopLng?: number | null;
+  pickupStopDistanceKm?: number | null;
   actualCost?: number | null;
   failureReason?: DeliveryFailureReason | null;
   redeliveryFee?: number | null;

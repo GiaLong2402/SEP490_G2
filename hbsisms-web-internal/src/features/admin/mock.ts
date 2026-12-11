@@ -170,8 +170,30 @@ function carrierDisplayName(row: { name: string; route: string | null }) {
   return route ? `${name} (${route})` : name;
 }
 
+function ensureStops() {
+  if (!db.shippingCarrierStops) db.shippingCarrierStops = [];
+}
+
+function stopsOf(carrierId: number) {
+  ensureStops();
+  return db.shippingCarrierStops
+    .filter((s) => s.carrierId === carrierId)
+    .sort((a, b) => a.sortOrder - b.sortOrder || a.id - b.id);
+}
+
 function toCarrierResponse(row: (typeof db.shippingCarriers)[number]) {
-  return { ...row, displayName: carrierDisplayName(row) };
+  return { ...row, displayName: carrierDisplayName(row), stops: stopsOf(row.id) };
+}
+
+function haversineKm(lat1: number, lng1: number, lat2: number, lng2: number) {
+  const toRad = (d: number) => (d * Math.PI) / 180;
+  const R = 6371;
+  const dLat = toRad(lat2 - lat1);
+  const dLng = toRad(lng2 - lng1);
+  const a =
+    Math.sin(dLat / 2) ** 2
+    + Math.cos(toRad(lat1)) * Math.cos(toRad(lat2)) * Math.sin(dLng / 2) ** 2;
+  return Math.round(R * 2 * Math.asin(Math.sqrt(a)) * 100) / 100;
 }
 
 mock('GET', '/shipping/carriers', ({ query }) => {
@@ -181,6 +203,48 @@ mock('GET', '/shipping/carriers', ({ query }) => {
     .filter((c) => !activeOnly || c.active)
     .sort((a, b) => a.sortOrder - b.sortOrder || a.id - b.id);
   return rows.map(toCarrierResponse);
+});
+
+mock('GET', '/shipping/carriers/suggest-for-delivery', ({ query }) => {
+  const deliveryId = Number(query.deliveryId);
+  const delivery = db.deliveries.find((d) => d.id === deliveryId);
+  if (!delivery) fail(404, 'Không tìm thấy đợt giao');
+  const order = db.orders.find((o) => o.id === delivery.orderId);
+  const addr = order?.shipAddressId != null
+    ? db.addresses.find((a) => a.id === order.shipAddressId)
+    : null;
+  const lat = addr?.latitude;
+  const lng = addr?.longitude;
+  if (lat == null || lng == null) return [];
+  if (!db.shippingCarriers) db.shippingCarriers = [];
+  ensureStops();
+  const best = new Map<number, {
+    carrierId: number;
+    displayName: string;
+    phone: string | null;
+    stopId: number;
+    stopName: string;
+    stopAddress: string;
+    distanceKm: number;
+  }>();
+  for (const stop of db.shippingCarrierStops.filter((s) => s.active)) {
+    const carrier = db.shippingCarriers.find((c) => c.id === stop.carrierId && c.active);
+    if (!carrier) continue;
+    const km = haversineKm(Number(lat), Number(lng), stop.latitude, stop.longitude);
+    const cur = best.get(carrier.id);
+    if (!cur || km < cur.distanceKm) {
+      best.set(carrier.id, {
+        carrierId: carrier.id,
+        displayName: carrierDisplayName(carrier),
+        phone: carrier.phone,
+        stopId: stop.id,
+        stopName: stop.name,
+        stopAddress: stop.addressText,
+        distanceKm: km,
+      });
+    }
+  }
+  return [...best.values()].sort((a, b) => a.distanceKm - b.distanceKm || a.carrierId - b.carrierId);
 });
 
 mock('POST', '/shipping/carriers', ({ body }) => {
@@ -219,9 +283,76 @@ mock('PUT', '/shipping/carriers/:id', ({ params, body }) => {
 
 mock('DELETE', '/shipping/carriers/:id', ({ params }) => {
   if (!db.shippingCarriers) db.shippingCarriers = [];
+  ensureStops();
   const idx = db.shippingCarriers.findIndex((c) => c.id === Number(params.id));
   if (idx < 0) fail(404, 'Không tìm thấy nhà xe');
+  const carrierId = db.shippingCarriers[idx].id;
   db.shippingCarriers.splice(idx, 1);
+  db.shippingCarrierStops = db.shippingCarrierStops.filter((s) => s.carrierId !== carrierId);
+});
+
+mock('GET', '/shipping/carriers/:id/stops', ({ params }) => {
+  const carrierId = Number(params.id);
+  if (!db.shippingCarriers?.some((c) => c.id === carrierId)) fail(404, 'Không tìm thấy nhà xe');
+  return stopsOf(carrierId);
+});
+
+mock('POST', '/shipping/carriers/:id/stops', ({ params, body }) => {
+  const carrierId = Number(params.id);
+  if (!db.shippingCarriers?.some((c) => c.id === carrierId)) fail(404, 'Không tìm thấy nhà xe');
+  ensureStops();
+  const name = String(body.name ?? '').trim();
+  const addressText = String(body.addressText ?? '').trim();
+  const latitude = Number(body.latitude);
+  const longitude = Number(body.longitude);
+  if (!name) fail(400, 'Tên điểm dừng bắt buộc');
+  if (!addressText) fail(400, 'Địa chỉ điểm dừng bắt buộc');
+  if (!Number.isFinite(latitude) || !Number.isFinite(longitude)) fail(400, 'Điểm dừng cần tọa độ (lat/lng)');
+  const row = {
+    id: nextId(db.shippingCarrierStops),
+    carrierId,
+    name,
+    addressText,
+    latitude,
+    longitude,
+    active: body.active !== false,
+    sortOrder: Number(body.sortOrder) || stopsOf(carrierId).length * 10 + 10,
+  };
+  db.shippingCarrierStops.push(row);
+  return row;
+});
+
+mock('PUT', '/shipping/carriers/:id/stops/:stopId', ({ params, body }) => {
+  const carrierId = Number(params.id);
+  const stopId = Number(params.stopId);
+  ensureStops();
+  const row = db.shippingCarrierStops.find((s) => s.id === stopId && s.carrierId === carrierId);
+  if (!row) fail(404, 'Không tìm thấy điểm dừng');
+  const name = String(body.name ?? '').trim();
+  const addressText = String(body.addressText ?? '').trim();
+  const latitude = Number(body.latitude);
+  const longitude = Number(body.longitude);
+  if (!name) fail(400, 'Tên điểm dừng bắt buộc');
+  if (!addressText) fail(400, 'Địa chỉ điểm dừng bắt buộc');
+  if (!Number.isFinite(latitude) || !Number.isFinite(longitude)) fail(400, 'Điểm dừng cần tọa độ (lat/lng)');
+  Object.assign(row, {
+    name,
+    addressText,
+    latitude,
+    longitude,
+    active: body.active !== false,
+    sortOrder: Number(body.sortOrder) || row.sortOrder,
+  });
+  return row;
+});
+
+mock('DELETE', '/shipping/carriers/:id/stops/:stopId', ({ params }) => {
+  const carrierId = Number(params.id);
+  const stopId = Number(params.stopId);
+  ensureStops();
+  const idx = db.shippingCarrierStops.findIndex((s) => s.id === stopId && s.carrierId === carrierId);
+  if (idx < 0) fail(404, 'Không tìm thấy điểm dừng');
+  db.shippingCarrierStops.splice(idx, 1);
 });
 
 mock('GET', '/shipping/staff-options', () => {
