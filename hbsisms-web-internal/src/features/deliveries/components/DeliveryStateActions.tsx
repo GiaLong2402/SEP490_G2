@@ -75,6 +75,7 @@ export function DeliveryStateActions({
   const [paymentOpen, setPaymentOpen] = useState(false);
   const [shipperType, setShipperType] = useState<ShipperType>('staff');
   const [shipperName, setShipperName] = useState('');
+  const [carrierStopId, setCarrierStopId] = useState<number | null>(null);
   const [failureReason, setFailureReason] = useState<DeliveryFailureReason>('customer_unavailable');
   const [failNote, setFailNote] = useState('');
   const [touched, setTouched] = useState(false);
@@ -96,6 +97,7 @@ export function DeliveryStateActions({
         carrierOnly || delivery.shipperType === 'carrier' ? 'carrier' : (delivery.shipperType ?? 'staff');
       setShipperType(initialType);
       setShipperName(delivery.shipperName ?? '');
+      setCarrierStopId(null);
       setTouched(false);
     }
   }, [starting, delivery.shipperName, delivery.shipperType, carrierOnly]);
@@ -104,6 +106,7 @@ export function DeliveryStateActions({
     if (starting && carrierOnly && shipperType !== 'carrier') {
       setShipperType('carrier');
       setShipperName('');
+      setCarrierStopId(null);
     }
   }, [starting, carrierOnly, shipperType]);
 
@@ -130,6 +133,7 @@ export function DeliveryStateActions({
       note?: string;
       shipperType?: ShipperType;
       shipperName?: string;
+      carrierStopId?: number | null;
       failureReason?: DeliveryFailureReason;
       proofImageUrls?: string[];
     }) => deliveriesApi.update(delivery.id, body),
@@ -183,11 +187,11 @@ export function DeliveryStateActions({
     staleTime: 60_000,
   });
 
-  const { data: carrierOptions = [], isLoading: carriersLoading } = useQuery({
-    queryKey: ['shipping-carriers-active'],
-    queryFn: ({ signal }) => shippingApi.carriers(true, signal),
+  const { data: carrierSuggestions = [], isLoading: carriersLoading } = useQuery({
+    queryKey: ['shipping-carrier-suggest', delivery.id],
+    queryFn: ({ signal }) => shippingApi.suggestForDelivery(delivery.id, signal),
     enabled: starting && shipperType === 'carrier',
-    staleTime: 60_000,
+    staleTime: 30_000,
   });
 
   const pickup = delivery.fulfillmentMethod === 'pickup';
@@ -306,10 +310,12 @@ export function DeliveryStateActions({
     setTouched(true);
     if (!shipperName.trim()) return;
     const type: ShipperType = carrierOnly ? 'carrier' : shipperType;
+    if (type === 'carrier' && carrierStopId == null) return;
     update.mutate({
       state: 'going',
       shipperType: type,
       shipperName: shipperName.trim(),
+      ...(type === 'carrier' ? { carrierStopId } : {}),
     });
   };
 
@@ -443,6 +449,7 @@ export function DeliveryStateActions({
                       if (locked || value === shipperType) return;
                       setShipperType(value);
                       setShipperName('');
+                      setCarrierStopId(null);
                     }}
                   >
                     {label}
@@ -478,7 +485,10 @@ export function DeliveryStateActions({
                             ? 'border-primary bg-primary text-card'
                             : 'border-line bg-card text-ink-muted hover:border-primary/40 hover:text-ink',
                         ].join(' ')}
-                        onClick={() => setShipperName(u.fullName)}
+                        onClick={() => {
+                          setShipperName(u.fullName);
+                          setCarrierStopId(null);
+                        }}
                       >
                         {label}
                       </button>
@@ -499,48 +509,52 @@ export function DeliveryStateActions({
             </Field>
           ) : (
             <Field
-              label="Nhà xe"
+              label="Nhà xe · điểm nhận gần khách"
               required
-              error={touched && !shipperName.trim() ? 'Vui lòng chọn nhà xe' : undefined}
+              hint="Sắp xếp theo khoảng cách khách → điểm dừng gần nhất của từng nhà xe."
+              error={
+                touched && (!shipperName.trim() || carrierStopId == null)
+                  ? 'Vui lòng chọn nhà xe / điểm dừng'
+                  : undefined
+              }
             >
               {carriersLoading ? (
-                <p className="text-small text-ink-muted">Đang tải danh bạ nhà xe…</p>
-              ) : carrierOptions.length === 0 ? (
+                <p className="text-small text-ink-muted">Đang tải gợi ý nhà xe…</p>
+              ) : carrierSuggestions.length === 0 ? (
                 <p className="text-small text-ink-muted">
-                  Chưa có nhà xe — thêm ở Cài đặt giao hàng.
+                  Chưa có điểm dừng có tọa độ trong danh bạ — thêm ở Cài đặt giao hàng.
                 </p>
               ) : (
-                <div className="flex flex-wrap gap-2" role="listbox" aria-label="Chọn nhà xe">
-                  {carrierOptions.map((c) => {
-                    const active = shipperName === c.displayName;
+                <div className="flex flex-col gap-2" role="listbox" aria-label="Chọn nhà xe và điểm dừng">
+                  {carrierSuggestions.map((s) => {
+                    const active = carrierStopId === s.stopId;
                     return (
                       <button
-                        key={c.id}
+                        key={`${s.carrierId}-${s.stopId}`}
                         type="button"
                         role="option"
                         aria-selected={active}
                         className={[
-                          'rounded-full border px-3 py-1.5 text-small font-medium transition-colors',
+                          'rounded-lg border px-3 py-2 text-left text-small transition-colors',
                           active
-                            ? 'border-primary bg-primary text-card'
+                            ? 'border-primary bg-primary/10 text-ink'
                             : 'border-line bg-card text-ink-muted hover:border-primary/40 hover:text-ink',
                         ].join(' ')}
-                        onClick={() => setShipperName(c.displayName)}
+                        onClick={() => {
+                          setShipperName(s.displayName);
+                          setCarrierStopId(s.stopId);
+                        }}
                       >
-                        {c.displayName}
+                        <div className="font-semibold text-ink">{s.displayName}</div>
+                        <div className="mt-0.5">
+                          {s.stopName} · {s.stopAddress}
+                        </div>
+                        <div className="mt-0.5 text-micro text-ink-faint">
+                          Cách khách ~{Number(s.distanceKm).toFixed(1)} km
+                        </div>
                       </button>
                     );
                   })}
-                  {shipperName && !carrierOptions.some((c) => c.displayName === shipperName) && (
-                    <button
-                      type="button"
-                      role="option"
-                      aria-selected
-                      className="rounded-full border border-primary bg-primary px-3 py-1.5 text-small font-medium text-card"
-                    >
-                      {shipperName}
-                    </button>
-                  )}
                 </div>
               )}
             </Field>

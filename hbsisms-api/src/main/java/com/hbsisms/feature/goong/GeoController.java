@@ -2,16 +2,19 @@ package com.hbsisms.feature.goong;
 
 import com.hbsisms.common.exception.ApiException;
 import com.hbsisms.feature.goong.dto.GeoLocateResponse;
+import com.hbsisms.feature.goong.dto.GeoPlaceDetailResponse;
+import com.hbsisms.feature.goong.dto.GeoPlaceSuggestionResponse;
 import com.hbsisms.feature.goong.dto.GeoReverseResponse;
 import com.hbsisms.feature.goong.dto.GeoShopResponse;
 import java.math.BigDecimal;
+import java.util.List;
 import org.springframework.util.StringUtils;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
 
-/** Authenticated helpers for map UI (shop, forward geocode, reverse geocode). */
+/** Authenticated helpers for map UI (shop, geocode, reverse, place autocomplete). */
 @RestController
 @RequestMapping("/geo")
 public class GeoController {
@@ -51,6 +54,32 @@ public class GeoController {
         BigDecimal radius = goongGeocodeService.deliveryRadiusKm();
         boolean inRadius = km != null && radius != null && km.compareTo(radius) <= 0;
         return new GeoLocateResponse(point.latitude(), point.longitude(), km, inRadius, estimated);
+    }
+
+    /** Gợi ý địa điểm khi gõ (vd. form điểm dừng nhà xe). */
+    @GetMapping("/autocomplete")
+    public List<GeoPlaceSuggestionResponse> autocomplete(
+            @RequestParam String input,
+            @RequestParam(required = false) BigDecimal latitude,
+            @RequestParam(required = false) BigDecimal longitude) {
+        if (!StringUtils.hasText(input)) {
+            return List.of();
+        }
+        requireGoong();
+        GeoPoint bias = latitude != null && longitude != null ? new GeoPoint(latitude, longitude) : null;
+        return goongGeocodeService.autocomplete(input.trim(), bias);
+    }
+
+    /** Chi tiết địa điểm sau khi chọn một gợi ý. */
+    @GetMapping("/place-detail")
+    public GeoPlaceDetailResponse placeDetail(@RequestParam String placeId) {
+        if (!StringUtils.hasText(placeId)) {
+            throw ApiException.badRequest("Thiếu placeId");
+        }
+        requireGoong();
+        return goongGeocodeService
+                .placeDetail(placeId.trim())
+                .orElseThrow(() -> ApiException.badRequest("Không lấy được chi tiết địa điểm"));
     }
 
     @GetMapping("/reverse")

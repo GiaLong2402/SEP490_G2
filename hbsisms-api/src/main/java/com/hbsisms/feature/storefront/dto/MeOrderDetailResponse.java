@@ -55,7 +55,16 @@ public record MeOrderDetailResponse(
             BigDecimal lineTotal,
             String imageUrl) {}
 
-    public record MeDelivery(LocalDate scheduledDate, String timeWindow) {}
+    public record MeDelivery(
+            LocalDate scheduledDate,
+            String timeWindow,
+            String state,
+            String shipperType,
+            String shipperName,
+            String carrierPhone,
+            String pickupStopName,
+            String pickupStopAddressText,
+            BigDecimal pickupStopDistanceKm) {}
 
     public record MePayment(
             String method,

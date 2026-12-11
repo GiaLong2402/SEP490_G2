@@ -3,6 +3,8 @@ import { Link, useNavigate } from 'react-router-dom'
 import PageBanner from '@/components/storefront/PageBanner/PageBanner'
 import AddressFormDialog from '@/components/storefront/AddressFormDialog/AddressFormDialog'
 import LoadState from '@/components/ui/LoadState'
+import Modal from '@/components/ui/Modal'
+import Button from '@/components/ui/Button'
 import {
   ArrowLeftIcon,
   ArrowRightIcon,
@@ -93,6 +95,8 @@ export default function CheckoutPage() {
         : ''
     : ''
 
+  const [busConsentOpen, setBusConsentOpen] = useState(false)
+
   async function placeOrder() {
     if (!canPlace) return
     setPlacing(true)
@@ -111,6 +115,7 @@ export default function CheckoutPage() {
         idemKey.current,
       )
       idemKey.current = null
+      setBusConsentOpen(false)
       setPlaced(result)
       clearCart()
       window.scrollTo({ top: 0, behavior: 'smooth' })
@@ -124,6 +129,15 @@ export default function CheckoutPage() {
     } finally {
       setPlacing(false)
     }
+  }
+
+  function requestPlaceOrder() {
+    if (!canPlace) return
+    if (paysCarrier) {
+      setBusConsentOpen(true)
+      return
+    }
+    void placeOrder()
   }
 
   function reduceToAvailable(rows) {
@@ -377,7 +391,7 @@ export default function CheckoutPage() {
               <strong>{formatPrice(totalAmount)}</strong>
             </p>
             <p>
-              <span>{isDelivery && paysCarrier ? 'Cước nhà xe (tham chiếu)' : 'Phí giao hàng'}</span>
+              <span>{isDelivery && paysCarrier ? 'Cước nhà xe' : 'Phí giao hàng'}</span>
               <strong>
                 {!isDelivery
                   ? 'Miễn phí'
@@ -392,14 +406,19 @@ export default function CheckoutPage() {
                           : 'Miễn phí'}
               </strong>
             </p>
-            {isDelivery && paysCarrier && <p className="checkout-sum__hint">{busNotice}</p>}
+            {isDelivery && paysCarrier && (
+              <div className="checkout-sum__bus-alert" role="status">
+                <strong>Lưu ý đơn gửi nhà xe</strong>
+                <p>{busNotice}</p>
+              </div>
+            )}
             {isDelivery && shippingQuote?.notice && !paysCarrier && (
-              <p className="checkout-sum__hint">{shippingQuote.notice}</p>
+              <p className="checkout-sum__notice">{shippingQuote.notice}</p>
             )}
           </div>
 
           <div className="cart-summary__total">
-            <span>Tổng thanh toán</span>
+            <span>Tổng thanh toán{paysCarrier ? ' (tiền hàng)' : ''}</span>
             <strong>{formatPrice(total)}</strong>
           </div>
 
@@ -407,7 +426,7 @@ export default function CheckoutPage() {
             type="button"
             className="cart-summary__pay checkout-sum__pay"
             disabled={!canPlace}
-            onClick={placeOrder}
+            onClick={requestPlaceOrder}
           >
             {placing ? 'Đang tạo đơn…' : 'Đặt hàng và thanh toán'}
             <ArrowRightIcon size={22} />
@@ -449,6 +468,43 @@ export default function CheckoutPage() {
           onClose={() => setShortages(null)}
         />
       )}
+
+      <Modal
+        open={busConsentOpen}
+        onClose={() => !placing && setBusConsentOpen(false)}
+        title="Xác nhận gửi hàng qua nhà xe"
+        description="Đơn giao xa (trên 30 km) sẽ được cửa hàng gửi qua nhà xe."
+        icon={<TruckIcon size={22} />}
+        tone="warning"
+        busy={placing}
+        size="sm"
+        footer={
+          <>
+            <Button variant="ghost" disabled={placing} onClick={() => setBusConsentOpen(false)}>
+              Quay lại
+            </Button>
+            <Button variant="primary" disabled={placing} onClick={() => void placeOrder()}>
+              {placing ? 'Đang tạo đơn…' : 'Đã hiểu, tiếp tục thanh toán'}
+            </Button>
+          </>
+        }
+      >
+        <ul className="checkout-bus-modal__list">
+          <li>
+            Trên web bạn chỉ thanh toán <strong>tiền hàng</strong>
+            {totalAmount > 0 ? ` (${formatPrice(totalAmount)})` : ''}.
+          </li>
+          <li>
+            <strong>Cước nhà xe</strong>
+            {carrierFeeRef > 0 ? ` là ${formatPrice(carrierFeeRef)}` : ''} — thanh toán trực tiếp khi nhận
+            hàng, không thu trên web.
+          </li>
+          <li>
+            Sau khi cửa hàng gửi hàng, theo dõi đơn để biết <strong>điểm nhận</strong> và số điện thoại nhà
+            xe.
+          </li>
+        </ul>
+      </Modal>
     </div>
   )
 }

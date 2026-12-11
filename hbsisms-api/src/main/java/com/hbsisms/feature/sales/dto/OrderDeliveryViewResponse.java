@@ -31,10 +31,17 @@ public record OrderDeliveryViewResponse(
         String addressText,
         com.hbsisms.feature.sales.ShipperType shipperType,
         String shipperName,
+        String carrierPhone,
         BigDecimal actualCost,
         com.hbsisms.feature.sales.DeliveryFailureReason failureReason,
         BigDecimal redeliveryFee,
-        List<String> proofImageUrls) {
+        List<String> proofImageUrls,
+        Long carrierStopId,
+        String pickupStopName,
+        String pickupStopAddressText,
+        BigDecimal pickupStopLat,
+        BigDecimal pickupStopLng,
+        BigDecimal pickupStopDistanceKm) {
 
     public static OrderDeliveryViewResponse from(Delivery delivery) {
         var order = delivery.getOrder();
@@ -85,9 +92,16 @@ public record OrderDeliveryViewResponse(
                 addressText,
                 delivery.getShipperType(),
                 shipperName,
+                delivery.getCarrierPhone(),
                 delivery.getActualCost(),
                 delivery.getFailureReason(),
                 delivery.getRedeliveryFee(),
-                delivery.getProofImageUrls());
+                delivery.getProofImageUrls(),
+                delivery.getCarrierStopId(),
+                delivery.getPickupStopName(),
+                delivery.getPickupStopAddressText(),
+                delivery.getPickupStopLat(),
+                delivery.getPickupStopLng(),
+                delivery.getPickupStopDistanceKm());
     }
 }

@@ -49,8 +49,18 @@ public class DeliveryShippingSchemaRunner implements ApplicationRunner {
 
         ensureFeeRuleTable();
         ensureShippingCarrierTable();
+        ensureShippingCarrierStopTable();
+        addDeliveryColumn("carrier_stop_id", "bigint");
+        addDeliveryColumn("carrier_phone", "varchar(20)");
+        addDeliveryColumn("pickup_stop_name", "varchar(160)");
+        addDeliveryColumn("pickup_stop_address_text", "varchar(500)");
+        addDeliveryColumn("pickup_stop_lat", "numeric(9,6)");
+        addDeliveryColumn("pickup_stop_lng", "numeric(9,6)");
+        addDeliveryColumn("pickup_stop_distance_km", "numeric(8,2)");
         migratePartnerDelivery();
         backfillShipperNameFromCarrier();
+        backfillCarrierPhoneFromStop();
+        backfillPickupStopFromCarrierStop();
     }
 
     private void ensureShippingCarrierTable() {
@@ -73,6 +83,33 @@ public class DeliveryShippingSchemaRunner implements ApplicationRunner {
         }
     }
 
+    private void ensureShippingCarrierStopTable() {
+        try {
+            jdbc.execute(
+                    """
+                    create table if not exists "%s".shipping_carrier_stop (
+                      id bigserial primary key,
+                      carrier_id bigint not null references "%s".shipping_carrier(id) on delete cascade,
+                      name varchar(160) not null,
+                      address_text varchar(500) not null,
+                      latitude numeric(9,6) not null,
+                      longitude numeric(9,6) not null,
+                      active boolean not null default true,
+                      sort_order int not null default 0
+                    )
+                    """
+                            .formatted(SCHEMA, SCHEMA));
+            jdbc.execute(
+                    """
+                    create index if not exists idx_carrier_stop_carrier
+                    on "%s".shipping_carrier_stop (carrier_id)
+                    """
+                            .formatted(SCHEMA));
+        } catch (Exception ex) {
+            log.warn("Could not ensure shipping_carrier_stop: {}", ex.getMessage());
+        }
+    }
+
     /** Copy carrier → shipper_name nếu chưa có. */
     private void backfillShipperNameFromCarrier() {
         try {
@@ -89,6 +126,63 @@ public class DeliveryShippingSchemaRunner implements ApplicationRunner {
             }
         } catch (Exception ex) {
             log.warn("Could not backfill shipper_name: {}", ex.getMessage());
+        }
+    }
+
+    /** Copy SĐT từ danh bạ nhà xe cho chuyến đã gắn điểm dừng. */
+    private void backfillCarrierPhoneFromStop() {
+        try {
+            int n = jdbc.update(
+                    """
+                    update "%s".delivery d
+                    set carrier_phone = c.phone
+                    from "%s".shipping_carrier_stop s
+                    join "%s".shipping_carrier c on c.id = s.carrier_id
+                    where d.carrier_stop_id = s.id
+                      and c.phone is not null and c.phone <> ''
+                      and (d.carrier_phone is null or d.carrier_phone = '')
+                    """
+                            .formatted(SCHEMA, SCHEMA, SCHEMA));
+            if (n > 0) {
+                log.info("Backfilled carrier_phone from shipping_carrier ({} rows)", n);
+            }
+        } catch (Exception ex) {
+            log.warn("Could not backfill carrier_phone: {}", ex.getMessage());
+        }
+    }
+
+    /** Copy tên/địa chỉ điểm dừng cho chuyến đã gắn carrier_stop_id nhưng thiếu snapshot. */
+    private void backfillPickupStopFromCarrierStop() {
+        try {
+            int n = jdbc.update(
+                    """
+                    update "%s".delivery d
+                    set pickup_stop_name = coalesce(nullif(d.pickup_stop_name, ''), s.name),
+                        pickup_stop_address_text = coalesce(nullif(d.pickup_stop_address_text, ''), s.address_text),
+                        pickup_stop_lat = coalesce(d.pickup_stop_lat, s.latitude),
+                        pickup_stop_lng = coalesce(d.pickup_stop_lng, s.longitude),
+                        shipper_name = coalesce(
+                            nullif(d.shipper_name, ''),
+                            case
+                              when nullif(c.route, '') is null then c.name
+                              else c.name || ' (' || c.route || ')'
+                            end),
+                        carrier_phone = coalesce(nullif(d.carrier_phone, ''), c.phone)
+                    from "%s".shipping_carrier_stop s
+                    join "%s".shipping_carrier c on c.id = s.carrier_id
+                    where d.carrier_stop_id = s.id
+                      and (
+                        d.pickup_stop_name is null or d.pickup_stop_name = ''
+                        or d.shipper_name is null or d.shipper_name = ''
+                        or d.carrier_phone is null or d.carrier_phone = ''
+                      )
+                    """
+                            .formatted(SCHEMA, SCHEMA, SCHEMA));
+            if (n > 0) {
+                log.info("Backfilled pickup stop snapshot from shipping_carrier_stop ({} rows)", n);
+            }
+        } catch (Exception ex) {
+            log.warn("Could not backfill pickup stop snapshot: {}", ex.getMessage());
         }
     }
 

@@ -126,7 +126,9 @@ File FE: `src/api/orders.js`, mapper `mappers/order.js`. Dùng ở Đơn & Yêu 
 | GET | `/me/orders/{code}` | `MeOrderDetailResponse` (theo **mã đơn**, không theo id) |
 | POST | `/me/orders/{code}/cancel` | `MeOrderDetailResponse` sau khi hủy; không hủy được → 409 |
 
-Field FE đọc: `id, code, state, paymentStatus, fulfillmentMethod, subtotal, discountTotal, shippingFee, total, paidAmount, placedAt, holdExpiresAt, note, canCancel, customer{name,phone}, address, deliveries[0]{scheduledDate,timeWindow}, payments[]{method,direction,status,paidAt,checkoutUrl,payosOrderCode}, events[]{id,eventType,description,createdAt}, lines[]{productName,qtyKhay,unitPrice,lineTotal,imageUrl?}`.
+Field FE đọc: `id, code, state, paymentStatus, fulfillmentMethod, subtotal, discountTotal, shippingFee, shippingFeeReference, shippingPayOnDelivery, total, paidAmount, placedAt, holdExpiresAt, note, canCancel, customer{name,phone}, address, deliveries[]{scheduledDate,timeWindow,state,shipperType,shipperName,carrierPhone,pickupStopName,pickupStopAddressText,pickupStopDistanceKm}, payments[]{method,direction,status,paidAt,checkoutUrl,payosOrderCode}, events[]{id,eventType,description,createdAt}, lines[]{productName,qtyKhay,unitPrice,lineTotal,imageUrl?}`.
+
+Đơn gửi nhà xe: `shipperName` / `carrierPhone` / `pickupStop*` chỉ có sau khi cửa hàng bắt đầu gửi (`state` chuyến ≥ GOING).
 
 Trạng thái hiển thị (`constants/orderStatus.js` → `orderUiStatus`):
 

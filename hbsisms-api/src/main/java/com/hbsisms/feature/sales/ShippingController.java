@@ -1,9 +1,12 @@
 package com.hbsisms.feature.sales;
 
+import com.hbsisms.feature.sales.dto.CarrierStopSuggestResponse;
 import com.hbsisms.feature.sales.dto.DeliveryFeeRuleInputRequest;
 import com.hbsisms.feature.sales.dto.DeliveryFeeRuleResponse;
 import com.hbsisms.feature.sales.dto.ShippingCarrierInputRequest;
 import com.hbsisms.feature.sales.dto.ShippingCarrierResponse;
+import com.hbsisms.feature.sales.dto.ShippingCarrierStopInputRequest;
+import com.hbsisms.feature.sales.dto.ShippingCarrierStopResponse;
 import com.hbsisms.feature.sales.dto.ShippingQuoteResponse;
 import com.hbsisms.feature.sales.dto.StaffShipperOptionResponse;
 import jakarta.validation.Valid;
@@ -111,27 +114,65 @@ public class ShippingController {
     public List<ShippingCarrierResponse> listCarriers(
             @RequestParam(required = false, defaultValue = "true") boolean activeOnly) {
         return shippingCarrierService.list(activeOnly).stream()
-                .map(ShippingCarrierResponse::from)
+                .map(c -> ShippingCarrierResponse.from(c, shippingCarrierService.listStops(c.getId())))
                 .toList();
+    }
+
+    /** Gợi ý nhà xe + điểm dừng gần khách nhất cho chuyến giao (đặt trước /carriers/{id}). */
+    @GetMapping("/carriers/suggest-for-delivery")
+    @PreAuthorize("hasAnyAuthority('orders', 'inventory', 'admin')")
+    public List<CarrierStopSuggestResponse> suggestForDelivery(@RequestParam Long deliveryId) {
+        return shippingCarrierService.suggestForDelivery(deliveryId);
     }
 
     @PostMapping("/carriers")
     @PreAuthorize("hasAuthority('admin')")
     public ShippingCarrierResponse createCarrier(@Valid @RequestBody ShippingCarrierInputRequest request) {
-        return ShippingCarrierResponse.from(shippingCarrierService.create(request));
+        return ShippingCarrierResponse.from(shippingCarrierService.create(request), List.of());
     }
 
     @PutMapping("/carriers/{id}")
     @PreAuthorize("hasAuthority('admin')")
     public ShippingCarrierResponse updateCarrier(
             @PathVariable Long id, @Valid @RequestBody ShippingCarrierInputRequest request) {
-        return ShippingCarrierResponse.from(shippingCarrierService.update(id, request));
+        ShippingCarrier carrier = shippingCarrierService.update(id, request);
+        return ShippingCarrierResponse.from(carrier, shippingCarrierService.listStops(id));
     }
 
     @DeleteMapping("/carriers/{id}")
     @PreAuthorize("hasAuthority('admin')")
     public void deleteCarrier(@PathVariable Long id) {
         shippingCarrierService.delete(id);
+    }
+
+    @GetMapping("/carriers/{id}/stops")
+    @PreAuthorize("hasAnyAuthority('orders', 'inventory', 'admin')")
+    public List<ShippingCarrierStopResponse> listStops(@PathVariable Long id) {
+        return shippingCarrierService.listStops(id).stream()
+                .map(ShippingCarrierStopResponse::from)
+                .toList();
+    }
+
+    @PostMapping("/carriers/{id}/stops")
+    @PreAuthorize("hasAuthority('admin')")
+    public ShippingCarrierStopResponse createStop(
+            @PathVariable Long id, @Valid @RequestBody ShippingCarrierStopInputRequest request) {
+        return ShippingCarrierStopResponse.from(shippingCarrierService.createStop(id, request));
+    }
+
+    @PutMapping("/carriers/{id}/stops/{stopId}")
+    @PreAuthorize("hasAuthority('admin')")
+    public ShippingCarrierStopResponse updateStop(
+            @PathVariable Long id,
+            @PathVariable Long stopId,
+            @Valid @RequestBody ShippingCarrierStopInputRequest request) {
+        return ShippingCarrierStopResponse.from(shippingCarrierService.updateStop(id, stopId, request));
+    }
+
+    @DeleteMapping("/carriers/{id}/stops/{stopId}")
+    @PreAuthorize("hasAuthority('admin')")
+    public void deleteStop(@PathVariable Long id, @PathVariable Long stopId) {
+        shippingCarrierService.deleteStop(id, stopId);
     }
 
     /** Nhân viên đang hoạt động — chọn người giao. */

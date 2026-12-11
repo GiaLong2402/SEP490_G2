@@ -2,16 +2,25 @@ package com.hbsisms.feature.sales;
 
 import com.hbsisms.common.exception.ApiException;
 import com.hbsisms.common.text.Strings;
+import com.hbsisms.feature.customer.CustomerAddress;
+import com.hbsisms.feature.goong.GeoDistance;
+import com.hbsisms.feature.goong.GeoPoint;
 import com.hbsisms.feature.role.DefaultRoles;
+import com.hbsisms.feature.sales.dto.CarrierStopSuggestResponse;
 import com.hbsisms.feature.sales.dto.ShippingCarrierInputRequest;
+import com.hbsisms.feature.sales.dto.ShippingCarrierStopInputRequest;
 import com.hbsisms.feature.sales.dto.StaffShipperOptionResponse;
 import com.hbsisms.feature.user.AppUser;
 import com.hbsisms.feature.user.UserRepository;
 import com.hbsisms.feature.user.UserType;
+import java.math.BigDecimal;
 import java.text.Collator;
+import java.util.ArrayList;
 import java.util.Comparator;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Locale;
+import java.util.Map;
 import java.util.Set;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -23,10 +32,18 @@ public class ShippingCarrierService {
     private static final Set<String> SHIPPER_STAFF_ROLES = Set.of(DefaultRoles.SALES, DefaultRoles.WAREHOUSE);
 
     private final ShippingCarrierRepository carrierRepository;
+    private final ShippingCarrierStopRepository stopRepository;
+    private final DeliveryRepository deliveryRepository;
     private final UserRepository userRepository;
 
-    public ShippingCarrierService(ShippingCarrierRepository carrierRepository, UserRepository userRepository) {
+    public ShippingCarrierService(
+            ShippingCarrierRepository carrierRepository,
+            ShippingCarrierStopRepository stopRepository,
+            DeliveryRepository deliveryRepository,
+            UserRepository userRepository) {
         this.carrierRepository = carrierRepository;
+        this.stopRepository = stopRepository;
+        this.deliveryRepository = deliveryRepository;
         this.userRepository = userRepository;
     }
 
@@ -36,6 +53,12 @@ public class ShippingCarrierService {
             return carrierRepository.findByActiveTrueOrderBySortOrderAscIdAsc();
         }
         return carrierRepository.findAllByOrderBySortOrderAscIdAsc();
+    }
+
+    @Transactional(readOnly = true)
+    public List<ShippingCarrierStop> listStops(Long carrierId) {
+        requireCarrier(carrierId);
+        return stopRepository.findByCarrier_IdOrderBySortOrderAscIdAsc(carrierId);
     }
 
     @Transactional
@@ -50,19 +73,107 @@ public class ShippingCarrierService {
 
     @Transactional
     public ShippingCarrier update(Long id, ShippingCarrierInputRequest request) {
-        ShippingCarrier carrier = carrierRepository
-                .findById(id)
-                .orElseThrow(() -> ApiException.notFound("Không tìm thấy nhà xe"));
+        ShippingCarrier carrier = requireCarrier(id);
         apply(carrier, request);
         return carrierRepository.save(carrier);
     }
 
     @Transactional
     public void delete(Long id) {
-        ShippingCarrier carrier = carrierRepository
-                .findById(id)
-                .orElseThrow(() -> ApiException.notFound("Không tìm thấy nhà xe"));
+        ShippingCarrier carrier = requireCarrier(id);
         carrierRepository.delete(carrier);
+    }
+
+    @Transactional
+    public ShippingCarrierStop createStop(Long carrierId, ShippingCarrierStopInputRequest request) {
+        ShippingCarrier carrier = requireCarrier(carrierId);
+        ShippingCarrierStop stop = new ShippingCarrierStop();
+        stop.setCarrier(carrier);
+        applyStop(stop, request);
+        if (stop.getSortOrder() == 0) {
+            stop.setSortOrder((int) stopRepository.countByCarrier_Id(carrierId) * 10 + 10);
+        }
+        return stopRepository.save(stop);
+    }
+
+    @Transactional
+    public ShippingCarrierStop updateStop(Long carrierId, Long stopId, ShippingCarrierStopInputRequest request) {
+        ShippingCarrierStop stop = requireStop(carrierId, stopId);
+        applyStop(stop, request);
+        return stopRepository.save(stop);
+    }
+
+    @Transactional
+    public void deleteStop(Long carrierId, Long stopId) {
+        ShippingCarrierStop stop = requireStop(carrierId, stopId);
+        stopRepository.delete(stop);
+    }
+
+    /**
+     * Gợi ý nhà xe theo điểm dừng gần khách nhất của từng nhà xe (Haversine).
+     * Mỗi nhà xe active chỉ một dòng — điểm active gần nhất có tọa độ.
+     */
+    @Transactional(readOnly = true)
+    public List<CarrierStopSuggestResponse> suggestForDelivery(Long deliveryId) {
+        if (deliveryId == null) {
+            throw ApiException.badRequest("Thiếu deliveryId");
+        }
+        Delivery delivery = deliveryRepository
+                .findById(deliveryId)
+                .orElseThrow(() -> ApiException.notFound("Không tìm thấy đợt giao"));
+        GeoPoint customer = resolveCustomerPoint(delivery);
+        if (customer == null) {
+            return List.of();
+        }
+
+        List<ShippingCarrierStop> stops =
+                stopRepository.findByCarrier_ActiveTrueAndActiveTrueOrderByCarrier_SortOrderAscIdAsc();
+        Map<Long, CarrierStopSuggestResponse> bestByCarrier = new LinkedHashMap<>();
+        for (ShippingCarrierStop stop : stops) {
+            if (stop.getLatitude() == null || stop.getLongitude() == null) {
+                continue;
+            }
+            ShippingCarrier carrier = stop.getCarrier();
+            if (carrier == null || !carrier.isActive() || !stop.isActive()) {
+                continue;
+            }
+            BigDecimal km = GeoDistance.kmBetween(
+                    customer, new GeoPoint(stop.getLatitude(), stop.getLongitude()));
+            CarrierStopSuggestResponse current = bestByCarrier.get(carrier.getId());
+            if (current == null || km.compareTo(current.distanceKm()) < 0) {
+                bestByCarrier.put(
+                        carrier.getId(),
+                        new CarrierStopSuggestResponse(
+                                carrier.getId(),
+                                carrier.displayName(),
+                                carrier.getPhone(),
+                                stop.getId(),
+                                stop.getName(),
+                                stop.getAddressText(),
+                                km));
+            }
+        }
+        List<CarrierStopSuggestResponse> out = new ArrayList<>(bestByCarrier.values());
+        out.sort(Comparator.comparing(CarrierStopSuggestResponse::distanceKm)
+                .thenComparing(CarrierStopSuggestResponse::carrierId));
+        return out;
+    }
+
+    @Transactional(readOnly = true)
+    public ShippingCarrierStop requireActiveStop(Long stopId) {
+        if (stopId == null) {
+            throw ApiException.badRequest("Vui lòng chọn điểm dừng nhà xe");
+        }
+        ShippingCarrierStop stop = stopRepository
+                .findById(stopId)
+                .orElseThrow(() -> ApiException.notFound("Không tìm thấy điểm dừng nhà xe"));
+        if (!stop.isActive() || stop.getCarrier() == null || !stop.getCarrier().isActive()) {
+            throw ApiException.badRequest("Điểm dừng hoặc nhà xe không còn hoạt động");
+        }
+        if (stop.getLatitude() == null || stop.getLongitude() == null) {
+            throw ApiException.badRequest("Điểm dừng thiếu tọa độ");
+        }
+        return stop;
     }
 
     /**
@@ -78,6 +189,34 @@ public class ShippingCarrierService {
                         u -> u.getFullName() == null ? "" : u.getFullName(), nameOrder))
                 .map(ShippingCarrierService::toStaffOption)
                 .toList();
+    }
+
+    static GeoPoint resolveCustomerPoint(Delivery delivery) {
+        if (delivery == null) {
+            return null;
+        }
+        SalesOrder order = delivery.getOrder();
+        if (order != null && order.getShipLat() != null && order.getShipLng() != null) {
+            return new GeoPoint(order.getShipLat(), order.getShipLng());
+        }
+        CustomerAddress address = delivery.getAddress();
+        if (address != null && address.getLatitude() != null && address.getLongitude() != null) {
+            return new GeoPoint(address.getLatitude(), address.getLongitude());
+        }
+        return null;
+    }
+
+    private ShippingCarrier requireCarrier(Long id) {
+        return carrierRepository
+                .findById(id)
+                .orElseThrow(() -> ApiException.notFound("Không tìm thấy nhà xe"));
+    }
+
+    private ShippingCarrierStop requireStop(Long carrierId, Long stopId) {
+        requireCarrier(carrierId);
+        return stopRepository
+                .findByIdAndCarrier_Id(stopId, carrierId)
+                .orElseThrow(() -> ApiException.notFound("Không tìm thấy điểm dừng"));
     }
 
     private static StaffShipperOptionResponse toStaffOption(AppUser user) {
@@ -98,6 +237,30 @@ public class ShippingCarrierService {
         }
         if (request.sortOrder() != null) {
             carrier.setSortOrder(request.sortOrder());
+        }
+    }
+
+    private static void applyStop(ShippingCarrierStop stop, ShippingCarrierStopInputRequest request) {
+        String name = Strings.trimToNull(request.name());
+        String address = Strings.trimToNull(request.addressText());
+        if (name == null) {
+            throw ApiException.badRequest("Tên điểm dừng bắt buộc");
+        }
+        if (address == null) {
+            throw ApiException.badRequest("Địa chỉ điểm dừng bắt buộc");
+        }
+        if (request.latitude() == null || request.longitude() == null) {
+            throw ApiException.badRequest("Điểm dừng cần tọa độ (lat/lng)");
+        }
+        stop.setName(name);
+        stop.setAddressText(address);
+        stop.setLatitude(request.latitude());
+        stop.setLongitude(request.longitude());
+        if (request.active() != null) {
+            stop.setActive(request.active());
+        }
+        if (request.sortOrder() != null) {
+            stop.setSortOrder(request.sortOrder());
         }
     }
 }

@@ -78,6 +78,16 @@ export interface MockDb {
     active: boolean;
     sortOrder: number;
   }[];
+  shippingCarrierStops: {
+    id: number;
+    carrierId: number;
+    name: string;
+    addressText: string;
+    latitude: number;
+    longitude: number;
+    active: boolean;
+    sortOrder: number;
+  }[];
 }
 
 function seed(): MockDb {
@@ -452,6 +462,28 @@ function seed(): MockDb {
     { id: 1, name: 'Nhà xe Hải Âu', route: 'HN - HP', phone: '0912345678', note: null, active: true, sortOrder: 10 },
     { id: 2, name: 'Nhà xe Hoàng Long', route: 'HN - NB', phone: null, note: null, active: true, sortOrder: 20 },
   ];
+  const shippingCarrierStops: MockDb['shippingCarrierStops'] = [
+    {
+      id: 1,
+      carrierId: 1,
+      name: 'Bến xe Niệm Nghĩa',
+      addressText: 'Niệm Nghĩa, Lê Chân, Hải Phòng',
+      latitude: 20.8449,
+      longitude: 106.6881,
+      active: true,
+      sortOrder: 10,
+    },
+    {
+      id: 2,
+      carrierId: 2,
+      name: 'Bến xe Giáp Bát',
+      addressText: 'Giáp Bát, Hoàng Mai, Hà Nội',
+      latitude: 20.9800,
+      longitude: 105.8410,
+      active: true,
+      sortOrder: 10,
+    },
+  ];
 
   const auditLog: T.AuditLog[] = [
     { id: 1, userId: 2, action: 'approve', entityType: 'damage_report', entityId: 3, detail: { status: 'approved' }, ipAddress: '10.0.0.12', createdAt: isoTime(-12, 16) },
@@ -461,7 +493,7 @@ function seed(): MockDb {
 
   return {
     roles, users, customers, addresses, categories, products, variants, tiers, customerPrices, warehouses, locations, units, rawMaterials, productBomLines, suppliers, lots, stock, ledger, receipts, stocktakes, stocktakeLines,
-    damageReports, requests, quotes, quoteLines, orders, orderLines, deliveries, returns, orderEvents, payments, reviews, vouchers, approvals, notifications, config, auditLog, deliveryFeeRules, shippingCarriers,
+    damageReports, requests, quotes, quoteLines, orders, orderLines, deliveries, returns, orderEvents, payments, reviews, vouchers, approvals, notifications, config, auditLog, deliveryFeeRules, shippingCarriers, shippingCarrierStops,
   };
 }
 

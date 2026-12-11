@@ -144,6 +144,26 @@ mock('PATCH', '/deliveries/:id', ({ params, body, userId }) => {
       if (row.fulfillmentMethod !== 'pickup' && !name) {
         fail(400, 'Giao tận nơi cần chọn người giao (nhân viên hoặc đơn vị vận chuyển)');
       }
+      const shipperType = String((row as { shipperType?: string }).shipperType ?? body.shipperType ?? '');
+      if (shipperType === 'carrier') {
+        const stopId = body.carrierStopId != null ? Number(body.carrierStopId) : null;
+        if (stopId == null || !Number.isFinite(stopId)) {
+          fail(400, 'Vui lòng chọn điểm dừng nhà xe');
+        }
+        const stop = db.shippingCarrierStops?.find((s) => s.id === stopId && s.active);
+        const carrier = stop ? db.shippingCarriers?.find((c) => c.id === stop.carrierId && c.active) : null;
+        if (!stop || !carrier) fail(400, 'Điểm dừng hoặc nhà xe không còn hoạt động');
+        const displayName = carrier.route?.trim()
+          ? `${carrier.name} (${carrier.route.trim()})`
+          : carrier.name;
+        (row as { shipperName?: string; carrier?: string | null }).shipperName = displayName;
+        (row as { carrier?: string | null }).carrier = displayName;
+        (row as { carrierPhone?: string | null }).carrierPhone = carrier.phone?.trim() || null;
+        (row as { carrierStopId?: number | null }).carrierStopId = stop.id;
+        (row as { pickupStopName?: string | null }).pickupStopName = stop.name;
+        (row as { pickupStopAddressText?: string | null }).pickupStopAddressText = stop.addressText;
+        (row as { pickupStopDistanceKm?: number | null }).pickupStopDistanceKm = null;
+      }
     }
     if (body.state === 'delivered') {
       const proofs = (row as { proofImageUrls?: string[] }).proofImageUrls ?? [];
