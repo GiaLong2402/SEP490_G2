@@ -129,8 +129,6 @@ export function buildStorePolicySections(s = DEFAULT_POLICY_SETTINGS) {
   const max = s.maxDeliveryKm
   const pct = s.depositPercent
   const hours = s.depositPaymentHours
-  const qty = s.largeOrderQtyThreshold
-  const value = s.largeOrderValueThreshold
   const freeRadius = s.freeShipMaxKm
   const freeThreshold = s.freeShipThreshold
 
@@ -196,7 +194,7 @@ export function buildStorePolicySections(s = DEFAULT_POLICY_SETTINGS) {
       title: 'Đặt hàng & báo giá',
       paragraphs: [
         'Giá trên báo giá có thời hạn hiệu lực ghi trên phiếu. Đồng ý báo giá nghĩa là tạo đơn theo nội dung đã chốt.',
-        'Nếu kho đủ hàng, bạn thanh toán theo đơn. Nếu thiếu hàng hoặc đơn lớn (đặt trước), cửa hàng yêu cầu đặt cọc — xem mục Đặt cọc và Giao hàng.',
+        'Nếu kho đủ hàng, bạn thanh toán đủ 100% qua website (giỏ hàng / PayOS). Nếu muốn đặt nhiều hơn tồn kho hiện có, dùng «Đặt số lượng lớn vượt tồn» — cửa hàng báo giá và yêu cầu đặt cọc (đặt trước).',
       ],
     },
     {
@@ -214,7 +212,7 @@ export function buildStorePolicySections(s = DEFAULT_POLICY_SETTINGS) {
       id: POLICY_ANCHORS.deposit,
       title: 'Đặt cọc',
       paragraphs: [
-        `Đặt cọc áp dụng khi đơn thuộc nhánh đặt trước: thiếu tồn so với số lượng đặt, hoặc đơn lớn (ví dụ từ khoảng ${qty} khay/dòng hoặc từ khoảng ${money(value)} tiền hàng — ngưỡng kỹ thuật trên hệ thống có thể được Chủ chỉnh).`,
+        'Đặt cọc áp dụng khi đơn thuộc nhánh đặt trước: số lượng đặt vượt tồn kho (yêu cầu «Đặt số lượng lớn vượt tồn» → báo giá → đơn đặt trước). Mua trong phạm vi tồn kho qua website không bị chặn theo ngưỡng số lượng/giá trị và thanh toán đủ 100%.',
         `Mức cọc mặc định là ${pct}%. Cơ sở tính ${pct}% phụ thuộc khoảng cách giao như bảng dưới. Hạn nộp cọc mặc định ${hours}h sau khi tạo đơn; quá hạn đơn có thể bị hủy — nếu chưa thu tiền thì bạn không mất tiền.`,
         'Cọc thanh toán qua PayOS (hoặc kênh cửa hàng hỗ trợ). Sau khi cọc, cửa hàng sẽ chuẩn bị hàng; bạn tất toán phần còn lại với cửa hàng theo đúng thành phần đơn.',
       ],

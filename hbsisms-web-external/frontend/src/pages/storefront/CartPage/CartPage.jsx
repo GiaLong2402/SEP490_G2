@@ -65,7 +65,7 @@ function CartQtyControl({ item, onChange }) {
       description: 'Cần nhiều hơn?',
       duration: 8000,
       action: {
-        label: 'Đặt số lượng lớn',
+        label: 'Đặt số lượng lớn vượt tồn',
         onClick: () => {
           if (timer.current !== null) {
             window.clearTimeout(timer.current)

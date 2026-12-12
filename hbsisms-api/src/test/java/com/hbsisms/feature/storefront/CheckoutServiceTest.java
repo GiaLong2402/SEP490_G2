@@ -117,7 +117,6 @@ class CheckoutServiceTest {
                 org.mockito.Mockito.mock(com.hbsisms.feature.sales.ShippingFeeService.class),
                 payosLinkService,
                 businessCodeService,
-                new com.hbsisms.feature.sales.DepositPolicy(appConfigService),
                 CLOCK);
 
         lenient().when(businessCodeService.nextSalesOrderCode()).thenReturn("SO-2026-0001");
