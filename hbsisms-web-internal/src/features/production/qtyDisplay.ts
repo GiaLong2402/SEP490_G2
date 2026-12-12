@@ -100,6 +100,23 @@ export function packLabelOf(o: ProductionOrder) {
   return null;
 }
 
+/** Tổng khay vật lý lúc kế hoạch (mix = cộng từng quy cách). */
+export function plannedTrayCount(o: ProductionOrder) {
+  const packs = o.plannedPacks ?? [];
+  if (packs.length >= 2) {
+    return packs.reduce((sum, p) => sum + Number(p.qty), 0);
+  }
+  return plannedPhysicalQty(o);
+}
+
+/** Kg quy đổi → số khay vật lý tối thiểu (1 kg + 0,5 kg). */
+function kgToTrayCount(kg: number) {
+  const left = Math.max(0, Math.round(kg * 2) / 2);
+  const one = Math.floor(left);
+  const half = Math.round((left - one) * 2);
+  return one + half;
+}
+
 /** Tách số chính + dòng phụ cho cột danh sách (dễ quét hơn một chuỗi dài). */
 export function plannedQtyParts(o: ProductionOrder): { primary: string; secondary: string | null } {
   const label = packLabelOf(o);
@@ -109,15 +126,61 @@ export function plannedQtyParts(o: ProductionOrder): { primary: string; secondar
       secondary: 'Quy đổi 1 kg · chưa khóa quy cách',
     };
   }
-  if ((o.plannedPacks?.length ?? 0) >= 2) {
+  // Luôn hiện khay vật lý — mix cũng vậy (không xen kg ở dòng chính).
+  return {
+    primary: `${num(plannedTrayCount(o))} khay`,
+    secondary: label,
+  };
+}
+
+/**
+ * Cột «Số lượng» trên danh sách lệnh — dòng chính luôn «N khay»:
+ * — Chưa báo làm xong: khay kế hoạch.
+ * — Đã có actualQty (chờ nhập / hoàn thành): khay đạt + dòng phụ KH / hỏng / quy cách.
+ */
+export function listQtyParts(o: ProductionOrder): { primary: string; secondary: string | null } {
+  const reported =
+    o.actualQty != null
+    && Number(o.actualQty) > 0
+    && (o.status === 'awaiting_receipt' || o.status === 'completed');
+
+  if (!reported) {
+    return plannedQtyParts(o);
+  }
+
+  const label = packLabelOf(o);
+  const mixed = (o.plannedPacks?.length ?? 0) >= 2;
+  const defectOneKg = o.defectQty != null && Number(o.defectQty) > 0 ? Number(o.defectQty) : 0;
+  const planTrays = plannedTrayCount(o);
+
+  if (mixed) {
+    const planKg = Number(o.plannedQty);
+    const actualKg = Number(o.actualQty);
+    const defectTrays = defectOneKg > 0 ? kgToTrayCount(defectOneKg) : 0;
+    // Đạt + hỏng = KH (kg) → khay đạt = khay KH − khay hỏng (cùng cách đếm UI báo sản lượng).
+    const actualTrays =
+      Number.isFinite(actualKg)
+      && Number.isFinite(planKg)
+      && Math.abs(actualKg + defectOneKg - planKg) < 1e-6
+        ? Math.max(0, planTrays - defectTrays)
+        : kgToTrayCount(actualKg);
+    const bits = [`KH ${num(planTrays)}`];
+    if (defectTrays > 0) bits.push(`hỏng ${num(defectTrays)}`);
+    if (label) bits.push(label);
     return {
-      primary: `${num(Number(o.plannedQty))} kg quy đổi`,
-      secondary: label,
+      primary: `${num(actualTrays)} khay đạt`,
+      secondary: bits.join(' · '),
     };
   }
+
+  const actualTrays = actualPhysicalQty(o, o.actualQty) ?? Number(o.actualQty);
+  const defectTrays = defectOneKg > 0 ? (actualPhysicalQty(o, defectOneKg) ?? defectOneKg) : 0;
+  const bits = [`KH ${num(planTrays)}`];
+  if (defectTrays > 0) bits.push(`hỏng ${num(defectTrays)}`);
+  if (label) bits.push(label);
   return {
-    primary: `${num(plannedPhysicalQty(o))} khay`,
-    secondary: label,
+    primary: `${num(actualTrays)} khay đạt`,
+    secondary: bits.join(' · '),
   };
 }
 
@@ -125,4 +188,26 @@ export function plannedQtyParts(o: ProductionOrder): { primary: string; secondar
 export function formatPlannedQty(o: ProductionOrder) {
   const { primary, secondary } = plannedQtyParts(o);
   return secondary ? `${primary} · ${secondary}` : primary;
+}
+
+/**
+ * Nhãn số lượng trên phiếu in xuất NVL — dễ đọc cho Kho, tránh «kg quy đổi».
+ * Ví dụ: «5 khay 1 kg + 6 khay 0,5 kg» / «3 khay 1 kg».
+ */
+export function printIssueProductQty(o: ProductionOrder): string {
+  const packs = o.plannedPacks ?? [];
+  if (packs.length >= 2) {
+    return packs
+      .map((p) => `${num(p.qty)} khay ${trayWeightShort(p.trayKg > 0 ? p.trayKg : 1)}`)
+      .join(' + ');
+  }
+  if (packs.length === 1) {
+    const p = packs[0];
+    const trayKg = p.trayKg > 0 ? p.trayKg : 1;
+    return `${num(p.qty)} khay ${trayWeightShort(trayKg)}`;
+  }
+  if (hasLockedPack(o)) {
+    return `${num(plannedPhysicalQty(o))} khay ${trayWeightShort(trayKgOf(o))}`;
+  }
+  return `${num(Number(o.plannedQty))} khay`;
 }

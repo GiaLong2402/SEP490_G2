@@ -17,6 +17,8 @@ public record ProductionOrderCompleteRequest(
         LocalDate finishedDate,
         BigDecimal defectQty,
         String defectReason,
+        /** URL Cloudinary minh chứng hỏng — bắt buộc (≥1) khi defectQty > 0; tối đa 5. */
+        List<String> defectProofImageUrls,
         @Valid List<ProductionLeftoverInput> leftovers,
         /** Chọn/chia quy cách: tổng qty phải = actualQty. Trống → một dòng theo variantId. */
         @Valid List<FinishedPackInput> packs) {}

@@ -119,6 +119,7 @@ public class MaterialIssueService {
                 .orElseThrow(() -> ApiException.notFound("Không tìm thấy phiếu xuất NVL"));
 
         if (locked.getStatus() == MaterialIssueStatus.COMPLETED) {
+            healOrderInProgressIfStuck(locked);
             return toResponse(materialIssueRepository
                     .findWithHeaderById(id)
                     .orElse(locked));
@@ -206,16 +207,38 @@ public class MaterialIssueService {
         locked.setStatus(MaterialIssueStatus.COMPLETED);
         locked.setCompletedAt(Instant.now(clock));
         locked.setCompletedBy(actor);
-        materialIssueRepository.save(locked);
+        materialIssueRepository.saveAndFlush(locked);
 
+        BigDecimal actualCost = totalCost.setScale(2, RoundingMode.HALF_UP);
+        // JPQL — entity save dễ không ghi status khi OneToOne MaterialIssue đang khóa cùng lệnh.
+        int advanced = productionOrderRepository.markInProgressAfterMaterialIssue(order.getId(), actualCost);
+        if (advanced == 0) {
+            throw ApiException.conflict("Không cập nhật được lệnh sang Đang sản xuất — thử lại");
+        }
         order.setStatus(ProductionOrderStatus.IN_PROGRESS);
-        order.setActualMaterialCost(totalCost.setScale(2, RoundingMode.HALF_UP));
-        productionOrderRepository.save(order);
+        order.setActualMaterialCost(actualCost);
         if (realtimeEvents != null) {
             realtimeEvents.productionUpdated(order.getId());
         }
 
-        return toResponse(locked);
+        return toResponse(materialIssueRepository.findWithHeaderById(id).orElse(locked));
+    }
+
+    /** Sửa lệnh còn APPROVED trong khi phiếu xuất đã COMPLETED (lệch do bug save entity cũ). */
+    private void healOrderInProgressIfStuck(MaterialIssue issue) {
+        ProductionOrder linked = issue.getProductionOrder();
+        if (linked == null || linked.getId() == null) {
+            return;
+        }
+        ProductionOrder order = productionOrderRepository.findById(linked.getId()).orElse(null);
+        if (order == null || order.getStatus() != ProductionOrderStatus.APPROVED) {
+            return;
+        }
+        BigDecimal cost = order.getActualMaterialCost() == null ? BigDecimal.ZERO : order.getActualMaterialCost();
+        int advanced = productionOrderRepository.markInProgressAfterMaterialIssue(order.getId(), cost);
+        if (advanced > 0 && realtimeEvents != null) {
+            realtimeEvents.productionUpdated(order.getId());
+        }
     }
 
     @Transactional

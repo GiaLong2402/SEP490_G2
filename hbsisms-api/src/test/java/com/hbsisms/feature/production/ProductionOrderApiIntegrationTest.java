@@ -255,6 +255,47 @@ class ProductionOrderApiIntegrationTest {
         assertThat(after.getQtyOnHand()).isEqualByComparingTo("96"); // 100 - 4 (10*0.4)
     }
 
+    @Test
+    void warehouse_cannotApprove_butConfirmsIssueAfterOwnerApproval() throws Exception {
+        Fixture fx = fixture(new BigDecimal("100"), new BigDecimal("0.4"));
+        String warehouseToken = tokenForRole(DefaultRoles.WAREHOUSE);
+
+        long orderId = objectMapper
+                .readTree(mockMvc.perform(post("/production-orders")
+                                .header(HttpHeaders.AUTHORIZATION, bearer(warehouseToken))
+                                .contentType(MediaType.APPLICATION_JSON)
+                                .content(objectMapper.writeValueAsString(createBody(fx.productId, "10"))))
+                        .andExpect(status().isCreated())
+                        .andReturn()
+                        .getResponse()
+                        .getContentAsString())
+                .get("id")
+                .asLong();
+
+        mockMvc.perform(post("/production-orders/" + orderId + "/approve")
+                        .header(HttpHeaders.AUTHORIZATION, bearer(warehouseToken)))
+                .andExpect(status().isForbidden());
+
+        JsonNode approved = objectMapper.readTree(mockMvc.perform(post("/production-orders/" + orderId + "/approve")
+                        .header(HttpHeaders.AUTHORIZATION, bearer(adminToken)))
+                .andExpect(status().isOk())
+                .andReturn()
+                .getResponse()
+                .getContentAsString());
+        long issueId = approved.get("materialIssueId").asLong();
+
+        mockMvc.perform(post("/material-issues/" + issueId + "/confirm")
+                        .header(HttpHeaders.AUTHORIZATION, bearer(warehouseToken))
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{}"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.status").value("completed"));
+
+        mockMvc.perform(get("/production-orders/" + orderId).header(HttpHeaders.AUTHORIZATION, bearer(warehouseToken)))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.status").value("in_progress"));
+    }
+
     private Fixture fixture(BigDecimal onHand, BigDecimal bomQty) {
         String suffix = SEQ.incrementAndGet() + "-" + UUID.randomUUID().toString().substring(0, 6);
 
@@ -325,15 +366,19 @@ class ProductionOrderApiIntegrationTest {
     }
 
     private String tokenForSales() {
+        return tokenForRole(DefaultRoles.SALES);
+    }
+
+    private String tokenForRole(String roleCode) {
         String suffix = SEQ.incrementAndGet() + UUID.randomUUID().toString().substring(0, 6);
         AppUser user = new AppUser();
-        user.setUsername("sales_lsx_" + suffix);
-        user.setEmail("sales_lsx_" + suffix + "@test.vn");
+        user.setUsername(roleCode + "_lsx_" + suffix);
+        user.setEmail(roleCode + "_lsx_" + suffix + "@test.vn");
         user.setPhone("08" + String.format("%08d", Math.abs(suffix.hashCode()) % 100_000_000));
-        user.setPasswordHash(passwordEncoder.encode("Sales@12345"));
-        user.setFullName("Sales LSX");
+        user.setPasswordHash(passwordEncoder.encode("Staff@12345"));
+        user.setFullName("Staff LSX " + roleCode);
         user.setUserType(UserType.STAFF);
-        user.setRole(roleRepository.findByCode(DefaultRoles.SALES).orElseThrow());
+        user.setRole(roleRepository.findByCode(roleCode).orElseThrow());
         user.setActive(true);
         return tokenService.issue(userRepository.saveAndFlush(user)).value();
     }

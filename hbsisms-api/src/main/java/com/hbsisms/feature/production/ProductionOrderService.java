@@ -49,6 +49,7 @@ import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.HashSet;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
@@ -171,8 +172,34 @@ public class ProductionOrderService {
     @Transactional
     public ProductionOrderResponse get(Long id) {
         ProductionOrder order = requireOrder(id);
+        // JPQL heal clear persistence context → phải load lại trước toResponse.
+        if (healInProgressAfterIssuedMaterials(order)) {
+            order = requireOrder(id);
+        }
         realignEstimatedMaterialCost(order);
         return toResponse(order);
+    }
+
+    /**
+     * Phiếu xuất đã xong mà lệnh còn APPROVED → đẩy IN_PROGRESS (lệch Hibernate OneToOne cũ).
+     *
+     * @return true nếu đã chạy JPQL (persistence context bị clear)
+     */
+    private boolean healInProgressAfterIssuedMaterials(ProductionOrder order) {
+        if (order.getStatus() != ProductionOrderStatus.APPROVED) {
+            return false;
+        }
+        MaterialIssue issue = order.getMaterialIssue();
+        if (issue == null || issue.getStatus() != MaterialIssueStatus.COMPLETED) {
+            return false;
+        }
+        BigDecimal cost = order.getActualMaterialCost() == null ? BigDecimal.ZERO : order.getActualMaterialCost();
+        int advanced = productionOrderRepository.markInProgressAfterMaterialIssue(order.getId(), cost);
+        if (advanced > 0) {
+            emitProduction(order.getId());
+            return true;
+        }
+        return false;
     }
 
     @Transactional
@@ -315,6 +342,10 @@ public class ProductionOrderService {
             throw ApiException.conflict("Không thể hủy lệnh ở trạng thái hiện tại");
         }
         ProductionOrderStatus previous = order.getStatus();
+        AppUser actor = actorId == null ? null : userRepository.findById(actorId).orElse(null);
+        if (previous == ProductionOrderStatus.APPROVED && !isOwnerOrAdmin(actor)) {
+            throw ApiException.forbidden("Chỉ Chủ cửa hàng / Admin được hủy lệnh đã duyệt");
+        }
         MaterialIssue issue = order.getMaterialIssue();
         if (issue != null && issue.getStatus() == MaterialIssueStatus.COMPLETED) {
             throw ApiException.conflict("Phiếu xuất NVL đã hoàn thành — không thể hủy lệnh");
@@ -324,9 +355,9 @@ public class ProductionOrderService {
         Map<String, Object> detail = new HashMap<>();
         detail.put("code", order.getCode());
         detail.put("status", ProductionOrderStatus.CANCELLED.code());
+        detail.put("previousStatus", previous.code());
         auditLogService.record(actorId, "cancel", REF_TYPE, order.getId(), detail);
         emitProduction(order.getId());
-        AppUser actor = actorId == null ? null : userRepository.findById(actorId).orElse(null);
         notifyProductionCancelled(order, actor, previous);
         return toResponse(order);
     }
@@ -345,8 +376,20 @@ public class ProductionOrderService {
                 .orElseThrow(() -> ApiException.notFound("Không tìm thấy lệnh sản xuất"));
 
         if (order.getFinishedReceipt() != null
-                || order.getStatus() == ProductionOrderStatus.AWAITING_RECEIPT) {
+                || order.getStatus() == ProductionOrderStatus.AWAITING_RECEIPT
+                || order.getStatus() == ProductionOrderStatus.COMPLETED) {
             return toResponse(requireOrder(id));
+        }
+        // Heal: phiếu TP đã tạo (double-click) nhưng lệnh chưa gắn / chưa đổi status.
+        if (order.getStatus() == ProductionOrderStatus.IN_PROGRESS) {
+            GoodsReceipt orphan = goodsReceiptService.findByProductionOrderId(id).orElse(null);
+            if (orphan != null) {
+                order.setFinishedReceipt(orphan);
+                order.setStatus(ProductionOrderStatus.AWAITING_RECEIPT);
+                productionOrderRepository.save(order);
+                emitProduction(order.getId());
+                return toResponse(requireOrder(id));
+            }
         }
         if (order.getStatus() != ProductionOrderStatus.IN_PROGRESS) {
             throw ApiException.conflict("Chỉ báo hoàn thành khi lệnh đang sản xuất (đã xuất NVL)");
@@ -730,19 +773,81 @@ public class ProductionOrderService {
         return request == null ? null : request.getExpectedDate();
     }
 
+    private static final int MAX_DEFECT_PROOF_IMAGES = 5;
+
     private void applyDefect(ProductionOrder order, ProductionOrderCompleteRequest request) {
         BigDecimal defectQty = request.defectQty();
         if (defectQty == null || defectQty.signum() <= 0) {
             order.setDefectQty(null);
             order.setDefectReason(null);
+            order.setDefectProofImageUrls(List.of());
             return;
         }
         String reason = Strings.trimToNull(request.defectReason());
         if (reason == null) {
             throw ApiException.badRequest("Vui lòng nhập lý do hàng hỏng");
         }
+        List<String> proofs = normalizeDefectProofUrls(request.defectProofImageUrls());
+        if (proofs.isEmpty()) {
+            throw ApiException.badRequest("Vui lòng tải ít nhất một ảnh minh chứng khay hỏng");
+        }
         order.setDefectQty(defectQty);
         order.setDefectReason(reason);
+        order.setDefectProofImageUrls(new ArrayList<>(proofs));
+    }
+
+    /**
+     * Đính kèm / cập nhật ảnh minh chứng hỏng sau khi đã báo làm xong
+     * (lệnh chờ nhập hoặc đã hoàn thành, đã có defectQty).
+     */
+    public ProductionOrderResponse attachDefectProof(Long id, List<String> rawUrls, Long actorId) {
+        ProductionOrder order = productionOrderRepository
+                .findByIdForUpdate(id)
+                .orElseThrow(() -> ApiException.notFound("Không tìm thấy lệnh sản xuất"));
+        if (order.getStatus() != ProductionOrderStatus.AWAITING_RECEIPT
+                && order.getStatus() != ProductionOrderStatus.COMPLETED) {
+            throw ApiException.conflict("Chỉ đính kèm ảnh hỏng khi lệnh đã báo làm xong");
+        }
+        if (order.getDefectQty() == null || order.getDefectQty().signum() <= 0) {
+            throw ApiException.badRequest("Lệnh không có khay hỏng — không cần ảnh minh chứng");
+        }
+        List<String> proofs = normalizeDefectProofUrls(rawUrls);
+        if (proofs.isEmpty()) {
+            throw ApiException.badRequest("Vui lòng tải ít nhất một ảnh minh chứng khay hỏng");
+        }
+        order.setDefectProofImageUrls(new ArrayList<>(proofs));
+        productionOrderRepository.save(order);
+        Map<String, Object> detail = new HashMap<>();
+        detail.put("code", order.getCode());
+        detail.put("defectProofCount", proofs.size());
+        auditLogService.record(actorId, "attach_defect_proof", REF_TYPE, order.getId(), detail);
+        emitProduction(order.getId());
+        return toResponse(requireOrder(id));
+    }
+
+    /** Chuẩn hoá URL ảnh minh chứng hỏng: bỏ trống, tối đa 5, chỉ https. */
+    static List<String> normalizeDefectProofUrls(List<String> raw) {
+        if (raw == null || raw.isEmpty()) {
+            return List.of();
+        }
+        List<String> out = new ArrayList<>();
+        for (String item : raw) {
+            String url = Strings.trimToNull(item);
+            if (url == null) {
+                continue;
+            }
+            String lower = url.toLowerCase(Locale.ROOT);
+            if (!lower.startsWith("https://")) {
+                throw ApiException.badRequest("Ảnh minh chứng hỏng phải là đường dẫn https");
+            }
+            if (!out.contains(url)) {
+                out.add(url);
+            }
+            if (out.size() > MAX_DEFECT_PROOF_IMAGES) {
+                throw ApiException.badRequest("Tối đa " + MAX_DEFECT_PROOF_IMAGES + " ảnh minh chứng hỏng");
+            }
+        }
+        return List.copyOf(out);
     }
 
     /**

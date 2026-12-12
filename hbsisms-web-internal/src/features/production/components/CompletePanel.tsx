@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { useQueryClient } from '@tanstack/react-query';
 import { Check, CircleAlert, PackagePlus } from 'lucide-react';
 import { useNavigate } from 'react-router-dom';
@@ -6,7 +6,8 @@ import { canWarehouseOps, useAuth } from '@/features/auth';
 import { useUnitLabel } from '@/features/receipts';
 import { useAction } from '@/shared/api/useAction';
 import { date, dateTimeFull, money, num, todayISO } from '@/shared/lib/format';
-import { Alert, Button, Chip, DateInput, ErrorState, Field, InfoTip, Input, PageLoading } from '@/shared/ui';
+import { uploadImageToCloudinary } from '@/shared/media/cloudinaryUpload';
+import { Alert, Button, Chip, DateInput, ErrorState, Field, InfoTip, Input, PageLoading, useToast } from '@/shared/ui';
 import { productionApi } from '../api';
 import { useMaterialIssue, usePackagingPreview, useProductVariants } from '../hooks';
 import { packLabelOf, plannedPhysicalQty, plannedQtyParts } from '../qtyDisplay';
@@ -15,6 +16,7 @@ import { ActionBar, HistoryCard, OverviewCard, Section, Stacked, StepLayout, Suf
 
 /** Lý do hỏng khay thành phẩm — chọn nhanh hoặc tự ghi (Khác). */
 const DEFECT_REASONS = ['Hỏng khi đóng gói'] as const;
+const MAX_DEFECT_PROOF_IMAGES = 5;
 
 type PackMode = 'ONE_KG' | 'HALF_KG' | 'SPLIT';
 
@@ -33,6 +35,7 @@ function isHalfKgPack(label: string | null | undefined, weightG: number | null |
 
 /** Bước 03: báo làm xong — khay đạt/hỏng, đóng gói, chi phí SX. Hao hụt NVL đã nằm trong BOM lúc lập KH/xuất. */
 export function CompletePanel({ order }: { order: ProductionOrder }) {
+  const toast = useToast();
   const navigate = useNavigate();
   const queryClient = useQueryClient();
   const { user } = useAuth();
@@ -76,10 +79,25 @@ export function CompletePanel({ order }: { order: ProductionOrder }) {
   const [doneDate, setDoneDate] = useState(todayISO());
   const [reason, setReason] = useState('');
   const [otherReason, setOtherReason] = useState('');
+  const [defectProofUrls, setDefectProofUrls] = useState<string[]>([]);
+  const [uploadingDefectProof, setUploadingDefectProof] = useState(false);
+  const defectProofInputRef = useRef<HTMLInputElement>(null);
   const [touched, setTouched] = useState(false);
   const [packMode, setPackMode] = useState<PackMode>('ONE_KG');
   const [qtyOneKg, setQtyOneKg] = useState('');
   const [qtyHalfKg, setQtyHalfKg] = useState('');
+  /** Mix: hỏng nhập theo khay từng quy cách (đồng bộ với đạt). */
+  const [defectOneKg, setDefectOneKg] = useState('0');
+  const [defectHalfKg, setDefectHalfKg] = useState('0');
+
+  /** Phân bổ kg còn lại thành số khay 1 kg + 0,5 kg (ưu tiên khay 1 kg). */
+  const distributeKgToTrays = (kgLeft: number) => {
+    const left = Math.max(0, Math.round(kgLeft * 2) / 2);
+    const one = Math.floor(left);
+    const half = Math.round((left - one) * 2);
+    return { one, half };
+  };
+
   useEffect(() => {
     if (planPackLocked) {
       if (plannedPacks.length >= 2) {
@@ -93,6 +111,8 @@ export function CompletePanel({ order }: { order: ProductionOrder }) {
         const okKg = oneQty + halfQty / 2;
         setOkQty(String(okKg));
         setDefectQty('0');
+        setDefectOneKg('0');
+        setDefectHalfKg('0');
       } else if (plannedPacks.length === 1) {
         const p = plannedPacks[0];
         const half = p.trayKg === 0.5 || isHalfKgPack(p.packLabel, Math.round(p.trayKg * 1000));
@@ -106,7 +126,7 @@ export function CompletePanel({ order }: { order: ProductionOrder }) {
   }, [physicalPlanMode, planPackLocked, oneKgVariant?.id, halfKgVariant?.id, order.id]); // eslint-disable-line react-hooks/exhaustive-deps
 
   // Đặt trước / 1 quy cách khóa: UI theo khay vật lý; API vẫn nhận quy đổi 1 kg.
-  // Mix pack: plan = kg quy đổi; UI nhập khay vật lý từng loại.
+  // Mix pack: plan = kg quy đổi; UI nhập khay vật lý từng loại (đạt + hỏng).
   const plan = physicalPlanMode
     ? order.packLocked
       ? plannedPhysicalQty(order)
@@ -116,6 +136,8 @@ export function CompletePanel({ order }: { order: ProductionOrder }) {
   const splitPrimary = packMode === 'SPLIT' || mixPlanMode;
   const nOne = qtyOneKg.trim() === '' ? NaN : Number(qtyOneKg);
   const nHalf = qtyHalfKg.trim() === '' ? NaN : Number(qtyHalfKg);
+  const dOne = defectOneKg.trim() === '' ? NaN : Number(defectOneKg);
+  const dHalf = defectHalfKg.trim() === '' ? NaN : Number(defectHalfKg);
   const splitTyped = qtyOneKg.trim() !== '' || qtyHalfKg.trim() !== '';
   const splitNumsOk =
     Number.isInteger(nOne)
@@ -123,10 +145,16 @@ export function CompletePanel({ order }: { order: ProductionOrder }) {
     && Number.isInteger(nHalf)
     && nHalf >= 0
     && nOne + nHalf > 0;
+  const splitDefectNumsOk =
+    Number.isInteger(dOne)
+    && dOne >= 0
+    && Number.isInteger(dHalf)
+    && dHalf >= 0;
   const splitWeight = splitNumsOk ? nOne + nHalf * 0.5 : NaN;
+  const splitDefectWeight = splitDefectNumsOk ? dOne + dHalf * 0.5 : NaN;
   const ok = splitPrimary ? (splitNumsOk ? splitWeight : NaN) : Number(okQty);
   const bad = splitPrimary
-    ? (splitNumsOk ? Math.max(0, plan - splitWeight) : NaN)
+    ? (splitDefectNumsOk ? splitDefectWeight : NaN)
     : defectQty.trim() === ''
       ? 0
       : Number(defectQty);
@@ -139,7 +167,7 @@ export function CompletePanel({ order }: { order: ProductionOrder }) {
     : Number.isInteger(bad) && bad >= 0 && bad <= plan;
   const sumOk = okValid && badValid && Math.abs(ok + bad - plan) < 1e-9;
   const overPlan =
-    (Number.isInteger(ok) && ok > plan)
+    (Number.isFinite(ok) && ok > plan)
     || (okValid && badValid && ok + bad > plan);
   const okError = splitPrimary
     ? undefined
@@ -153,7 +181,13 @@ export function CompletePanel({ order }: { order: ProductionOrder }) {
             ? `Đạt + hỏng phải = kế hoạch ${num(plan)} (hiện ${num(ok + bad)})`
             : undefined;
   const badError = splitPrimary
-    ? undefined
+    ? !splitDefectNumsOk
+      ? 'Số khay hỏng nguyên ≥ 0'
+      : okValid && badValid && ok + bad > plan
+        ? `Đạt ${num(ok)} + hỏng ${num(bad)} kg vượt kế hoạch ${num(plan)}`
+        : okValid && badValid && !sumOk
+          ? `Đạt + hỏng phải = kế hoạch ${num(plan)} kg (hiện ${num(ok + bad)})`
+          : undefined
     : !badValid
       ? 'Số nguyên ≥ 0'
       : bad > plan
@@ -163,25 +197,29 @@ export function CompletePanel({ order }: { order: ProductionOrder }) {
           : okValid && ok + bad !== plan
             ? `Đạt + hỏng phải = kế hoạch ${num(plan)} (hiện ${num(ok + bad)})`
             : undefined;
-  const splitValid = !splitPrimary || (splitNumsOk && okValid && sumOk);
+  const splitValid = !splitPrimary || (splitNumsOk && splitDefectNumsOk && okValid && sumOk);
   const packError = mixPlanMode || (packUiLocked && !splitPrimary)
-    ? !okValid && splitPrimary && splitTyped
+    ? splitPrimary && splitTyped
       ? !splitNumsOk
         ? 'Nhập số khay 1 kg và/hoặc 0,5 kg đạt (số nguyên ≥ 0)'
-        : ok > plan
-          ? `Đạt ${num(ok)} kg quy đổi vượt kế hoạch ${num(plan)}`
-          : !sumOk
-            ? `Đạt ${num(ok)} + hỏng ${num(bad)} phải = kế hoạch ${num(plan)} kg quy đổi`
-            : undefined
+        : !splitDefectNumsOk
+          ? 'Nhập số khay hỏng 1 kg / 0,5 kg (số nguyên ≥ 0)'
+          : ok > plan
+            ? `Đạt ${num(ok)} kg quy đổi vượt kế hoạch ${num(plan)}`
+            : !sumOk
+              ? `Đạt ${num(ok)} + hỏng ${num(bad)} phải = kế hoạch ${num(plan)} kg quy đổi`
+              : undefined
       : physicalPlanMode && !(order.finishedVariantId ?? plannedPacks[0]?.variantId)
         ? 'Lệnh thiếu quy cách đã khóa lúc kế hoạch'
         : undefined
     : packMode === 'SPLIT' && (touched || splitTyped) && !splitValid
       ? !splitNumsOk
         ? 'Nhập số khay 1 kg và/hoặc 0,5 kg đạt (số nguyên ≥ 0)'
-        : ok > plan
-          ? `Đạt ${num(ok)} kg quy đổi vượt kế hoạch ${num(plan)}`
-          : `Đạt ${num(ok)} + hỏng ${num(bad)} phải = kế hoạch ${num(plan)} kg quy đổi`
+        : !splitDefectNumsOk
+          ? 'Nhập số khay hỏng 1 kg / 0,5 kg (số nguyên ≥ 0)'
+          : ok > plan
+            ? `Đạt ${num(ok)} kg quy đổi vượt kế hoạch ${num(plan)}`
+            : `Đạt ${num(ok)} + hỏng ${num(bad)} phải = kế hoạch ${num(plan)} kg quy đổi`
       : !okValid
         ? undefined
         : packMode === 'ONE_KG' && !oneKgVariant && !halfKgVariant
@@ -194,26 +232,112 @@ export function CompletePanel({ order }: { order: ProductionOrder }) {
                 ? 'Cần cả quy cách 1 kg và 0,5 kg để chia'
                 : undefined;
 
-  /** Mix / SPLIT: nhập khay vật lý độc lập; kg quy đổi + hỏng tự tính. */
+  /** Kg còn lại → khay; đủ cả kế hoạch thì trả đúng mix KH (không ưu tiên dồn 1 kg). */
+  const traysForKg = (kgLeft: number) => {
+    const left = Math.max(0, Math.round(kgLeft * 2) / 2);
+    if (
+      mixPlanMode
+      && planOneKg + planHalfKg > 0
+      && Math.abs(left - (planOneKg + planHalfKg * 0.5)) < 1e-9
+    ) {
+      return { one: planOneKg, half: planHalfKg };
+    }
+    return distributeKgToTrays(left);
+  };
+  /** Giữ ô vừa sửa; ô còn lại co lại nếu tổng vượt kế hoạch. */
+  const applySplitOk = (one: number, half: number, prefer: 'one' | 'half') => {
+    let o = Math.max(0, one);
+    let h = Math.max(0, half);
+    if (prefer === 'half') {
+      const maxHalf = Math.floor(plan * 2);
+      if (h > maxHalf) h = maxHalf;
+      const maxOne = Math.max(0, Math.floor(plan - h * 0.5));
+      if (o > maxOne) o = maxOne;
+    } else {
+      if (o > plan) o = Math.floor(plan);
+      const maxHalf = Math.max(0, Math.floor((plan - o) * 2));
+      if (h > maxHalf) h = maxHalf;
+    }
+    const okKg = Math.round((o + h * 0.5) * 2) / 2;
+    setQtyOneKg(String(o));
+    setQtyHalfKg(String(h));
+    setOkQty(String(okKg));
+    const left = Math.max(0, Math.round((plan - okKg) * 2) / 2);
+    const distBad = traysForKg(left);
+    setDefectOneKg(String(distBad.one));
+    setDefectHalfKg(String(distBad.half));
+    setDefectQty(String(left));
+  };
+  const applySplitDefect = (one: number, half: number) => {
+    let o = Math.max(0, one);
+    let h = Math.max(0, half);
+    let badKg = Math.round((o + h * 0.5) * 2) / 2;
+    // Hỏng tối đa plan − 0,5 (còn tối thiểu 0,5 kg đạt).
+    const maxBad = Math.max(0, Math.round((plan - 0.5) * 2) / 2);
+    if (badKg > maxBad) {
+      const dist = traysForKg(maxBad);
+      o = dist.one;
+      h = dist.half;
+      badKg = maxBad;
+    }
+    setDefectOneKg(String(o));
+    setDefectHalfKg(String(h));
+    setDefectQty(String(badKg));
+    const leftOk = Math.max(0, Math.round((plan - badKg) * 2) / 2);
+    let curOne = Number.isInteger(nOne) && nOne >= 0 ? nOne : 0;
+    let curHalf = Number.isInteger(nHalf) && nHalf >= 0 ? nHalf : 0;
+    let curKg = Math.round((curOne + curHalf * 0.5) * 2) / 2;
+    if (curKg > leftOk + 1e-9) {
+      while (curOne > 0 && curOne + curHalf * 0.5 > leftOk + 1e-9) curOne -= 1;
+      while (curHalf > 0 && curOne + curHalf * 0.5 > leftOk + 1e-9) curHalf -= 1;
+    } else if (curKg < leftOk - 1e-9) {
+      const distOk = traysForKg(leftOk);
+      curOne = distOk.one;
+      curHalf = distOk.half;
+    }
+    setQtyOneKg(String(curOne));
+    setQtyHalfKg(String(curHalf));
+    setOkQty(String(Math.round((curOne + curHalf * 0.5) * 2) / 2));
+  };
   const setSplitOne = (raw: string) => {
-    setQtyOneKg(raw);
+    if (raw.trim() === '') {
+      setQtyOneKg('');
+      return;
+    }
     const one = Math.max(0, Math.floor(Number(raw)) || 0);
     const half = Number.isInteger(nHalf) && nHalf >= 0 ? nHalf : 0;
-    if (Number.isInteger(one) && one + half > 0) {
-      const okKg = one + half * 0.5;
-      setOkQty(String(okKg));
-      setDefectQty(String(Math.max(0, plan - okKg)));
-    }
+    if (Number.isInteger(one)) applySplitOk(one, half, 'one');
+    else setQtyOneKg(String(one));
   };
   const setSplitHalf = (raw: string) => {
-    setQtyHalfKg(raw);
+    if (raw.trim() === '') {
+      setQtyHalfKg('');
+      return;
+    }
     const half = Math.max(0, Math.floor(Number(raw)) || 0);
     const one = Number.isInteger(nOne) && nOne >= 0 ? nOne : 0;
-    if (one + half > 0) {
-      const okKg = one + half * 0.5;
-      setOkQty(String(okKg));
-      setDefectQty(String(Math.max(0, plan - okKg)));
+    if (Number.isInteger(half)) applySplitOk(one, half, 'half');
+    else setQtyHalfKg(String(half));
+  };
+  const setSplitDefectOne = (raw: string) => {
+    if (raw.trim() === '') {
+      setDefectOneKg('');
+      return;
     }
+    const one = Math.max(0, Math.floor(Number(raw)) || 0);
+    const half = Number.isInteger(dHalf) && dHalf >= 0 ? dHalf : 0;
+    if (Number.isInteger(one)) applySplitDefect(one, half);
+    else setDefectOneKg(String(one));
+  };
+  const setSplitDefectHalf = (raw: string) => {
+    if (raw.trim() === '') {
+      setDefectHalfKg('');
+      return;
+    }
+    const half = Math.max(0, Math.floor(Number(raw)) || 0);
+    const one = Number.isInteger(dOne) && dOne >= 0 ? dOne : 0;
+    if (Number.isInteger(half)) applySplitDefect(one, half);
+    else setDefectHalfKg(String(half));
   };
   const issuedCost = order.actualMaterialCost ?? order.estimatedMaterialCost ?? 0;
   /** Ngày xuất NVL (theo giờ VN) — min của Ngày làm xong với lệnh tay. */
@@ -237,6 +361,33 @@ export function CompletePanel({ order }: { order: ProductionOrder }) {
   const hasDefect = badValid && bad > 0;
   const defectReason = hasDefect ? (reason === 'Khác' ? otherReason.trim() || null : reason || null) : null;
   const reasonError = hasDefect && !defectReason ? (reason === 'Khác' ? 'Ghi lý do khác' : 'Chọn lý do hỏng') : undefined;
+  const proofError = hasDefect && defectProofUrls.length === 0
+    ? 'Vui lòng tải ít nhất một ảnh minh chứng khay hỏng'
+    : undefined;
+
+  async function handleDefectProofFiles(files: FileList | null) {
+    if (!files?.length) return;
+    const remaining = MAX_DEFECT_PROOF_IMAGES - defectProofUrls.length;
+    if (remaining <= 0) {
+      toast.error(`Tối đa ${MAX_DEFECT_PROOF_IMAGES} ảnh minh chứng`);
+      return;
+    }
+    const batch = Array.from(files).slice(0, remaining);
+    setUploadingDefectProof(true);
+    try {
+      const uploaded: string[] = [];
+      for (const file of batch) {
+        const result = await uploadImageToCloudinary(file, { folder: 'production-defect-proofs' });
+        uploaded.push(result.secureUrl);
+      }
+      setDefectProofUrls((prev) => [...prev, ...uploaded].slice(0, MAX_DEFECT_PROOF_IMAGES));
+    } catch (err) {
+      toast.error(err);
+    } finally {
+      setUploadingDefectProof(false);
+      if (defectProofInputRef.current) defectProofInputRef.current.value = '';
+    }
+  }
 
   /** Số khay vật lý → trừ VT đóng gói (xốp, túi…). */
   const physicalTrays = physicalPlanMode
@@ -286,6 +437,8 @@ export function CompletePanel({ order }: { order: ProductionOrder }) {
     && sumOk
     && !overPlan
     && !reasonError
+    && !proofError
+    && !uploadingDefectProof
     && !packError
     && !packStockError
     && !!doneDate
@@ -324,8 +477,16 @@ export function CompletePanel({ order }: { order: ProductionOrder }) {
     setOkQty(String(Math.max(1, plan - capped)));
   };
   const made = (okValid ? ok : 0) + (badValid ? bad : 0);
-  const okPct = made > 0 ? Math.round(((okValid ? ok : 0) / Math.max(made, plan)) * 100) : 0;
-  const badPct = made > 0 ? Math.round(((badValid ? bad : 0) / Math.max(made, plan)) * 100) : 0;
+  /** Thanh luôn theo kế hoạch (= 100%); không để đoạn đỏ tràn khỏi track. */
+  const okPct = plan > 0 && okValid ? Math.min(100, Math.round((ok / plan) * 100)) : 0;
+  const badPct = plan > 0 && badValid
+    ? Math.min(Math.round((bad / plan) * 100), Math.max(0, 100 - okPct))
+    : 0;
+  const planPctLabel = plan > 0 && made > 0
+    ? made > plan + 1e-9
+      ? `vượt ${num(made - plan)}`
+      : `${Math.round((made / plan) * 100)}%`
+    : null;
 
   const buildPacks = () => {
     if (physicalPlanMode) {
@@ -352,19 +513,7 @@ export function CompletePanel({ order }: { order: ProductionOrder }) {
   };
 
   const complete = useAction(
-    () =>
-      productionApi.complete(order.id, {
-        // Một quy cách khóa: UI khay vật lý → API actualQty = quy đổi 1 kg.
-        // Mix/SPLIT: ok đã là kg quy đổi từ số khay vật lý.
-        actualQty: physicalPlanMode ? Number((ok * lockedTrayKg).toFixed(4)) : ok,
-        actualProductionCost: null,
-        variantId: physicalPlanMode ? (order.finishedVariantId ?? plannedPacks[0]?.variantId ?? null) : null,
-        finishedDate: order.packLocked ? todayISO() : doneDate,
-        defectQty: physicalPlanMode && bad > 0 ? Number((bad * lockedTrayKg).toFixed(4)) : bad || null,
-        defectReason,
-        leftovers: [],
-        packs: buildPacks(),
-      }),
+    (body: Parameters<typeof productionApi.complete>[1]) => productionApi.complete(order.id, body),
     {
       success: (r) => `Đã báo làm xong - tạo phiếu nhập ${r.finishedReceiptCode ?? ''} chờ nhập kho`,
       onDone: (r) => {
@@ -376,6 +525,32 @@ export function CompletePanel({ order }: { order: ProductionOrder }) {
       },
     },
   );
+
+  const submitComplete = () => {
+    if (complete.isPending) return;
+    complete.mutate(
+      {
+        // Một quy cách khóa: UI khay vật lý → API actualQty = quy đổi 1 kg.
+        // Mix/SPLIT: ok đã là kg quy đổi từ số khay vật lý.
+        actualQty: physicalPlanMode ? Number((ok * lockedTrayKg).toFixed(4)) : ok,
+        actualProductionCost: null,
+        variantId: physicalPlanMode ? (order.finishedVariantId ?? plannedPacks[0]?.variantId ?? null) : null,
+        finishedDate: order.packLocked ? todayISO() : doneDate,
+        defectQty: physicalPlanMode && bad > 0 ? Number((bad * lockedTrayKg).toFixed(4)) : bad || null,
+        defectReason,
+        // Luôn gửi mảng (kể cả []) — tránh stale closure / API cũ bỏ qua field.
+        defectProofImageUrls: hasDefect ? [...defectProofUrls] : [],
+        leftovers: [],
+        packs: buildPacks(),
+      },
+      {
+        // Double-click / race: BE có thể đã tạo phiếu — F5 trạng thái để ra bước 4.
+        onError: () => {
+          void queryClient.invalidateQueries({ queryKey: ['production-order', order.id], refetchType: 'all' });
+        },
+      },
+    );
+  };
 
   const qtyParts = plannedQtyParts(order);
   const aside = (
@@ -410,7 +585,7 @@ export function CompletePanel({ order }: { order: ProductionOrder }) {
         title="Báo sản lượng"
         subtitle={
           splitPrimary
-            ? 'Nhập số khay vật lý đạt từng quy cách — hệ thống tự ra kg quy đổi và phần hỏng còn lại'
+            ? 'Nhập số khay đạt / hỏng từng quy cách (1 kg và 0,5 kg) — tổng kg phải bằng kế hoạch'
             : 'Làm xong thì ghi số khay đạt và số khay hỏng'
         }
       >
@@ -485,12 +660,44 @@ export function CompletePanel({ order }: { order: ProductionOrder }) {
                 />
               </Field>
               <Field
-                label="Hỏng (kg quy đổi)"
-                tip="Tự = kế hoạch kg − đạt quy đổi. Chọn lý do nếu > 0."
+                label="Hỏng · khay 1 kg"
+                tip="Sửa đạt hoặc hỏng → bên kia tự khớp để đạt + hỏng = kế hoạch (kg)."
+                error={
+                  touched && defectOneKg.trim() !== '' && (!Number.isInteger(dOne) || dOne < 0)
+                    ? 'Số nguyên ≥ 0'
+                    : undefined
+                }
               >
-                <div className="flex h-10 items-center justify-end rounded-md border border-line bg-rowalt px-3 text-body tabular-nums text-ink">
-                  {badValid ? num(bad) : '—'}
-                </div>
+                <SuffixInput
+                  suffix="khay"
+                  type="number"
+                  min={0}
+                  step={1}
+                  steppable
+                  className="text-right"
+                  value={defectOneKg}
+                  onChange={(e) => setSplitDefectOne(e.target.value)}
+                />
+              </Field>
+              <Field
+                label="Hỏng · khay 0,5 kg"
+                tip={`Tổng hỏng = ${badValid ? num(bad) : '—'} kg quy đổi`}
+                error={
+                  touched && defectHalfKg.trim() !== '' && (!Number.isInteger(dHalf) || dHalf < 0)
+                    ? 'Số nguyên ≥ 0'
+                    : undefined
+                }
+              >
+                <SuffixInput
+                  suffix="khay"
+                  type="number"
+                  min={0}
+                  step={1}
+                  steppable
+                  className="text-right"
+                  value={defectHalfKg}
+                  onChange={(e) => setSplitDefectHalf(e.target.value)}
+                />
               </Field>
             </>
           ) : (
@@ -564,61 +771,105 @@ export function CompletePanel({ order }: { order: ProductionOrder }) {
           </Field>
           {splitPrimary && splitNumsOk && (
             <div className="sm:col-span-2 lg:col-span-4 text-small text-ink-muted">
-              Đạt = <b className="tabular-nums text-ink">{num(ok)}</b> kg quy đổi ·{' '}
-              <b className="tabular-nums text-ink">{num(nOne + nHalf)}</b> khay vật lý
-              {bad > 0 ? <> · hỏng còn <b className="tabular-nums text-ink">{num(bad)}</b> kg quy đổi</> : null}
+              Đạt <b className="tabular-nums text-ink">{num(nOne + nHalf)}</b> khay
+              {' '}(<b className="tabular-nums text-ink">{num(ok)}</b> kg) · hỏng{' '}
+              <b className="tabular-nums text-ink">{splitDefectNumsOk ? num(dOne + dHalf) : '—'}</b> khay
+              {' '}(<b className="tabular-nums text-ink">{badValid ? num(bad) : '—'}</b> kg) · kế hoạch{' '}
+              <b className="tabular-nums text-ink">{num(plan)}</b> kg
             </div>
           )}
-          {(touched || splitTyped) && splitPrimary && packError && (
-            <p className="sm:col-span-2 lg:col-span-4 text-small text-red-fg">{packError}</p>
+          {(touched || splitTyped) && splitPrimary && (packError || badError) && (
+            <p className="sm:col-span-2 lg:col-span-4 text-small text-red-fg">{packError || badError}</p>
           )}
           {hasDefect && (
-          <div className="sm:col-span-3">
-            <div className="mb-1.5 text-small font-medium text-ink-muted">Lý do hỏng <span className="text-red-fg">*</span> <span className="font-normal text-ink-faint">(chọn nhanh hoặc tự ghi)</span></div>
-            <div role="radiogroup" aria-label="Lý do hỏng" className="flex max-w-md flex-col gap-1.5">
-              {[...DEFECT_REASONS, 'Khác'].map((r) => (
-                <button
-                  key={r}
-                  type="button"
-                  role="radio"
-                  aria-checked={reason === r}
-                  onClick={() => setReason(reason === r ? '' : r)}
-                  className={`inline-flex h-9 w-full items-center gap-2 rounded-md border px-3 text-left text-small ${reason === r ? 'border-primary bg-primary/10 font-semibold text-primary' : 'border-line bg-card text-ink-muted hover:bg-rowalt'}`}
-                >
-                  {reason === r && <Check size={13} aria-hidden />}{r === 'Khác' ? 'Khác…' : r}
-                </button>
-              ))}
-              {reason === 'Khác' && (
-                <Input
-                  aria-label="Lý do khác"
-                  className="w-full"
-                  placeholder="Ghi lý do"
-                  value={otherReason}
-                  onChange={(e) => setOtherReason(e.target.value)}
-                />
-              )}
+          <div className="sm:col-span-3 space-y-3">
+            <div>
+              <div className="mb-1.5 text-small font-medium text-ink-muted">Lý do hỏng <span className="text-red-fg">*</span> <span className="font-normal text-ink-faint">(chọn nhanh hoặc tự ghi)</span></div>
+              <div role="radiogroup" aria-label="Lý do hỏng" className="flex max-w-md flex-col gap-1.5">
+                {[...DEFECT_REASONS, 'Khác'].map((r) => (
+                  <button
+                    key={r}
+                    type="button"
+                    role="radio"
+                    aria-checked={reason === r}
+                    onClick={() => setReason(reason === r ? '' : r)}
+                    className={`inline-flex h-9 w-full items-center gap-2 rounded-md border px-3 text-left text-small ${reason === r ? 'border-primary bg-primary/10 font-semibold text-primary' : 'border-line bg-card text-ink-muted hover:bg-rowalt'}`}
+                  >
+                    {reason === r && <Check size={13} aria-hidden />}{r === 'Khác' ? 'Khác…' : r}
+                  </button>
+                ))}
+                {reason === 'Khác' && (
+                  <Input
+                    aria-label="Lý do khác"
+                    className="w-full"
+                    placeholder="Ghi lý do"
+                    value={otherReason}
+                    onChange={(e) => setOtherReason(e.target.value)}
+                  />
+                )}
+              </div>
+              {touched && reasonError && <p className="mt-1 text-small text-red-fg">{reasonError}</p>}
             </div>
-            {touched && reasonError && <p className="mt-1 text-small text-red-fg">{reasonError}</p>}
+            <Field
+              label="Ảnh minh chứng hỏng"
+              required
+              tip={`Tải lên Cloudinary — tối đa ${MAX_DEFECT_PROOF_IMAGES} ảnh (giống bằng chứng giao hàng).`}
+              error={touched && proofError ? proofError : undefined}
+            >
+              <input
+                ref={defectProofInputRef}
+                type="file"
+                accept="image/*"
+                multiple
+                capture="environment"
+                className="block w-full text-small file:mr-3 file:rounded-md file:border-0 file:bg-surface-2 file:px-3 file:py-1.5 file:text-small file:font-medium"
+                disabled={uploadingDefectProof || complete.isPending || defectProofUrls.length >= MAX_DEFECT_PROOF_IMAGES}
+                onChange={(e) => void handleDefectProofFiles(e.target.files)}
+              />
+            </Field>
+            {uploadingDefectProof && <p className="text-small text-ink-muted">Đang tải ảnh lên Cloudinary…</p>}
+            {defectProofUrls.length > 0 && (
+              <div className="grid grid-cols-2 gap-2 sm:grid-cols-3">
+                {defectProofUrls.map((url) => (
+                  <div key={url} className="relative overflow-hidden rounded-md border border-line">
+                    <img src={url} alt="Minh chứng hỏng" className="max-h-36 w-full object-contain bg-surface-2" />
+                    <button
+                      type="button"
+                      className="absolute right-1 top-1 rounded bg-ink/70 px-1.5 py-0.5 text-micro text-card"
+                      onClick={() => setDefectProofUrls((prev) => prev.filter((u) => u !== url))}
+                    >
+                      Xóa
+                    </button>
+                  </div>
+                ))}
+              </div>
+            )}
           </div>
           )}
           <div className="sm:col-span-3">
-            <div className="flex justify-between text-small text-ink-muted">
-              <span>So với kế hoạch</span>
-              <b className="text-ink">
-                {okValid
+            <div className="flex justify-between gap-3 text-small text-ink-muted">
+              <span>So với kế hoạch (đạt + hỏng)</span>
+              <b className={`tabular-nums ${made > plan + 1e-9 ? 'text-red-fg' : 'text-ink'}`}>
+                {okValid && badValid
                   ? splitPrimary
-                    ? `${num(nOne + nHalf)}/${num(planOneKg + planHalfKg || nOne + nHalf)} khay · ${num(ok)}/${num(plan)} kg · ${Math.round((ok / plan) * 100)}%`
-                    : `${num(ok)}/${num(plan)} khay đạt · ${Math.round((ok / plan) * 100)}%`
+                    ? `${num(nOne + nHalf + (splitDefectNumsOk ? dOne + dHalf : 0))}/${num(planOneKg + planHalfKg || plan)} khay · ${num(made)}/${num(plan)} kg${planPctLabel ? ` · ${planPctLabel}` : ''}`
+                    : `${num(made)}/${num(plan)} khay${planPctLabel ? ` · ${planPctLabel}` : ''}`
                   : '—'}
               </b>
             </div>
             <div className="mt-1.5 flex h-2.5 overflow-hidden rounded-full bg-rowalt" aria-hidden>
-              <div className="bg-green-fg" style={{ width: `${okPct}%` }} />
-              <div className="bg-red-fg" style={{ width: `${badPct}%` }} />
+              <div className="min-w-0 shrink-0 bg-green-fg" style={{ width: `${okPct}%` }} />
+              <div className="min-w-0 shrink-0 bg-red-fg" style={{ width: `${badPct}%` }} />
             </div>
-            <div className="mt-1.5 flex gap-4 text-small text-ink-muted">
-              <span className="inline-flex items-center gap-1.5"><span className="h-2.5 w-2.5 rounded-sm bg-green-fg" />Đạt {okValid ? num(ok) : 0}{splitPrimary ? ' kg' : ''}</span>
-              <span className="inline-flex items-center gap-1.5"><span className="h-2.5 w-2.5 rounded-sm bg-red-fg" />Hỏng {badValid ? num(bad) : 0}{splitPrimary ? ' kg' : ''}</span>
+            <div className="mt-1.5 flex flex-wrap gap-4 text-small text-ink-muted">
+              <span className="inline-flex items-center gap-1.5">
+                <span className="h-2.5 w-2.5 rounded-sm bg-green-fg" />
+                Đạt {okValid ? (splitPrimary ? `${num(nOne + nHalf)} khay · ${num(ok)} kg` : num(ok)) : 0}
+              </span>
+              <span className="inline-flex items-center gap-1.5">
+                <span className="h-2.5 w-2.5 rounded-sm bg-red-fg" />
+                Hỏng {badValid ? (splitPrimary ? `${num(dOne + dHalf)} khay · ${num(bad)} kg` : num(bad)) : 0}
+              </span>
             </div>
           </div>
         </div>
@@ -776,11 +1027,54 @@ export function CompletePanel({ order }: { order: ProductionOrder }) {
             <Button
               variant="primary"
               icon={<Check size={15} strokeWidth={2.6} />}
-              disabled={!!packStockError}
+              disabled={!!packStockError || complete.isPending || uploadingDefectProof}
               loading={complete.isPending}
               onClick={() => {
+                if (complete.isPending || uploadingDefectProof) return;
                 setTouched(true);
-                if (valid) complete.mutate();
+                if (valid) {
+                  submitComplete();
+                  return;
+                }
+                const unit = splitPrimary ? ' kg quy đổi' : ' khay';
+                // Chỉ khi đạt > KH — không nhầm với đạt+hỏng > KH.
+                if (Number.isFinite(ok) && ok > plan) {
+                  toast.error(
+                    `Không báo làm xong được: đạt vượt kế hoạch (${num(ok)} > ${num(plan)}${unit}). `
+                      + 'Muốn làm thêm hãy tạo lệnh sản xuất mới.',
+                  );
+                  return;
+                }
+                if (Number.isFinite(ok) && Number.isFinite(bad) && !sumOk) {
+                  toast.error(
+                    ok + bad > plan
+                      ? `Đạt ${num(ok)} + hỏng ${num(bad)} = ${num(ok + bad)} vượt kế hoạch ${num(plan)}${unit}. `
+                        + 'Giảm đạt hoặc giảm hỏng cho tổng bằng kế hoạch.'
+                      : `Đạt + hỏng phải bằng kế hoạch ${num(plan)}${unit} (hiện ${num(ok + bad)}).`,
+                  );
+                  return;
+                }
+                if (packError) {
+                  toast.error(packError);
+                  return;
+                }
+                if (reasonError) {
+                  toast.error(reasonError);
+                  return;
+                }
+                if (proofError) {
+                  toast.error(proofError);
+                  return;
+                }
+                if (uploadingDefectProof) {
+                  toast.error('Đang tải ảnh minh chứng — chờ xong rồi báo làm xong.');
+                  return;
+                }
+                if (doneDateError) {
+                  toast.error(doneDateError);
+                  return;
+                }
+                toast.error('Kiểm tra lại số khay đạt / hỏng trước khi báo làm xong.');
               }}
             >
               Báo làm xong
@@ -790,6 +1084,15 @@ export function CompletePanel({ order }: { order: ProductionOrder }) {
       >
         {packStockError ? (
           <span>Nhập đủ vật tư đóng gói rồi F5 / quay lại lệnh mới báo làm xong.</span>
+        ) : touched && Number.isFinite(ok) && ok > plan ? (
+          <span className="text-red-fg">
+            Đạt vượt kế hoạch — không báo làm xong được. Làm thêm thì tạo lệnh mới.
+          </span>
+        ) : touched && Number.isFinite(ok) && Number.isFinite(bad) && !sumOk ? (
+          <span className="text-red-fg">
+            Đạt + hỏng phải bằng kế hoạch {num(plan)}
+            {splitPrimary ? ' kg' : ' khay'} (hiện {num(ok + bad)}). Có hỏng thì giảm số đạt tương ứng.
+          </span>
         ) : !canComplete ? (
           <span>Chỉ nhân viên kho / Chủ / Admin được báo làm xong.</span>
         ) : null}

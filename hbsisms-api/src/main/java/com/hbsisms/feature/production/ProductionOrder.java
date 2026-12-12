@@ -29,6 +29,8 @@ import java.util.List;
 import lombok.Getter;
 import lombok.NoArgsConstructor;
 import lombok.Setter;
+import org.hibernate.annotations.JdbcTypeCode;
+import org.hibernate.type.SqlTypes;
 
 /** Lệnh sản xuất (Inter 1 dòng 48–49). */
 @Entity
@@ -105,6 +107,11 @@ public class ProductionOrder extends AuditableEntity {
 
     @Column(name = "defect_reason", columnDefinition = "text")
     private String defectReason;
+
+    /** URL ảnh minh chứng khay hỏng (Cloudinary) — bắt buộc khi có defectQty. */
+    @JdbcTypeCode(SqlTypes.JSON)
+    @Column(name = "defect_proof_image_urls")
+    private List<String> defectProofImageUrls = new ArrayList<>();
 
     @ManyToOne(fetch = FetchType.LAZY)
     @JoinColumn(name = "finished_variant_id")

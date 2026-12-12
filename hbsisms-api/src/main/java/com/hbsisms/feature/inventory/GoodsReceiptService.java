@@ -51,6 +51,7 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
+import java.util.Optional;
 import java.util.Set;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
@@ -468,6 +469,14 @@ public class GoodsReceiptService {
         return toResponse(receipt, lines);
     }
 
+    /** Phiếu TP đã gắn lệnh (nếu có) — dùng heal double-click «Báo làm xong». */
+    public Optional<GoodsReceipt> findByProductionOrderId(Long productionOrderId) {
+        if (productionOrderId == null) {
+            return Optional.empty();
+        }
+        return goodsReceiptRepository.findByProductionOrderId(productionOrderId);
+    }
+
     /**
      * Task 51 (Cường): phiếu nhập thành phẩm Pending từ lệnh SX — chưa cộng tồn.
      * Có thể nhiều dòng (chia khay 1 kg / 0,5 kg). Thủ kho xác nhận lô / vị trí ở bước sau.
@@ -480,6 +489,11 @@ public class GoodsReceiptService {
             Long actorId) {
         if (productionOrderId == null) {
             throw ApiException.badRequest("Thiếu lệnh sản xuất");
+        }
+        // Bấm «Báo làm xong» 2 lần: phiếu đã tạo (unique production_order_id) → tái dùng.
+        Optional<GoodsReceipt> existing = goodsReceiptRepository.findByProductionOrderId(productionOrderId);
+        if (existing.isPresent()) {
+            return existing.get();
         }
         if (packs == null || packs.isEmpty()) {
             throw ApiException.badRequest("Thiếu quy cách thành phẩm");
@@ -513,27 +527,33 @@ public class GoodsReceiptService {
         receipt.setNote("Chờ nhập TP từ lệnh " + productionOrderCode + " · " + notePacks);
         receipt.setReceivedBy(actor);
         receipt.setReceivedAt(now);
-        GoodsReceipt saved = goodsReceiptRepository.saveAndFlush(receipt);
-        lineNo = 1;
-        List<Long> variantIds = new ArrayList<>();
-        for (FinishedPackLine pack : packs) {
-            GoodsReceiptLine line = new GoodsReceiptLine();
-            line.setReceipt(saved);
-            line.setProductVariant(pack.variant());
-            line.setLineNo(lineNo++);
-            line.setQtyExpected(pack.qty());
-            goodsReceiptLineRepository.save(line);
-            variantIds.add(pack.variant().getId());
+        try {
+            GoodsReceipt saved = goodsReceiptRepository.saveAndFlush(receipt);
+            lineNo = 1;
+            List<Long> variantIds = new ArrayList<>();
+            for (FinishedPackLine pack : packs) {
+                GoodsReceiptLine line = new GoodsReceiptLine();
+                line.setReceipt(saved);
+                line.setProductVariant(pack.variant());
+                line.setLineNo(lineNo++);
+                line.setQtyExpected(pack.qty());
+                goodsReceiptLineRepository.save(line);
+                variantIds.add(pack.variant().getId());
+            }
+            Map<String, Object> audit = new LinkedHashMap<>();
+            audit.put("code", saved.getCode());
+            audit.put("receiptType", ReceiptType.FINISHED.code());
+            audit.put("status", ReceiptStatus.PENDING.code());
+            audit.put("productionOrderId", productionOrderId);
+            audit.put("variantIds", variantIds);
+            audit.put("packCount", packs.size());
+            auditLogService.record(actorId, "create", REF_TYPE, saved.getId(), audit);
+            return saved;
+        } catch (DataIntegrityViolationException race) {
+            return goodsReceiptRepository
+                    .findByProductionOrderId(productionOrderId)
+                    .orElseThrow(() -> race);
         }
-        Map<String, Object> audit = new LinkedHashMap<>();
-        audit.put("code", saved.getCode());
-        audit.put("receiptType", ReceiptType.FINISHED.code());
-        audit.put("status", ReceiptStatus.PENDING.code());
-        audit.put("productionOrderId", productionOrderId);
-        audit.put("variantIds", variantIds);
-        audit.put("packCount", packs.size());
-        auditLogService.record(actorId, "create", REF_TYPE, saved.getId(), audit);
-        return saved;
     }
 
     /** Một dòng đóng gói khi tạo phiếu TP từ lệnh SX. */

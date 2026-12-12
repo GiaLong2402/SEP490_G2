@@ -1,14 +1,14 @@
 import { useState } from 'react';
 import { PackageMinus, Printer, TriangleAlert } from 'lucide-react';
 import { useQueries, useQueryClient } from '@tanstack/react-query';
-import { isOwnerOrAdmin, useAuth } from '@/features/auth';
+import { canWarehouseOps, isOwnerOrAdmin, useAuth } from '@/features/auth';
 import { DiscardLotDialog, isLotExpired, RawMaterialLotsModal, receiptsApi, useUnitLabel, type LotsModalMaterial, type RawMaterialLot } from '@/features/receipts';
 import { useAction } from '@/shared/api/useAction';
 import { date, dateTimeFull, daysUntil, money, num } from '@/shared/lib/format';
-import { Button, Chip, ErrorState, Field, InfoTip, Input, PageLoading } from '@/shared/ui';
+import { Button, Chip, ConfirmDialog, ErrorState, Field, InfoTip, Input, PageLoading } from '@/shared/ui';
 import { productionApi } from '../api';
 import { useMaterialIssue } from '../hooks';
-import { formatPlannedQty, money2, plannedQtyParts } from '../qtyDisplay';
+import { money2, plannedQtyParts, printIssueProductQty } from '../qtyDisplay';
 import type { MaterialIssue, MaterialIssueLine, ProductionOrder } from '../types';
 import { ActionBar, HistoryCard, OverviewCard, Section, Stacked, StepLayout, orderHistory } from './OrderShell';
 
@@ -20,9 +20,6 @@ interface PrintRow {
   expDate: string | null;
   qty: number;
   unit: string;
-  unitCost: number | null;
-  amount: number | null;
-  costLabel: string | null;
 }
 
 interface Slice { lot: RawMaterialLot; take: number; amount: number; unitCost: number; costSource: 'WAC' | 'LOT' }
@@ -146,12 +143,14 @@ function MaterialBlock({
 /** Bước 02: xuất NVL — FEFO chọn lô + WAC liên hoàn định giá (fallback giá lô). */
 export function IssuePanel({ order }: { order: ProductionOrder }) {
   const { user } = useAuth();
-  const canConfirmExport = isOwnerOrAdmin(user?.roleCode);
+  const canConfirmExport = canWarehouseOps(user?.roleCode);
+  const canCancel = isOwnerOrAdmin(user?.roleCode);
   const unitOf = useUnitLabel();
   const issue = useMaterialIssue(order.materialIssueId);
   const [note, setNote] = useState('');
   const [discarding, setDiscarding] = useState<{ lot: RawMaterialLot; plan: Plan } | null>(null);
   const [lotsOf, setLotsOf] = useState<LotsModalMaterial | null>(null);
+  const [cancelling, setCancelling] = useState(false);
   const lines = issue.data?.lines ?? [];
   const pending = issue.data?.status === 'pending';
   const lotQueries = useQueries({
@@ -178,6 +177,16 @@ export function IssuePanel({ order }: { order: ProductionOrder }) {
       queryClient.setQueryData(['production-order', order.id], (prev: typeof order | undefined) =>
         prev ? { ...prev, status: 'in_progress' as const } : prev,
       );
+      void queryClient.invalidateQueries({ queryKey: ['production-orders'], refetchType: 'all' });
+      void queryClient.invalidateQueries({ queryKey: ['production-order', order.id], refetchType: 'all' });
+      void queryClient.invalidateQueries({ queryKey: ['material-issue'], refetchType: 'all' });
+    },
+  });
+  const cancel = useAction(() => productionApi.cancel(order.id), {
+    success: (r) => `Đã hủy lệnh ${r.code}`,
+    onDone: (r) => {
+      setCancelling(false);
+      queryClient.setQueryData(['production-order', order.id], r);
       void queryClient.invalidateQueries({ queryKey: ['production-orders'], refetchType: 'all' });
       void queryClient.invalidateQueries({ queryKey: ['production-order', order.id], refetchType: 'all' });
       void queryClient.invalidateQueries({ queryKey: ['material-issue'], refetchType: 'all' });
@@ -257,9 +266,6 @@ export function IssuePanel({ order }: { order: ProductionOrder }) {
             expDate: s.lot.expDate,
             qty: s.take,
             unit: p.line.unit,
-            unitCost: s.unitCost,
-            amount: s.amount,
-            costLabel: s.costSource === 'WAC' ? 'giá vốn BQ' : 'giá lô',
           })),
       )
     : lines
@@ -271,11 +277,7 @@ export function IssuePanel({ order }: { order: ProductionOrder }) {
           expDate: null,
           qty: l.qtyIssued ?? 0,
           unit: l.unit,
-          unitCost: null,
-          amount: null,
-          costLabel: null,
         }));
-  const printTotal = pending ? total : (order.actualMaterialCost ?? null);
   const printExporter = pending
     ? (user ? `${user.fullName}${user.position ? ` · ${user.position}` : ''}` : '')
     : (issue.data.completerName ?? '');
@@ -367,6 +369,11 @@ export function IssuePanel({ order }: { order: ProductionOrder }) {
           stacked
           actions={
             <>
+              {canCancel && (
+                <Button variant="ghost" className="!text-red-fg" onClick={() => setCancelling(true)}>
+                  Hủy lệnh
+                </Button>
+              )}
               <Button icon={<Printer size={15} />} disabled={printRows.length === 0} onClick={() => window.print()}>
                 In phiếu xuất
               </Button>
@@ -411,7 +418,7 @@ export function IssuePanel({ order }: { order: ProductionOrder }) {
           <span>
             {canConfirmExport
               ? 'Xuất xong: trừ NVL theo kg, lệnh → "Đang sản xuất". Túi/xốp/màng trừ lúc báo làm xong — nếu thiếu sẽ có nút tạo phiếu nhập.'
-              : 'Chỉ Chủ / Admin được xác nhận xuất kho — bạn có thể xem và in phiếu.'}
+              : 'Chỉ Kho / Chủ / Admin được xác nhận xuất kho — bạn có thể xem và in phiếu.'}
           </span>
         </ActionBar>
       ) : (
@@ -430,9 +437,9 @@ export function IssuePanel({ order }: { order: ProductionOrder }) {
         order={order}
         issue={issue.data}
         rows={printRows}
-        total={printTotal}
         exporterName={printExporter}
         note={printNote}
+        pending={pending}
       />
 
       <DiscardLotDialog
@@ -450,29 +457,37 @@ export function IssuePanel({ order }: { order: ProductionOrder }) {
         onClose={() => setDiscarding(null)}
       />
       <RawMaterialLotsModal material={lotsOf} onClose={() => setLotsOf(null)} />
+      <ConfirmDialog
+        open={cancelling}
+        danger
+        title={`Hủy lệnh ${order.code}?`}
+        message={`Lệnh đã duyệt nhưng chưa xuất NVL — kho chưa bị trừ. Phiếu xuất ${issue.data.code} cũng bị hủy.`}
+        confirmLabel="Hủy lệnh"
+        loading={cancel.isPending}
+        onConfirm={() => cancel.mutate()}
+        onClose={() => setCancelling(false)}
+      />
     </StepLayout>
   );
 }
 
-/** Khối in: CSS `@media print` chỉ hiện `.print-receipt` — thiếu khối này thì trang in trống. */
+/** Khối in: ưu tiên lấy hàng (lô · HSD · SL · thực lấy); tiền vốn gọn ở cuối. */
 function MaterialIssuePrintSlip({
   order,
   issue,
   rows,
-  total,
   exporterName,
   note,
+  pending,
 }: {
   order: ProductionOrder;
   issue: MaterialIssue;
   rows: PrintRow[];
-  total: number | null;
   exporterName: string;
   note: string;
+  pending: boolean;
 }) {
   const unitOf = useUnitLabel();
-  const priced = rows.some((r) => r.unitCost != null);
-  const allWac = priced && rows.every((r) => r.costLabel === 'giá vốn BQ' || r.costLabel == null);
   return (
     <div className="print-receipt print-only mx-auto max-w-[720px] px-2 text-ink">
       <header className="border-b border-line pb-3 text-center">
@@ -483,35 +498,33 @@ function MaterialIssuePrintSlip({
         <div className="num mt-1.5 text-body font-semibold">{issue.code}</div>
       </header>
 
-      <dl className="mt-3 grid grid-cols-2 gap-x-6 gap-y-1 text-small">
-        <div className="flex justify-between gap-2 border-b border-line/50 py-1">
+      <dl className="mt-3 grid grid-cols-2 gap-x-8 gap-y-1.5 text-small">
+        <div className="flex flex-wrap items-baseline gap-x-2 border-b border-line/50 py-1">
           <dt className="shrink-0 text-ink-muted">Lệnh SX</dt>
-          <dd className="num text-right font-medium">{order.code}</dd>
+          <dd className="num font-medium">{order.code}</dd>
         </div>
-        <div className="flex justify-between gap-2 border-b border-line/50 py-1">
-          <dt className="shrink-0 text-ink-muted">Trạng thái</dt>
-          <dd className="text-right font-medium">
-            {issue.status === 'completed' ? 'Đã xuất' : 'Chờ xuất'}
+        <div className="flex flex-wrap items-baseline gap-x-2 border-b border-line/50 py-1">
+          <dt className="shrink-0 text-ink-muted">Người duyệt</dt>
+          <dd className="font-medium">{order.approverName ?? '—'}</dd>
+        </div>
+        <div className="col-span-2 flex flex-wrap items-baseline gap-x-2 border-b border-line/50 py-1">
+          <dt className="shrink-0 text-ink-muted">Thành phẩm</dt>
+          <dd>
+            {order.productName} · {printIssueProductQty(order)}
           </dd>
         </div>
-        <div className="col-span-2 flex justify-between gap-2 border-b border-line/50 py-1">
-          <dt className="shrink-0 text-ink-muted">Thành phẩm</dt>
-          <dd className="text-right">{order.productName} · {formatPlannedQty(order)}</dd>
-        </div>
-        <div className="col-span-2 flex justify-between gap-2 border-b border-line/50 py-1">
-          <dt className="shrink-0 text-ink-muted">
-            {issue.status === 'completed' ? 'Xuất lúc' : 'In lúc'}
-          </dt>
-          <dd className="text-right">
-            {issue.status === 'completed'
-              ? `${issue.completerName ?? '—'} · ${dateTimeFull(issue.completedAt)}`
-              : dateTimeFull(new Date().toISOString())}
+        <div className="col-span-2 flex flex-wrap items-baseline gap-x-2 border-b border-line/50 py-1">
+          <dt className="shrink-0 text-ink-muted">{pending ? 'In lúc' : 'Xuất lúc'}</dt>
+          <dd>
+            {pending
+              ? dateTimeFull(new Date().toISOString())
+              : `${issue.completerName || exporterName || '—'} · ${dateTimeFull(issue.completedAt)}`}
           </dd>
         </div>
         {note ? (
-          <div className="col-span-2 flex justify-between gap-2 border-b border-line/50 py-1">
+          <div className="col-span-2 flex flex-wrap items-baseline gap-x-2 border-b border-line/50 py-1">
             <dt className="shrink-0 text-ink-muted">Ghi chú</dt>
-            <dd className="text-right">{note}</dd>
+            <dd>{note}</dd>
           </div>
         ) : null}
       </dl>
@@ -522,61 +535,45 @@ function MaterialIssuePrintSlip({
         <table className="mt-4 w-full border-y border-line text-left text-small">
           <thead>
             <tr className="border-b border-line text-ink-muted">
+              <th className="w-8 py-1.5 pr-2 font-medium">#</th>
               <th className="py-1.5 pr-2 font-medium">Nguyên liệu</th>
               <th className="py-1.5 pr-2 font-medium">Lô · HSD</th>
-              <th className="py-1.5 pr-2 text-right font-medium">SL</th>
-              <th className="py-1.5 pr-2 text-right font-medium">ĐG</th>
-              <th className="py-1.5 text-right font-medium">Thành tiền</th>
+              <th className="py-1.5 text-right font-medium">SL</th>
             </tr>
           </thead>
           <tbody>
             {rows.map((r, i) => (
               <tr key={`${r.materialCode}-${r.lotCode}-${i}`} className="border-t border-line/60 align-top">
-                <td className="py-1.5 pr-2">
+                <td className="py-2 pr-2 text-ink-muted">{i + 1}</td>
+                <td className="py-2 pr-2">
                   <div className="font-medium">{r.materialName}</div>
                   <div className="num text-ink-faint">{r.materialCode}</div>
                 </td>
-                <td className="py-1.5 pr-2">
+                <td className="py-2 pr-2">
                   <div className="num">{r.lotCode || '—'}</div>
-                  <div className="text-ink-muted">{date(r.expDate) || '—'}</div>
+                  <div className="text-ink-muted">{date(r.expDate) || (pending ? '—' : 'Theo phiếu')}</div>
                 </td>
-                <td className="py-1.5 pr-2 text-right num whitespace-nowrap">
+                <td className="py-2 text-right num whitespace-nowrap font-medium">
                   {num(r.qty)} {unitOf(r.unit)}
-                </td>
-                <td className="py-1.5 pr-2 text-right num">
-                  {r.unitCost != null ? money(r.unitCost) : '—'}
-                </td>
-                <td className="py-1.5 text-right num font-medium">
-                  {r.amount != null ? money(r.amount) : '—'}
                 </td>
               </tr>
             ))}
           </tbody>
-          {total != null && (
-            <tfoot>
-              <tr className="border-t border-line">
-                <td colSpan={4} className="py-2 text-right text-ink-muted">
-                  {allWac ? 'Tổng (giá vốn BQ)' : 'Tổng'}
-                </td>
-                <td className="py-2 text-right num font-semibold">{money(total)}</td>
-              </tr>
-            </tfoot>
-          )}
         </table>
       )}
 
       <p className="mt-2 text-micro text-ink-faint">
-        Lô hạn gần trước{priced ? ' · ĐG theo giá vốn bình quân (chưa có thì dùng giá lô)' : ''}.
+        Lấy đúng SL trên phiếu · lô hạn gần trước. Xác nhận trên phần mềm sẽ trừ đúng số này.
       </p>
 
       <div className="mt-10 grid grid-cols-2 gap-10 text-center text-small">
         <div>
-          <div className="font-medium">Người xuất</div>
+          <div className="font-medium">Người xuất kho</div>
           <div className="mx-auto mt-14 w-[75%] border-b border-line" aria-hidden />
           <div className="mt-1 text-ink-muted">{exporterName || 'Ký · ghi họ tên'}</div>
         </div>
         <div>
-          <div className="font-medium">Thủ kho / xác nhận</div>
+          <div className="font-medium">Người nhận (xưởng)</div>
           <div className="mx-auto mt-14 w-[75%] border-b border-line" aria-hidden />
           <div className="mt-1 text-ink-muted">Ký · ghi họ tên</div>
         </div>

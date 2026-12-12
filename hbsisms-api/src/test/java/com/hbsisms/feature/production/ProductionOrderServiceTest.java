@@ -580,6 +580,33 @@ class ProductionOrderServiceTest {
         verify(staffNotifier, never()).notifyRoles(any(), any(), any(), any(), any());
     }
 
+    @Test
+    void cancel_approvedByOwner_cancelsPendingIssue() {
+        ProductionOrder order = draftOrder(true);
+        order.setStatus(ProductionOrderStatus.APPROVED);
+        when(productionOrderRepository.findWithHeaderById(100L)).thenReturn(Optional.of(order));
+        when(userRepository.findById(1L)).thenReturn(Optional.of(user(1L, "Chủ Shop", DefaultRoles.OWNER)));
+
+        service.cancel(100L, 1L);
+
+        assertThat(order.getStatus()).isEqualTo(ProductionOrderStatus.CANCELLED);
+        verify(materialIssueService).cancelIfPending(order.getMaterialIssue());
+    }
+
+    @Test
+    void cancel_approvedByWarehouse_forbidden() {
+        ProductionOrder order = draftOrder(true);
+        order.setStatus(ProductionOrderStatus.APPROVED);
+        when(productionOrderRepository.findWithHeaderById(100L)).thenReturn(Optional.of(order));
+        when(userRepository.findById(7L)).thenReturn(Optional.of(user(7L, "An Kho", DefaultRoles.WAREHOUSE)));
+
+        assertThatThrownBy(() -> service.cancel(100L, 7L))
+                .isInstanceOf(ApiException.class)
+                .satisfies(ex -> assertThat(((ApiException) ex).getStatus()).isEqualTo(HttpStatus.FORBIDDEN));
+        assertThat(order.getStatus()).isEqualTo(ProductionOrderStatus.APPROVED);
+        verify(materialIssueService, never()).cancelIfPending(any());
+    }
+
     private static AppUser user(Long id, String fullName, String roleCode) {
         AppUser user = new AppUser();
         ReflectionTestUtils.setField(user, "id", id);

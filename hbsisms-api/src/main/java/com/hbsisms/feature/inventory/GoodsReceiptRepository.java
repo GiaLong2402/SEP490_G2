@@ -18,4 +18,7 @@ public interface GoodsReceiptRepository
     @Lock(LockModeType.PESSIMISTIC_WRITE)
     @Query("select g from GoodsReceipt g where g.id = :id")
     Optional<GoodsReceipt> findByIdForUpdate(@Param("id") Long id);
+
+    /** Phiếu TP pending/hoàn thành gắn lệnh SX (cột production_order_id unique). */
+    Optional<GoodsReceipt> findByProductionOrderId(Long productionOrderId);
 }
