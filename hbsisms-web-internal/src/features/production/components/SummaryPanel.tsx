@@ -18,6 +18,7 @@ import {
   trayKgOf,
 } from '../qtyDisplay';
 import type { ProductionOrder } from '../types';
+import { DefectProofGallery } from './DefectProofGallery';
 import { ActionBar, HistoryCard, Section, StepLayout, orderHistory } from './OrderShell';
 import {
   actualTotalCost,
@@ -259,8 +260,8 @@ export function SummaryPanel({ order }: { order: ProductionOrder }) {
               Giá vốn tạm
               <InfoTip label="Ghi chú giá vốn tạm">
                 {mixed
-                  ? 'Tổng (NVL + VT) ÷ kg quy đổi → vốn/kg; khay 1 kg = ×1, khay 0,5 kg = ×0,5. Khóa sổ chốt lại NVL; chi phí SX trừ lãi ròng kỳ.'
-                  : 'Vốn / khay = tổng (NVL + VT) ÷ số khay đạt. Khóa sổ chốt lại NVL; chi phí SX trừ lãi ròng kỳ.'}
+                  ? 'Tạm = NVL theo ĐG WAC lúc xuất ÷ kg quy đổi (khay = × cân). Chốt = định giá lại theo ĐG NVL bình quân kỳ khi khóa sổ — có thể lệch nhẹ, không gồm điện–nước–gas.'
+                  : 'Tạm = NVL theo ĐG WAC lúc xuất ÷ số khay đạt. Chốt = định giá lại theo ĐG NVL bình quân kỳ khi khóa sổ — có thể lệch nhẹ, không gồm điện–nước–gas.'}
               </InfoTip>
             </>
           }
@@ -326,6 +327,16 @@ export function SummaryPanel({ order }: { order: ProductionOrder }) {
           }
         />
       </div>
+
+      {defectDisp > 0 && (
+        <Section
+          flush
+          title="Khay hỏng · minh chứng"
+          subtitle={`${num(defectDisp)} khay không nhập kho`}
+        >
+          <DefectProofGallery order={order} />
+        </Section>
+      )}
 
       {hasClosedCost && (
         <Section flush title="Vốn chốt sau khóa sổ">

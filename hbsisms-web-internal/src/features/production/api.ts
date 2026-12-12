@@ -42,6 +42,9 @@ export const productionApi = {
 
   // Dòng 51 (Cường) — đã có; defectQty / defectReason / leftovers cần Cường nhận thêm.
   complete: (id: ID, body: ProductionCompleteInput) => api.post<ProductionOrder>(`/production-orders/${id}/complete`, body),
+  /** Bổ sung / cập nhật ảnh minh chứng hỏng sau khi đã báo làm xong. */
+  attachDefectProof: (id: ID, defectProofImageUrls: string[]) =>
+    api.patch<ProductionOrder>(`/production-orders/${id}/defect-proof`, { defectProofImageUrls }),
 
   // Dòng 50 (Cường) — đã có. Đã chốt: không gửi allocations, máy tự chia FEFO (bỏ qua lô hết hạn).
   materialIssue: (id: ID, signal?: AbortSignal) => api.get<MaterialIssue>(`/material-issues/${id}`, undefined, signal),

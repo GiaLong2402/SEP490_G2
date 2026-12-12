@@ -7,6 +7,7 @@ import { Button, Chip, ErrorState, PageLoading } from '@/shared/ui';
 import { useMaterialIssue } from '../hooks';
 import { actualPhysicalQty, displayCostFromPerKg, money2, packLabelOf, plannedPhysicalQty } from '../qtyDisplay';
 import type { ProductionOrder } from '../types';
+import { DefectProofGallery } from './DefectProofGallery';
 import { ActionBar, HistoryCard, OverviewCard, Section, Stacked, StepLayout, orderHistory, type HistoryEvent } from './OrderShell';
 
 /** Mốc "Báo làm xong" trong lịch sử: tiêu đề ngắn, mỗi việc kèm theo một dòng. */
@@ -89,7 +90,26 @@ export function ReceiptPanel({ order }: { order: ProductionOrder }) {
           [
             'Hỏng',
             order.defectQty
-              ? <Stacked main={`${num(actualPhysicalQty(order, order.defectQty))} khay`} sub={order.defectReason} />
+              ? (
+                <div className="space-y-1.5 text-right">
+                  <Stacked main={`${num(actualPhysicalQty(order, order.defectQty))} khay`} sub={order.defectReason} />
+                  {(order.defectProofImageUrls?.length ?? 0) > 0 && (
+                    <div className="flex flex-wrap justify-end gap-1.5">
+                      {order.defectProofImageUrls!.map((url) => (
+                        <a
+                          key={url}
+                          href={url}
+                          target="_blank"
+                          rel="noreferrer"
+                          className="block overflow-hidden rounded border border-line"
+                        >
+                          <img src={url} alt="Minh chứng hỏng" className="h-12 w-12 object-cover bg-surface-2" />
+                        </a>
+                      ))}
+                    </div>
+                  )}
+                </div>
+              )
               : '0',
           ],
           ['Phiếu nhập', <Stacked main={<span className="font-mono">{order.finishedReceiptCode ?? '—'}</span>} sub={receipt.data?.status === 'completed' ? 'Đã nhập' : 'Chờ nhập'} />],
@@ -134,6 +154,15 @@ export function ReceiptPanel({ order }: { order: ProductionOrder }) {
       >
         <FinishedReceiptFields form={form} productLabel={productLabel} />
       </Section>
+
+      {order.defectQty != null && Number(order.defectQty) > 0 && (
+        <Section
+          title="Khay hỏng · minh chứng"
+          subtitle={`${num(actualPhysicalQty(order, order.defectQty))} khay — không vào phiếu nhập`}
+        >
+          <DefectProofGallery order={order} />
+        </Section>
+      )}
 
       <Section title="Giá vốn của lô này">
         <div className="flex flex-wrap items-center gap-3">

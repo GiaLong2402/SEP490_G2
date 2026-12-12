@@ -2,6 +2,7 @@ package com.hbsisms.feature.production;
 
 import com.hbsisms.common.web.PageRequests;
 import com.hbsisms.common.web.PageResponse;
+import com.hbsisms.feature.production.dto.DefectProofRequest;
 import com.hbsisms.feature.production.dto.ProductionBomProductResponse;
 import com.hbsisms.feature.production.dto.ProductionMaterialPreviewResponse;
 import com.hbsisms.feature.production.dto.ProductionOrderCompleteRequest;
@@ -16,6 +17,7 @@ import org.springframework.http.HttpStatus;
 import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.security.core.annotation.AuthenticationPrincipal;
 import org.springframework.web.bind.annotation.GetMapping;
+import org.springframework.web.bind.annotation.PatchMapping;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.PutMapping;
@@ -114,5 +116,16 @@ public class ProductionOrderController {
             @Valid @RequestBody ProductionOrderCompleteRequest request,
             @AuthenticationPrincipal AuthUser actor) {
         return productionOrderService.complete(id, request, actor == null ? null : actor.id());
+    }
+
+    /** Đính kèm / cập nhật ảnh minh chứng khay hỏng (sau bước báo làm xong). */
+    @PatchMapping("/{id}/defect-proof")
+    @PreAuthorize("hasAuthority('inventory') and @roles.warehouseOps()")
+    public ProductionOrderResponse attachDefectProof(
+            @PathVariable Long id,
+            @Valid @RequestBody DefectProofRequest request,
+            @AuthenticationPrincipal AuthUser actor) {
+        return productionOrderService.attachDefectProof(
+                id, request.defectProofImageUrls(), actor == null ? null : actor.id());
     }
 }

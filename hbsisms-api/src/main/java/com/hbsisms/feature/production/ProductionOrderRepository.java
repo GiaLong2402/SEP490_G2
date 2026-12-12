@@ -36,6 +36,20 @@ public interface ProductionOrderRepository extends JpaRepository<ProductionOrder
     Optional<ProductionOrder> findByIdForUpdate(@Param("id") Long id);
 
     /**
+     * Sau xác nhận xuất NVL — JPQL tránh Hibernate không flush {@code status} khi cùng persistence
+     * context với {@link MaterialIssue} (OneToOne).
+     */
+    @Modifying(clearAutomatically = false, flushAutomatically = true)
+    @Query("""
+            update ProductionOrder o
+            set o.status = com.hbsisms.feature.production.ProductionOrderStatus.IN_PROGRESS,
+                o.actualMaterialCost = :actualMaterialCost
+            where o.id = :id and o.status = com.hbsisms.feature.production.ProductionOrderStatus.APPROVED
+            """)
+    int markInProgressAfterMaterialIssue(
+            @Param("id") Long id, @Param("actualMaterialCost") java.math.BigDecimal actualMaterialCost);
+
+    /**
      * Đóng lệnh sau nhập TP — cập nhật status bằng JPQL để tránh Hibernate conflict
      * OneToOne {@code finishedReceipt} trùng instance phiếu đang khóa.
      */

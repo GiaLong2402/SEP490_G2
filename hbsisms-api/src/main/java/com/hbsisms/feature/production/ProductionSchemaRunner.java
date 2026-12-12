@@ -128,6 +128,10 @@ public class ProductionSchemaRunner implements ApplicationRunner {
                 "production_order",
                 "defect_reason",
                 "alter table " + T + "production_order add column if not exists defect_reason text");
+        alterAdd(
+                "production_order",
+                "defect_proof_image_urls",
+                "alter table " + T + "production_order add column if not exists defect_proof_image_urls jsonb");
         exec(
                 "production_leftover table",
                 "create table if not exists " + T + "production_leftover ("

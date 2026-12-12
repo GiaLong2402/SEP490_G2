@@ -65,6 +65,8 @@ export interface ProductionOrder {
   /** Số khay hỏng lúc làm (không vào kho, không qua Báo hỏng). */
   defectQty?: number | null;
   defectReason?: string | null;
+  /** URL ảnh minh chứng khay hỏng (Cloudinary). */
+  defectProofImageUrls?: string[] | null;
   /** Số khay thật nhập kho (bước 4, có thể khác actualQty). */
   receivedQty?: number | null;
   /** Nguyên liệu dư đã trả lại kho: đồ khu lạnh → lô -TL mới, đồ khu khô → cộng lại lô gốc. */
@@ -198,6 +200,8 @@ export interface ProductionCompleteInput {
   finishedDate: ISODate | null;
   defectQty: number | null;
   defectReason: string | null;
+  /** URL Cloudinary — bắt buộc (≥1) khi có hỏng; tối đa 5. Không hỏng → []. */
+  defectProofImageUrls: string[];
   leftovers: LeftoverInput[];
   /** Chọn/chia quy cách; tổng qty = actualQty. */
   packs: FinishedPackInput[] | null;

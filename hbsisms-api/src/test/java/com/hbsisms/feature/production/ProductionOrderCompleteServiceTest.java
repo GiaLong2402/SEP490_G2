@@ -150,6 +150,7 @@ class ProductionOrderCompleteServiceTest {
                         LocalDate.of(2026, 11, 22),
                         null,
                         null,
+                        null,
                         List.of(),
                         null),
                 1L);
@@ -179,6 +180,7 @@ class ProductionOrderCompleteServiceTest {
                                 LocalDate.of(2026, 11, 21),
                                 null,
                                 null,
+                                null,
                                 List.of(),
                                 null),
                         1L))
@@ -198,6 +200,7 @@ class ProductionOrderCompleteServiceTest {
                                 null,
                                 null,
                                 TODAY.plusDays(1),
+                                null,
                                 null,
                                 null,
                                 List.of(),
@@ -234,6 +237,7 @@ class ProductionOrderCompleteServiceTest {
                         null,
                         null,
                         LocalDate.of(2026, 11, 20),
+                        null,
                         null,
                         null,
                         List.of(),
@@ -286,6 +290,7 @@ class ProductionOrderCompleteServiceTest {
                 new ProductionOrderCompleteRequest(
                         new BigDecimal("10"),
                         BigDecimal.ZERO,
+                        null,
                         null,
                         null,
                         null,
@@ -347,7 +352,7 @@ class ProductionOrderCompleteServiceTest {
         service.complete(
                 7L,
                 new ProductionOrderCompleteRequest(
-                        new BigDecimal("10"), BigDecimal.ZERO, null, null, null, null,
+                        new BigDecimal("10"), BigDecimal.ZERO, null, null, null, null, null,
                         List.of(new ProductionLeftoverInput(9L, new BigDecimal("0.8"), null)), null),
                 null);
 
@@ -394,7 +399,7 @@ class ProductionOrderCompleteServiceTest {
         assertThatThrownBy(() -> service.complete(
                         7L,
                         new ProductionOrderCompleteRequest(
-                                new BigDecimal("10"), BigDecimal.ZERO, null, null, null, null,
+                                new BigDecimal("10"), BigDecimal.ZERO, null, null, null, null, null,
                                 List.of(new ProductionLeftoverInput(9L, new BigDecimal("1"), null)), null),
                         null))
                 .isInstanceOf(ApiException.class)
@@ -427,12 +432,15 @@ class ProductionOrderCompleteServiceTest {
                         TODAY,
                         new BigDecimal("2"),
                         "Vỡ khay",
+                        List.of("https://res.cloudinary.com/demo/image/upload/v1/sample.jpg"),
                         List.of(),
                         null),
                 null);
 
         assertThat(order.getDefectQty()).isEqualByComparingTo("2");
         assertThat(order.getDefectReason()).isEqualTo("Vỡ khay");
+        assertThat(order.getDefectProofImageUrls()).containsExactly(
+                "https://res.cloudinary.com/demo/image/upload/v1/sample.jpg");
     }
 
     @Test
@@ -455,6 +463,7 @@ class ProductionOrderCompleteServiceTest {
                                 null,
                                 null,
                                 null,
+                                null,
                                 List.of(new ProductionLeftoverInput(9L, new BigDecimal("5"), TODAY.plusDays(1))),
                                 null),
                         null))
@@ -471,7 +480,7 @@ class ProductionOrderCompleteServiceTest {
 
         assertThatThrownBy(() -> service.complete(
                         7L,
-                        new ProductionOrderCompleteRequest(BigDecimal.ONE, null, null, null, null, null, null, null),
+                        new ProductionOrderCompleteRequest(BigDecimal.ONE, null, null, null, null, null, null, null, null),
                         null))
                 .isInstanceOf(ApiException.class)
                 .satisfies(ex -> assertThat(((ApiException) ex).getStatus()).isEqualTo(HttpStatus.CONFLICT));
@@ -493,7 +502,7 @@ class ProductionOrderCompleteServiceTest {
 
         ProductionOrderResponse response = service.complete(
                 7L,
-                new ProductionOrderCompleteRequest(new BigDecimal("99"), null, null, null, null, null, null, null),
+                new ProductionOrderCompleteRequest(new BigDecimal("99"), null, null, null, null, null, null, null, null),
                 null);
 
         assertThat(response.finishedReceiptCode()).isEqualTo("PN-OLD");

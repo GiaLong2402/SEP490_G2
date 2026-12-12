@@ -93,8 +93,8 @@ class MaterialIssueConfirmServiceTest {
                         isNull(),
                         any()))
                 .thenReturn(List.of(new IssueSlice(lot, new BigDecimal("4"), new BigDecimal("1000"))));
-        when(materialIssueRepository.save(any())).thenAnswer(inv -> inv.getArgument(0));
-        when(productionOrderRepository.save(any())).thenAnswer(inv -> inv.getArgument(0));
+        when(materialIssueRepository.saveAndFlush(any())).thenAnswer(inv -> inv.getArgument(0));
+        when(productionOrderRepository.markInProgressAfterMaterialIssue(eq(1L), any())).thenReturn(1);
 
         MaterialIssueResponse response = service.confirm(5L, new MaterialIssueConfirmRequest(null), null);
 
@@ -105,6 +105,7 @@ class MaterialIssueConfirmServiceTest {
         assertThat(order.getActualMaterialCost()).isEqualByComparingTo("4000.00");
         assertThat(response.status()).isEqualTo(MaterialIssueStatus.COMPLETED);
         verify(rawMaterialStockService).issueFefo(eq(raw), eq(new BigDecimal("4")), any(), eq(5L), isNull(), any());
+        verify(productionOrderRepository).markInProgressAfterMaterialIssue(eq(1L), any());
     }
 
     @Test
@@ -128,8 +129,8 @@ class MaterialIssueConfirmServiceTest {
                         isNull(),
                         eq("Xuất gấp ca sáng")))
                 .thenReturn(List.of(new IssueSlice(lot, new BigDecimal("2"), new BigDecimal("500"))));
-        when(materialIssueRepository.save(any())).thenAnswer(inv -> inv.getArgument(0));
-        when(productionOrderRepository.save(any())).thenAnswer(inv -> inv.getArgument(0));
+        when(materialIssueRepository.saveAndFlush(any())).thenAnswer(inv -> inv.getArgument(0));
+        when(productionOrderRepository.markInProgressAfterMaterialIssue(eq(1L), any())).thenReturn(1);
 
         service.confirm(5L, new MaterialIssueConfirmRequest("Xuất gấp ca sáng"), null);
 
@@ -145,13 +146,31 @@ class MaterialIssueConfirmServiceTest {
         issue.setStatus(MaterialIssueStatus.COMPLETED);
         when(materialIssueRepository.findByIdForUpdate(5L)).thenReturn(Optional.of(issue));
         when(materialIssueRepository.findWithHeaderById(5L)).thenReturn(Optional.of(issue));
-        when(materialIssueLineRepository.findByMaterialIssue_IdOrderBySortOrderAscIdAsc(5L)).thenReturn(List.of());
+        when(productionOrderRepository.findById(1L)).thenReturn(Optional.of(order));
 
         MaterialIssueResponse response = service.confirm(5L, null, null);
 
         assertThat(response.status()).isEqualTo(MaterialIssueStatus.COMPLETED);
         verify(rawMaterialStockService, never()).issueFefo(any(), any(), any(), anyLong(), any(), any());
         verify(productionOrderRepository, never()).findByIdForUpdate(anyLong());
+        verify(productionOrderRepository, never()).markInProgressAfterMaterialIssue(anyLong(), any());
+    }
+
+    @Test
+    void confirm_whenAlreadyCompletedButOrderStillApproved_healsInProgress() {
+        ProductionOrder order = order(1L, ProductionOrderStatus.APPROVED);
+        MaterialIssue issue = pendingIssue(5L, order);
+        issue.setStatus(MaterialIssueStatus.COMPLETED);
+        when(materialIssueRepository.findByIdForUpdate(5L)).thenReturn(Optional.of(issue));
+        when(materialIssueRepository.findWithHeaderById(5L)).thenReturn(Optional.of(issue));
+        when(productionOrderRepository.findById(1L)).thenReturn(Optional.of(order));
+        when(productionOrderRepository.markInProgressAfterMaterialIssue(eq(1L), any())).thenReturn(1);
+
+        MaterialIssueResponse response = service.confirm(5L, null, null);
+
+        assertThat(response.status()).isEqualTo(MaterialIssueStatus.COMPLETED);
+        verify(productionOrderRepository).markInProgressAfterMaterialIssue(eq(1L), any());
+        verify(rawMaterialStockService, never()).issueFefo(any(), any(), any(), anyLong(), any(), any());
     }
 
     @Test

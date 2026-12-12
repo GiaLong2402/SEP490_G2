@@ -7,7 +7,7 @@ import { Card, DataTable, FilterBar, FilterSelect, LinkButton, PageHeader, Pagin
 import { StepDots } from '../components/StepTracker';
 import { productionApi } from '../api';
 import { useProductionOrders } from '../hooks';
-import { plannedQtyParts } from '../qtyDisplay';
+import { listQtyParts } from '../qtyDisplay';
 import type { ProductionOrder } from '../types';
 
 /** Người / thời điểm của thay đổi gần nhất theo trạng thái. */
@@ -70,7 +70,7 @@ export default function ProductionOrdersPage() {
       key: 'qty',
       header: 'Số lượng',
       cell: (o) => {
-        const q = plannedQtyParts(o);
+        const q = listQtyParts(o);
         return (
           <div className="min-w-[8rem] max-w-[14rem]">
             <div className="font-medium tabular-nums text-ink">{q.primary}</div>

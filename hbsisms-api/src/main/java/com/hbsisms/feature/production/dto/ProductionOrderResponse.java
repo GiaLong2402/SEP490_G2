@@ -40,6 +40,8 @@ public record ProductionOrderResponse(
         LocalDate finishedDate,
         BigDecimal defectQty,
         String defectReason,
+        /** URL ảnh minh chứng khay hỏng (Cloudinary). */
+        List<String> defectProofImageUrls,
         Long finishedVariantId,
         String finishedVariantSku,
         /** Nhãn quy cách (vd. Khay 0,5 kg). */
@@ -155,6 +157,7 @@ public record ProductionOrderResponse(
                 order.getFinishedDate(),
                 order.getDefectQty(),
                 order.getDefectReason(),
+                order.getDefectProofImageUrls() == null ? List.of() : List.copyOf(order.getDefectProofImageUrls()),
                 variant == null ? null : variant.getId(),
                 variant == null ? null : variant.getSku(),
                 variant == null ? null : variant.getPackLabel(),

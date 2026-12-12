@@ -29,12 +29,9 @@ public class MaterialIssueController {
         return materialIssueService.get(id);
     }
 
-    /**
-     * Xác nhận xuất NVL (FEFO). Sơ đồ Inter bước duyệt xuất — admin/owner;
-     * warehouse xem phiếu nhưng không confirm.
-     */
+    /** Xác nhận xuất NVL (FEFO) theo phiếu của lệnh đã được Chủ/Admin duyệt — Kho/Chủ/Admin. */
     @PostMapping("/{id}/confirm")
-    @PreAuthorize("hasAuthority('inventory') and @roles.ownerOrAdmin()")
+    @PreAuthorize("hasAuthority('inventory') and @roles.warehouseOps()")
     public MaterialIssueResponse confirm(
             @PathVariable Long id,
             @Valid @RequestBody(required = false) MaterialIssueConfirmRequest request,
