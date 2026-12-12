@@ -108,7 +108,7 @@ function RequestDetail({ req, onChanged }) {
       const updated = await salesRequestsApi.accept(req.code)
       setAccepting(false)
       if (updated.orderCode) {
-        // Đủ hàng → PayOS full; thiếu hàng / đơn lớn → màn cọc (ResumePayment).
+        // Đủ hàng → PayOS full; vượt tồn / preorder → màn cọc (ResumePayment).
         navigate(resumePaymentPath(updated.orderCode))
       } else {
         await onChanged?.()

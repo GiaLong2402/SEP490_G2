@@ -20,7 +20,10 @@ public class DepositPolicy {
         this.appConfigService = appConfigService;
     }
 
-    /** Vượt ngưỡng khay/dòng hoặc tổng giá trị → bắt buộc đặt trước có cọc. */
+    /**
+     * Vượt ngưỡng khay/dòng hoặc tổng giá trị.
+     * Dùng khi tạo đơn từ báo giá (BF-02); không còn chặn checkout ONLINE_B2C qua giỏ.
+     */
     public boolean isLargeOrder(int maxLineQtyKhay, BigDecimal orderTotal) {
         int qtyThreshold = appConfigService.largeOrderQtyThreshold();
         int valueThreshold = appConfigService.largeOrderValueThreshold();

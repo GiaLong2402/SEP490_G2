@@ -22,7 +22,6 @@ import com.hbsisms.feature.sales.DeliveryItem;
 import com.hbsisms.feature.sales.DeliveryTimeWindows;
 import com.hbsisms.feature.sales.DeliveryRepository;
 import com.hbsisms.feature.sales.DeliveryState;
-import com.hbsisms.feature.sales.DepositPolicy;
 import com.hbsisms.feature.sales.FulfillmentMethod;
 import com.hbsisms.feature.sales.OrderAllocationService;
 import com.hbsisms.feature.sales.OrderEvent;
@@ -83,7 +82,6 @@ public class CheckoutService {
     private final ShippingFeeService shippingFeeService;
     private final PayosLinkService payosLinkService;
     private final BusinessCodeService businessCodeService;
-    private final DepositPolicy depositPolicy;
     private final Clock clock;
     private RealtimeEventService realtimeEvents;
     private StaffNotifier staffNotifier;
@@ -116,7 +114,6 @@ public class CheckoutService {
             ShippingFeeService shippingFeeService,
             PayosLinkService payosLinkService,
             BusinessCodeService businessCodeService,
-            DepositPolicy depositPolicy,
             Clock clock) {
         this.idempotencyRepository = idempotencyRepository;
         this.customerAddressRepository = customerAddressRepository;
@@ -135,7 +132,6 @@ public class CheckoutService {
         this.shippingFeeService = shippingFeeService;
         this.payosLinkService = payosLinkService;
         this.businessCodeService = businessCodeService;
-        this.depositPolicy = depositPolicy;
         this.clock = clock;
     }
 
@@ -199,13 +195,7 @@ public class CheckoutService {
             shippingFee = shippingQuote.fee();
         }
 
-        int maxLineQty = prepared.stream().mapToInt(PreparedLine::qtyKhay).max().orElse(0);
-        BigDecimal totalPreview = subtotal.add(shippingFee);
-        if (depositPolicy.isLargeOrder(maxLineQty, totalPreview)) {
-            throw ApiException.conflict(
-                    "Đơn vượt ngưỡng số lượng lớn — vui lòng gửi yêu cầu đặt trước (có cọc), không mua thẳng qua giỏ hàng");
-        }
-
+        // Đủ tồn → ONLINE_B2C + PayOS 100%. Vượt tồn không checkout qua giỏ (FE → BF-02 preorder).
         Instant now = Instant.now(clock);
         int holdMinutes = appConfigService.paymentHoldMinutes();
         Instant holdExpires = now.plusSeconds(holdMinutes * 60L);

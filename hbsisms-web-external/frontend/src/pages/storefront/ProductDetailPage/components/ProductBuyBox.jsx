@@ -66,7 +66,7 @@ export default function ProductBuyBox({ product, variant, onVariantChange, onAdd
       tone: 'warning',
       description: 'Cần nhiều hơn?',
       duration: 8000,
-      action: { label: 'Đặt số lượng lớn', onClick: openBulkOrder },
+      action: { label: 'Đặt số lượng lớn vượt tồn', onClick: openBulkOrder },
     })
   }
 

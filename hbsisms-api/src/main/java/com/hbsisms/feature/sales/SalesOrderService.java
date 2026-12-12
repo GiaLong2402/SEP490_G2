@@ -1277,7 +1277,8 @@ public class SalesOrderService {
             throw ApiException.badRequest("Báo giá không có dòng hàng");
         }
 
-        // Đủ hàng → PayOS full. Thiếu hàng hoặc đơn lớn → đặt trước (cọc → hold phần có + LSX phần thiếu).
+        // Đủ hàng → PayOS full. Thiếu tồn hoặc đơn lớn (ngưỡng) từ báo giá BF-02 → đặt trước + cọc.
+        // WEB ONLINE_B2C checkout không còn chặn theo ngưỡng; isLargeOrder chỉ còn trên nhánh quote→order.
         int maxLineQtyKhay = quote.getLines().stream().mapToInt(QuoteLine::getQtyKhay).max().orElse(0);
         boolean largeOrder = depositPolicy.isLargeOrder(maxLineQtyKhay, quote.getTotal());
         OrderType orderType = OrderType.RETAIL;
