@@ -6,11 +6,15 @@ import static org.mockito.Mockito.when;
 
 import com.hbsisms.feature.role.AppRole;
 import com.hbsisms.feature.role.DefaultRoles;
+import com.hbsisms.feature.sales.dto.CarrierStopSuggestResponse;
 import com.hbsisms.feature.sales.dto.StaffShipperOptionResponse;
 import com.hbsisms.feature.user.AppUser;
 import com.hbsisms.feature.user.UserRepository;
 import com.hbsisms.feature.user.UserType;
+import java.math.BigDecimal;
 import java.util.List;
+import java.util.Optional;
+import java.util.Set;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
@@ -23,20 +27,25 @@ class ShippingCarrierServiceTest {
     @Mock
     private ShippingCarrierRepository carrierRepository;
     @Mock
+    private ShippingCarrierStopRepository stopRepository;
+    @Mock
+    private DeliveryRepository deliveryRepository;
+    @Mock
     private UserRepository userRepository;
 
     private ShippingCarrierService service;
 
     @BeforeEach
     void setUp() {
-        service = new ShippingCarrierService(carrierRepository, userRepository);
+        service = new ShippingCarrierService(
+                carrierRepository, stopRepository, deliveryRepository, userRepository);
     }
 
     @Test
-    void staffOptions_onlyActiveSalesRole_sortedByName() {
+    void staffOptions_onlyActiveSalesAndWarehouse_sortedByName() {
         AppUser salesB = staff(3L, "Bình Sales", DefaultRoles.SALES);
         AppUser salesA = staff(5L, "An Sales", DefaultRoles.SALES);
-        when(userRepository.findByRole_CodeAndActiveTrue(DefaultRoles.SALES))
+        when(userRepository.findByRole_CodeInAndActiveTrue(Set.of(DefaultRoles.SALES, DefaultRoles.WAREHOUSE)))
                 .thenReturn(List.of(salesB, salesA));
 
         List<StaffShipperOptionResponse> options = service.staffOptions();
@@ -44,7 +53,56 @@ class ShippingCarrierServiceTest {
         assertThat(options).extracting(StaffShipperOptionResponse::fullName)
                 .containsExactly("An Sales", "Bình Sales");
         assertThat(options).extracting(StaffShipperOptionResponse::id).containsExactly(5L, 3L);
-        verify(userRepository).findByRole_CodeAndActiveTrue(DefaultRoles.SALES);
+        verify(userRepository).findByRole_CodeInAndActiveTrue(Set.of(DefaultRoles.SALES, DefaultRoles.WAREHOUSE));
+    }
+
+    @Test
+    void suggestForDelivery_picksNearestStopPerCarrier_sortedByKm() {
+        SalesOrder order = new SalesOrder();
+        order.setShipLat(new BigDecimal("20.850000"));
+        order.setShipLng(new BigDecimal("106.680000"));
+        Delivery delivery = new Delivery();
+        setId(delivery, 10L);
+        delivery.setOrder(order);
+        when(deliveryRepository.findById(10L)).thenReturn(Optional.of(delivery));
+
+        ShippingCarrier near = carrier(1L, "Hải Âu", "HP");
+        ShippingCarrier far = carrier(2L, "Hoàng Long", "NB");
+        ShippingCarrierStop nearStop = stop(11L, near, "Bến gần", "20.840000", "106.670000");
+        ShippingCarrierStop farStop = stop(22L, far, "Bến xa", "21.000000", "106.000000");
+        when(stopRepository.findByCarrier_ActiveTrueAndActiveTrueOrderByCarrier_SortOrderAscIdAsc())
+                .thenReturn(List.of(nearStop, farStop));
+
+        List<CarrierStopSuggestResponse> suggestions = service.suggestForDelivery(10L);
+
+        assertThat(suggestions).hasSize(2);
+        assertThat(suggestions.get(0).carrierId()).isEqualTo(1L);
+        assertThat(suggestions.get(0).stopId()).isEqualTo(11L);
+        assertThat(suggestions.get(0).distanceKm()).isLessThan(suggestions.get(1).distanceKm());
+        assertThat(suggestions.get(1).carrierId()).isEqualTo(2L);
+    }
+
+    private static ShippingCarrier carrier(long id, String name, String route) {
+        ShippingCarrier carrier = new ShippingCarrier();
+        setId(carrier, id);
+        carrier.setName(name);
+        carrier.setRoute(route);
+        carrier.setActive(true);
+        carrier.setSortOrder((int) id * 10);
+        return carrier;
+    }
+
+    private static ShippingCarrierStop stop(
+            long id, ShippingCarrier carrier, String name, String lat, String lng) {
+        ShippingCarrierStop stop = new ShippingCarrierStop();
+        setId(stop, id);
+        stop.setCarrier(carrier);
+        stop.setName(name);
+        stop.setAddressText(name + " addr");
+        stop.setLatitude(new BigDecimal(lat));
+        stop.setLongitude(new BigDecimal(lng));
+        stop.setActive(true);
+        return stop;
     }
 
     private static AppUser staff(long id, String name, String roleCode) {

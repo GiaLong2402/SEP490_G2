@@ -26,12 +26,13 @@ export interface ReceiptLineView {
 
 /**
  * Tình trạng giao hàng của nhà cung cấp (tính theo ngày, so với ngày hẹn giao).
- * waiting / overdue: phiếu còn chờ; early / on_time / late: chốt lúc nhập kho; not_delivered: hủy vì không giao.
+ * waiting / overdue: phiếu còn chờ; early / on_time / late: chốt lúc nhập kho.
+ * NCC luôn giao (sớm / đúng hẹn / trễ); phiếu hủy là do cửa hàng nên không có tình trạng giao hàng.
  */
-export type DeliveryStatus = 'waiting' | 'overdue' | 'early' | 'on_time' | 'late' | 'not_delivered';
+export type DeliveryStatus = 'waiting' | 'overdue' | 'early' | 'on_time' | 'late';
 
 export interface ReceiptDelivery {
-  /** null: phiếu không có ngày hẹn, hoặc cửa hàng tự hủy. */
+  /** null: phiếu không có ngày hẹn, hoặc phiếu đã hủy. */
   status: DeliveryStatus | null;
   /** Số ngày sớm / trễ / quá hẹn; với waiting là số ngày còn lại tới hẹn. */
   days: number | null;

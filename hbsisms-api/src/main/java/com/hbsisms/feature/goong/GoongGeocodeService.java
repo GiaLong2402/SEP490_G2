@@ -1,9 +1,13 @@
 package com.hbsisms.feature.goong;
 
 import com.fasterxml.jackson.databind.JsonNode;
+import com.hbsisms.feature.goong.dto.GeoPlaceDetailResponse;
+import com.hbsisms.feature.goong.dto.GeoPlaceSuggestionResponse;
 import com.hbsisms.feature.goong.dto.GeoReverseResponse;
 import java.math.BigDecimal;
 import java.math.RoundingMode;
+import java.util.ArrayList;
+import java.util.List;
 import java.util.Optional;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -155,6 +159,123 @@ public class GoongGeocodeService {
             return Optional.of(new GeoPoint(lat, lng));
         } catch (RestClientException ex) {
             log.warn("Goong geocode failed for address={}: {}", address, ex.getMessage());
+            return Optional.empty();
+        }
+    }
+
+    /**
+     * Gợi ý địa điểm khi gõ (Goong Place Autocomplete V2).
+     *
+     * @see <a href="https://help.goong.io/kb/rest-api-v2/autocomplete-rest-api-v2/autocomplete-v2/">Autocomplete V2</a>
+     */
+    public List<GeoPlaceSuggestionResponse> autocomplete(String input, GeoPoint bias) {
+        if (!enabled() || input == null || input.isBlank()) {
+            return List.of();
+        }
+        String query = input.trim();
+        if (query.length() < 2) {
+            return List.of();
+        }
+        try {
+            JsonNode root = goongRestClient
+                    .get()
+                    .uri(uriBuilder -> {
+                        var b = uriBuilder
+                                .path("/v2/place/autocomplete")
+                                .queryParam("input", query)
+                                .queryParam("api_key", properties.apiKey().trim())
+                                .queryParam("limit", 8)
+                                .queryParam("has_deprecated_administrative_unit", "true");
+                        if (bias != null && bias.latitude() != null && bias.longitude() != null) {
+                            b.queryParam(
+                                    "location",
+                                    bias.latitude().toPlainString()
+                                            + ","
+                                            + bias.longitude().toPlainString());
+                        }
+                        return b.build();
+                    })
+                    .retrieve()
+                    .body(JsonNode.class);
+            if (root == null) {
+                return List.of();
+            }
+            String status = text(root, "status");
+            if (status != null && !"OK".equalsIgnoreCase(status) && !"ok".equalsIgnoreCase(status)) {
+                log.warn("Goong autocomplete status={} for {}", status, query);
+                return List.of();
+            }
+            JsonNode predictions = root.get("predictions");
+            if (predictions == null || !predictions.isArray() || predictions.isEmpty()) {
+                return List.of();
+            }
+            List<GeoPlaceSuggestionResponse> out = new ArrayList<>();
+            for (JsonNode p : predictions) {
+                String placeId = text(p, "place_id");
+                String description = text(p, "description");
+                if (placeId == null || description == null) {
+                    continue;
+                }
+                JsonNode structured = p.path("structured_formatting");
+                out.add(new GeoPlaceSuggestionResponse(
+                        placeId,
+                        description,
+                        firstNonBlank(text(structured, "main_text"), description),
+                        text(structured, "secondary_text")));
+            }
+            return List.copyOf(out);
+        } catch (RestClientException ex) {
+            log.warn("Goong autocomplete failed for input={}: {}", query, ex.getMessage());
+            return List.of();
+        }
+    }
+
+    /**
+     * Chi tiết địa điểm theo {@code place_id} (sau khi chọn gợi ý).
+     *
+     * @see <a href="https://help.goong.io/kb/rest-api-v2/place-detail-rest-api-v2/place-detail-place-detail-v2/">Place Detail V2</a>
+     */
+    public Optional<GeoPlaceDetailResponse> placeDetail(String placeId) {
+        if (!enabled() || placeId == null || placeId.isBlank()) {
+            return Optional.empty();
+        }
+        try {
+            JsonNode root = goongRestClient
+                    .get()
+                    .uri(uriBuilder -> uriBuilder
+                            .path("/v2/place/detail")
+                            .queryParam("place_id", placeId.trim())
+                            .queryParam("api_key", properties.apiKey().trim())
+                            .queryParam("has_deprecated_administrative_unit", "true")
+                            .build())
+                    .retrieve()
+                    .body(JsonNode.class);
+            if (root == null) {
+                return Optional.empty();
+            }
+            String status = text(root, "status");
+            if (status != null && !"OK".equalsIgnoreCase(status) && !"ok".equalsIgnoreCase(status)) {
+                log.warn("Goong place detail status={} for {}", status, placeId);
+                return Optional.empty();
+            }
+            JsonNode result = root.get("result");
+            if (result == null || result.isMissingNode() || result.isNull()) {
+                return Optional.empty();
+            }
+            JsonNode location = result.path("geometry").path("location");
+            BigDecimal lat = decimal(location, "lat");
+            BigDecimal lng = decimal(location, "lng");
+            if (lat == null || lng == null) {
+                return Optional.empty();
+            }
+            return Optional.of(new GeoPlaceDetailResponse(
+                    firstNonBlank(text(result, "place_id"), placeId.trim()),
+                    text(result, "name"),
+                    firstNonBlank(text(result, "formatted_address"), text(result, "name")),
+                    lat,
+                    lng));
+        } catch (RestClientException ex) {
+            log.warn("Goong place detail failed for placeId={}: {}", placeId, ex.getMessage());
             return Optional.empty();
         }
     }

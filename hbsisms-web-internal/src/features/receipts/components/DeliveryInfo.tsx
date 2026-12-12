@@ -10,7 +10,6 @@ export const deliveryFilterLabels: Record<DeliveryStatus | 'short', string> = {
   early: 'Giao sớm',
   on_time: 'Giao đúng hẹn',
   late: 'Giao trễ',
-  not_delivered: 'Không giao',
   short: 'Giao thiếu',
 };
 
@@ -28,8 +27,6 @@ export function deliveryBadge(status: DeliveryStatus, days: number | null): { la
       return { label: 'Đúng hẹn', tone: 'green' };
     case 'late':
       return { label: `Trễ ${n} ngày`, tone: 'red' };
-    case 'not_delivered':
-      return { label: 'Không giao', tone: 'red' };
   }
 }
 

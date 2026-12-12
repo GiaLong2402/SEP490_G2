@@ -206,6 +206,7 @@ export function buildStorePolicySections(s = DEFAULT_POLICY_SETTINGS) {
         `Cửa hàng hỗ trợ giao trong phạm vi tối đa ${max} km tính từ cửa hàng. Ngoài ${max} km chúng tôi không nhận đơn giao.`,
         'Người nhận có thể khác người đặt; cần số điện thoại liên lạc được khi giao. Hàng đông lạnh / tươi — giao xa có thể lâu hơn.',
         `Miễn phí gần (luôn): đơn ≤ ${free} km luôn freeship. Trong bán kính ${freeRadius} km, đơn từ ${money(freeThreshold)} cũng được miễn phí ship (sau khi xét bảng phí).`,
+        'Sau khi cửa hàng giao đủ, bạn nên mở đơn và bấm **Đã nhận hàng**. Nếu sau 24 giờ kể từ lúc giao đủ mà chưa xác nhận, hệ thống tự coi đơn đã hoàn tất cho cả hai bên.',
       ],
       tables: deliveryTables,
     },

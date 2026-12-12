@@ -371,6 +371,22 @@ public interface SalesOrderRepository
             """)
     List<SalesOrder> findExpiredHolds(@Param("now") Instant now);
 
+    /**
+     * Đơn đã giao đủ, chờ khách xác nhận nhận hàng, và thời điểm giao đủ cuối
+     * ({@code max(delivery.deliveredAt)}) đã quá {@code cutoff} — job tự COMPLETED.
+     */
+    @Query("""
+            select o from SalesOrder o
+            where o.state = com.hbsisms.feature.sales.OrderState.DELIVERED
+              and (
+                    select max(d.deliveredAt) from Delivery d
+                    where d.order = o
+                      and d.state = com.hbsisms.feature.sales.DeliveryState.DELIVERED
+                      and d.deliveredAt is not null
+              ) <= :cutoff
+            """)
+    List<SalesOrder> findDeliveredAwaitingReceiptPast(@Param("cutoff") Instant cutoff);
+
     /** Đơn Sales sắp hết hạn giữ — báo trước (event). */
     @Query("""
             select o from SalesOrder o

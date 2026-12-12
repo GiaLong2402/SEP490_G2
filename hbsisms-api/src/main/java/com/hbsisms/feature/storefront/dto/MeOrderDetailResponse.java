@@ -34,6 +34,8 @@ public record MeOrderDetailResponse(
         Instant depositDueAt,
         String note,
         boolean canCancel,
+        /** Khách có thể bấm xác nhận đã nhận hàng (đơn đang DELIVERED). */
+        boolean canConfirmReceived,
         String customerName,
         MeCustomer customer,
         AddressResponse address,
@@ -55,7 +57,16 @@ public record MeOrderDetailResponse(
             BigDecimal lineTotal,
             String imageUrl) {}
 
-    public record MeDelivery(LocalDate scheduledDate, String timeWindow) {}
+    public record MeDelivery(
+            LocalDate scheduledDate,
+            String timeWindow,
+            String state,
+            String shipperType,
+            String shipperName,
+            String carrierPhone,
+            String pickupStopName,
+            String pickupStopAddressText,
+            BigDecimal pickupStopDistanceKm) {}
 
     public record MePayment(
             String method,

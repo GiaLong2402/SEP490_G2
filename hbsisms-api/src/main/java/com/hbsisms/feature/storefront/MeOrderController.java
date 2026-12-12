@@ -47,6 +47,13 @@ public class MeOrderController {
         return meOrderService.cancelMine(customer(user), code);
     }
 
+    /** Khách xác nhận đã nhận hàng (DELIVERED → COMPLETED). */
+    @PostMapping("/{code}/confirm-received")
+    public MeOrderDetailResponse confirmReceived(
+            @AuthenticationPrincipal AuthUser user, @PathVariable String code) {
+        return meOrderService.confirmReceivedMine(customer(user), code);
+    }
+
     /** Link PayOS thu đúng tiền cọc (đơn đặt trước). */
     @PostMapping("/{code}/deposit-payos-link")
     @ResponseStatus(HttpStatus.CREATED)

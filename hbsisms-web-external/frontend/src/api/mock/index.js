@@ -105,6 +105,7 @@ function orderRoutes(method, parts) {
     o.state = 'CANCELLED'
     if (!forfeitDeposit) o.paymentStatus = 'UNPAID'
     o.canCancel = false
+    o.canConfirmReceived = false
     o.holdExpiresAt = null
     o.events.unshift({
       id: nextId++,
@@ -112,6 +113,20 @@ function orderRoutes(method, parts) {
       description: forfeitDeposit
         ? 'Khách hủy khi tất toán — mất tiền cọc, hàng trả kho'
         : 'Khách hủy đơn',
+      createdAt: new Date().toISOString(),
+    })
+    return clone(o)
+  }
+  if (parts[3] === 'confirm-received' && method === 'POST') {
+    if (o.state !== 'DELIVERED' && !o.canConfirmReceived) {
+      throw new ApiError(409, 'Chỉ xác nhận nhận hàng khi cửa hàng đã giao đủ (trạng thái Đã giao)')
+    }
+    o.state = 'COMPLETED'
+    o.canConfirmReceived = false
+    o.events.unshift({
+      id: nextId++,
+      eventType: 'completed',
+      description: 'Khách xác nhận đã nhận hàng — hoàn tất đơn',
       createdAt: new Date().toISOString(),
     })
     return clone(o)

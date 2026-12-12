@@ -43,6 +43,26 @@ export type DeliveryFeeRuleInput = {
   sortOrder: number;
 };
 
+export interface ShippingCarrierStop {
+  id: number;
+  carrierId: number;
+  name: string;
+  addressText: string;
+  latitude: number;
+  longitude: number;
+  active: boolean;
+  sortOrder: number;
+}
+
+export type ShippingCarrierStopInput = {
+  name: string;
+  addressText: string;
+  latitude: number;
+  longitude: number;
+  active: boolean;
+  sortOrder: number;
+};
+
 export interface ShippingCarrier {
   id: number;
   name: string;
@@ -52,6 +72,7 @@ export interface ShippingCarrier {
   active: boolean;
   sortOrder: number;
   displayName: string;
+  stops?: ShippingCarrierStop[];
 }
 
 export type ShippingCarrierInput = {
@@ -67,6 +88,17 @@ export interface StaffShipperOption {
   id: number;
   fullName: string;
   employeeCode: string | null;
+}
+
+/** Gợi ý nhà xe + điểm dừng gần khách nhất. */
+export interface CarrierStopSuggest {
+  carrierId: number;
+  displayName: string;
+  phone: string | null;
+  stopId: number;
+  stopName: string;
+  stopAddress: string;
+  distanceKm: number;
 }
 
 export const shippingApi = {
@@ -119,6 +151,25 @@ export const shippingApi = {
   },
   deleteCarrier(id: number) {
     return api.delete<void>(`/shipping/carriers/${id}`);
+  },
+  listStops(carrierId: number, signal?: AbortSignal) {
+    return api.get<ShippingCarrierStop[]>(`/shipping/carriers/${carrierId}/stops`, undefined, signal);
+  },
+  createStop(carrierId: number, body: ShippingCarrierStopInput) {
+    return api.post<ShippingCarrierStop>(`/shipping/carriers/${carrierId}/stops`, body);
+  },
+  updateStop(carrierId: number, stopId: number, body: ShippingCarrierStopInput) {
+    return api.put<ShippingCarrierStop>(`/shipping/carriers/${carrierId}/stops/${stopId}`, body);
+  },
+  deleteStop(carrierId: number, stopId: number) {
+    return api.delete<void>(`/shipping/carriers/${carrierId}/stops/${stopId}`);
+  },
+  suggestForDelivery(deliveryId: number, signal?: AbortSignal) {
+    return api.get<CarrierStopSuggest[]>(
+      '/shipping/carriers/suggest-for-delivery',
+      { deliveryId },
+      signal,
+    );
   },
   staffOptions(signal?: AbortSignal) {
     return api.get<StaffShipperOption[]>('/shipping/staff-options', undefined, signal);

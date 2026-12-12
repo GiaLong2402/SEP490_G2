@@ -97,3 +97,16 @@ export function todayISO(offsetDays = 0) {
   const ms = Date.now() + offsetDays * 86_400_000;
   return new Date(ms).toLocaleDateString('en-CA', { timeZone: 'Asia/Ho_Chi_Minh' });
 }
+
+/**
+ * Cộng ngày lịch (VN) từ ngày hoặc Instant ISO — dùng gợi ý hiệu lực báo giá (= tiếp nhận + 1 ngày).
+ */
+export function datePlusDaysISO(value: string | null | undefined, days: number) {
+  if (!value) return todayISO(days);
+  const p = /^\d{4}-\d{2}-\d{2}$/.test(value.trim())
+    ? { year: value.slice(0, 4), month: value.slice(5, 7), day: value.slice(8, 10) }
+    : vnParts(value, { day: '2-digit', month: '2-digit', year: 'numeric' });
+  const startMs = new Date(`${p.year}-${p.month}-${p.day}T12:00:00+07:00`).getTime();
+  if (!Number.isFinite(startMs)) return todayISO(days);
+  return new Date(startMs + days * 86_400_000).toLocaleDateString('en-CA', { timeZone: 'Asia/Ho_Chi_Minh' });
+}

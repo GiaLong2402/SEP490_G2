@@ -1,4 +1,4 @@
-import type { ReactNode } from 'react';
+import { useEffect, type ReactNode } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { Link } from 'react-router-dom';
 import { isOwnerOrAdmin, useAuth } from '@/features/auth';
@@ -49,8 +49,16 @@ const stripCols: Record<number, string> = {
 
 type MiniStat = { key: string; label: string; value: ReactNode; sub?: ReactNode; danger?: boolean; to?: string };
 
+/** Cuộn tới khối trên dashboard (hash RR thường không scroll). */
+function scrollToDashboardSection(id: string) {
+  const el = document.getElementById(id);
+  if (!el) return;
+  el.scrollIntoView({ behavior: 'smooth', block: 'start' });
+  window.history.replaceState(null, '', `#${id}`);
+}
+
 /**
- * Tổng quan — KPI gọn → Việc cần làm | Cảnh báo → số phụ → doanh thu / đơn mới.
+ * Tổng quan — KPI → Việc theo nhóm | Cảnh báo tóm tắt → số phụ → biểu đồ / đơn mới.
  * Mỗi khối chỉ hiện khi vai trò được xem (máy chủ trả null nếu không).
  */
 export default function DashboardPage() {
@@ -66,6 +74,15 @@ export default function DashboardPage() {
     queryFn: dashboardApi.tasks,
     refetchInterval: 60_000,
   }).data;
+
+  useEffect(() => {
+    if (isLoading || !data) return;
+    const id = window.location.hash.replace(/^#/, '');
+    if (id !== 'viec-cho' && id !== 'canh-bao-kho') return;
+    const t = window.setTimeout(() => scrollToDashboardSection(id), 50);
+    return () => window.clearTimeout(t);
+  }, [isLoading, data, tasks]);
+
   if (isLoading) return <PageLoading />;
   if (error || !data) return <ErrorState error={error} onRetry={refetch} />;
 
@@ -124,7 +141,7 @@ export default function DashboardPage() {
         value={num(pending.total)}
         hint={pending.urgent > 0 ? `${num(pending.urgent)} việc gấp` : 'Không có việc gấp'}
         tone={pending.urgent > 0 ? 'danger' : pending.total > 0 ? 'warning' : undefined}
-        to="#viec-cho"
+        onClick={() => scrollToDashboardSection('viec-cho')}
       />,
     );
   } else if (approvals) {
@@ -149,7 +166,7 @@ export default function DashboardPage() {
         value={num(stockAlertCount)}
         hint={`${num(low)} tồn thấp · ${num(near)} sắp HSD${expired > 0 ? ` · ${num(expired)} hết hạn` : ''}`}
         tone={expired > 0 || low > 0 ? 'danger' : near > 0 ? 'warning' : undefined}
-        to="#canh-bao-kho"
+        onClick={() => scrollToDashboardSection('canh-bao-kho')}
       />,
     );
   }
@@ -261,17 +278,17 @@ export default function DashboardPage() {
     <>
       <PageHeader
         title={`${greeting()}, ${greetName(user?.fullName, user?.username, user?.roleName)}`}
-        subtitle="Hôm nay"
+        subtitle="Tổng quan hôm nay — số quyết định nhanh, việc theo nhóm, cảnh báo kho"
       />
 
       {kpis.length > 0 && (
-        <div className={`mb-4 grid grid-cols-2 gap-3 ${kpiCols[Math.min(4, kpis.length)]}`}>{kpis}</div>
+        <div className={`mb-3 grid grid-cols-2 gap-3 ${kpiCols[Math.min(4, kpis.length)]}`}>{kpis}</div>
       )}
 
       {(pending || side.length > 0) && (
         <div
-          className={`mb-4 grid grid-cols-1 items-start gap-4 ${
-            pending && side.length > 0 ? 'lg:grid-cols-[minmax(0,1.4fr)_minmax(0,1fr)]' : ''
+          className={`mb-3 grid grid-cols-1 items-start gap-3 ${
+            pending && side.length > 0 ? 'xl:grid-cols-2' : ''
           }`}
         >
           {pending && (
@@ -294,7 +311,7 @@ export default function DashboardPage() {
 
       {minis.length > 0 && (
         <div
-          className={`mb-4 grid rounded-md border border-line bg-card ${
+          className={`mb-3 grid rounded-md border border-line bg-card ${
             minis.length === 1 ? 'grid-cols-1' : 'grid-cols-2'
           } ${stripCols[Math.min(4, minis.length)]}`}
         >
@@ -312,7 +329,7 @@ export default function DashboardPage() {
                 {m.sub && <div className="text-micro text-ink-faint">{m.sub}</div>}
               </>
             );
-            const cls = `min-w-0 px-4 py-2.5 ${i > 0 ? 'border-l border-line' : ''} ${
+            const cls = `min-w-0 px-4 py-2 ${i > 0 ? 'border-l border-line' : ''} ${
               i >= 2 ? 'max-sm:border-t' : ''
             } ${i === 2 ? 'max-sm:border-l-0' : ''}`;
             return m.to ? (
@@ -329,7 +346,7 @@ export default function DashboardPage() {
       )}
 
       {bottom.length > 0 && (
-        <div className={`grid grid-cols-1 items-start gap-4 ${bottom.length > 1 ? 'lg:grid-cols-2' : ''}`}>
+        <div className={`grid grid-cols-1 items-start gap-3 ${bottom.length > 1 ? 'lg:grid-cols-2' : ''}`}>
           {bottom}
         </div>
       )}

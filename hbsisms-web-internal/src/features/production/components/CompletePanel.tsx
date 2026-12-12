@@ -14,7 +14,8 @@ import { packLabelOf, plannedPhysicalQty, plannedQtyParts } from '../qtyDisplay'
 import type { ProductionOrder } from '../types';
 import { ActionBar, HistoryCard, OverviewCard, Section, Stacked, StepLayout, SuffixInput, orderHistory } from './OrderShell';
 
-const DEFECT_REASONS = ['Rách màng', 'Sai định lượng', 'Hỏng khi đóng gói'] as const;
+/** Lý do hỏng khay thành phẩm — chọn nhanh hoặc tự ghi (Khác). */
+const DEFECT_REASONS = ['Hỏng khi đóng gói'] as const;
 const MAX_DEFECT_PROOF_IMAGES = 5;
 
 type PackMode = 'ONE_KG' | 'HALF_KG' | 'SPLIT';
@@ -784,7 +785,7 @@ export function CompletePanel({ order }: { order: ProductionOrder }) {
           <div className="sm:col-span-3 space-y-3">
             <div>
               <div className="mb-1.5 text-small font-medium text-ink-muted">Lý do hỏng <span className="text-red-fg">*</span> <span className="font-normal text-ink-faint">(chọn nhanh hoặc tự ghi)</span></div>
-              <div role="radiogroup" aria-label="Lý do hỏng" className="flex flex-wrap items-center gap-2">
+              <div role="radiogroup" aria-label="Lý do hỏng" className="flex max-w-md flex-col gap-1.5">
                 {[...DEFECT_REASONS, 'Khác'].map((r) => (
                   <button
                     key={r}
@@ -792,12 +793,20 @@ export function CompletePanel({ order }: { order: ProductionOrder }) {
                     role="radio"
                     aria-checked={reason === r}
                     onClick={() => setReason(reason === r ? '' : r)}
-                    className={`inline-flex h-8 items-center gap-1 rounded-full border px-3 text-small ${reason === r ? 'border-primary bg-primary/10 font-semibold text-primary' : 'border-line bg-card text-ink-muted hover:bg-rowalt'}`}
+                    className={`inline-flex h-9 w-full items-center gap-2 rounded-md border px-3 text-left text-small ${reason === r ? 'border-primary bg-primary/10 font-semibold text-primary' : 'border-line bg-card text-ink-muted hover:bg-rowalt'}`}
                   >
                     {reason === r && <Check size={13} aria-hidden />}{r === 'Khác' ? 'Khác…' : r}
                   </button>
                 ))}
-                {reason === 'Khác' && <Input aria-label="Lý do khác" className="!w-64" placeholder="Ghi lý do" value={otherReason} onChange={(e) => setOtherReason(e.target.value)} />}
+                {reason === 'Khác' && (
+                  <Input
+                    aria-label="Lý do khác"
+                    className="w-full"
+                    placeholder="Ghi lý do"
+                    value={otherReason}
+                    onChange={(e) => setOtherReason(e.target.value)}
+                  />
+                )}
               </div>
               {touched && reasonError && <p className="mt-1 text-small text-red-fg">{reasonError}</p>}
             </div>

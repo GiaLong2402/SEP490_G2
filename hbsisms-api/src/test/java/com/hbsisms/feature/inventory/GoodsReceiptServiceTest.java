@@ -335,6 +335,10 @@ class GoodsReceiptServiceTest {
         assertStatus(() -> service.create(new GoodsReceiptRequest(ReceiptType.RAW, null, null, null,
                         List.of(new RawReceiptLineRequest(3L, BigDecimal.ONE)), null, 2L, null), null),
                 HttpStatus.BAD_REQUEST, "hẹn giao");
+        // Hôm nay 23/11 → hẹn 22/11 là ngày đã qua.
+        assertStatus(() -> service.create(new GoodsReceiptRequest(ReceiptType.RAW, null, null, null,
+                        List.of(new RawReceiptLineRequest(3L, BigDecimal.ONE)), LocalDate.of(2026, 11, 22), 2L, null), null),
+                HttpStatus.BAD_REQUEST, "không được trước hôm nay");
         verify(goodsReceiptRepository, never()).saveAndFlush(any());
     }
 
@@ -523,7 +527,13 @@ class GoodsReceiptServiceTest {
         receipt.setStatus(ReceiptStatus.COMPLETED);
         when(goodsReceiptRepository.findByIdForUpdate(31L)).thenReturn(Optional.of(receipt));
 
-        assertStatus(() -> service.cancel(31L, null, null), HttpStatus.CONFLICT, "đã nhập kho");
+        assertStatus(() -> service.cancel(31L, "Đặt nhầm", null), HttpStatus.CONFLICT, "đã nhập kho");
+    }
+
+    @Test
+    void cancel_withoutReason_returns400() {
+        assertStatus(() -> service.cancel(32L, "   ", null), HttpStatus.BAD_REQUEST, "lý do hủy");
+        verify(goodsReceiptRepository, never()).save(any());
     }
 
     // ---- Giao hàng của nhà cung cấp (sớm / đúng hẹn / trễ) — hôm nay 23/11/2026 giờ VN ----
@@ -657,24 +667,27 @@ class GoodsReceiptServiceTest {
     }
 
     @Test
-    void cancel_supplierNoShow_recordsNotDelivered_shopCancelDoesNot() {
-        GoodsReceipt noShow = pendingReceipt(52L);
-        noShow.setExpectedDate(LocalDate.of(2026, 11, 21));
-        GoodsReceipt shop = pendingReceipt(53L);
-        shop.setExpectedDate(LocalDate.of(2026, 11, 21));
-        when(goodsReceiptRepository.findByIdForUpdate(52L)).thenReturn(Optional.of(noShow));
-        when(goodsReceiptRepository.findByIdForUpdate(53L)).thenReturn(Optional.of(shop));
+    void cancel_overdueReceipt_notCountedAsDeliveryResult() {
+        GoodsReceipt overdue = pendingReceipt(52L);
+        overdue.setExpectedDate(LocalDate.of(2026, 11, 21));
+        when(goodsReceiptRepository.findByIdForUpdate(52L)).thenReturn(Optional.of(overdue));
 
-        GoodsReceiptResponse a = service.cancel(52L, "Gọi không nghe máy", true, null);
-        GoodsReceiptResponse b = service.cancel(53L, "Đặt nhầm", false, null);
+        GoodsReceiptResponse res = service.cancel(52L, "Không cần hàng nữa", null);
 
-        assertThat(noShow.getDeliveryStatus()).isEqualTo(DeliveryStatus.NOT_DELIVERED);
-        assertThat(a.delivery().status()).isEqualTo(DeliveryStatus.NOT_DELIVERED);
-        assertThat(a.note()).isEqualTo("Hủy (nhà cung cấp không giao): Gọi không nghe máy");
-        assertThat(shop.getDeliveryStatus()).isNull();
-        // Cửa hàng tự hủy → không tính vào lịch sử giao hàng của nhà cung cấp (kể cả khi đã quá hẹn).
-        assertThat(b.delivery().status()).isNull();
-        assertThat(b.note()).isEqualTo("Hủy: Đặt nhầm");
+        // Hủy là quyết định của cửa hàng → không ghi kết quả giao hàng, kể cả khi đã quá hẹn.
+        assertThat(overdue.getDeliveryStatus()).isNull();
+        assertThat(res.delivery().status()).isNull();
+        assertThat(res.note()).isEqualTo("Hủy: Không cần hàng nữa");
+    }
+
+    @Test
+    void get_legacyNotDelivered_showsNoDeliveryResult() {
+        GoodsReceipt legacy = pendingReceipt(54L);
+        legacy.setStatus(ReceiptStatus.CANCELLED);
+        legacy.setDeliveryStatus(DeliveryStatus.NOT_DELIVERED);
+        when(goodsReceiptRepository.findById(54L)).thenReturn(Optional.of(legacy));
+
+        assertThat(service.get(54L).delivery().status()).isNull();
     }
 
     /** Nhập kho phiếu 1 dòng Đá lạnh (dự kiến 10) với ngày hàng về {@code deliveredOn} (trống = hôm nay). */

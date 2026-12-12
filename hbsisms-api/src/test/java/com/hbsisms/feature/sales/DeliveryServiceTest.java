@@ -63,6 +63,8 @@ class DeliveryServiceTest {
     @Mock
     private ShippingFeeService shippingFeeService;
     @Mock
+    private ShippingCarrierService shippingCarrierService;
+    @Mock
     private AppConfigService appConfigService;
 
     private DeliveryService service;
@@ -83,6 +85,7 @@ class DeliveryServiceTest {
                 businessCodeService,
                 auditLogService,
                 shippingFeeService,
+                shippingCarrierService,
                 appConfigService,
                 clock);
         lenient().when(appConfigService.busHandoffKm()).thenReturn(30);
@@ -155,6 +158,7 @@ class DeliveryServiceTest {
                 businessCodeService,
                 auditLogService,
                 shippingFeeService,
+                shippingCarrierService,
                 appConfigService,
                 Clock.fixed(Instant.parse("2026-12-09T17:30:00Z"), ZoneOffset.UTC));
         SalesOrder order = order(35L, PaymentMethod.BANK_TRANSFER, PaymentStatus.PAID, OrderState.TO_SHIP);
@@ -189,7 +193,7 @@ class DeliveryServiceTest {
 
         assertThat(delivery.getState()).isEqualTo(DeliveryState.DELIVERED);
         assertThat(delivery.getProofImageUrls()).isEqualTo(SAMPLE_PROOF);
-        assertThat(order.getState()).isEqualTo(OrderState.COMPLETED);
+        assertThat(order.getState()).isEqualTo(OrderState.DELIVERED);
         verify(orderAllocationService).issueOutHeldForOrder(eq(order), eq(9L));
         verify(deliveryRepository).save(delivery);
     }
@@ -233,20 +237,70 @@ class DeliveryServiceTest {
     @Test
     void start_partnerDelivery_withCarrier_goesGoing() {
         SalesOrder order = order(51L, PaymentMethod.BANK_TRANSFER, PaymentStatus.PAID, OrderState.TO_SHIP);
+        order.setShipLat(new java.math.BigDecimal("20.850000"));
+        order.setShipLng(new java.math.BigDecimal("106.680000"));
         Delivery delivery = delivery(61L, order, DeliveryState.READY);
         delivery.setFulfillmentMethod(FulfillmentMethod.PARTNER_DELIVERY);
         when(deliveryRepository.findByIdForUpdate(61L)).thenReturn(Optional.of(delivery));
         when(userRepository.findById(9L)).thenReturn(Optional.of(actor));
 
+        ShippingCarrier carrier = new ShippingCarrier();
+        setId(carrier, 7L);
+        carrier.setName("Grab Express");
+        carrier.setPhone("0912345678");
+        carrier.setActive(true);
+        ShippingCarrierStop stop = new ShippingCarrierStop();
+        setId(stop, 70L);
+        stop.setCarrier(carrier);
+        stop.setName("Bến Niệm Nghĩa");
+        stop.setAddressText("Niệm Nghĩa, Lê Chân");
+        stop.setLatitude(new java.math.BigDecimal("20.840000"));
+        stop.setLongitude(new java.math.BigDecimal("106.670000"));
+        stop.setActive(true);
+        when(shippingCarrierService.requireActiveStop(70L)).thenReturn(stop);
+
         service.update(
                 61L,
                 new DeliveryUpdateRequest(
-                        DeliveryState.GOING, null, ShipperType.CARRIER, "Grab Express", null, null, null),
+                        DeliveryState.GOING, null, ShipperType.CARRIER, "Grab Express", null, null, null, 70L),
                 9L);
 
         assertThat(delivery.getState()).isEqualTo(DeliveryState.GOING);
+        assertThat(delivery.getPickupStopName()).isEqualTo("Bến Niệm Nghĩa");
+        assertThat(delivery.getCarrierStopId()).isEqualTo(70L);
+        assertThat(delivery.getCarrierPhone()).isEqualTo("0912345678");
         assertThat(savedEvent().getDescription())
                 .isEqualTo("Bắt đầu giao Đợt 1 · Giao tận nơi · Nhà xe · Grab Express");
+    }
+
+    @Test
+    void start_carrierWithoutStop_rejects() {
+        SalesOrder order = order(153L, PaymentMethod.BANK_TRANSFER, PaymentStatus.PAID, OrderState.TO_SHIP);
+        Delivery delivery = delivery(163L, order, DeliveryState.READY);
+        when(deliveryRepository.findByIdForUpdate(163L)).thenReturn(Optional.of(delivery));
+        when(userRepository.findById(9L)).thenReturn(Optional.of(actor));
+        when(shippingCarrierService.requireActiveStop(null))
+                .thenThrow(ApiException.badRequest("Vui lòng chọn điểm dừng nhà xe"));
+
+        assertThatThrownBy(
+                        () -> service.update(
+                                163L,
+                                new DeliveryUpdateRequest(
+                                        DeliveryState.GOING,
+                                        null,
+                                        ShipperType.CARRIER,
+                                        "Nhà xe Hải Âu",
+                                        null,
+                                        null,
+                                        null,
+                                        null),
+                                9L))
+                .isInstanceOf(ApiException.class)
+                .satisfies(ex -> {
+                    ApiException api = (ApiException) ex;
+                    assertThat(api.getStatus()).isEqualTo(HttpStatus.BAD_REQUEST);
+                    assertThat(api.getMessage()).contains("điểm dừng");
+                });
     }
 
     @Test
@@ -417,9 +471,10 @@ class DeliveryServiceTest {
 
         assertThat(delivery.getState()).isEqualTo(DeliveryState.DELIVERED);
         assertThat(delivery.getDeliveredAt()).isEqualTo(Instant.parse("2026-11-15T10:00:00Z"));
-        assertThat(order.getState()).isEqualTo(OrderState.COMPLETED);
+        assertThat(order.getState()).isEqualTo(OrderState.DELIVERED);
         verify(orderAllocationService).issueOutHeldForOrder(eq(order), eq(9L));
-        assertThat(savedEventDescriptions()).contains("Đã giao đủ hàng", "Hoàn tất đơn");
+        assertThat(savedEventDescriptions()).contains("Đã giao đủ hàng");
+        assertThat(savedEventDescriptions()).doesNotContain("Hoàn tất đơn");
     }
 
     @Test
@@ -438,11 +493,12 @@ class DeliveryServiceTest {
 
         service.update(81L, markDelivered(), 9L);
 
-        assertThat(order.getState()).isEqualTo(OrderState.COMPLETED);
+        assertThat(order.getState()).isEqualTo(OrderState.DELIVERED);
         verify(orderAllocationService).issueOutHeldForOrder(eq(order), eq(9L));
         assertThat(savedEventDescriptions())
                 .anyMatch(s -> s.startsWith("Khách đã nhận Đợt 1"))
-                .contains("Đã giao đủ hàng", "Hoàn tất đơn");
+                .contains("Đã giao đủ hàng");
+        assertThat(savedEventDescriptions()).doesNotContain("Hoàn tất đơn");
     }
 
     @Test
@@ -461,7 +517,7 @@ class DeliveryServiceTest {
 
         service.update(83L, markDelivered(), 9L);
 
-        assertThat(order.getState()).isEqualTo(OrderState.COMPLETED);
+        assertThat(order.getState()).isEqualTo(OrderState.DELIVERED);
         verify(orderAllocationService).issueOutHeldForOrder(eq(order), eq(9L));
     }
 

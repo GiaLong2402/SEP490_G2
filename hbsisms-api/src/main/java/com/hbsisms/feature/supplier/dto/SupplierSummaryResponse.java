@@ -22,7 +22,7 @@ public record SupplierSummaryResponse(
         DeliveryStats delivery) {
 
     /**
-     * Thống kê giao hàng trên các phiếu đã có kết quả (sớm / đúng hẹn / trễ / không giao).
+     * Thống kê giao hàng trên các phiếu đã có kết quả (sớm / đúng hẹn / trễ).
      *
      * @param judged số phiếu đã có kết quả giao hàng
      * @param onTimeRate tỷ lệ giao không trễ (sớm + đúng hẹn) / judged, 0..1; trống khi chưa có phiếu nào
@@ -37,7 +37,6 @@ public record SupplierSummaryResponse(
             long early,
             long onTime,
             long late,
-            long notDelivered,
             long shortDelivered,
             Double onTimeRate,
             Double avgLateDays,

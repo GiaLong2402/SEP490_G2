@@ -59,7 +59,7 @@ mock('GET', '/suppliers/suggestions', ({ query }) => {
       if (!bought.length) return null;
       const qty = bought.reduce((sum, x) => sum + (x.l.qtyReceived ?? 0), 0);
       const amount = bought.reduce((sum, x) => sum + (x.l.qtyReceived ?? 0) * (x.l.unitPrice ?? 0), 0);
-      const judgedRows = rows.filter((r) => ['early', 'on_time', 'late', 'not_delivered'].includes(r.delivery?.status ?? ''));
+      const judgedRows = rows.filter((r) => ['early', 'on_time', 'late'].includes(r.delivery?.status ?? ''));
       const onTimeRate = judgedRows.length ? judgedRows.filter((r) => ['early', 'on_time'].includes(r.delivery?.status ?? '')).length / judgedRows.length : null;
       return {
         s, receiptCount: new Set(bought.map((x) => x.r.id)).size, avgPrice: Math.round(amount / qty), unit: bought[0].l.unit,
@@ -121,8 +121,7 @@ mock('GET', '/suppliers/:id/summary', ({ params }) => {
   const early = count('early');
   const onTime = count('on_time');
   const late = count('late');
-  const notDelivered = count('not_delivered');
-  const judged = early + onTime + late + notDelivered;
+  const judged = early + onTime + late;
   const lateDays = rows.filter((r) => r.delivery?.status === 'late').reduce((sum, r) => sum + (r.delivery?.days ?? 0), 0);
   return {
     supplier: toItem(s),
@@ -135,7 +134,7 @@ mock('GET', '/suppliers/:id/summary', ({ params }) => {
     firstReceiptAt: times[0] ?? null,
     lastReceiptAt: times[times.length - 1] ?? null,
     delivery: {
-      judged, early, onTime, late, notDelivered,
+      judged, early, onTime, late,
       shortDelivered: rows.filter((r) => r.delivery?.shortDelivered).length,
       onTimeRate: judged ? (early + onTime) / judged : null,
       avgLateDays: late ? lateDays / late : null,

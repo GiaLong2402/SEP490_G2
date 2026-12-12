@@ -6,3 +6,5 @@ export { suppliersApi } from './api';
 export { materialGoodsGroup, goodsGroupLabel } from './goodsGroups';
 export type { SupplierListItem, SupplierOption, SupplierSuggestions as SupplierSuggestionList } from './types';
 export { supplierRoutes } from './routes';
+export { useCanManageSuppliers } from './permissions';
+export { EXPECTED_DATE_LEAD_DAYS, SUPPLIER_DELIVERY_POLICY } from './policy';

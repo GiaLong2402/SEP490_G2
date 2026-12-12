@@ -403,6 +403,9 @@ public class GoodsReceiptService {
         if (request.expectedDate() == null) {
             throw ApiException.badRequest("Vui lòng chọn ngày nhà cung cấp hẹn giao");
         }
+        if (request.expectedDate().isBefore(LocalDate.now(clock.withZone(VN)))) {
+            throw ApiException.badRequest("Ngày hẹn giao không được trước hôm nay");
+        }
         ProductionOrder forOrder = null;
         if (request.forProductionOrderId() != null) {
             forOrder = productionOrderRepository
@@ -1012,49 +1015,31 @@ public class GoodsReceiptService {
                 null);
     }
 
-    /** Hủy phiếu còn chờ nhập (chưa cộng tồn nên không phải hoàn tồn). */
-    @Transactional
-    public GoodsReceiptResponse cancel(Long id, String reason, Long actorId) {
-        return cancel(id, reason, false, actorId);
-    }
-
     /**
-     * Hủy phiếu còn chờ nhập.
-     *
-     * @param supplierNoShow phiếu NVL hủy vì nhà cung cấp không giao → ghi "Không giao" vào lịch sử giao hàng
+     * Hủy phiếu còn chờ nhập (chưa cộng tồn nên không phải hoàn tồn). Lý do bắt buộc. Hủy là quyết định của cửa
+     * hàng nên không ghi kết quả giao hàng, không tính vào thống kê giao hàng của nhà cung cấp.
      */
     @Transactional
-    public GoodsReceiptResponse cancel(Long id, String reason, boolean supplierNoShow, Long actorId) {
+    public GoodsReceiptResponse cancel(Long id, String reason, Long actorId) {
+        String why = Strings.trimToNull(reason);
+        if (why == null) {
+            throw ApiException.badRequest("Vui lòng nhập lý do hủy phiếu");
+        }
         GoodsReceipt receipt = goodsReceiptRepository
                 .findByIdForUpdate(id)
                 .orElseThrow(() -> ApiException.notFound("Không tìm thấy phiếu nhập"));
         assertPending(receipt);
-        boolean noShow = supplierNoShow && receipt.getReceiptType() == ReceiptType.RAW;
         AppUser actor = actorId == null ? null : userRepository.findById(actorId).orElse(null);
-        String why = Strings.trimToNull(reason);
         receipt.setStatus(ReceiptStatus.CANCELLED);
         receipt.setCompletedAt(Instant.now(clock));
         receipt.setCompletedBy(actor);
-        if (noShow) {
-            receipt.setDeliveryStatus(DeliveryStatus.NOT_DELIVERED);
-            receipt.setDeliveryDays(null);
-        }
-        if (why != null || noShow) {
-            String cancelNote = noShow
-                    ? "Hủy (nhà cung cấp không giao)" + (why == null ? "" : ": " + why)
-                    : "Hủy: " + why;
-            receipt.setNote(receipt.getNote() == null ? cancelNote : receipt.getNote() + " - " + cancelNote);
-        }
+        String cancelNote = "Hủy: " + why;
+        receipt.setNote(receipt.getNote() == null ? cancelNote : receipt.getNote() + " - " + cancelNote);
         goodsReceiptRepository.save(receipt);
         Map<String, Object> detail = new LinkedHashMap<>();
         detail.put("code", receipt.getCode());
         detail.put("status", ReceiptStatus.CANCELLED.code());
-        if (noShow) {
-            detail.put("deliveryStatus", DeliveryStatus.NOT_DELIVERED.code());
-        }
-        if (why != null) {
-            detail.put("reason", why);
-        }
+        detail.put("reason", why);
         auditLogService.record(actorId, "cancel", REF_TYPE, receipt.getId(), detail);
         return toResponse(receipt, goodsReceiptLineRepository.findByReceipt_IdOrderByLineNoAsc(id));
     }
@@ -1230,6 +1215,10 @@ public class GoodsReceiptService {
      */
     static ReceiptDeliveryResponse deliveryOf(GoodsReceipt receipt, List<GoodsReceiptLine> lines, LocalDate today) {
         DeliveryStatus status = receipt.getDeliveryStatus();
+        if (status == DeliveryStatus.NOT_DELIVERED) {
+            // Dữ liệu cũ (trước khi bỏ "không giao"): hủy không còn là kết quả giao hàng.
+            status = null;
+        }
         Integer days = receipt.getDeliveryDays();
         if (status == null && receipt.getStatus() == ReceiptStatus.PENDING && receipt.getExpectedDate() != null) {
             long diff = ChronoUnit.DAYS.between(today, receipt.getExpectedDate());

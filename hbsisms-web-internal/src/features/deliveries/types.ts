@@ -71,6 +71,8 @@ export interface DeliveryUpdate {
   note?: string;
   shipperType?: 'staff' | 'carrier' | null;
   shipperName?: string | null;
+  /** Bắt buộc khi shipperType=carrier lúc bắt đầu giao. */
+  carrierStopId?: number | null;
   actualCost?: number | null;
   failureReason?:
     | 'shop_fault'
