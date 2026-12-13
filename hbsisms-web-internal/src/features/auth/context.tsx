@@ -12,6 +12,9 @@ import type { CurrentUser, LoginRequest, OtpLoginRequest } from './types';
 interface AuthValue {
   user: CurrentUser | null;
   loading: boolean;
+  /** Vừa đăng nhập xong (không tính tải lại trang): AppLayout chạy màn chào một lần. */
+  justLoggedIn: boolean;
+  endLoginIntro: () => void;
   login: (body: LoginRequest) => Promise<CurrentUser>;
   loginWithOtp: (body: OtpLoginRequest) => Promise<CurrentUser>;
   logout: () => void;
@@ -24,10 +27,13 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   const queryClient = useQueryClient();
   const [user, setUser] = useState<CurrentUser | null>(null);
   const [loading, setLoading] = useState(!!tokenStore.get());
+  const [justLoggedIn, setJustLoggedIn] = useState(false);
+  const endLoginIntro = useCallback(() => setJustLoggedIn(false), []);
 
   const clearSession = useCallback(() => {
     tokenStore.set(null);
     setUser(null);
+    setJustLoggedIn(false);
     queryClient.clear();
   }, [queryClient]);
 
@@ -42,6 +48,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         throw err;
       }
       setUser(result.user);
+      setJustLoggedIn(true);
       return result.user;
     },
     [clearSession],
@@ -71,6 +78,8 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     () => ({
       user,
       loading,
+      justLoggedIn,
+      endLoginIntro,
       login: async (body) => acceptStaffSession(await authApi.login(body)),
       loginWithOtp: async (body) => acceptStaffSession(await authApi.loginOtp(body)),
       logout: () => {
@@ -83,7 +92,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         return needed.some((p) => user?.permissions.includes(p));
       },
     }),
-    [user, loading, clearSession, acceptStaffSession],
+    [user, loading, justLoggedIn, endLoginIntro, clearSession, acceptStaffSession],
   );
   return <AuthContext.Provider value={value}>{children}</AuthContext.Provider>;
 }
