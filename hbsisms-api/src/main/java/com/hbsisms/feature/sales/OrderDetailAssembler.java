@@ -60,7 +60,11 @@ public class OrderDetailAssembler {
         List<Delivery> deliveries = deliveryRepository.findByOrder_IdOrderByIdAsc(order.getId());
         Map<Long, Integer> deliveredByLine = new HashMap<>();
         boolean hasDelivered = false;
+        boolean hasDeliveryGoing = false;
         for (Delivery delivery : deliveries) {
+            if (delivery.getState() == DeliveryState.GOING) {
+                hasDeliveryGoing = true;
+            }
             if (delivery.getState() == DeliveryState.DELIVERED) {
                 hasDelivered = true;
                 for (DeliveryItem item : delivery.getItems()) {
@@ -120,12 +124,12 @@ public class OrderDetailAssembler {
         List<OrderState> nextStates = SalesOrderService.allowedNextStates(order);
 
         boolean canCancel = !hasDelivered
+                && !hasDeliveryGoing
                 && order.getState() != OrderState.DELIVERED
                 && order.getState() != OrderState.COMPLETED
                 && order.getState() != OrderState.CANCELLED
                 && order.getState() != OrderState.EXPIRED
-                && order.getState() != OrderState.PARTIAL
-                && order.getState() != OrderState.TO_SHIP;
+                && order.getState() != OrderState.PARTIAL;
 
         OrderGrossMath.Totals gross = OrderGrossMath.totals(order.getLines());
         OrderListItemResponse header = OrderListItemResponse.from(order, gross.cogs(), gross.grossProfit());

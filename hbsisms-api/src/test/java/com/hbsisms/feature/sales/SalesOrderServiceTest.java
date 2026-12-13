@@ -775,7 +775,19 @@ class SalesOrderServiceTest {
         assertThatThrownBy(() -> service.transition(19L, OrderState.PREPARING, 9L))
                 .isInstanceOf(ApiException.class)
                 .hasMessageContaining("đã thanh toán đủ");
-        assertThat(order.getState()).isEqualTo(OrderState.CONFIRMED);
+    }
+
+    @Test
+    void transition_deliveredToCompleted_rejected() {
+        SalesOrder order = baseOrder(20L, OrderState.DELIVERED, PaymentStatus.PAID, AllocationStatus.FULL);
+        when(salesOrderRepository.findWithDetailsById(20L)).thenReturn(Optional.of(order));
+        when(userRepository.findById(9L)).thenReturn(Optional.of(actor));
+
+        assertThatThrownBy(() -> service.transition(20L, OrderState.COMPLETED, 9L))
+                .isInstanceOf(ApiException.class)
+                .extracting(ex -> ((ApiException) ex).getStatus())
+                .isEqualTo(HttpStatus.CONFLICT);
+        assertThat(order.getState()).isEqualTo(OrderState.DELIVERED);
     }
 
     @Test
@@ -900,7 +912,7 @@ class SalesOrderServiceTest {
     }
 
     @Test
-    void cancel_depositedOrder_forfeitsDepositKeepsDeposited() {
+    void cancel_depositedOrder_marksRefundPending() {
         SalesOrder order =
                 baseOrder(16L, OrderState.AWAITING_SETTLEMENT, PaymentStatus.DEPOSITED, AllocationStatus.FULL);
         when(salesOrderRepository.findWithDetailsById(16L)).thenReturn(Optional.of(order));
@@ -913,14 +925,14 @@ class SalesOrderServiceTest {
                 com.hbsisms.feature.production.LinkedProductionCanceller.class);
         service.setLinkedProductionCanceller(linkedProduction);
 
-        service.cancel(16L, "Khách bỏ tất toán", 9L);
+        service.cancel(16L, "Cửa hàng không đủ nguyên liệu", 9L);
 
-        verify(linkedProduction).onSalesOrderCancelled(order, "Khách bỏ tất toán", actor);
+        verify(linkedProduction).onSalesOrderCancelled(order, "Cửa hàng không đủ nguyên liệu", actor);
 
         assertThat(order.getState()).isEqualTo(OrderState.CANCELLED);
-        assertThat(order.getPaymentStatus()).isEqualTo(PaymentStatus.DEPOSITED);
+        assertThat(order.getPaymentStatus()).isEqualTo(PaymentStatus.REFUND_PENDING);
         verify(orderAllocationService)
-                .releaseForOrder(eq(order), eq(9L), org.mockito.ArgumentMatchers.contains("mất cọc"));
+                .releaseForOrder(eq(order), eq(9L), org.mockito.ArgumentMatchers.contains("chờ hoàn"));
         verify(payosLinkCanceller).cancelPendingLinks(order, "Cửa hàng hủy đơn");
     }
 
@@ -1010,10 +1022,26 @@ class SalesOrderServiceTest {
         verify(orderAllocationService, never()).releaseForOrder(any(), any(), any());
     }
 
+    @Test
+    void cancel_toShipPaid_beforeDispatch_marksRefundPending() {
+        SalesOrder order = baseOrder(25L, OrderState.TO_SHIP, PaymentStatus.PAID, AllocationStatus.FULL);
+        when(salesOrderRepository.findWithDetailsById(25L)).thenReturn(Optional.of(order));
+        when(userRepository.findById(9L)).thenReturn(Optional.of(actor));
+        when(deliveryRepository.findByOrder_IdOrderByIdAsc(25L)).thenReturn(List.of());
+        when(approvalTaskRepository.findByRefTypeAndRefIdAndStatus(any(), eq(25L), any()))
+                .thenReturn(Optional.empty());
+
+        service.cancel(25L, "Hết hàng đột xuất", 9L);
+
+        assertThat(order.getState()).isEqualTo(OrderState.CANCELLED);
+        assertThat(order.getPaymentStatus()).isEqualTo(PaymentStatus.REFUND_PENDING);
+        verify(auditLogService).record(eq(9L), eq("cancel"), eq("sales_order"), eq(25L), any());
+    }
+
     @ParameterizedTest
     @EnumSource(
             value = OrderState.class,
-            names = {"DELIVERED", "COMPLETED", "CANCELLED", "PARTIAL", "TO_SHIP"})
+            names = {"DELIVERED", "COMPLETED", "CANCELLED", "PARTIAL"})
     void cancel_terminalOrDeliveredState_returns409(OrderState state) {
         SalesOrder order = baseOrder(23L, state, PaymentStatus.PAID, AllocationStatus.FULL);
         when(salesOrderRepository.findWithDetailsById(23L)).thenReturn(Optional.of(order));

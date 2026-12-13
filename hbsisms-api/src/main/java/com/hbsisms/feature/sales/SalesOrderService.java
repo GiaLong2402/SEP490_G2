@@ -92,7 +92,7 @@ public class SalesOrderService {
         MANUAL_NEXT.put(OrderState.CONFIRMED, List.of(OrderState.PREPARING));
         MANUAL_NEXT.put(OrderState.AWAITING_SETTLEMENT, List.of(OrderState.PREPARING));
         MANUAL_NEXT.put(OrderState.PREPARING, List.of(OrderState.TO_SHIP));
-        MANUAL_NEXT.put(OrderState.DELIVERED, List.of(OrderState.COMPLETED));
+        // DELIVERED → COMPLETED: khách web xác nhận nhận hàng hoặc job 24h — không chuyển tay nội bộ.
     }
 
     private final SalesOrderRepository salesOrderRepository;
@@ -869,29 +869,41 @@ public class SalesOrderService {
     }
 
     private void cancelOrderInternal(SalesOrder order, String reason, AppUser actor, boolean rejectPendingApproval) {
+        Long orderId = order.getId();
+        List<Delivery> deliveries = deliveryRepository.findByOrder_IdOrderByIdAsc(orderId);
+        for (Delivery delivery : deliveries) {
+            if (delivery.getState() == DeliveryState.DELIVERED) {
+                throw ApiException.conflict(
+                        "Đơn đã giao hàng — không hủy thẳng, dùng phiếu trả hàng (RET)");
+            }
+            if (delivery.getState() == DeliveryState.GOING) {
+                throw ApiException.conflict(
+                        "Đang giao hàng — không hủy đơn. Hoàn tất hoặc đánh dấu thất bại chuyến giao trước.");
+            }
+        }
+
         OrderState state = order.getState();
         if (state == OrderState.DELIVERED
                 || state == OrderState.COMPLETED
                 || state == OrderState.CANCELLED
                 || state == OrderState.EXPIRED
-                || state == OrderState.PARTIAL
-                || state == OrderState.TO_SHIP) {
+                || state == OrderState.PARTIAL) {
             throw ApiException.conflict(
-                    "Đơn đã sẵn sàng giao, đã giao hoặc đã kết thúc — không hủy thẳng, dùng phiếu trả hàng (RET)");
+                    "Đơn đã giao hoặc đã kết thúc — không hủy thẳng, dùng phiếu trả hàng (RET)");
         }
 
-        // Đã thu đủ / một phần → chờ hoàn. Chỉ còn cọc (DEPOSITED) → mất cọc, giữ tiền, nhả hàng.
-        boolean hadPaid = order.getPaymentStatus() == PaymentStatus.PAID
-                || order.getPaymentStatus() == PaymentStatus.PARTIAL;
-        boolean forfeitDeposit = order.getPaymentStatus() == PaymentStatus.DEPOSITED;
+        // Đã thu đủ / một phần / đã cọc → chờ hoàn toàn bộ số đã thu. Chủ cửa hàng hủy không giữ cọc.
+        boolean needsRefund = order.getPaymentStatus() == PaymentStatus.PAID
+                || order.getPaymentStatus() == PaymentStatus.PARTIAL
+                || order.getPaymentStatus() == PaymentStatus.DEPOSITED;
+        boolean wasDeposited = order.getPaymentStatus() == PaymentStatus.DEPOSITED;
 
         Long actorId = actor == null ? null : actor.getId();
-        Long orderId = order.getId();
         orderAllocationService.releaseForOrder(
                 order,
                 actorId,
-                forfeitDeposit
-                        ? "Huỷ đơn — giải phóng hold (mất cọc)"
+                wasDeposited
+                        ? "Huỷ đơn — giải phóng hold (chờ hoàn cọc/tiền)"
                         : "Huỷ đơn — giải phóng hold");
 
         // releaseForOrder đã save (allocation NONE) + bump @Version — không save lại bản stale.
@@ -900,11 +912,9 @@ public class SalesOrderService {
                 .orElseThrow(() -> ApiException.notFound("Không tìm thấy đơn hàng"));
 
         fresh.setState(OrderState.CANCELLED);
-        if (hadPaid) {
+        if (needsRefund) {
             fresh.setPaymentStatus(PaymentStatus.REFUND_PENDING);
             markPaymentsNeedRefund(fresh);
-        } else if (forfeitDeposit) {
-            // Giữ DEPOSITED: tiền cọc cửa hàng giữ; payment SUCCESS không đánh needsRefund.
         } else {
             fresh.setPaymentStatus(PaymentStatus.UNPAID);
         }
@@ -925,17 +935,18 @@ public class SalesOrderService {
         // Khóa QR PayOS còn chờ — khách không trả tiền được cho đơn đã hủy
         payosLinkCanceller.cancelPendingLinks(fresh, "Cửa hàng hủy đơn");
 
-        for (Delivery delivery : deliveryRepository.findByOrder_IdOrderByIdAsc(orderId)) {
+        for (Delivery delivery : deliveries) {
             if (delivery.getState() != DeliveryState.DELIVERED) {
+                delivery.setNote("Cửa hàng hủy: " + reason);
                 delivery.setState(DeliveryState.FAILED);
             }
         }
 
-        String eventDesc = hadPaid
-                ? "Hủy đơn (đã thu tiền — chờ hoàn tiền): " + reason
-                : forfeitDeposit
-                        ? "Hủy đơn (mất cọc — hàng trả kho): " + reason
-                        : "Hủy đơn: " + reason;
+        String eventDesc = needsRefund
+                ? (wasDeposited
+                        ? "Hủy đơn (đã cọc — chờ hoàn toàn bộ đã thu): " + reason
+                        : "Hủy đơn (đã thu tiền — chờ hoàn tiền): " + reason)
+                : "Hủy đơn: " + reason;
         addEvent(fresh, "cancelled", eventDesc, actor);
         salesOrderRepository.save(fresh);
         if (linkedProductionCanceller != null) {

@@ -51,6 +51,7 @@ import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 import java.util.Objects;
+import java.util.Optional;
 import java.util.Set;
 import java.util.function.Function;
 import java.util.stream.Collectors;
@@ -298,12 +299,17 @@ public class SalesReturnService {
 
         AppUser actor = actorId == null ? null : userRepository.findById(actorId).orElse(null);
 
+        String reason = request.reason().trim();
+        if (delivery != null) {
+            reason = resolveReceiveBackReason(order, delivery, reason);
+        }
+
         SalesReturn row = new SalesReturn();
         row.setCode(nextCode());
         row.setOrder(order);
         row.setDelivery(delivery);
         row.setCustomer(order.getCustomer());
-        row.setReason(request.reason().trim());
+        row.setReason(reason);
         row.setItems(items);
         row.setAmount(items.stream().map(ReturnItem::amount).reduce(BigDecimal.ZERO, BigDecimal::add));
         row.setStatus(ReturnStatus.PENDING);
@@ -796,11 +802,20 @@ public class SalesReturnService {
 
     /**
      * Chỉ nhận về từ chuyến fail mới nhất khi đơn không còn chuyến đang giao lại (ready/going).
+     * Đợt đóng vì hủy đơn trước khi đi giao → không nhận về kiểu «giao thất bại».
      */
     private void assertCanReceiveBackFromFailedDelivery(Delivery delivery) {
         Long orderId = delivery.getOrder() == null ? null : delivery.getOrder().getId();
         if (orderId == null) {
             throw ApiException.badRequest("Đợt giao thiếu đơn hàng");
+        }
+        SalesOrder order = salesOrderRepository.findWithDetailsById(orderId).orElse(delivery.getOrder());
+        if (delivery.getStartedAt() == null
+                && order != null
+                && order.getState() == OrderState.CANCELLED) {
+            throw ApiException.conflict(
+                    "Đơn đã hủy trước khi giao — không tạo phiếu nhận về giao thất bại. "
+                            + "Hoàn tiền tại Đơn hàng → Cần hoàn tiền (lý do hủy của khách nằm ở sự kiện đơn).");
         }
         List<Delivery> siblings = deliveryRepository.findByOrder_IdOrderByIdAsc(orderId);
         if (siblings.stream().anyMatch(d -> d.getState() == DeliveryState.READY || d.getState() == DeliveryState.GOING)) {
@@ -957,10 +972,12 @@ public class SalesReturnService {
         List<Integer> options =
                 "staff_percent".equals(mode) ? appConfigService.deliveryFailRefundPercentOptions() : List.of();
         Integer defaultPct = "staff_percent".equals(mode) ? appConfigService.deliveryFailRefundPercent() : null;
+        String reason = displayReturnReason(row);
 
         return ReturnListItemResponse.from(
                 row,
                 items,
+                reason,
                 mode,
                 suggested,
                 options,
@@ -972,20 +989,88 @@ public class SalesReturnService {
                 delivery == null ? null : delivery.getShipperType());
     }
 
-    /** full | staff_percent | carrier_manual */
+    private static final String DEFAULT_FAILED_RECEIVE_REASON = "Giao thất bại — nhận hàng về";
+
+    /** Lý do khách/cửa hàng hủy trên sự kiện đơn — thay nhãn mặc định «giao thất bại» khi chưa đi giao. */
+    private String displayReturnReason(SalesReturn row) {
+        String stored = Strings.trimToNull(row.getReason());
+        if (stored != null && !DEFAULT_FAILED_RECEIVE_REASON.equalsIgnoreCase(stored)) {
+            return stored;
+        }
+        Delivery delivery = row.getDelivery();
+        if (delivery == null || delivery.getStartedAt() != null) {
+            return stored == null ? "" : stored;
+        }
+        return findCancelReasonText(row.getOrder())
+                .or(() -> Optional.ofNullable(Strings.trimToNull(delivery.getNote())).filter(n -> n.startsWith("Khách hủy")
+                        || n.startsWith("Cửa hàng hủy")))
+                .orElse(stored == null ? DEFAULT_FAILED_RECEIVE_REASON : stored);
+    }
+
+    private String resolveReceiveBackReason(SalesOrder order, Delivery delivery, String requested) {
+        String trimmed = Strings.trimToNull(requested);
+        boolean placeholder =
+                trimmed == null || DEFAULT_FAILED_RECEIVE_REASON.equalsIgnoreCase(trimmed);
+        if (!placeholder) {
+            return trimmed;
+        }
+        if (delivery.getStartedAt() == null) {
+            return findCancelReasonText(order)
+                    .or(() -> Optional.ofNullable(Strings.trimToNull(delivery.getNote())))
+                    .orElse(DEFAULT_FAILED_RECEIVE_REASON);
+        }
+        return trimmed == null ? DEFAULT_FAILED_RECEIVE_REASON : trimmed;
+    }
+
+    private Optional<String> findCancelReasonText(SalesOrder order) {
+        if (order == null || order.getId() == null) {
+            return Optional.empty();
+        }
+        return orderEventRepository.findByOrder_IdOrderByCreatedAtAscIdAsc(order.getId()).stream()
+                .filter(e -> "cancelled".equals(e.getEventType()))
+                .map(OrderEvent::getDescription)
+                .filter(Objects::nonNull)
+                .reduce((a, b) -> b)
+                .map(SalesReturnService::extractReasonAfterColon)
+                .filter(s -> s != null && !s.isBlank());
+    }
+
+    /** «Khách hủy (chờ hoàn tiền): Đặt nhầm…» → «Đặt nhầm…». */
+    private static String extractReasonAfterColon(String description) {
+        String text = Strings.trimToNull(description);
+        if (text == null) {
+            return null;
+        }
+        int idx = text.lastIndexOf(':');
+        if (idx < 0 || idx >= text.length() - 1) {
+            return text;
+        }
+        return Strings.trimToNull(text.substring(idx + 1));
+    }
+
+    /**
+     * full | staff_percent | carrier_manual.
+     * <p>Khách hủy / đóng đợt khi hàng chưa xuất kho → {@code full} (hoàn đủ đã thu). Chỉ áp dụng mức %
+     * giao thất bại khi đã OUT (hàng đã ra khỏi kho).
+     */
     private String resolveRefundMode(SalesReturn row) {
         if (row.getDelivery() == null) {
+            return "full";
+        }
+        SalesOrder order = row.getOrder();
+        if (order != null
+                && order.getId() != null
+                && !stockLedgerRepository.existsOutForSalesOrder(order.getId())) {
             return "full";
         }
         Delivery delivery = row.getDelivery();
         if (delivery.getShipperType() == ShipperType.CARRIER) {
             return "carrier_manual";
         }
-        CarrierHint hint = carrierHint(row.getOrder());
+        CarrierHint hint = carrierHint(order);
         if (hint.payOnDelivery()) {
             return "carrier_manual";
         }
-        SalesOrder order = row.getOrder();
         if (order != null && order.getDistanceKm() != null) {
             int handoff = appConfigService.busHandoffKm();
             if (handoff > 0 && order.getDistanceKm().compareTo(BigDecimal.valueOf(handoff)) > 0) {

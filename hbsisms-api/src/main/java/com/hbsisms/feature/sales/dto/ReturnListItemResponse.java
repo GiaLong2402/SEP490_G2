@@ -40,6 +40,7 @@ public record ReturnListItemResponse(
     public static ReturnListItemResponse from(
             SalesReturn row,
             List<ReturnItemViewResponse> items,
+            String reason,
             String refundMode,
             BigDecimal suggestedRefundAmount,
             List<Integer> refundPercentOptions,
@@ -57,7 +58,7 @@ public record ReturnListItemResponse(
                 row.getDelivery() == null ? null : row.getDelivery().getId(),
                 row.getCustomer() == null ? null : row.getCustomer().getId(),
                 row.getCustomer() == null ? null : row.getCustomer().getName(),
-                row.getReason(),
+                reason,
                 row.getAmount(),
                 items,
                 row.getStatus(),
