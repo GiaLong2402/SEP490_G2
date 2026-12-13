@@ -6,7 +6,7 @@ import { customersApi, CustomerSearchField } from '@/features/customers';
 import { useAction } from '@/shared/api/useAction';
 import type { CustomerAddress } from '@/shared/domain/entities';
 import { requestStatusMeta, saleChannelLabels, staffSaleChannelLabels, type SaleChannel } from '@/shared/domain/enums';
-import { date, dateTime, num, todayISO } from '@/shared/lib/format';
+import { dateTime, num, todayISO } from '@/shared/lib/format';
 import { Button, Card, DataTable, DateInput, Field, FilterBar, FilterSelect, LinkButton, Modal, PageHeader, Pagination, RowAction, SearchBox, Select, StatusChip, Textarea, enumOptions, useListParams, type Column } from '@/shared/ui';
 import { requestsApi, type FeasibilityResult } from '../api';
 import { useRequest, useRequests } from '../hooks';
@@ -213,16 +213,6 @@ export default function RequestsPage() {
     },
     { key: 'channel', header: 'Kênh', cell: (r) => saleChannelLabels[r.channel] },
     { key: 'summary', header: 'Nội dung', cell: (r) => <span className="line-clamp-2 min-w-[150px]">{r.summary}</span> },
-    {
-      key: 'neededDate',
-      header: 'Ngày cần giao',
-      cell: (r) =>
-        r.neededDate ? (
-          <span className="whitespace-nowrap">{date(r.neededDate)}</span>
-        ) : (
-          <span className="text-ink-faint">—</span>
-        ),
-    },
     {
       key: 'feasible',
       header: 'Đáp ứng',

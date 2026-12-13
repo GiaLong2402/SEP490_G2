@@ -9,6 +9,7 @@ import com.hbsisms.common.exception.ApiException;
 import com.hbsisms.feature.customer.Customer;
 import com.hbsisms.feature.payment.PaymentRepository;
 import com.hbsisms.feature.payment.payos.PayosClient;
+import com.hbsisms.feature.production.ProductionOrderRepository;
 import com.hbsisms.feature.sales.DeliveryRepository;
 import com.hbsisms.feature.sales.OrderAllocationService;
 import com.hbsisms.feature.sales.OrderEventRepository;
@@ -43,6 +44,8 @@ class MeOrderServiceGetMineTest {
     private OrderAllocationService orderAllocationService;
     @Mock
     private PayosClient payosClient;
+    @Mock
+    private ProductionOrderRepository productionOrderRepository;
 
     private MeOrderService service;
 
@@ -56,7 +59,8 @@ class MeOrderServiceGetMineTest {
                 orderAllocationService,
                 org.mockito.Mockito.mock(com.hbsisms.feature.sales.ShippingFeeService.class),
                 payosClient,
-                org.mockito.Mockito.mock(com.hbsisms.feature.payment.payos.PayosLinkService.class));
+                org.mockito.Mockito.mock(com.hbsisms.feature.payment.payos.PayosLinkService.class),
+                productionOrderRepository);
     }
 
     @Test
@@ -85,12 +89,14 @@ class MeOrderServiceGetMineTest {
         when(deliveryRepository.findByOrder_IdOrderByIdAsc(9L)).thenReturn(List.of());
         when(paymentRepository.findByOrder_IdOrderByPaidAtAscIdAsc(9L)).thenReturn(List.of());
         when(orderEventRepository.findTimelineByOrderId(9L)).thenReturn(List.of());
+        when(productionOrderRepository.findBySalesOrder_Id(9L)).thenReturn(List.of());
 
         MeOrderDetailResponse detail = service.getMine(me, "SO-MINE");
 
         assertThat(detail.code()).isEqualTo("SO-MINE");
         assertThat(detail.state()).isEqualTo("PENDING");
         assertThat(detail.customerName()).isEqualTo("Nguyễn Văn An");
+        assertThat(detail.depositCancelOutcome()).isEqualTo(MeOrderService.DEPOSIT_CANCEL_NONE);
         verify(salesOrderRepository).findByCodeAndCustomer_Id("SO-MINE", 3L);
     }
 

@@ -265,7 +265,10 @@ function RequestDetail({ req, onChanged }) {
               </ul>
               <div className="rq-quote__total">
                 <span>Tổng báo giá</span>
-                <strong>{formatPrice(quote.total)}</strong>
+                <strong>
+                  {formatPrice(quote.total)}
+                  <span className="rq-quote__tax-note"> đã bao gồm thuế</span>
+                </strong>
               </div>
               {quote.validUntil && (
                 <p className="rq-quote__valid">
@@ -360,8 +363,8 @@ function RequestDetail({ req, onChanged }) {
         description={
           quote
             ? needsDeposit
-              ? `Tổng ${formatPrice(quote.total)} — tạo đơn đặt trước, thanh toán cọc trước.`
-              : `Tổng ${formatPrice(quote.total)} — tạo đơn và thanh toán đủ qua PayOS.`
+              ? `Tổng ${formatPrice(quote.total)} (đã bao gồm thuế) — tạo đơn đặt trước, thanh toán cọc trước.`
+              : `Tổng ${formatPrice(quote.total)} (đã bao gồm thuế) — tạo đơn và thanh toán đủ qua PayOS.`
             : undefined
         }
         busy={busy}

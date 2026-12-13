@@ -49,9 +49,34 @@ function line(id, name, pack, qty, price, image) {
   }
 }
 
-function order({ code, state, paymentStatus, fulfillment, hoursAgo, lines, scheduled, timeWindow, events, payment }) {
+function order({
+  code,
+  state,
+  paymentStatus,
+  fulfillment,
+  hoursAgo,
+  lines,
+  scheduled,
+  timeWindow,
+  events,
+  payment,
+  isPreorder = false,
+  depositAmount = 0,
+  depositPercent = 0,
+  depositDueAt = null,
+  /** Mock: lệnh SX đã duyệt trở lên → FORFEIT khi hủy đã cọc. */
+  productionApproved = false,
+}) {
   const subtotal = lines.reduce((s, l) => s + l.lineTotal, 0)
   const shippingFee = fulfillment === 'PICKUP' ? 0 : 20000
+  const total = subtotal + shippingFee
+  const depositedCancelable =
+    paymentStatus === 'DEPOSITED' && (state === 'IN_PRODUCTION' || state === 'AWAITING_SETTLEMENT')
+  let depositCancelOutcome = 'NONE'
+  if (depositedCancelable) {
+    depositCancelOutcome =
+      state === 'AWAITING_SETTLEMENT' || productionApproved ? 'FORFEIT' : 'REFUND'
+  }
   return {
     id: Number(code.replace(/\D/g, '')),
     code,
@@ -66,10 +91,16 @@ function order({ code, state, paymentStatus, fulfillment, hoursAgo, lines, sched
     subtotal,
     discountTotal: 0,
     shippingFee,
-    total: subtotal + shippingFee,
+    total,
     placedAt: ago(hoursAgo),
     holdExpiresAt: state === 'PENDING' ? new Date(now + 14 * 60_000).toISOString() : null,
     note: null,
+    isPreorder,
+    depositAmount,
+    depositPercent,
+    depositDueAt,
+    productionApproved: Boolean(productionApproved),
+    depositCancelOutcome,
     customerName: 'Nguyễn Văn An',
     address: fulfillment === 'PICKUP' ? null : addresses[0],
     customer: { name: 'Nguyễn Văn An', phone: '0912345678' },
@@ -90,10 +121,16 @@ function order({ code, state, paymentStatus, fulfillment, hoursAgo, lines, sched
     ],
     payments: payment ? [payment] : [],
     events,
-    paidAmount: paymentStatus === 'PAID' ? subtotal + shippingFee : 0,
+    paidAmount:
+      paymentStatus === 'PAID'
+        ? total
+        : paymentStatus === 'DEPOSITED' || paymentStatus === 'REFUND_PENDING'
+          ? depositAmount
+          : 0,
     canCancel:
       (state === 'PENDING' && paymentStatus !== 'PAID') ||
-      (state === 'AWAITING_SETTLEMENT' && paymentStatus === 'DEPOSITED'),
+      (state === 'CONFIRMED' && paymentStatus !== 'PAID') ||
+      depositedCancelable,
     canConfirmReceived: state === 'DELIVERED',
   }
 }
@@ -175,6 +212,53 @@ export const orders = [
     lines: [line(12, 'Chả mực Hạ Long', 'Khay 500g', 2, 110000, IMG.cha)],
     events: [ev(3, 24 * 5 - 3, 'Đã giao đủ hàng'), ev(2, 24 * 5 - 0.5, 'Thanh toán thành công qua PayOS'), ev(1, 24 * 5, 'Đặt hàng thành công')],
     payment: paid(24 * 5 - 0.5),
+  }),
+  order({
+    code: 'HB00140',
+    state: 'IN_PRODUCTION',
+    paymentStatus: 'DEPOSITED',
+    fulfillment: 'SHOP_DELIVERY',
+    hoursAgo: 6,
+    scheduled: dayIso(3),
+    timeWindow: '10:00-12:00',
+    lines: [line(40, 'Cá thu cắt khúc', 'Khay 0.5 kg', 50, 257000, IMG.ca)],
+    events: [
+      ev(2, 5, 'Đã nhận cọc — cửa hàng đang chuẩn bị / sản xuất'),
+      ev(1, 6, 'Đặt trước, chờ cọc'),
+    ],
+    payment: {
+      ...paid(5),
+      purpose: 'DEPOSIT',
+      amount: 3855000,
+    },
+    isPreorder: true,
+    depositAmount: 3855000,
+    depositPercent: 30,
+    productionApproved: false,
+  }),
+  order({
+    code: 'HB00141',
+    state: 'IN_PRODUCTION',
+    paymentStatus: 'DEPOSITED',
+    fulfillment: 'SHOP_DELIVERY',
+    hoursAgo: 12,
+    scheduled: dayIso(2),
+    timeWindow: '14:00-16:00',
+    lines: [line(41, 'Tôm sú', 'Khay 1kg', 20, 180000, IMG.tom)],
+    events: [
+      ev(3, 4, 'Lệnh sản xuất đã được duyệt'),
+      ev(2, 10, 'Đã nhận cọc — cửa hàng đang chuẩn bị / sản xuất'),
+      ev(1, 12, 'Đặt trước, chờ cọc'),
+    ],
+    payment: {
+      ...paid(10),
+      purpose: 'DEPOSIT',
+      amount: 1080000,
+    },
+    isPreorder: true,
+    depositAmount: 1080000,
+    depositPercent: 30,
+    productionApproved: true,
   }),
   order({
     code: 'HB00097',

@@ -145,6 +145,13 @@ function OrderDetail({ order, onChanged }) {
   const awaitingReceipt = uiStatus === 'awaiting_receipt' || order.canConfirmReceived
   const awaitingDeposit = awaitingPayment && order.isPreorder && order.paymentStatus === 'UNPAID'
   const canCancel = order.canCancel && !checking
+  const depositCancelOutcome = String(order.depositCancelOutcome || 'NONE').toUpperCase()
+  const showCancelInPay =
+    canCancel &&
+    (order.isDeposited ||
+      depositCancelOutcome === 'FORFEIT' ||
+      depositCancelOutcome === 'REFUND' ||
+      (order.isPreorder && order.depositAmount > 0))
   const depositDue = order.depositDueAt || order.holdExpiresAt
   const remainingBalance = Math.max(0, order.total - (order.paidAmount || 0))
   const payAmount = awaitingDeposit && order.depositAmount > 0 ? order.depositAmount : order.total
@@ -210,9 +217,13 @@ function OrderDetail({ order, onChanged }) {
             <span className="order-status order-status--success">
               <CheckIcon size={16} /> Đã thanh toán
             </span>
+          ) : order.paymentStatus === 'REFUNDED' ? (
+            <span className="order-status order-status--success">
+              <CheckIcon size={16} /> Đã hoàn tiền
+            </span>
           ) : refund ? (
             <span className="order-status order-status--warning">
-              <ClockIcon size={16} /> {order.paymentStatus === 'REFUNDED' ? 'Đã hoàn tiền' : 'Chờ hoàn tiền'}
+              <ClockIcon size={16} /> Chờ hoàn tiền
             </span>
           ) : awaitingDeposit ? (
             <span className="order-status order-status--warning">
@@ -243,13 +254,15 @@ function OrderDetail({ order, onChanged }) {
             <strong>
               {checking
                 ? 'Đang kiểm tra thanh toán'
-                : refund
-                  ? 'Đơn đã hủy, cửa hàng sẽ hoàn tiền cho bạn'
-                  : uiStatus === 'awaiting_payment'
-                    ? awaitingHeadline(order)
-                    : order.isDeposited || order.state === 'IN_PRODUCTION'
-                      ? 'Đã nhận cọc — cửa hàng đang chuẩn bị / sản xuất'
-                      : HEADLINE[uiStatus]}
+                : order.paymentStatus === 'REFUNDED'
+                  ? 'Đơn đã hủy, cửa hàng đã hoàn tiền'
+                  : refund
+                    ? 'Đơn đã hủy, cửa hàng sẽ hoàn tiền cho bạn'
+                    : uiStatus === 'awaiting_payment'
+                      ? awaitingHeadline(order)
+                      : order.isDeposited || order.state === 'IN_PRODUCTION'
+                        ? 'Đã nhận cọc — cửa hàng đang chuẩn bị / sản xuất'
+                        : HEADLINE[uiStatus]}
             </strong>
             {checking && <span>Nếu bạn đã chuyển khoản, vui lòng chờ. Đừng chuyển lại lần nữa.</span>}
             {schedule && !checking && uiStatus !== 'cancelled' && uiStatus !== 'expired' && (
@@ -534,6 +547,20 @@ function OrderDetail({ order, onChanged }) {
               </dd>
             </div>
           </dl>
+          {showCancelInPay && (
+            <div className="od-pay__cancel">
+              <p className="od-pay__cancel-hint">
+                {depositCancelOutcome === 'FORFEIT'
+                  ? 'Hủy đơn lúc này bạn sẽ mất tiền cọc (lệnh sản xuất đã duyệt hoặc đang tất toán).'
+                  : depositCancelOutcome === 'REFUND'
+                    ? 'Hủy trước khi cửa hàng duyệt lệnh sản xuất: tiền cọc sẽ được hoàn theo quy trình cửa hàng.'
+                    : 'Bạn có thể hủy đơn khi chưa thanh toán cọc.'}
+              </p>
+              <button type="button" className="od-cancel" onClick={() => setCancelOpen(true)}>
+                <CloseIcon size={18} /> Hủy đơn
+              </button>
+            </div>
+          )}
         </div>
       </section>
 
@@ -562,11 +589,13 @@ function OrderDetail({ order, onChanged }) {
                     : awaitingReceipt
                       ? 'Cửa hàng đã giao đủ. Bấm «Đã nhận hàng» khi bạn đã nhận đủ sản phẩm.'
                       : canCancel
-                        ? awaitingSettlement
+                        ? depositCancelOutcome === 'FORFEIT'
                           ? 'Hủy lúc này bạn sẽ mất tiền cọc; hàng giữ sẽ trả kho để bán lại.'
-                          : awaitingDeposit
-                            ? 'Bạn có thể hủy đơn khi chưa thanh toán cọc.'
-                            : 'Bạn có thể hủy đơn khi chưa thanh toán.'
+                          : depositCancelOutcome === 'REFUND'
+                            ? 'Bạn có thể hủy trước khi duyệt lệnh sản xuất — cửa hàng sẽ hoàn tiền cọc.'
+                            : awaitingDeposit
+                              ? 'Bạn có thể hủy đơn khi chưa thanh toán cọc.'
+                              : 'Bạn có thể hủy đơn khi chưa thanh toán.'
                         : uiStatus === 'cancelled' || uiStatus === 'expired'
                           ? uiStatus === 'expired'
                             ? 'Đơn hết hạn thanh toán, hàng đã trả kho. Bạn có thể đặt lại đơn mới.'
@@ -578,7 +607,7 @@ function OrderDetail({ order, onChanged }) {
           {confirmError && <span className="od-muted" role="alert">{confirmError}</span>}
         </div>
         <div className="od-help__actions">
-          {canCancel && (
+          {canCancel && !showCancelInPay && (
             <button type="button" className="od-cancel" onClick={() => setCancelOpen(true)}>
               <CloseIcon size={18} /> Hủy đơn
             </button>
