@@ -3,6 +3,8 @@ import { Link, useParams } from 'react-router-dom'
 import AccountShell from '@/components/storefront/AccountShell/AccountShell'
 import CancelOrderDialog from '@/components/storefront/CancelOrderDialog/CancelOrderDialog'
 import LoadState from '@/components/ui/LoadState'
+import AddressDistance from '@/components/storefront/AddressDistance/AddressDistance'
+import ShippingFeeTableDialog from '@/components/storefront/ShippingFeeTableDialog/ShippingFeeTableDialog'
 import {
   ArrowLeftIcon,
   CalendarIcon,
@@ -111,6 +113,7 @@ export default function OrderDetailPage() {
 
 function OrderDetail({ order, onChanged }) {
   const [cancelOpen, setCancelOpen] = useState(false)
+  const [feeTableOpen, setFeeTableOpen] = useState(false)
   const [confirmBusy, setConfirmBusy] = useState(false)
   const [confirmError, setConfirmError] = useState('')
   const [now, setNow] = useState(() => Date.now())
@@ -122,6 +125,7 @@ function OrderDetail({ order, onChanged }) {
   const steps = journeySteps(order.isDelivery)
   const stepTimes = [order.placedAt, order.payment?.paidAt]
   const schedule = formatSchedule(order.schedule)
+  const isBusOrder = Boolean(order.shippingPayOnDelivery || order.carrierPickup?.shipperType === 'carrier')
   const awaitingPayment = uiStatus === 'awaiting_payment' && !checking
   const awaitingSettlement = uiStatus === 'awaiting_settlement'
   const awaitingReceipt = uiStatus === 'awaiting_receipt' || order.canConfirmReceived
@@ -285,11 +289,21 @@ function OrderDetail({ order, onChanged }) {
             </li>
             <li className="od-info__sep">
               {order.isDelivery ? <TruckIcon size={18} /> : <StoreIcon size={18} />}
-              {order.isDelivery
-                ? order.shippingPayOnDelivery || order.carrierPickup?.shipperType === 'carrier'
-                  ? 'Gửi nhà xe — nhận tại điểm dừng'
-                  : 'Giao tận nơi'
-                : 'Nhận tại cửa hàng'}
+              {order.isDelivery && order.distanceKm != null ? (
+                // Km đã chụp trên đơn lúc đặt — không tính lại theo địa chỉ hiện tại.
+                <AddressDistance
+                  className="od-distance"
+                  quote={{
+                    distanceKm: order.distanceKm,
+                    distanceEstimated: order.distanceEstimated,
+                    customerPaysCarrier: isBusOrder,
+                  }}
+                />
+              ) : order.isDelivery ? (
+                isBusOrder ? 'Giao qua nhà xe' : 'Nhân viên của cửa hàng giao'
+              ) : (
+                'Nhận tại cửa hàng'
+              )}
             </li>
             {schedule && (
               <li>
@@ -430,21 +444,29 @@ function OrderDetail({ order, onChanged }) {
               </div>
             )}
             <div>
-              <dt>{order.shippingPayOnDelivery ? 'Cước nhà xe (tham chiếu)' : 'Phí giao hàng'}</dt>
+              <dt>{order.shippingPayOnDelivery ? 'Cước nhà xe' : 'Phí giao hàng'}</dt>
               <dd>
                 {order.shippingPayOnDelivery
                   ? order.shippingFeeReference > 0
-                    ? `${formatPrice(order.shippingFeeReference)} · thanh toán khi nhận`
+                    ? `${formatPrice(order.shippingFeeReference)} (Thanh toán khi nhận)`
                     : 'Thanh toán khi nhận'
                   : order.shippingFee
                     ? formatPrice(order.shippingFee)
                     : 'Miễn phí'}
               </dd>
             </div>
-            <div>
-              <dt>Tổng đơn</dt>
-              <dd>{formatPrice(order.total)}</dd>
-            </div>
+            {order.isDelivery && (
+              <button type="button" className="od-sum__fee-link" onClick={() => setFeeTableOpen(true)}>
+                Xem bảng phí giao hàng
+              </button>
+            )}
+            {/* Tổng đơn chỉ cần khi có cọc (để trừ ra phần còn lại); không thì trùng với Tổng thanh toán */}
+            {order.isPreorder && order.depositAmount > 0 && (
+              <div>
+                <dt>Tổng đơn</dt>
+                <dd>{formatPrice(order.total)}</dd>
+              </div>
+            )}
             {order.isPreorder && order.depositAmount > 0 && (
               <>
                 <div>
@@ -561,6 +583,12 @@ function OrderDetail({ order, onChanged }) {
       <Link to={ROUTES.ORDERS} className="od-back">
         <ArrowLeftIcon size={20} /> Quay lại danh sách đơn
       </Link>
+
+      <ShippingFeeTableDialog
+        open={feeTableOpen}
+        onClose={() => setFeeTableOpen(false)}
+        distanceKm={order.distanceKm ?? null}
+      />
 
       {cancelOpen && (
         <CancelOrderDialog open order={order} onClose={() => setCancelOpen(false)} onCancelled={onChanged} />

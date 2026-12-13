@@ -195,6 +195,13 @@
   cursor: pointer;
 }
 
+/* Dòng khoảng cách dưới địa chỉ (chữ nhỏ, không nền) */
+.checkout-address__text > .checkout-address__line {
+  color: var(--color-muted);
+  font-size: 14px;
+  line-height: 1.5;
+}
+
 .checkout-address:not(.is-active):hover {
   border-color: var(--color-accent);
 }
@@ -573,6 +580,23 @@
 }
 
 /* Callout cước nhà xe — nổi bật hơn hint xám mặc định */
+.cart-summary__rows .checkout-sum__fee-link {
+  justify-self: end;
+  margin-top: -4px;
+  padding: 0;
+  border: none;
+  background: none;
+  color: #0b8ea2;
+  font-size: 13px;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.cart-summary__rows .checkout-sum__fee-link:hover,
+.cart-summary__rows .checkout-sum__fee-link:focus-visible {
+  text-decoration: underline;
+}
+
 .checkout-sum__bus-alert {
   grid-column: 1 / -1;
   margin: 4px 0 2px;
@@ -601,16 +625,82 @@
   color: var(--color-brand);
 }
 
-.checkout-bus-modal__list {
+.checkout-bus-modal {
+  display: grid;
+  gap: 14px;
+}
+
+.checkout-bus-modal__lead {
   margin: 0;
-  padding-left: 1.2em;
   color: var(--color-text);
   font-size: 15px;
   line-height: 1.55;
 }
 
-.checkout-bus-modal__list li + li {
-  margin-top: 8px;
+.checkout-bus-modal__lead strong {
+  color: var(--color-brand);
+}
+
+.checkout-bus-modal__sum {
+  display: grid;
+  gap: 10px;
+  margin: 0;
+  padding: 12px 14px;
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-sm);
+  background: #f7fbfd;
+}
+
+.checkout-bus-modal__sum > div {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+.checkout-bus-modal__sum dt {
+  color: var(--color-muted);
+  font-size: 14px;
+}
+
+.checkout-bus-modal__sum dd {
+  margin: 0;
+  text-align: right;
+}
+
+.checkout-bus-modal__sum dd strong {
+  display: block;
+  color: var(--color-brand);
+  font-size: 15px;
+  font-variant-numeric: tabular-nums;
+}
+
+.checkout-bus-modal__sum dd span {
+  color: var(--color-muted);
+  font-size: 12px;
+}
+
+.checkout-bus-modal__note {
+  margin: 0;
+  color: var(--color-muted);
+  font-size: 14px;
+  line-height: 1.5;
+}
+
+.checkout-bus-modal__link {
+  justify-self: start;
+  padding: 0;
+  border: none;
+  background: none;
+  color: #0b8ea2;
+  font-size: 14px;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.checkout-bus-modal__link:hover,
+.checkout-bus-modal__link:focus-visible {
+  text-decoration: underline;
 }
 
 .checkout-sum__block {
@@ -684,6 +774,19 @@
   border-radius: 14px;
   background: #ebf8fb;
   color: var(--color-accent);
+}
+
+.pay-main__head .pay-main__secure {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  margin-top: 6px;
+  font-size: 13px;
+}
+
+.pay-main__secure svg {
+  flex-shrink: 0;
+  color: var(--color-success);
 }
 
 .pay-main__brand {
@@ -1097,22 +1200,20 @@
 }
 
 .pay-order__head {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 10px;
+  display: grid;
+  justify-items: start;
+  gap: 6px;
   margin-bottom: 8px;
 }
 
 .pay-order__head h2 {
   margin: 0;
   color: var(--color-brand);
-  font-size: 18px;
+  font-size: 20px;
   font-weight: 800;
 }
 
 .pay-order__code {
-  flex-shrink: 0;
   padding: 3px 10px;
   border-radius: var(--radius-pill);
   background: #e0f6fa;
@@ -1180,6 +1281,10 @@
 .pay-order__product-name {
   font-weight: 700;
   color: var(--color-brand);
+}
+
+.pay-order__product-pack {
+  white-space: nowrap;
 }
 
 .pay-order__product-qty {
@@ -1487,3 +1592,4 @@
     border-left: none;
   }
 }
+

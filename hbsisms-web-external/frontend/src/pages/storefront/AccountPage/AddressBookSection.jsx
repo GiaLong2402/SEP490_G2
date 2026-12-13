@@ -1,10 +1,13 @@
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
 import AddressFormDialog from '@/components/storefront/AddressFormDialog/AddressFormDialog'
 import Button from '@/components/ui/Button'
+import IconAction from '@/components/ui/IconAction'
 import LoadState from '@/components/ui/LoadState'
 import Modal from '@/components/ui/Modal'
 import { CheckIcon, MapPinIcon, PencilIcon, PhoneIcon, PlusIcon, TrashIcon } from '@/components/icons/Icons'
 import { addressesApi } from '@/api/addresses'
+import { shippingApi } from '@/api/shipping'
+import AddressDistance from '@/components/storefront/AddressDistance/AddressDistance'
 import { useAuth } from '@/context/AuthContext'
 import { useAsync } from '@/hooks/useAsync'
 
@@ -13,6 +16,24 @@ export default function AddressBookSection() {
   const { user } = useAuth()
   const { data: addresses, loading, error, reload } = useAsync((signal) => addressesApi.list(signal), [])
   const list = addresses || []
+
+  // Km + cách giao lấy từ cùng API báo giá phí ship (giống trang Thanh toán).
+  const [quotesById, setQuotesById] = useState({})
+  useEffect(() => {
+    if (!addresses?.length) {
+      setQuotesById({})
+      return
+    }
+    const ac = new AbortController()
+    setQuotesById({})
+    addresses.forEach((a) => {
+      shippingApi
+        .quote({ addressId: a.id, subtotal: 0 }, ac.signal)
+        .then((q) => setQuotesById((prev) => ({ ...prev, [String(a.id)]: q })))
+        .catch(() => {})
+    })
+    return () => ac.abort()
+  }, [addresses])
 
   const [dialog, setDialog] = useState(null)
   const [deleting, setDeleting] = useState(null)
@@ -48,17 +69,16 @@ export default function AddressBookSection() {
               {list.length} địa chỉ · Địa chỉ mặc định được chọn sẵn khi thanh toán
             </p>
           </div>
-          <Button
-            type="button"
-            variant="primary"
-            pill
+          <IconAction
+            label="Thêm địa chỉ"
+            primary
+            tipAlign="end"
             className="account-addresses__add"
             onClick={() => setDialog({ mode: 'add' })}
             disabled={loading || Boolean(error)}
           >
-            <PlusIcon size={18} />
-            Thêm địa chỉ
-          </Button>
+            <PlusIcon size={20} />
+          </IconAction>
         </div>
 
         {actionError && (
@@ -97,50 +117,30 @@ export default function AddressBookSection() {
                 </div>
 
                 <p className="account-address-card__line">{addr.fullText}</p>
-                <p
-                  className={`account-address-card__distance ${
-                    addr.distanceKm != null
-                      ? addr.inDeliveryRadius
-                        ? 'is-in'
-                        : 'is-out'
-                      : 'is-missing'
-                  }`}
-                >
-                  {addr.distanceKm != null
-                    ? `~${Number(addr.distanceKm).toLocaleString('vi-VN')} km tới cửa hàng${
-                        addr.inDeliveryRadius ? ' · trong bán kính giao' : ' · ngoài bán kính giao'
-                      }`
-                    : 'Chưa gắn khoảng cách — sửa địa chỉ và chọn vị trí trên bản đồ'}
-                </p>
+                {addr.distanceKm == null ? (
+                  <p className="account-address-card__distance is-missing">
+                    Chưa gắn khoảng cách — sửa địa chỉ và chọn vị trí trên bản đồ
+                  </p>
+                ) : (
+                  <AddressDistance quote={quotesById[String(addr.id)]} className="account-address-card__distance" />
+                )}
 
                 <div className="account-address-card__actions">
-                  <button
-                    type="button"
-                    className="account-address-card__action"
-                    onClick={() => setDialog({ mode: 'edit', address: addr })}
-                  >
-                    <PencilIcon size={16} />
-                    Sửa
-                  </button>
+                  <IconAction label="Sửa địa chỉ" onClick={() => setDialog({ mode: 'edit', address: addr })}>
+                    <PencilIcon size={18} />
+                  </IconAction>
                   {!addr.isDefault && (
                     <>
-                      <button
-                        type="button"
-                        className="account-address-card__action"
+                      <IconAction
+                        label="Đặt làm mặc định"
                         disabled={busy}
                         onClick={() => run(() => addressesApi.setDefault(addr))}
                       >
-                        <CheckIcon size={16} />
-                        Đặt làm mặc định
-                      </button>
-                      <button
-                        type="button"
-                        className="account-address-card__action is-danger"
-                        onClick={() => setDeleting(addr)}
-                      >
-                        <TrashIcon size={16} />
-                        Xóa
-                      </button>
+                        <CheckIcon size={18} />
+                      </IconAction>
+                      <IconAction label="Xóa địa chỉ" danger onClick={() => setDeleting(addr)}>
+                        <TrashIcon size={18} />
+                      </IconAction>
                     </>
                   )}
                 </div>

@@ -1,7 +1,10 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
 import Modal from '@/components/ui/Modal'
 import Button from '@/components/ui/Button'
-import { MapPinIcon } from '@/components/icons/Icons'
+import { CheckIcon } from '@/components/icons/Icons'
+import AddressDistance from '@/components/storefront/AddressDistance/AddressDistance'
+import { shippingApi } from '@/api/shipping'
+import SearchSelect from '@/components/ui/SearchSelect'
 import { addressesApi } from '@/api/addresses'
 import { geoApi } from '@/api/geo'
 import { isValidVietnamPhone } from '@/utils/phone'
@@ -53,14 +56,14 @@ export default function AddressFormDialog({ open, onClose, address, forceDefault
     longitude: address?.longitude ?? null,
     distanceKm: address?.distanceKm ?? null,
     inDeliveryRadius: address?.inDeliveryRadius ?? null,
-    distanceEstimated: false,
+    distanceEstimated: Boolean(address?.distanceEstimated),
     isDefault: forceDefault || Boolean(address?.isDefault),
   }))
   const [errors, setErrors] = useState({})
   const [saving, setSaving] = useState(false)
   const [formError, setFormError] = useState('')
   const [shop, setShop] = useState(FALLBACK_SHOP)
-  const [radiusKm, setRadiusKm] = useState(8)
+  const [kmQuote, setKmQuote] = useState(null)
   const [locating, setLocating] = useState(false)
   const [applyingMap, setApplyingMap] = useState(false)
   /** User kéo ghim → tạm không auto-geocode ghi đè đến khi đổi text địa chỉ. */
@@ -90,7 +93,7 @@ export default function AddressFormDialog({ open, onClose, address, forceDefault
       longitude: address?.longitude ?? null,
       distanceKm: address?.distanceKm ?? null,
       inDeliveryRadius: address?.inDeliveryRadius ?? null,
-      distanceEstimated: false,
+      distanceEstimated: Boolean(address?.distanceEstimated),
       isDefault: forceDefault || Boolean(address?.isDefault),
     })
     setErrors({})
@@ -106,14 +109,26 @@ export default function AddressFormDialog({ open, onClose, address, forceDefault
       .then((s) => {
         if (cancelled) return
         setShop({ lat: Number(s.latitude), lng: Number(s.longitude) })
-        const r = Number(s.deliveryRadiusKm)
-        if (Number.isFinite(r) && r > 0) setRadiusKm(r)
       })
       .catch(() => {})
     return () => {
       cancelled = true
     }
   }, [open])
+
+  // Cách giao (nhân viên / nhà xe / ngoài vùng) theo đúng bậc km của backend, cùng nguồn với trang thanh toán.
+  useEffect(() => {
+    if (!open || form.distanceKm == null) {
+      setKmQuote(null)
+      return
+    }
+    const ctrl = new AbortController()
+    shippingApi
+      .quote({ distanceKm: form.distanceKm, subtotal: 0 }, ctrl.signal)
+      .then((q) => setKmQuote(q))
+      .catch(() => setKmQuote(null))
+    return () => ctrl.abort()
+  }, [open, form.distanceKm])
 
   // Tự geocode khi đủ số nhà + tỉnh (debounce).
   useEffect(() => {
@@ -168,7 +183,6 @@ export default function AddressFormDialog({ open, onClose, address, forceDefault
         ...prev,
         ...next,
         district: '',
-        distanceEstimated: false,
         recipientName: prev.recipientName,
         phone: prev.phone,
         isDefault: prev.isDefault,
@@ -239,8 +253,7 @@ export default function AddressFormDialog({ open, onClose, address, forceDefault
       onClose={onClose}
       busy={saving}
       title={isEdit ? 'Sửa địa chỉ' : 'Thêm địa chỉ mới'}
-      description="Điền địa chỉ và chọn tỉnh / phường. Bản đồ tự định vị — bấm map hoặc kéo ghim để chỉnh."
-      icon={<MapPinIcon size={24} />}
+      description="Kéo ghim trên bản đồ để chỉnh vị trí chính xác."
       footer={
         <>
           <Button type="button" variant="ghost" pill onClick={onClose} disabled={saving}>
@@ -253,81 +266,53 @@ export default function AddressFormDialog({ open, onClose, address, forceDefault
       }
     >
       <form id="address-form" className="addr-form" onSubmit={handleSubmit} noValidate>
-        {field('recipientName', 'Tên người nhận', { required: true, placeholder: 'Nguyễn Văn An', autoComplete: 'name' })}
-        {field('phone', 'Số điện thoại', { required: true, type: 'tel', inputMode: 'tel', placeholder: '0912 345 678', autoComplete: 'tel' })}
-        {field('line1', 'Số nhà, tên đường', { required: true, full: true, placeholder: 'Số 15 Đường Hòa Bình', autoComplete: 'address-line1' })}
+        {field('recipientName', 'Tên người nhận', { required: true, autoComplete: 'name' })}
+        {field('phone', 'Số điện thoại', { required: true, type: 'tel', inputMode: 'tel', autoComplete: 'tel' })}
+        {field('line1', 'Số nhà, tên đường', { required: true, full: true, autoComplete: 'address-line1' })}
 
-        <label className="addr-field">
-          <span>
+        <div className="addr-field">
+          <span id="addr-province-label">
             Tỉnh / Thành phố
             <b aria-hidden="true"> *</b>
           </span>
-          <select
+          <SearchSelect
+            labelledBy="addr-province-label"
             value={provinceCode || ''}
-            aria-invalid={Boolean(errors.province)}
-            onChange={(e) => {
-              const code = e.target.value
+            options={PROVINCES}
+            invalid={Boolean(errors.province)}
+            placeholder="Gõ hoặc chọn"
+            onChange={(code) => {
               const p = PROVINCES.find((x) => x.code === code)
+              if (!p || p.code === provinceCode) return
               pinLockedRef.current = false
               setForm((prev) => ({
                 ...prev,
-                province: p?.name || '',
+                province: p.name,
                 ward: '',
                 district: '',
               }))
               if (errors.province) setErrors((prev) => ({ ...prev, province: '' }))
             }}
-          >
-            <option value="">— Chọn tỉnh/thành —</option>
-            {PROVINCES.map((p) => (
-              <option key={p.code} value={p.code}>
-                {p.name}
-              </option>
-            ))}
-          </select>
+          />
           {errors.province && <small role="alert">{errors.province}</small>}
-        </label>
+        </div>
 
-        <label className="addr-field">
-          <span>Phường / Xã</span>
-          <select
+        <div className="addr-field">
+          <span id="addr-ward-label">Phường / Xã</span>
+          <SearchSelect
+            labelledBy="addr-ward-label"
             value={wardOptions.find((w) => w.name === form.ward)?.code || ''}
+            options={wardOptions}
             disabled={!provinceCode}
-            onChange={(e) => {
-              const w = wardOptions.find((x) => x.code === e.target.value)
+            placeholder={provinceCode ? 'Gõ hoặc chọn' : 'Chọn tỉnh trước'}
+            onChange={(code) => {
+              const w = wardOptions.find((x) => x.code === code)
               update('ward', w?.name || '')
             }}
-          >
-            <option value="">{provinceCode ? '— Chọn phường/xã —' : 'Chọn tỉnh trước'}</option>
-            {wardOptions.map((w) => (
-              <option key={w.code} value={w.code}>
-                {w.name}
-              </option>
-            ))}
-          </select>
-        </label>
+          />
+        </div>
 
         <div className="addr-map-block">
-          <div className="addr-map-actions">
-            {applyingMap && <span className="addr-map-distance">Đang đọc địa chỉ từ bản đồ…</span>}
-            {locating && <span className="addr-map-distance">Đang định vị trên bản đồ…</span>}
-            {!locating && !applyingMap && form.distanceKm != null && (
-              <span className="addr-map-distance is-ready">
-                ~{Number(form.distanceKm).toLocaleString('vi-VN')} km tới cửa hàng
-                {form.distanceEstimated ? ' (ước tính)' : ' (đường đi)'}
-                {(form.inDeliveryRadius != null
-                  ? form.inDeliveryRadius
-                  : form.distanceKm <= radiusKm)
-                  ? ' · trong bán kính'
-                  : ' · ngoài bán kính'}
-              </span>
-            )}
-            {!locating && !applyingMap && form.distanceKm == null && (
-              <span className="addr-map-distance">
-                Chưa gắn khoảng cách — nhập đủ địa chỉ hoặc kéo ghim trên bản đồ
-              </span>
-            )}
-          </div>
           <GoongMapPicker
             open={open}
             latitude={form.latitude}
@@ -346,20 +331,42 @@ export default function AddressFormDialog({ open, onClose, address, forceDefault
               }))
             }}
           />
+          <div className="addr-map-status">
+            {applyingMap ? (
+              'Đang đọc địa chỉ từ bản đồ…'
+            ) : locating ? (
+              'Đang định vị trên bản đồ…'
+            ) : form.distanceKm == null ? (
+              'Nhập đủ địa chỉ hoặc kéo ghim để tính khoảng cách.'
+            ) : !kmQuote ? (
+              'Đang tính cách giao…'
+            ) : (
+              <AddressDistance
+                quote={{
+                  ...kmQuote,
+                  distanceKm: form.distanceKm,
+                  distanceEstimated: form.distanceEstimated,
+                }}
+              />
+            )}
+          </div>
         </div>
 
-        <label className={`addr-default ${forceDefault ? 'is-locked' : ''}`}>
-          <input
-            type="checkbox"
-            checked={form.isDefault}
-            disabled={forceDefault || (isEdit && address.isDefault)}
-            onChange={(e) => update('isDefault', e.target.checked)}
-          />
-          <span>
-            Đặt làm địa chỉ mặc định
-            <small>Được chọn sẵn khi thanh toán</small>
-          </span>
-        </label>
+        {forceDefault || (isEdit && address.isDefault) ? (
+          <p className="addr-default is-current">
+            <CheckIcon size={16} />
+            Đây là địa chỉ mặc định
+          </p>
+        ) : (
+          <label className="addr-default">
+            <input
+              type="checkbox"
+              checked={form.isDefault}
+              onChange={(e) => update('isDefault', e.target.checked)}
+            />
+            <span>Đặt làm địa chỉ mặc định</span>
+          </label>
+        )}
 
         {formError && (
           <p className="addr-form__error" role="alert">

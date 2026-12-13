@@ -1,6 +1,7 @@
 package com.hbsisms.feature.sales;
 
 import com.hbsisms.common.exception.ApiException;
+import com.hbsisms.feature.customer.AddressDistances;
 import com.hbsisms.feature.customer.CustomerAddress;
 import com.hbsisms.feature.customer.CustomerAddressRepository;
 import com.hbsisms.feature.goong.DistanceResult;
@@ -51,15 +52,29 @@ public class ShippingFeeService {
         CustomerAddress address = customerAddressRepository
                 .findById(addressId)
                 .orElseThrow(() -> ApiException.badRequest("Không tìm thấy địa chỉ giao hàng"));
-        if (address.getLatitude() != null && address.getLongitude() != null) {
-            return quoteForPoint(address.getLatitude(), address.getLongitude(), subtotal, address.getDistanceKm());
-        }
-        return quote(address.getDistanceKm(), true, moneyOrZero(subtotal));
+        return quoteForAddress(address, subtotal);
+    }
+
+    /**
+     * Báo giá theo địa chỉ khách — dùng chung cho xem phí (checkout / form NV) và lúc đặt đơn,
+     * nên phí lúc xem = phí lúc đặt. Km theo {@link AddressDistances}: đường đi Goong → chim bay.
+     */
+    public ShippingQuoteResponse quoteForAddress(CustomerAddress address, BigDecimal subtotal) {
+        DistanceResult dist = resolveAddressDistance(address);
+        ShippingQuoteResponse quote = dist == null
+                ? quote(null, true, moneyOrZero(subtotal))
+                : quote(dist.distanceKm(), dist.estimated(), moneyOrZero(subtotal));
+        return address == null ? quote : quote.withAddress(address.getId(), formatAddressText(address), null);
+    }
+
+    /** Km chuẩn của địa chỉ khách (đường đi Goong → chim bay). */
+    public DistanceResult resolveAddressDistance(CustomerAddress address) {
+        return AddressDistances.resolve(address, goongGeocodeService);
     }
 
     /**
      * Phí ship tham chiếu theo địa chỉ gắn yêu cầu (portal) — hoặc khớp text địa chỉ / địa chỉ mặc định.
-     * Trả {@code null} nếu không suy ra được địa chỉ.
+     * Trả {@code null} nếu không suy ra được địa chỉ. Kết quả ghi rõ đang tính theo địa chỉ nào.
      */
     public ShippingQuoteResponse quoteForSalesRequest(SalesRequest request, BigDecimal subtotal) {
         if (request == null) {
@@ -67,11 +82,11 @@ public class ShippingFeeService {
         }
         BigDecimal sub = moneyOrZero(subtotal);
         if (request.getShipAddressId() != null) {
-            try {
-                return quoteForAddress(request.getShipAddressId(), sub);
-            } catch (ApiException ignored) {
-                // fall through — địa chỉ đã xóa / không hợp lệ
+            var chosen = customerAddressRepository.findById(request.getShipAddressId());
+            if (chosen.isPresent()) {
+                return withBasis(quoteForAddress(chosen.get(), sub), "SHIP_ADDRESS");
             }
+            // địa chỉ đã xóa → khớp chữ / mặc định
         }
         var customer = request.getCustomer();
         if (customer == null || customer.getId() == null) {
@@ -90,17 +105,19 @@ public class ShippingFeeService {
                     .findFirst()
                     .orElse(null);
         }
+        String basis = "MATCHED_TEXT";
         if (matched == null) {
+            basis = "DEFAULT";
             matched = addresses.stream()
                     .filter(CustomerAddress::isDefaultAddress)
                     .findFirst()
                     .orElse(addresses.get(0));
         }
-        try {
-            return quoteForAddress(matched.getId(), sub);
-        } catch (ApiException ignored) {
-            return null;
-        }
+        return withBasis(quoteForAddress(matched, sub), basis);
+    }
+
+    private static ShippingQuoteResponse withBasis(ShippingQuoteResponse quote, String basis) {
+        return quote.withAddress(quote.addressId(), quote.addressText(), basis);
     }
 
     static boolean addressTextMatches(CustomerAddress address, String contactNormalized) {

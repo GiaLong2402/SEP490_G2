@@ -36,6 +36,8 @@ public class DeliveryShippingSchemaRunner implements ApplicationRunner {
         addOrderColumn("shipping_fee_payer", "varchar(20) not null default 'CUSTOMER'");
         addOrderColumn("shipping_fee_waived", "numeric(14,2) not null default 0");
         addOrderColumn("shipping_fee_override_reason", "varchar(500)");
+        // true = km chim bay / nhập tay → lần báo giá / khởi động sau sẽ thử lại Goong đường đi.
+        addColumn("customer_address", "distance_estimated", "boolean not null default true");
 
         addDeliveryColumn("recipient_name", "varchar(160)");
         addDeliveryColumn("recipient_phone", "varchar(20)");

@@ -45,6 +45,9 @@ export function fromSalesRequestDto(dto) {
         notice: dto.shipping.notice || null,
         handler: dto.shipping.handler || null,
         customerPaysCarrier: Boolean(dto.shipping.customerPaysCarrier),
+        addressId: dto.shipping.addressId ?? null,
+        addressText: dto.shipping.addressText || null,
+        addressBasis: dto.shipping.addressBasis || null,
       }
     : null
   return {

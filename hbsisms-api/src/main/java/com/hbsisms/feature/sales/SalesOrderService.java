@@ -1146,10 +1146,8 @@ public class SalesOrderService {
         if (fulfillment == null || fulfillment == FulfillmentMethod.PICKUP) {
             return new ResolvedShipping(ZERO, null, null);
         }
-        ShippingQuoteResponse quote = shippingFeeService.quote(
-                shipAddress == null ? null : shipAddress.getDistanceKm(),
-                true,
-                subtotal);
+        // Cùng hàm với GET /shipping/quote → phí lúc xem = phí lúc lưu (đường đi Goong → chim bay).
+        ShippingQuoteResponse quote = shippingFeeService.quoteForAddress(shipAddress, subtotal);
         if (!quote.allowed()) {
             throw ApiException.badRequest(
                     quote.blockReason() != null

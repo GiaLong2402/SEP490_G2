@@ -2,6 +2,8 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import { useAction } from '@/shared/api/useAction';
 import { geoApi } from '@/shared/api/geo';
 import type { CustomerAddress, ID } from '@/shared/domain/entities';
+import { Check } from 'lucide-react';
+import { AddressDistanceLine } from '@/shared/geo/AddressDistanceLine';
 import { AdminUnitFields } from '@/shared/geo/AdminUnitFields';
 import { applyReverseAddress } from '@/shared/geo/applyReverseAddress';
 import { GoongMapPicker } from '@/shared/maps/GoongMapPicker';
@@ -67,9 +69,8 @@ export function AddressFormModal({
   const [locating, setLocating] = useState(false);
   const [applyingMap, setApplyingMap] = useState(false);
   const [locateError, setLocateError] = useState<string | null>(null);
-  const [radiusKm, setRadiusKm] = useState(8);
-  const [inDeliveryRadius, setInDeliveryRadius] = useState<boolean | null>(null);
-  const [distanceEstimated, setDistanceEstimated] = useState(false);
+  /** null = chưa biết (địa chỉ cũ mở lại) → không ghi nhãn đường đi / ước tính. */
+  const [distanceEstimated, setDistanceEstimated] = useState<boolean | null>(null);
   /** User kéo ghim → tạm không auto-geocode ghi đè đến khi đổi text địa chỉ. */
   const pinLockedRef = useRef(false);
   /** Chỉ reverse khi user click/kéo map — không chạy khi mở form / geocode từ text. */
@@ -85,8 +86,7 @@ export function AddressFormModal({
     mapDrivenRef.current = false;
     lastQueryRef.current = '';
     setForm(initial ?? emptyAddress);
-    setInDeliveryRadius(null);
-    setDistanceEstimated(false);
+    setDistanceEstimated(null);
     // eslint-disable-next-line react-hooks/exhaustive-deps -- intentional
   }, [open, addressId]);
 
@@ -98,8 +98,6 @@ export function AddressFormModal({
       .then((s) => {
         if (cancelled) return;
         setShop({ lat: Number(s.latitude), lng: Number(s.longitude) });
-        const r = Number(s.deliveryRadiusKm);
-        if (Number.isFinite(r) && r > 0) setRadiusKm(r);
       })
       .catch(() => {});
     return () => {
@@ -152,7 +150,6 @@ export function AddressFormModal({
           longitude: Number(hit.longitude),
           distanceKm: Number(hit.distanceKm),
         }));
-        setInDeliveryRadius(hit.inDeliveryRadius !== false);
         setDistanceEstimated(Boolean(hit.distanceEstimated));
       } catch (err) {
         setLocateError(err instanceof Error ? err.message : 'Chưa định vị được — vẫn có thể bấm map hoặc lưu');
@@ -184,8 +181,7 @@ export function AddressFormModal({
         longitude: next.longitude,
         distanceKm: next.distanceKm,
       }));
-      setInDeliveryRadius(hit.inDeliveryRadius !== false);
-      setDistanceEstimated(false);
+      setDistanceEstimated(Boolean(hit.distanceEstimated));
     } catch (err) {
       setLocateError(err instanceof Error ? err.message : 'Không đọc được địa chỉ từ bản đồ');
     } finally {
@@ -254,27 +250,6 @@ export function AddressFormModal({
         </Field>
 
         <div className="sm:col-span-2 space-y-2">
-          <div className="flex flex-wrap items-center gap-2">
-            {locating && <span className="text-small text-ink-muted">Đang định vị trên bản đồ…</span>}
-            {applyingMap && <span className="text-small text-ink-muted">Đang đọc địa chỉ từ bản đồ…</span>}
-            {form.distanceKm != null ? (
-              <span className="text-small font-medium text-ink">
-                ~{form.distanceKm} km
-                {distanceEstimated ? ' (ước tính)' : ' (đường đi)'}
-                {(inDeliveryRadius != null
-                  ? inDeliveryRadius
-                  : form.distanceKm <= radiusKm)
-                  ? ' · trong bán kính'
-                  : ' · ngoài bán kính'}
-              </span>
-            ) : (
-              !locating && !applyingMap && (
-                <span className="text-small text-ink-muted">
-                  Chưa gắn khoảng cách — nhập đủ địa chỉ hoặc kéo ghim trên bản đồ
-                </span>
-              )
-            )}
-          </div>
           {locateError && <p className="text-small text-red-600">{locateError}</p>}
           <GoongMapPicker
             open={open}
@@ -284,8 +259,7 @@ export function AddressFormModal({
             onChange={(pos) => {
               pinLockedRef.current = true;
               mapDrivenRef.current = true;
-              setInDeliveryRadius(null);
-              setDistanceEstimated(false);
+              setDistanceEstimated(null);
               setForm((prev) => ({
                 ...prev,
                 latitude: pos.lat,
@@ -294,14 +268,32 @@ export function AddressFormModal({
               }));
             }}
           />
+          <div className="min-h-5 text-small text-ink-muted [text-wrap:pretty]">
+            {applyingMap ? (
+              'Đang đọc địa chỉ từ bản đồ…'
+            ) : locating ? (
+              'Đang định vị trên bản đồ…'
+            ) : form.distanceKm != null ? (
+              <AddressDistanceLine km={form.distanceKm} estimated={distanceEstimated} />
+            ) : (
+              'Nhập đủ địa chỉ hoặc kéo ghim để tính khoảng cách.'
+            )}
+          </div>
         </div>
 
-        <div className="self-end pb-2 sm:col-span-2">
-          <Checkbox
-            label="Đặt làm mặc định"
-            checked={form.isDefault}
-            onChange={(e) => setForm({ ...form, isDefault: e.target.checked })}
-          />
+        <div className="sm:col-span-2">
+          {isEdit && initial?.isDefault ? (
+            <p className="inline-flex items-center gap-1.5 text-small text-ink-muted">
+              <Check size={14} aria-hidden className="text-green-fg" />
+              Đây là địa chỉ mặc định
+            </p>
+          ) : (
+            <Checkbox
+              label="Đặt làm địa chỉ mặc định"
+              checked={form.isDefault}
+              onChange={(e) => setForm({ ...form, isDefault: e.target.checked })}
+            />
+          )}
         </div>
       </div>
     </Modal>

@@ -47,7 +47,7 @@ public final class ShippingSnapshots {
             order.setShippingFeePayer(quote.payer() == null ? ShippingFeePayer.CUSTOMER : quote.payer());
         } else if (address != null) {
             order.setDistanceKm(address.getDistanceKm());
-            order.setDistanceEstimated(true);
+            order.setDistanceEstimated(address.getDistanceKm() == null || address.isDistanceEstimated());
             order.setShippingFeeWaived(ZERO);
             order.setShippingFeePayer(ShippingFeePayer.CUSTOMER);
         }

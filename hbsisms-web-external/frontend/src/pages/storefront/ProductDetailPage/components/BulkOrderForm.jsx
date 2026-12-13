@@ -1,12 +1,16 @@
 import { useEffect, useRef, useState } from 'react'
-import { Link, useNavigate } from 'react-router-dom'
-import { ChevronDownIcon, ChevronUpIcon, InfoIcon, TruckIcon } from '@/components/icons/Icons'
+import { useNavigate } from 'react-router-dom'
+import { ChevronDownIcon, ChevronUpIcon, InfoIcon, PlusIcon, TruckIcon } from '@/components/icons/Icons'
 import { addressesApi } from '@/api/addresses'
+import { shippingApi } from '@/api/shipping'
+import AddressDistance from '@/components/storefront/AddressDistance/AddressDistance'
+import AddressFormDialog from '@/components/storefront/AddressFormDialog/AddressFormDialog'
+import IconAction from '@/components/ui/IconAction'
 import { salesRequestsApi } from '@/api/salesRequests'
 import { useAuth } from '@/context/AuthContext'
 import { useToast } from '@/context/ToastContext'
 import { useRequireLogin } from '@/hooks/useRequireLogin'
-import { ROUTES, myRequestFilterPath } from '@/constants/routes'
+import { myRequestFilterPath } from '@/constants/routes'
 import { formatAddress } from '@/utils/address'
 import './BulkOrderForm.css'
 
@@ -36,7 +40,7 @@ function validate(form, addresses, availableQty = 0) {
   }
 
   if (!addresses.length) {
-    errors.addressId = 'Bạn chưa có địa chỉ nhận hàng — thêm trong sổ địa chỉ.'
+    errors.addressId = 'Bạn chưa có địa chỉ nhận hàng. Bấm "Thêm địa chỉ" để tạo.'
   } else if (!form.addressId) {
     errors.addressId = 'Chọn địa chỉ nhận hàng.'
   }
@@ -74,11 +78,6 @@ function buildSummary({ productName, variantLabel, trays, phone, addressText, no
   return parts.join('\n')
 }
 
-function addressOptionLabel(a) {
-  const where = a.fullText || formatAddress(a)
-  const who = a.recipientName ? `${a.recipientName} · ` : ''
-  return `${who}${where}${a.isDefault ? ' (mặc định)' : ''}`
-}
 
 /**
  * Nút "Đặt số lượng lớn" + form gửi yêu cầu tư vấn → POST /me/sales-requests.
@@ -108,6 +107,23 @@ export default function BulkOrderForm({ productName, variantLabel, variantId, av
   const [submitError, setSubmitError] = useState('')
   const [addresses, setAddresses] = useState([])
   const [addressesLoading, setAddressesLoading] = useState(false)
+  const [quotesById, setQuotesById] = useState({})
+  const [addOpen, setAddOpen] = useState(false)
+  const [addressListOpen, setAddressListOpen] = useState(false)
+
+  // Km + cách giao cho từng địa chỉ — cùng nguồn với trang Thanh toán.
+  const addressIdsKey = addresses.map((a) => a.id).join(',')
+  useEffect(() => {
+    if (!addressIdsKey) return
+    const ctrl = new AbortController()
+    addressIdsKey.split(',').forEach((id) => {
+      shippingApi
+        .quote({ addressId: Number(id), subtotal: 0 }, ctrl.signal)
+        .then((q) => setQuotesById((prev) => ({ ...prev, [id]: q })))
+        .catch(() => {})
+    })
+    return () => ctrl.abort()
+  }, [addressIdsKey])
 
   useEffect(() => {
     if (!isOpen || !user?.phone) return
@@ -254,30 +270,105 @@ export default function BulkOrderForm({ productName, variantLabel, variantId, av
             {errors.trays && <span className="field-error">{errors.trays}</span>}
           </label>
 
-          <label className="bulk-order__field">
-            Địa chỉ nhận hàng
+          <div className="bulk-order__field" role="group" aria-labelledby="bulk-order-address-label">
+            <div className="bulk-order__field-head">
+              <span id="bulk-order-address-label">Địa chỉ nhận hàng</span>
+              {addresses.length > 0 && (
+                <IconAction label="Thêm địa chỉ" tipAlign="end" onClick={() => setAddOpen(true)}>
+                  <PlusIcon size={18} />
+                </IconAction>
+              )}
+            </div>
             {addressesLoading ? (
               <span className="bulk-order__muted">Đang tải sổ địa chỉ…</span>
             ) : addresses.length === 0 ? (
-              <span className="bulk-order__muted">
-                Chưa có địa chỉ.{' '}
-                <Link to={ROUTES.ADDRESSES}>Thêm địa chỉ</Link>
-              </span>
+              <div className="bulk-order__empty">
+                <span>Bạn chưa có địa chỉ nhận hàng.</span>
+                <button type="button" className="bulk-order__add" onClick={() => setAddOpen(true)}>
+                  <PlusIcon size={16} /> Thêm địa chỉ
+                </button>
+              </div>
             ) : (
-              <select
-                value={form.addressId}
-                onChange={(e) => updateField('addressId', e.target.value)}
-              >
-                <option value="">Chọn địa chỉ</option>
-                {addresses.map((a) => (
-                  <option key={a.id} value={String(a.id)}>
-                    {addressOptionLabel(a)}
-                  </option>
-                ))}
-              </select>
+              (() => {
+                const sel = addresses.find((a) => String(a.id) === String(form.addressId))
+                return (
+                  <>
+                    {/* Thu gọn: chỉ địa chỉ đang chọn. Mở: cả danh sách. Hai khối trượt chéo bằng grid-template-rows. */}
+                    <div className={`bulk-order__reveal${addressListOpen ? '' : ' is-open'}`} inert={addressListOpen}>
+                      <div className="bulk-order__reveal-inner">
+                        <button
+                          type="button"
+                          className="bulk-order__address bulk-order__address--summary"
+                          aria-expanded={false}
+                          aria-controls="bulk-order-address-list"
+                          onClick={() => setAddressListOpen(true)}
+                        >
+                          <span className="bulk-order__address-text">
+                            {sel ? (
+                              <>
+                                <span className="bulk-order__address-line">{sel.fullText || formatAddress(sel)}</span>
+                                <AddressDistance quote={quotesById[sel.id]} className="bulk-order__distance" />
+                              </>
+                            ) : (
+                              <span className="bulk-order__address-line is-placeholder">Chọn địa chỉ nhận hàng</span>
+                            )}
+                          </span>
+                          <span className="bulk-order__address-change">
+                            Đổi <ChevronDownIcon size={16} />
+                          </span>
+                        </button>
+                      </div>
+                    </div>
+                    <div className={`bulk-order__reveal${addressListOpen ? ' is-open' : ''}`} inert={!addressListOpen}>
+                      <div className="bulk-order__reveal-inner">
+                        <div
+                          id="bulk-order-address-list"
+                          className="bulk-order__addresses"
+                          role="radiogroup"
+                          aria-labelledby="bulk-order-address-label"
+                        >
+                          <button
+                            type="button"
+                            className="bulk-order__collapse"
+                            aria-expanded={true}
+                            onClick={() => setAddressListOpen(false)}
+                          >
+                            Thu gọn <ChevronDownIcon size={16} />
+                          </button>
+                          {addresses.map((a) => {
+                            const checked = String(a.id) === String(form.addressId)
+                            return (
+                              <label key={a.id} className={`bulk-order__address${checked ? ' is-active' : ''}`}>
+                                <input
+                                  type="radio"
+                                  name="bulk-order-address"
+                                  value={String(a.id)}
+                                  checked={checked}
+                                  onChange={() => {
+                                    updateField('addressId', String(a.id))
+                                    if (errors.addressId) setErrors((prev) => ({ ...prev, addressId: undefined }))
+                                  }}
+                                  onClick={() => setAddressListOpen(false)}
+                                />
+                                <span className="bulk-order__address-text">
+                                  <span className="bulk-order__address-line">
+                                    {a.fullText || formatAddress(a)}
+                                    {a.isDefault ? <span className="bulk-order__address-default"> (Mặc định)</span> : null}
+                                  </span>
+                                  <AddressDistance quote={quotesById[a.id]} className="bulk-order__distance" />
+                                </span>
+                              </label>
+                            )
+                          })}
+                        </div>
+                      </div>
+                    </div>
+                  </>
+                )
+              })()
             )}
             {errors.addressId && <span className="field-error">{errors.addressId}</span>}
-          </label>
+          </div>
 
           <label className="bulk-order__field">
             Số điện thoại liên hệ
@@ -291,10 +382,9 @@ export default function BulkOrderForm({ productName, variantLabel, variantId, av
           </label>
 
           <label className="bulk-order__field">
-            Ghi chú (không bắt buộc)
+            Bạn có ghi chú gì cho cửa hàng không?
             <textarea
               rows={3}
-              placeholder="Ví dụ: thời gian nhận, yêu cầu đóng gói..."
               value={form.note}
               onChange={(e) => updateField('note', e.target.value)}
             />
@@ -311,7 +401,7 @@ export default function BulkOrderForm({ productName, variantLabel, variantId, av
           ) : null}
 
           <p className="bulk-order__note">
-            <InfoIcon size={22} />
+            <InfoIcon size={18} />
             <span>
               Đây là yêu cầu tư vấn, chưa phải đơn hàng.
               <br />
@@ -320,6 +410,22 @@ export default function BulkOrderForm({ productName, variantLabel, variantId, av
           </p>
         </form>
       )}
+
+      <AddressFormDialog
+        open={addOpen}
+        onClose={() => setAddOpen(false)}
+        forceDefault={addresses.length === 0}
+        onSaved={(saved) => {
+          if (!saved?.id) return
+          setAddresses((prev) => {
+            const rest = saved.isDefault ? prev.map((x) => ({ ...x, isDefault: false })) : prev
+            return [...rest.filter((x) => x.id !== saved.id), saved]
+          })
+          updateField('addressId', String(saved.id))
+          setAddressListOpen(false)
+          setErrors((prev) => ({ ...prev, addressId: undefined }))
+        }}
+      />
     </div>
   )
 }

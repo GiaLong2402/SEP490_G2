@@ -157,6 +157,10 @@ class SalesOrderServiceTest {
                     return payment;
                 });
         lenient()
+                .when(shippingFeeService.quoteForAddress(
+                        org.mockito.ArgumentMatchers.nullable(com.hbsisms.feature.customer.CustomerAddress.class), any()))
+                .thenAnswer(inv -> shippingFeeService.quote(null, true, null));
+        lenient()
                 .when(shippingFeeService.quote(any(), org.mockito.ArgumentMatchers.anyBoolean(), any()))
                 .thenReturn(new com.hbsisms.feature.sales.dto.ShippingQuoteResponse(
                         new BigDecimal("5.00"),

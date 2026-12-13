@@ -185,7 +185,8 @@ public class CheckoutService {
                     .findByIdAndCustomerId(request.shipAddressId(), customer.getId())
                     .orElseThrow(() -> ApiException.badRequest("Địa chỉ giao hàng không hợp lệ"));
             requireDeliveryRecipient(shipAddress);
-            shippingQuote = shippingFeeService.quote(shipAddress.getDistanceKm(), true, subtotal);
+            // Cùng hàm với GET /shipping/quote → phí lúc xem = phí lúc đặt (đường đi Goong → chim bay).
+            shippingQuote = shippingFeeService.quoteForAddress(shipAddress, subtotal);
             if (!shippingQuote.allowed()) {
                 throw ApiException.badRequest(
                         shippingQuote.blockReason() != null

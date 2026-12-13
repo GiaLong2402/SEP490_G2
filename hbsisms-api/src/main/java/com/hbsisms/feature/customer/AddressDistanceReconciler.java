@@ -8,7 +8,8 @@ import org.springframework.stereotype.Component;
 import org.springframework.transaction.annotation.Transactional;
 
 /**
- * Recalculates stored {@code distanceKm} against the current shop pin on startup.
+ * Recalculates stored {@code distanceKm} against the current shop pin on startup
+ * (đường đi Goong → chim bay; Goong lỗi thì giữ km đường đi đang có).
  * Fixes addresses that were geocoded when the shop fallback was still Hải Phòng (~160 km to Hòa Lạc).
  */
 @Slf4j

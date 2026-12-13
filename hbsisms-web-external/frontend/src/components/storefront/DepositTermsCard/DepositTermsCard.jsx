@@ -42,8 +42,19 @@ export default function DepositTermsCard({ compact = false, className = '', ship
 
       {shipping && shipping.distanceKm != null && (
         <div className="deposit-terms__quote">
+          {shipping.addressText ? (
+            <div className="deposit-terms__quote-row">
+              <span>Tính theo địa chỉ</span>
+              <strong>{shipping.addressText}</strong>
+            </div>
+          ) : null}
+          {shipping.addressBasis === 'DEFAULT' ? (
+            <p className="deposit-terms__quote-note deposit-terms__quote-note--warn">
+              Chưa khớp địa chỉ nhận bạn ghi, đang tạm tính theo địa chỉ mặc định. Cửa hàng sẽ xác nhận lại.
+            </p>
+          ) : null}
           <div className="deposit-terms__quote-row">
-            <span>Khoảng cách giao ước tính</span>
+            <span>Khoảng cách giao</span>
             <strong>
               {formatKm(shipping.distanceKm)} km
               {shipping.distanceEstimated ? ' (ước tính)' : ''}

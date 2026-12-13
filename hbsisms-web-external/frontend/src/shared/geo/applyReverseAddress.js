@@ -15,5 +15,7 @@ export function applyReverseAddress(hit) {
     longitude: Number(hit.longitude),
     distanceKm: Number(hit.distanceKm),
     inDeliveryRadius: hit.inDeliveryRadius !== false,
+    // Goong đường đi lỗi → backend trả km chim bay và đánh dấu ước tính.
+    distanceEstimated: Boolean(hit.distanceEstimated),
   }
 }

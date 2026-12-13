@@ -256,7 +256,10 @@ public class DeliveryService {
             throw ApiException.conflict(
                     "Đơn đã nhận hàng về kho sau giao thất bại — không tạo giao lại");
         }
-        BigDecimal distanceKm = resolveDistanceKm(order, address);
+        boolean addressChanged = isDifferentAddress(order, address);
+        BigDecimal distanceKm = addressChanged
+                ? kmOf(shippingFeeService.resolveAddressDistance(address))
+                : resolveDistanceKm(order, address);
         int handoffKm = Math.max(0, appConfigService.busHandoffKm());
         int maxAttempts = maxDeliveryAttempts(distanceKm, handoffKm);
         int attempt = existing.size() + 1;
@@ -277,7 +280,12 @@ public class DeliveryService {
         delivery.setAddress(address);
         delivery.setInRadius(address == null || address.isInDeliveryRadius());
         delivery.setDistanceKm(distanceKm);
-        ShippingSnapshots.applyDelivery(delivery, order, address);
+        // Đổi sang địa chỉ khác địa chỉ trên đơn → snapshot người nhận + km theo địa chỉ mới
+        // (km đường đi Goong → chim bay), để ngưỡng nhà xe / nhân viên tính đúng điểm nhận.
+        ShippingSnapshots.applyDelivery(delivery, addressChanged ? null : order, address);
+        if (addressChanged) {
+            delivery.setDistanceKm(distanceKm);
+        }
         delivery.setItems(items);
         delivery.setState(DeliveryState.READY);
         delivery.setNote(Strings.trimToNull(request.note()));
@@ -329,6 +337,19 @@ public class DeliveryService {
             throw ApiException.badRequest("Địa chỉ không thuộc khách của đơn");
         }
         return address;
+    }
+
+    /** Địa chỉ giao được chọn khác địa chỉ đã chụp trên đơn. */
+    static boolean isDifferentAddress(SalesOrder order, CustomerAddress address) {
+        if (order == null || address == null || address.getId() == null) {
+            return false;
+        }
+        CustomerAddress orderAddress = order.getShipAddress();
+        return orderAddress != null && !address.getId().equals(orderAddress.getId());
+    }
+
+    private static BigDecimal kmOf(com.hbsisms.feature.goong.DistanceResult dist) {
+        return dist == null ? null : dist.distanceKm();
     }
 
     /** Km trên đơn, fallback địa chỉ giao. */

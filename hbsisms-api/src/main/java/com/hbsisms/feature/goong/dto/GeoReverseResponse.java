@@ -8,6 +8,8 @@ public record GeoReverseResponse(
         BigDecimal longitude,
         BigDecimal distanceKm,
         boolean inDeliveryRadius,
+        /** true = chim bay (Goong đường đi lỗi); false = đường đi. */
+        boolean distanceEstimated,
         String line1,
         String ward,
         String district,

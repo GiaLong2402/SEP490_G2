@@ -117,7 +117,10 @@ export default function RequestsPage() {
   });
 
   const shipAddressText = useMemo(
-    () => (feasibility ? requestShipAddress(feasibility, customerAddresses.data ?? []) : null),
+    // Ưu tiên đúng địa chỉ backend đã dùng để tính km/phí (tránh lệch giữa chữ và km).
+    () =>
+      feasibility?.shipping?.addressText
+      ?? (feasibility ? requestShipAddress(feasibility, customerAddresses.data ?? []) : null),
     [feasibility, customerAddresses.data],
   );
 
@@ -373,6 +376,12 @@ export default function RequestsPage() {
                 <dd className="text-ink whitespace-pre-wrap">
                   {shipAddressText
                     ?? (customerAddresses.isLoading ? 'Đang tải…' : '—')}
+                  {feasibility.shipping?.addressBasis === 'DEFAULT' && (
+                    <span className="mt-1 block text-small text-amber-fg">
+                      ⚠ Địa chỉ khách ghi không khớp sổ địa chỉ — km/phí đang tạm tính theo địa chỉ mặc định.
+                      Hãy xác nhận lại với khách hoặc thêm đúng địa chỉ vào sổ.
+                    </span>
+                  )}
                 </dd>
               </div>
             </dl>

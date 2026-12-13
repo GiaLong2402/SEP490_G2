@@ -20,6 +20,8 @@ export interface GeoReverse {
   longitude: number;
   distanceKm: number;
   inDeliveryRadius: boolean;
+  /** true khi Direction lỗi / fallback chim bay. */
+  distanceEstimated?: boolean;
   line1: string | null;
   ward: string | null;
   district: string | null;

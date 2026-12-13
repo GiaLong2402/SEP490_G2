@@ -24,7 +24,10 @@ export interface Customer {
 export interface CustomerAddress {
   id: ID; customerId: ID; kind: E.AddressKind; recipientName: string | null; phone: string | null; line1: string;
   ward: string | null; district: string | null; province: string | null; latitude: number | null; longitude: number | null;
-  inDeliveryRadius: boolean; distanceKm: number | null; isDefault: boolean; createdAt: ISODateTime;
+  inDeliveryRadius: boolean; distanceKm: number | null;
+  /** true = km chim bay (Goong đường đi lỗi) / nhập tay. */
+  distanceEstimated?: boolean;
+  isDefault: boolean; createdAt: ISODateTime;
 }
 
 export interface Category {
@@ -153,6 +156,11 @@ export interface SalesRequestShippingQuote {
   notice?: string | null;
   handler?: 'shop' | 'bus' | null;
   customerPaysCarrier?: boolean;
+  /** Địa chỉ backend dùng để tính km + phí. */
+  addressId?: ID | null;
+  addressText?: string | null;
+  /** SHIP_ADDRESS = khách chọn · MATCHED_TEXT = khớp chữ địa chỉ liên hệ · DEFAULT = không khớp → địa chỉ mặc định. */
+  addressBasis?: 'SHIP_ADDRESS' | 'MATCHED_TEXT' | 'DEFAULT' | null;
 }
 
 export interface SalesRequest {
