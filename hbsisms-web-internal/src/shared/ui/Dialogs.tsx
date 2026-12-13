@@ -101,7 +101,8 @@ export function Modal({ open, title, onClose, children, footer, width = 'md', on
     <dialog
       ref={ref}
       onCancel={closeOnEsc(onClose, ignoreFilePickerCancel)}
-      className={`max-h-[calc(100dvh-32px)] w-[calc(100vw-32px)] overflow-hidden ${w} rounded-lg bg-card p-0 text-ink shadow-pop`}
+      // !m-auto: khung cha dùng space-y-* sẽ ghi đè lề, làm hộp thoại dính lên mép trên thay vì nằm giữa.
+      className={`!m-auto max-h-[calc(100dvh-32px)] w-[calc(100vw-32px)] overflow-hidden ${w} rounded-lg bg-card p-0 text-ink shadow-pop`}
     >
       {onSubmit ? (
         <form

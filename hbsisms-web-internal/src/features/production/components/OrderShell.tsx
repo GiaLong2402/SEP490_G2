@@ -16,6 +16,12 @@ const TITLE_STATUS: Record<ProductionOrderStatus, { label: string; tone: Tone }>
   completed: { label: 'Hoàn thành', tone: 'green' },
   cancelled: { label: 'Đã hủy', tone: 'red' },
 };
+/** Đang sản xuất nhưng vướng duyệt hàng hỏng thì tiêu đề nói rõ. */
+function titleStatus(order: ProductionOrder | null, status: ProductionOrderStatus): { label: string; tone: Tone } {
+  if (status === 'in_progress' && order?.defectReview?.status === 'pending') return { label: 'Chờ duyệt hàng hỏng', tone: 'amber' };
+  if (status === 'in_progress' && order?.defectReview?.status === 'rejected') return { label: 'Hàng hỏng bị từ chối', tone: 'red' };
+  return TITLE_STATUS[status];
+}
 const toneClass: Record<Tone, string> = {
   green: 'bg-green-bg text-green-fg',
   amber: 'bg-amber-bg text-amber-fg',
@@ -154,15 +160,18 @@ export function Stacked({ main, sub, subTone }: { main: ReactNode; sub?: ReactNo
   );
 }
 
+/** Nhãn, giá trị, và ghi chú nhỏ đặt cạnh nhãn (nếu có). */
+export type OverviewItem = [string, ReactNode, ReactNode?];
+
 /** Cột phải: Tổng quan lệnh. `footer` = dòng nổi bật dưới vạch (ví dụ Giá vốn dự tính). */
-export function OverviewCard({ items, footer }: { items: [string, ReactNode][]; footer?: [ReactNode, ReactNode] }) {
+export function OverviewCard({ items, footer }: { items: OverviewItem[]; footer?: [ReactNode, ReactNode] }) {
   return (
     <section className="rounded-lg border border-line bg-card p-4 shadow-card">
       <div className={asideTitle}>Tổng quan lệnh</div>
       <dl className="space-y-2.5">
-        {items.map(([k, v]) => (
+        {items.map(([k, v, hint]) => (
           <div key={k} className="flex items-start justify-between gap-4">
-            <dt className="shrink-0 text-ink-muted">{k}</dt>
+            <dt className="inline-flex shrink-0 items-center gap-1 text-ink-muted">{k}{hint}</dt>
             <dd className="min-w-0 text-right font-semibold tabular-nums text-ink">{v ?? '—'}</dd>
           </div>
         ))}
@@ -229,7 +238,7 @@ export function StepLayout({ children, aside }: { children: ReactNode; aside: Re
 
 /** Khung chung: "Lệnh LSX-… [trạng thái]" + "← Về danh sách", thanh 5 bước, rồi nội dung bước. */
 export function OrderShell({ order, status, children }: { order: ProductionOrder | null; status: ProductionOrderStatus; children: ReactNode }) {
-  const st = TITLE_STATUS[status];
+  const st = titleStatus(order, status);
   return (
     <>
       <div className="mb-4 flex flex-wrap items-center justify-between gap-3">
@@ -248,8 +257,21 @@ export function OrderShell({ order, status, children }: { order: ProductionOrder
 /** Các mốc lịch sử dựng từ dữ liệu lệnh (+ phiếu xuất nếu có). */
 export function orderHistory(order: ProductionOrder | null, issue?: { code: string; completedAt: string | null; completerName: string | null } | null, extra: HistoryEvent[] = []): HistoryEvent[] {
   if (!order) return [{ what: 'Lệnh mới, chưa lưu' }];
+  const review = order.defectReview;
   return [
     ...extra,
+    ...(order.cancelledAt
+      ? [{ what: 'Hủy lệnh', details: order.cancelReason ? [order.cancelReason] : undefined, who: order.cancelledByName, at: order.cancelledAt }]
+      : []),
+    ...(review?.reviewedAt
+      ? [{
+          what: review.status === 'approved' ? 'Duyệt hàng hỏng' : 'Từ chối hàng hỏng',
+          details: review.rejectReason ? [review.rejectReason] : undefined,
+          who: review.reviewedByName,
+          at: review.reviewedAt,
+        }]
+      : []),
+    ...(review ? [{ what: 'Gửi duyệt hàng hỏng', who: review.submittedByName, at: review.submittedAt }] : []),
     ...(issue?.completedAt ? [{ what: `Xuất nguyên liệu ${issue.code}`, who: issue.completerName, at: issue.completedAt }] : []),
     ...(order.approvedAt
       ? [{ what: 'Duyệt lệnh', details: order.materialIssueCode ? [`Tự tạo phiếu xuất ${order.materialIssueCode}`] : undefined, who: order.approverName, at: order.approvedAt }]

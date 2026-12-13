@@ -26,6 +26,9 @@ import com.hbsisms.feature.production.dto.ProductionOrderUpdateRequest;
 import com.hbsisms.feature.production.dto.TrayPriceResponse;
 import com.hbsisms.feature.role.AppRole;
 import com.hbsisms.feature.role.DefaultRoles;
+import com.hbsisms.feature.sales.Quote;
+import com.hbsisms.feature.sales.SalesOrder;
+import com.hbsisms.feature.sales.SalesRequest;
 import com.hbsisms.feature.system.AppConfigService;
 import com.hbsisms.feature.system.AuditLogService;
 import com.hbsisms.feature.system.BusinessCodeService;
@@ -312,6 +315,74 @@ class ProductionOrderServiceTest {
         assertThat(response.materials().get(0).requiredQty()).isEqualByComparingTo("84");
     }
 
+    /** Hôm nay (clock cố định) = 23/11/2026. */
+    @Test
+    void get_preorderDraftWithoutDueDate_suggestsOneDayBeforePromised() {
+        ProductionOrder order = preorderDraft(LocalDate.of(2026, 11, 26));
+        when(productionOrderRepository.findWithHeaderById(100L)).thenReturn(Optional.of(order));
+
+        ProductionOrderResponse response = service.get(100L);
+
+        assertThat(response.plannedDueDate()).isNull();
+        assertThat(response.suggestedDueDate()).isEqualTo(LocalDate.of(2026, 11, 25));
+    }
+
+    @Test
+    void update_preorderDue_mustBeBeforePromised() {
+        ProductionOrder order = preorderDraft(LocalDate.of(2026, 11, 26));
+        when(productionOrderRepository.findWithHeaderById(100L)).thenReturn(Optional.of(order));
+        when(bomExplosionService.explode(eq(10L), any())).thenReturn(explosion(true, "42"));
+
+        assertThatThrownBy(() -> service.update(100L, dueOnly(LocalDate.of(2026, 11, 26)), null))
+                .isInstanceOf(ApiException.class)
+                .hasMessageContaining("26/11/2026");
+
+        assertThat(service.update(100L, dueOnly(LocalDate.of(2026, 11, 25)), null).plannedDueDate())
+                .isEqualTo(LocalDate.of(2026, 11, 25));
+    }
+
+    @Test
+    void update_preorderPromisedToday_acceptsTodayOnly() {
+        ProductionOrder order = preorderDraft(LocalDate.of(2026, 11, 23));
+        when(productionOrderRepository.findWithHeaderById(100L)).thenReturn(Optional.of(order));
+        when(bomExplosionService.explode(eq(10L), any())).thenReturn(explosion(true, "42"));
+
+        assertThatThrownBy(() -> service.update(100L, dueOnly(LocalDate.of(2026, 11, 24)), null))
+                .isInstanceOf(ApiException.class);
+        assertThat(service.update(100L, dueOnly(LocalDate.of(2026, 11, 23)), null).plannedDueDate())
+                .isEqualTo(LocalDate.of(2026, 11, 23));
+    }
+
+    @Test
+    void update_preorderPromisedPassed_acceptsFromTodayOnly() {
+        ProductionOrder order = preorderDraft(LocalDate.of(2026, 11, 20));
+        when(productionOrderRepository.findWithHeaderById(100L)).thenReturn(Optional.of(order));
+        when(bomExplosionService.explode(eq(10L), any())).thenReturn(explosion(true, "42"));
+
+        assertThatThrownBy(() -> service.update(100L, dueOnly(LocalDate.of(2026, 11, 22)), null))
+                .isInstanceOf(ApiException.class);
+
+        ProductionOrderResponse response = service.update(100L, dueOnly(LocalDate.of(2026, 11, 23)), null);
+        assertThat(response.plannedDueDate()).isEqualTo(LocalDate.of(2026, 11, 23));
+        assertThat(response.suggestedDueDate()).isNull();
+    }
+
+    private static ProductionOrderUpdateRequest dueOnly(LocalDate due) {
+        return new ProductionOrderUpdateRequest(new BigDecimal("100"), due, null, null, null, null);
+    }
+
+    private ProductionOrder preorderDraft(LocalDate promised) {
+        SalesRequest request = new SalesRequest();
+        request.setExpectedDate(promised);
+        Quote quote = new Quote();
+        quote.setRequest(request);
+        SalesOrder salesOrder = new SalesOrder();
+        salesOrder.setSourceQuote(quote);
+        ProductionOrder order = draftOrder(true);
+        order.setSalesOrder(salesOrder);
+        return order;
+    }
+
     @Test
     void create_kgEquivalentNotMultipleOfHalf_returns400_withoutSaving() {
         Product product = product(10L, "TP-001", "Bánh quy");
@@ -547,13 +618,56 @@ class ProductionOrderServiceTest {
                 eq("/production-orders/100"));
     }
 
+    private static final String CANCEL_REASON = "Kho thành phẩm còn đủ, không cần làm: còn 20 khay";
+
+    @Test
+    void cancel_needsReasonAndNote_thenKeepsThem() {
+        ProductionOrder order = draftOrder(true);
+        when(productionOrderRepository.findWithHeaderById(100L)).thenReturn(Optional.of(order));
+        when(userRepository.findById(7L)).thenReturn(Optional.of(user(7L, "An Kho", DefaultRoles.WAREHOUSE)));
+
+        for (String missing : new String[] {null, "  ", "Kho thành phẩm còn đủ, không cần làm"}) {
+            assertThatThrownBy(() -> service.cancel(100L, missing, 7L))
+                    .isInstanceOf(ApiException.class)
+                    .satisfies(ex -> assertThat(((ApiException) ex).getStatus()).isEqualTo(HttpStatus.BAD_REQUEST));
+        }
+        assertThat(order.getStatus()).isEqualTo(ProductionOrderStatus.DRAFT);
+
+        var cancelled = service.cancel(100L, " " + CANCEL_REASON + " ", 7L);
+
+        assertThat(cancelled.status()).isEqualTo(ProductionOrderStatus.CANCELLED);
+        assertThat(cancelled.cancelReason()).isEqualTo(CANCEL_REASON);
+        assertThat(cancelled.cancelledByName()).isEqualTo("An Kho");
+        assertThat(cancelled.cancelledAt()).isNotNull();
+    }
+
+    @Test
+    void cancel_linkedToPreorderWaitingForGoods_isRefusedEvenForOwner() {
+        ProductionOrder order = draftOrder(true);
+        var salesOrder = new com.hbsisms.feature.sales.SalesOrder();
+        salesOrder.setCode("SO-2026-0042");
+        salesOrder.setState(com.hbsisms.feature.sales.OrderState.IN_PRODUCTION);
+        order.setSalesOrder(salesOrder);
+        when(productionOrderRepository.findWithHeaderById(100L)).thenReturn(Optional.of(order));
+        when(userRepository.findById(1L)).thenReturn(Optional.of(user(1L, "Chủ Shop", DefaultRoles.OWNER)));
+
+        assertThatThrownBy(() -> service.cancel(100L, CANCEL_REASON, 1L))
+                .isInstanceOf(ApiException.class)
+                .hasMessageContaining("SO-2026-0042");
+        assertThat(order.getStatus()).isEqualTo(ProductionOrderStatus.DRAFT);
+
+        // Đơn của khách đã hủy thì lệnh không còn bị giữ.
+        salesOrder.setState(com.hbsisms.feature.sales.OrderState.CANCELLED);
+        assertThat(service.cancel(100L, CANCEL_REASON, 1L).status()).isEqualTo(ProductionOrderStatus.CANCELLED);
+    }
+
     @Test
     void cancel_byOwner_notifiesWarehouse() {
         ProductionOrder order = draftOrder(true);
         when(productionOrderRepository.findWithHeaderById(100L)).thenReturn(Optional.of(order));
         when(userRepository.findById(1L)).thenReturn(Optional.of(user(1L, "Chủ Shop", DefaultRoles.OWNER)));
 
-        service.cancel(100L, 1L);
+        service.cancel(100L, CANCEL_REASON, 1L);
 
         verify(staffNotifier).notifyRoles(
                 eq(List.of(DefaultRoles.WAREHOUSE)),
@@ -570,7 +684,7 @@ class ProductionOrderServiceTest {
         when(productionOrderRepository.findWithHeaderById(100L)).thenReturn(Optional.of(order));
         when(userRepository.findById(7L)).thenReturn(Optional.of(user(7L, "An Kho", DefaultRoles.WAREHOUSE)));
 
-        service.cancel(100L, 7L);
+        service.cancel(100L, CANCEL_REASON, 7L);
 
         verify(ownerNotifier).notifyOwners(
                 eq("production-cancelled"),
@@ -587,7 +701,7 @@ class ProductionOrderServiceTest {
         when(productionOrderRepository.findWithHeaderById(100L)).thenReturn(Optional.of(order));
         when(userRepository.findById(1L)).thenReturn(Optional.of(user(1L, "Chủ Shop", DefaultRoles.OWNER)));
 
-        service.cancel(100L, 1L);
+        service.cancel(100L, CANCEL_REASON, 1L);
 
         assertThat(order.getStatus()).isEqualTo(ProductionOrderStatus.CANCELLED);
         verify(materialIssueService).cancelIfPending(order.getMaterialIssue());
@@ -600,7 +714,7 @@ class ProductionOrderServiceTest {
         when(productionOrderRepository.findWithHeaderById(100L)).thenReturn(Optional.of(order));
         when(userRepository.findById(7L)).thenReturn(Optional.of(user(7L, "An Kho", DefaultRoles.WAREHOUSE)));
 
-        assertThatThrownBy(() -> service.cancel(100L, 7L))
+        assertThatThrownBy(() -> service.cancel(100L, CANCEL_REASON, 7L))
                 .isInstanceOf(ApiException.class)
                 .satisfies(ex -> assertThat(((ApiException) ex).getStatus()).isEqualTo(HttpStatus.FORBIDDEN));
         assertThat(order.getStatus()).isEqualTo(ProductionOrderStatus.APPROVED);

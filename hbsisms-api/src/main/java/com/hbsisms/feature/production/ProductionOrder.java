@@ -4,6 +4,8 @@ import com.hbsisms.common.persistence.AuditableEntity;
 import com.hbsisms.feature.catalog.Product;
 import com.hbsisms.feature.catalog.ProductVariant;
 import com.hbsisms.feature.inventory.GoodsReceipt;
+import com.hbsisms.feature.production.dto.ProductionOrderCompleteRequest;
+import com.hbsisms.feature.sales.OrderState;
 import com.hbsisms.feature.sales.SalesOrder;
 import com.hbsisms.feature.user.AppUser;
 import jakarta.persistence.CascadeType;
@@ -113,6 +115,44 @@ public class ProductionOrder extends AuditableEntity {
     @Column(name = "defect_proof_image_urls")
     private List<String> defectProofImageUrls = new ArrayList<>();
 
+    /** Chủ duyệt hàng hỏng: đang chờ thì cả lệnh đứng yên ở IN_PROGRESS. */
+    @Enumerated(EnumType.STRING)
+    @Column(name = "defect_review_status", length = 20)
+    private DefectReviewStatus defectReviewStatus;
+
+    /** Nguyên bản báo làm xong kho gửi duyệt — Chủ duyệt thì chạy tiếp đúng bản này. */
+    @JdbcTypeCode(SqlTypes.JSON)
+    @Column(name = "defect_submission")
+    private ProductionOrderCompleteRequest defectSubmission;
+
+    @ManyToOne(fetch = FetchType.LAZY)
+    @JoinColumn(name = "defect_submitted_by")
+    private AppUser defectSubmittedBy;
+
+    @Column(name = "defect_submitted_at")
+    private Instant defectSubmittedAt;
+
+    @ManyToOne(fetch = FetchType.LAZY)
+    @JoinColumn(name = "defect_reviewed_by")
+    private AppUser defectReviewedBy;
+
+    @Column(name = "defect_reviewed_at")
+    private Instant defectReviewedAt;
+
+    @Column(name = "defect_reject_reason", columnDefinition = "text")
+    private String defectRejectReason;
+
+    /** Lý do hủy lệnh ("Lý do chọn nhanh: ghi chú") — null với lệnh hủy trước khi bắt buộc ghi. */
+    @Column(name = "cancel_reason", columnDefinition = "text")
+    private String cancelReason;
+
+    @ManyToOne(fetch = FetchType.LAZY)
+    @JoinColumn(name = "cancelled_by")
+    private AppUser cancelledBy;
+
+    @Column(name = "cancelled_at")
+    private Instant cancelledAt;
+
     @ManyToOne(fetch = FetchType.LAZY)
     @JoinColumn(name = "finished_variant_id")
     private ProductVariant finishedVariant;
@@ -129,6 +169,14 @@ public class ProductionOrder extends AuditableEntity {
     @ManyToOne(fetch = FetchType.LAZY)
     @JoinColumn(name = "sales_order_id")
     private SalesOrder salesOrder;
+
+    /**
+     * Đơn đặt cọc đang chờ hàng từ lệnh này → không ai được hủy lệnh, nếu không đơn kẹt ở Đang sản xuất.
+     * Đơn đã hủy hoặc đã đủ hàng thì lệnh hủy được như thường.
+     */
+    public boolean isNeededBySalesOrder() {
+        return salesOrder != null && salesOrder.getState() == OrderState.IN_PRODUCTION;
+    }
 
     @ManyToOne(fetch = FetchType.LAZY)
     @JoinColumn(name = "created_by")

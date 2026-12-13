@@ -90,10 +90,38 @@ export interface ProductionOrder {
   salesOrderCode?: string | null;
   /** Ngày dự kiến giao khách từ yêu cầu (SalesRequest.expectedDate). */
   customerPromisedDate?: ISODate | null;
+  /** Ngày cần hoàn thành gợi ý (lệnh nháp từ đơn đặt trước); null nếu đã quá hẹn. */
+  suggestedDueDate?: ISODate | null;
   /** Khóa quy cách/SL theo đơn đặt trước. */
   packLocked?: boolean;
   /** Quy cách khay đã khóa lúc kế hoạch (số khay vật lý). */
   plannedPacks?: PlannedPack[] | null;
+  /** Lần gửi Chủ duyệt hàng hỏng gần nhất (null nếu không có). */
+  defectReview?: DefectReview | null;
+  /** Trống nếu chưa hủy, hoặc lệnh hủy từ trước không ghi lý do. */
+  cancelReason?: string | null;
+  cancelledByName?: string | null;
+  cancelledAt?: ISODateTime | null;
+  /** Đơn đặt cọc đang chờ hàng từ lệnh này: không cho hủy. */
+  cancelBlocked?: boolean;
+}
+
+/** Báo làm xong có hàng hỏng: cả lệnh chờ Chủ duyệt, số liệu giữ nguyên như lúc kho gửi. */
+export interface DefectReview {
+  status: 'pending' | 'rejected' | 'approved';
+  /** Quy đổi khay 1 kg, cùng đơn vị với plannedQty. */
+  actualQty: number;
+  defectQty: number;
+  defectReason: string;
+  defectProofImageUrls: string[];
+  finishedDate: ISODate;
+  /** Số khay đạt thật theo từng quy cách. */
+  packs: FinishedPackInput[];
+  submittedByName: string | null;
+  submittedAt: ISODateTime | null;
+  reviewedByName: string | null;
+  reviewedAt: ISODateTime | null;
+  rejectReason: string | null;
 }
 
 /** Quy cách khay khóa lúc kế hoạch. */

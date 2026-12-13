@@ -103,6 +103,28 @@ class PreorderFulfillmentServiceTest {
     }
 
     @Test
+    void onDepositReceived_fillsDueDateOneDayBeforePromised() {
+        SalesOrder order = preorder(line(oneKg, 2));
+        java.time.LocalDate promised =
+                java.time.LocalDate.now(java.time.ZoneId.of("Asia/Ho_Chi_Minh")).plusDays(5);
+        SalesRequest request = new SalesRequest();
+        request.setExpectedDate(promised);
+        Quote quote = new Quote();
+        quote.setRequest(request);
+        order.setSourceQuote(quote);
+        stubOrder(order);
+        when(productionOrderRepository.findBySalesOrder_Id(1L)).thenReturn(new ArrayList<>());
+        when(businessCodeService.nextProductionOrderCode()).thenReturn("LSX-1");
+        when(bomExplosionService.explode(eq(10L), any())).thenReturn(emptyExplosion());
+
+        service.onDepositReceived(1L, null);
+
+        ArgumentCaptor<ProductionOrder> saved = ArgumentCaptor.forClass(ProductionOrder.class);
+        verify(productionOrderRepository).save(saved.capture());
+        assertThat(saved.getValue().getPlannedDueDate()).isEqualTo(promised.minusDays(1));
+    }
+
+    @Test
     void onDepositReceived_draftForTrayAlreadyExists_onlyCreatesMissingTray() {
         SalesOrder order = preorder(line(halfKg, 3), line(oneKg, 2));
         stubOrder(order);

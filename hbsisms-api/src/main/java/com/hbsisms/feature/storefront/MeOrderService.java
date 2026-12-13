@@ -17,6 +17,7 @@ import com.hbsisms.feature.payment.payos.PayosCancelIds;
 import com.hbsisms.feature.payment.payos.PayosClient;
 import com.hbsisms.feature.payment.payos.PayosLinkService;
 import com.hbsisms.feature.payment.payos.dto.PayosLinkResponse;
+import com.hbsisms.feature.production.LinkedProductionCanceller;
 import com.hbsisms.feature.sales.Delivery;
 import com.hbsisms.feature.sales.DeliveryRepository;
 import com.hbsisms.feature.sales.DeliveryState;
@@ -65,6 +66,12 @@ public class MeOrderService {
     private final PayosClient payosClient;
     private final PayosLinkService payosLinkService;
     private RealtimeEventService realtimeEvents;
+    private LinkedProductionCanceller linkedProductionCanceller;
+
+    @Autowired
+    void setLinkedProductionCanceller(LinkedProductionCanceller linkedProductionCanceller) {
+        this.linkedProductionCanceller = linkedProductionCanceller;
+    }
 
     @Autowired
     void setRealtimeEventService(RealtimeEventService realtimeEvents) {
@@ -349,6 +356,9 @@ public class MeOrderService {
                         : "Khách hủy đơn chưa thanh toán");
         event.setCreatedBy(customer.getAccountUser());
         orderEventRepository.save(event);
+        if (linkedProductionCanceller != null) {
+            linkedProductionCanceller.onSalesOrderCancelled(fresh, "Khách tự hủy", customer.getAccountUser());
+        }
         if (realtimeEvents != null) {
             realtimeEvents.orderUpdated(fresh);
         }

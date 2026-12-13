@@ -1,5 +1,6 @@
 import { keepPreviousData, useQuery } from '@tanstack/react-query';
 import type { ID } from '@/shared/domain/entities';
+import { fetchAllPages } from '@/shared/api/fetchAllPages';
 import { productionApi, type ProductionOrderQuery } from './api';
 import type { ProductionBomProduct, ProductionTrayOption } from './types';
 
@@ -13,6 +14,15 @@ export const useProductionOrders = (query: ProductionOrderQuery) =>
     placeholderData: keepPreviousData,
     refetchInterval: PRODUCTION_REFETCH_MS,
     refetchOnMount: 'always',
+  });
+
+/** Mọi lệnh đang chờ Chủ duyệt (nháp + hàng hỏng) — gộp vào danh sách Chờ duyệt của màn Phê duyệt. */
+export const useAwaitingApproval = (q: string, enabled: boolean) =>
+  useQuery({
+    queryKey: ['production-orders', 'awaiting-approval', q],
+    queryFn: ({ signal }) => fetchAllPages((page, pageSize) => productionApi.list({ q, awaitingApproval: true, page, pageSize }, signal)),
+    placeholderData: keepPreviousData,
+    enabled,
   });
 
 export const useProductionOrder = (id: ID) =>

@@ -91,6 +91,12 @@ export default function ProductionOrdersPage() {
           {o.status === 'draft' && !o.allMaterialsSufficient && (
             <span className="text-small text-red-fg">Thiếu nguyên liệu</span>
           )}
+          {o.status === 'in_progress' && o.defectReview?.status === 'pending' && (
+            <span className="text-small text-amber-fg">Chờ duyệt hàng hỏng</span>
+          )}
+          {o.status === 'in_progress' && o.defectReview?.status === 'rejected' && (
+            <span className="text-small text-red-fg">Hàng hỏng bị từ chối</span>
+          )}
         </div>
       ),
     },

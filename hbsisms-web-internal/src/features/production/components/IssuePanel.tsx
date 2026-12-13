@@ -5,12 +5,13 @@ import { canWarehouseOps, isOwnerOrAdmin, useAuth } from '@/features/auth';
 import { DiscardLotDialog, isLotExpired, RawMaterialLotsModal, receiptsApi, useUnitLabel, type LotsModalMaterial, type RawMaterialLot } from '@/features/receipts';
 import { useAction } from '@/shared/api/useAction';
 import { date, dateTimeFull, daysUntil, money, num } from '@/shared/lib/format';
-import { Button, Chip, ConfirmDialog, ErrorState, Field, InfoTip, Input, PageLoading } from '@/shared/ui';
+import { Button, Chip, ErrorState, Field, InfoTip, Input, PageLoading } from '@/shared/ui';
 import { productionApi } from '../api';
 import { useMaterialIssue } from '../hooks';
 import { money2, plannedQtyParts, printIssueProductQty } from '../qtyDisplay';
 import type { MaterialIssue, MaterialIssueLine, ProductionOrder } from '../types';
-import { ActionBar, HistoryCard, OverviewCard, Section, Stacked, StepLayout, orderHistory } from './OrderShell';
+import { CancelBlockedHint, CancelOrderButton, CancelOrderModal } from './CancelOrderModal';
+import { ActionBar, HistoryCard, OverviewCard, Section, Stacked, StepLayout, orderHistory, type OverviewItem } from './OrderShell';
 
 /** Dòng in phiếu xuất (pending = FEFO preview; completed = đã xuất). */
 interface PrintRow {
@@ -182,7 +183,7 @@ export function IssuePanel({ order }: { order: ProductionOrder }) {
       void queryClient.invalidateQueries({ queryKey: ['material-issue'], refetchType: 'all' });
     },
   });
-  const cancel = useAction(() => productionApi.cancel(order.id), {
+  const cancel = useAction((reason: string) => productionApi.cancel(order.id, reason), {
     success: (r) => `Đã hủy lệnh ${r.code}`,
     onDone: (r) => {
       setCancelling(false);
@@ -205,9 +206,9 @@ export function IssuePanel({ order }: { order: ProductionOrder }) {
             ? ([
                 ['Cần xong', date(order.plannedDueDate)],
                 ...(order.salesOrderCode
-                  ? ([['Đơn đặt trước', order.salesOrderCode]] as [string, string][])
+                  ? ([['Đơn đặt trước', order.salesOrderCode, <CancelBlockedHint order={order} />]] as OverviewItem[])
                   : []),
-              ] as [string, string][])
+              ] as OverviewItem[])
             : []),
           ['Người duyệt', order.approverName ?? '—'],
           ['Phiếu xuất', <span className="font-mono">{order.materialIssueCode ?? '—'}</span>],
@@ -369,11 +370,7 @@ export function IssuePanel({ order }: { order: ProductionOrder }) {
           stacked
           actions={
             <>
-              {canCancel && (
-                <Button variant="ghost" className="!text-red-fg" onClick={() => setCancelling(true)}>
-                  Hủy lệnh
-                </Button>
-              )}
+              {canCancel && <CancelOrderButton order={order} onClick={() => setCancelling(true)} />}
               <Button icon={<Printer size={15} />} disabled={printRows.length === 0} onClick={() => window.print()}>
                 In phiếu xuất
               </Button>
@@ -457,14 +454,12 @@ export function IssuePanel({ order }: { order: ProductionOrder }) {
         onClose={() => setDiscarding(null)}
       />
       <RawMaterialLotsModal material={lotsOf} onClose={() => setLotsOf(null)} />
-      <ConfirmDialog
+      <CancelOrderModal
+        order={order}
         open={cancelling}
-        danger
-        title={`Hủy lệnh ${order.code}?`}
         message={`Lệnh đã duyệt nhưng chưa xuất NVL — kho chưa bị trừ. Phiếu xuất ${issue.data.code} cũng bị hủy.`}
-        confirmLabel="Hủy lệnh"
         loading={cancel.isPending}
-        onConfirm={() => cancel.mutate()}
+        onConfirm={(reason) => cancel.mutate(reason)}
         onClose={() => setCancelling(false)}
       />
     </StepLayout>

@@ -905,7 +905,13 @@ class SalesOrderServiceTest {
         when(approvalTaskRepository.findByRefTypeAndRefIdAndStatus(any(), eq(16L), any()))
                 .thenReturn(Optional.empty());
 
+        var linkedProduction = org.mockito.Mockito.mock(
+                com.hbsisms.feature.production.LinkedProductionCanceller.class);
+        service.setLinkedProductionCanceller(linkedProduction);
+
         service.cancel(16L, "Khách bỏ tất toán", 9L);
+
+        verify(linkedProduction).onSalesOrderCancelled(order, "Khách bỏ tất toán", actor);
 
         assertThat(order.getState()).isEqualTo(OrderState.CANCELLED);
         assertThat(order.getPaymentStatus()).isEqualTo(PaymentStatus.DEPOSITED);

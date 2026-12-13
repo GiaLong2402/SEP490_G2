@@ -1,6 +1,6 @@
 import { num } from '@/shared/lib/format';
 import { trayName } from './components/PlanEditor';
-import type { ProductionOrder } from './types';
+import type { DefectReview, ProductionOrder } from './types';
 
 /** Cân nặng 1 khay (kg); mặc định 1 nếu chưa có quy cách. */
 export function trayKgOf(o: Pick<ProductionOrder, 'finishedTrayKg' | 'plannedPacks'>) {
@@ -181,6 +181,34 @@ export function listQtyParts(o: ProductionOrder): { primary: string; secondary: 
   return {
     primary: `${num(actualTrays)} khay đạt`,
     secondary: bits.join(' · '),
+  };
+}
+
+/** Số khay đạt / hỏng của lần báo đang chờ duyệt, đếm theo khay thật như lúc kho nhập. */
+export function reviewQtyParts(o: ProductionOrder, r: DefectReview) {
+  const plan = o.plannedPacks ?? [];
+  if (plan.length < 2) {
+    return {
+      good: `${num(actualPhysicalQty(o, r.actualQty) ?? 0)} khay`,
+      goodSub: null,
+      bad: `${num(actualPhysicalQty(o, r.defectQty) ?? 0)} khay`,
+      badSub: null,
+    };
+  }
+  const rows = plan.map((p) => {
+    const good = Number(r.packs.find((x) => x.variantId === p.variantId)?.qty ?? 0);
+    return { label: trayWeightShort(p.trayKg), good, bad: Number(p.qty) - good };
+  });
+  const text = (key: 'good' | 'bad') =>
+    rows.filter((x) => x[key] > 0).map((x) => `${num(x[key])}×${x.label}`).join(' + ');
+  const sum = (key: 'good' | 'bad') => rows.reduce((t, x) => t + x[key], 0);
+  // Khay đạt lệch quy cách so với kế hoạch thì không suy ra được số khay hỏng từng loại → ghi theo kg.
+  const exact = rows.every((x) => x.bad >= 0);
+  return {
+    good: `${num(sum('good'))} khay`,
+    goodSub: text('good'),
+    bad: exact ? `${num(sum('bad'))} khay` : `${num(r.defectQty)} kg`,
+    badSub: exact ? text('bad') : null,
   };
 }
 

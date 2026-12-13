@@ -33,6 +33,7 @@ import com.hbsisms.feature.payment.payos.PayosLinkCanceller;
 import com.hbsisms.feature.payment.payos.PayosLinkService;
 import com.hbsisms.feature.catalog.ProductVariant;
 import com.hbsisms.feature.catalog.ProductVariantRepository;
+import com.hbsisms.feature.production.LinkedProductionCanceller;
 import com.hbsisms.feature.sales.dto.OrderCountsResponse;
 import com.hbsisms.feature.sales.dto.OrderDetailResponse;
 import com.hbsisms.feature.sales.dto.OrderInputRequest;
@@ -118,8 +119,14 @@ public class SalesOrderService {
     private final NotificationService notificationService;
     private final Clock clock;
     private RealtimeEventService realtimeEvents;
+    private LinkedProductionCanceller linkedProductionCanceller;
     private CustomerOrderNotifier customerOrderNotifier;
     private OwnerNotifier ownerNotifier;
+
+    @Autowired
+    void setLinkedProductionCanceller(LinkedProductionCanceller linkedProductionCanceller) {
+        this.linkedProductionCanceller = linkedProductionCanceller;
+    }
 
     @Autowired
     void setRealtimeEventService(RealtimeEventService realtimeEvents) {
@@ -931,6 +938,9 @@ public class SalesOrderService {
                         : "Hủy đơn: " + reason;
         addEvent(fresh, "cancelled", eventDesc, actor);
         salesOrderRepository.save(fresh);
+        if (linkedProductionCanceller != null) {
+            linkedProductionCanceller.onSalesOrderCancelled(fresh, reason, actor);
+        }
         emitOrderUpdated(fresh);
         if (customerOrderNotifier != null) {
             String code = fresh.getCode() == null ? "" : fresh.getCode();

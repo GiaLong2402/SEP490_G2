@@ -3,8 +3,10 @@ package com.hbsisms.feature.production;
 import com.hbsisms.common.web.PageRequests;
 import com.hbsisms.common.web.PageResponse;
 import com.hbsisms.feature.production.dto.DefectProofRequest;
+import com.hbsisms.feature.production.dto.DefectReviewRequest;
 import com.hbsisms.feature.production.dto.ProductionBomProductResponse;
 import com.hbsisms.feature.production.dto.ProductionMaterialPreviewResponse;
+import com.hbsisms.feature.production.dto.ProductionOrderCancelRequest;
 import com.hbsisms.feature.production.dto.ProductionOrderCompleteRequest;
 import com.hbsisms.feature.production.dto.ProductionOrderCreateRequest;
 import com.hbsisms.feature.production.dto.ProductionOrderResponse;
@@ -46,8 +48,13 @@ public class ProductionOrderController {
     public PageResponse<ProductionOrderResponse> list(
             @RequestParam(required = false) String q,
             @RequestParam(required = false) String status,
+            /** true = chỉ lệnh đang chờ Chủ duyệt (nháp + hàng hỏng), bỏ qua status. */
+            @RequestParam(defaultValue = "false") boolean awaitingApproval,
             @RequestParam(defaultValue = "1") int page,
             @RequestParam(defaultValue = "" + PageRequests.DEFAULT_PAGE_SIZE) int pageSize) {
+        if (awaitingApproval) {
+            return productionOrderService.listAwaitingApproval(q, page, pageSize);
+        }
         return productionOrderService.list(q, status, page, pageSize);
     }
 
@@ -104,8 +111,10 @@ public class ProductionOrderController {
 
     @PostMapping("/{id}/cancel")
     public ProductionOrderResponse cancel(
-            @PathVariable Long id, @AuthenticationPrincipal AuthUser actor) {
-        return productionOrderService.cancel(id, actor == null ? null : actor.id());
+            @PathVariable Long id,
+            @Valid @RequestBody ProductionOrderCancelRequest request,
+            @AuthenticationPrincipal AuthUser actor) {
+        return productionOrderService.cancel(id, request.reason(), actor == null ? null : actor.id());
     }
 
     /** Sơ đồ Inter: báo hoàn thành — nhân viên kho (owner/admin cũng được). */
@@ -118,7 +127,18 @@ public class ProductionOrderController {
         return productionOrderService.complete(id, request, actor == null ? null : actor.id());
     }
 
-    /** Đính kèm / cập nhật ảnh minh chứng khay hỏng (sau bước báo làm xong). */
+    /** Chủ duyệt / từ chối hàng hỏng kho đã gửi. */
+    @PostMapping("/{id}/defect-review")
+    @PreAuthorize("hasAuthority('inventory') and @roles.ownerOrAdmin()")
+    public ProductionOrderResponse reviewDefect(
+            @PathVariable Long id,
+            @Valid @RequestBody DefectReviewRequest request,
+            @AuthenticationPrincipal AuthUser actor) {
+        return productionOrderService.reviewDefect(
+                id, request.approved(), request.note(), actor == null ? null : actor.id());
+    }
+
+    /** Bổ sung ảnh minh chứng khay hỏng khi lệnh cũ chưa có ảnh (không thay ảnh đã có). */
     @PatchMapping("/{id}/defect-proof")
     @PreAuthorize("hasAuthority('inventory') and @roles.warehouseOps()")
     public ProductionOrderResponse attachDefectProof(

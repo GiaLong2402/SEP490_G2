@@ -4,11 +4,10 @@ import com.hbsisms.feature.catalog.PackSizes;
 import com.hbsisms.feature.inventory.GoodsReceipt;
 import com.hbsisms.feature.inventory.dto.FinishedPutAwayResponse;
 import com.hbsisms.feature.production.MaterialIssue;
+import com.hbsisms.feature.production.PreorderDueDates;
 import com.hbsisms.feature.production.ProductionOrder;
 import com.hbsisms.feature.production.ProductionOrderStatus;
-import com.hbsisms.feature.sales.Quote;
 import com.hbsisms.feature.sales.SalesOrder;
-import com.hbsisms.feature.sales.SalesRequest;
 import java.math.BigDecimal;
 import java.time.Instant;
 import java.time.LocalDate;
@@ -78,16 +77,26 @@ public record ProductionOrderResponse(
         String salesOrderCode,
         /** Ngày dự kiến giao khách từ yêu cầu (SalesRequest.expectedDate). */
         LocalDate customerPromisedDate,
+        /** Ngày cần hoàn thành gợi ý (lệnh nháp từ đơn đặt trước) — null nếu đã quá hẹn. */
+        LocalDate suggestedDueDate,
         /** Khóa quy cách/SL theo đơn đặt trước — không chọn lại lúc plan/complete. */
         boolean packLocked,
         /** Quy cách khay đã khóa lúc kế hoạch (số khay vật lý). */
-        List<PlannedPackResponse> plannedPacks) {
+        List<PlannedPackResponse> plannedPacks,
+        /** Lần gửi Chủ duyệt hàng hỏng gần nhất — null nếu không có. */
+        DefectReviewResponse defectReview,
+        /** Lý do hủy — null nếu chưa hủy hoặc lệnh hủy từ trước không ghi. */
+        String cancelReason,
+        String cancelledByName,
+        Instant cancelledAt,
+        /** Đơn đặt cọc đang chờ hàng từ lệnh này — không cho hủy. */
+        boolean cancelBlocked) {
 
     public static ProductionOrderResponse from(
             ProductionOrder order,
             List<ProductionOrderMaterialLineResponse> materials,
             List<ProductionLeftoverResponse> leftovers) {
-        return from(order, materials, leftovers, null, null, null, null, null, List.of(), List.of());
+        return from(order, materials, leftovers, null, null, null, null, null, List.of(), List.of(), null);
     }
 
     public static ProductionOrderResponse from(
@@ -110,7 +119,8 @@ public record ProductionOrderResponse(
                 currentListPrice,
                 finishedPutAway,
                 trayPrices,
-                List.of());
+                List.of(),
+                null);
     }
 
     public static ProductionOrderResponse from(
@@ -123,7 +133,8 @@ public record ProductionOrderResponse(
             BigDecimal currentListPrice,
             FinishedPutAwayResponse finishedPutAway,
             List<TrayPriceResponse> trayPrices,
-            List<PlannedPackResponse> plannedPacks) {
+            List<PlannedPackResponse> plannedPacks,
+            LocalDate suggestedDueDate) {
         MaterialIssue issue = order.getMaterialIssue();
         GoodsReceipt finished = order.getFinishedReceipt();
         var variant = order.getFinishedVariant();
@@ -131,7 +142,7 @@ public record ProductionOrderResponse(
                 ? finished.getCompletedAt()
                 : null;
         SalesOrder salesOrder = order.getSalesOrder();
-        LocalDate promised = resolveCustomerPromisedDate(salesOrder);
+        LocalDate promised = PreorderDueDates.promisedDate(salesOrder);
         boolean packLocked = salesOrder != null && variant != null;
         List<PlannedPackResponse> packs =
                 plannedPacks == null ? List.of() : plannedPacks;
@@ -186,19 +197,13 @@ public record ProductionOrderResponse(
                 salesOrder == null ? null : salesOrder.getId(),
                 salesOrder == null ? null : salesOrder.getCode(),
                 promised,
+                suggestedDueDate,
                 packLocked,
-                packs);
-    }
-
-    private static LocalDate resolveCustomerPromisedDate(SalesOrder salesOrder) {
-        if (salesOrder == null) {
-            return null;
-        }
-        Quote quote = salesOrder.getSourceQuote();
-        if (quote == null) {
-            return null;
-        }
-        SalesRequest request = quote.getRequest();
-        return request == null ? null : request.getExpectedDate();
+                packs,
+                DefectReviewResponse.from(order),
+                order.getCancelReason(),
+                order.getCancelledBy() == null ? null : order.getCancelledBy().getFullName(),
+                order.getCancelledAt(),
+                order.isNeededBySalesOrder());
     }
 }

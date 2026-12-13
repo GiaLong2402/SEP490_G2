@@ -132,6 +132,47 @@ public class ProductionSchemaRunner implements ApplicationRunner {
                 "production_order",
                 "defect_proof_image_urls",
                 "alter table " + T + "production_order add column if not exists defect_proof_image_urls jsonb");
+        // Chủ duyệt hàng hỏng trước khi lệnh chuyển sang chờ nhập kho.
+        alterAdd(
+                "production_order",
+                "defect_review_status",
+                "alter table " + T + "production_order add column if not exists defect_review_status varchar(20)");
+        alterAdd(
+                "production_order",
+                "defect_submission",
+                "alter table " + T + "production_order add column if not exists defect_submission jsonb");
+        alterAdd(
+                "production_order",
+                "defect_submitted_by",
+                "alter table " + T + "production_order add column if not exists defect_submitted_by bigint");
+        alterAdd(
+                "production_order",
+                "defect_submitted_at",
+                "alter table " + T + "production_order add column if not exists defect_submitted_at timestamptz");
+        alterAdd(
+                "production_order",
+                "defect_reviewed_by",
+                "alter table " + T + "production_order add column if not exists defect_reviewed_by bigint");
+        alterAdd(
+                "production_order",
+                "defect_reviewed_at",
+                "alter table " + T + "production_order add column if not exists defect_reviewed_at timestamptz");
+        alterAdd(
+                "production_order",
+                "defect_reject_reason",
+                "alter table " + T + "production_order add column if not exists defect_reject_reason text");
+        alterAdd(
+                "production_order",
+                "cancel_reason",
+                "alter table " + T + "production_order add column if not exists cancel_reason text");
+        alterAdd(
+                "production_order",
+                "cancelled_by",
+                "alter table " + T + "production_order add column if not exists cancelled_by bigint");
+        alterAdd(
+                "production_order",
+                "cancelled_at",
+                "alter table " + T + "production_order add column if not exists cancelled_at timestamptz");
         exec(
                 "production_leftover table",
                 "create table if not exists " + T + "production_leftover ("

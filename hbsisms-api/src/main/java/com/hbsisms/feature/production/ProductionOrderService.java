@@ -26,9 +26,6 @@ import com.hbsisms.feature.production.dto.ProductionOrderMaterialLineResponse;
 import com.hbsisms.feature.production.dto.ProductionOrderResponse;
 import com.hbsisms.feature.production.dto.ProductionOrderUpdateRequest;
 import com.hbsisms.feature.production.dto.TrayPriceResponse;
-import com.hbsisms.feature.sales.Quote;
-import com.hbsisms.feature.sales.SalesOrder;
-import com.hbsisms.feature.sales.SalesRequest;
 import com.hbsisms.feature.realtime.RealtimeEventService;
 import com.hbsisms.feature.role.DefaultRoles;
 import com.hbsisms.feature.system.AppConfigService;
@@ -45,6 +42,7 @@ import java.time.Clock;
 import java.time.Instant;
 import java.time.LocalDate;
 import java.time.ZoneId;
+import java.time.format.DateTimeFormatter;
 import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.HashSet;
@@ -163,6 +161,13 @@ public class ProductionOrderService {
         String query = q == null || q.isBlank() ? null : q.trim();
         Page<ProductionOrder> result = productionOrderRepository.search(
                 query, status, PageRequests.of(page, pageSize, Sort.by(Sort.Direction.DESC, "id")));
+        return PageResponse.from(result.map(this::toResponse));
+    }
+
+    /** Lệnh chờ Chủ duyệt: bản nháp và báo làm xong có hàng hỏng, lệnh tạo trước đứng trước. */
+    public PageResponse<ProductionOrderResponse> listAwaitingApproval(String q, int page, int pageSize) {
+        Page<ProductionOrder> result = productionOrderRepository.searchAwaitingApproval(
+                Strings.trimToNull(q), PageRequests.of(page, pageSize, Sort.by(Sort.Direction.ASC, "id")));
         return PageResponse.from(result.map(this::toResponse));
     }
 
@@ -332,7 +337,7 @@ public class ProductionOrderService {
     }
 
     @Transactional
-    public ProductionOrderResponse cancel(Long id, Long actorId) {
+    public ProductionOrderResponse cancel(Long id, String reason, Long actorId) {
         ProductionOrder order = requireOrder(id);
         if (order.getStatus() == ProductionOrderStatus.CANCELLED) {
             return toResponse(order);
@@ -340,6 +345,10 @@ public class ProductionOrderService {
         if (order.getStatus() != ProductionOrderStatus.DRAFT
                 && order.getStatus() != ProductionOrderStatus.APPROVED) {
             throw ApiException.conflict("Không thể hủy lệnh ở trạng thái hiện tại");
+        }
+        if (order.isNeededBySalesOrder()) {
+            throw ApiException.conflict(
+                    "Lệnh gắn với đơn " + order.getSalesOrder().getCode() + ", không thể hủy");
         }
         ProductionOrderStatus previous = order.getStatus();
         AppUser actor = actorId == null ? null : userRepository.findById(actorId).orElse(null);
@@ -350,12 +359,23 @@ public class ProductionOrderService {
         if (issue != null && issue.getStatus() == MaterialIssueStatus.COMPLETED) {
             throw ApiException.conflict("Phiếu xuất NVL đã hoàn thành — không thể hủy lệnh");
         }
+        String why = Strings.trimToNull(reason);
+        if (why == null) {
+            throw ApiException.badRequest("Vui lòng ghi lý do hủy lệnh");
+        }
+        if (QuickReasons.missingNote(why, QuickReasons.CANCEL_ORDER)) {
+            throw ApiException.badRequest("Vui lòng ghi chú thêm cho lý do hủy lệnh");
+        }
         materialIssueService.cancelIfPending(issue);
         order.setStatus(ProductionOrderStatus.CANCELLED);
+        order.setCancelReason(why);
+        order.setCancelledBy(actor);
+        order.setCancelledAt(clock.instant());
         Map<String, Object> detail = new HashMap<>();
         detail.put("code", order.getCode());
         detail.put("status", ProductionOrderStatus.CANCELLED.code());
         detail.put("previousStatus", previous.code());
+        detail.put("reason", why);
         auditLogService.record(actorId, "cancel", REF_TYPE, order.getId(), detail);
         emitProduction(order.getId());
         notifyProductionCancelled(order, actor, previous);
@@ -364,6 +384,7 @@ public class ProductionOrderService {
 
     /**
      * Task 51: báo hoàn thành SX + leftover -TL + sinh phiếu nhập TP Pending.
+     * Nhân viên kho báo có hàng hỏng → cả lệnh chờ Chủ duyệt ({@link #reviewDefect}), chưa sinh phiếu nhập.
      * Đã có finishedReceipt → trả detail (idempotent).
      */
     @Transactional
@@ -398,6 +419,42 @@ public class ProductionOrderService {
         if (issue == null || issue.getStatus() != MaterialIssueStatus.COMPLETED) {
             throw ApiException.conflict("Phiếu xuất NVL chưa hoàn thành — không thể báo hoàn thành");
         }
+        if (order.getDefectReviewStatus() == DefectReviewStatus.PENDING) {
+            throw ApiException.conflict("Lệnh đang chờ Chủ duyệt hàng hỏng, chưa sửa được");
+        }
+        AppUser actor = actorId == null ? null : userRepository.findById(actorId).orElse(null);
+        LocalDate today = LocalDate.now(clock.withZone(VN));
+        FinishPlan plan = planFinish(order, request, finishedDateOf(order, issue, request, today));
+        if (plan.hasDefect() && !isOwnerOrAdmin(actor)) {
+            return submitDefect(order, issue, request.leftovers(), plan, actor, actorId, today);
+        }
+        clearDefectReview(order);
+        return finish(order, issue, request.leftovers(), plan, actor, actorId, today);
+    }
+
+    /** Số liệu báo làm xong đã kiểm tra — chưa ghi gì vào lệnh. */
+    private record FinishPlan(
+            BigDecimal actualQty,
+            LocalDate finishedDate,
+            /** null = không có hàng hỏng. */
+            BigDecimal defectQty,
+            String defectReason,
+            List<String> defectProofs,
+            List<GoodsReceiptService.FinishedPackLine> packs) {
+
+        boolean hasDefect() {
+            return defectQty != null;
+        }
+
+        BigDecimal physicalTrays() {
+            return packs.stream()
+                    .map(GoodsReceiptService.FinishedPackLine::qty)
+                    .reduce(BigDecimal.ZERO, BigDecimal::add);
+        }
+    }
+
+    private FinishPlan planFinish(
+            ProductionOrder order, ProductionOrderCompleteRequest request, LocalDate finishedDate) {
         // Lệnh tạo trước khi estimate gồm VT: chỉnh lại trước khi so kế hoạch / thực tế.
         realignEstimatedMaterialCost(order);
 
@@ -409,8 +466,12 @@ public class ProductionOrderService {
                             + planned.stripTrailingZeros().toPlainString()
                             + " khay)");
         }
-        BigDecimal defect = request.defectQty();
-        if (defect != null && defect.signum() > 0) {
+        BigDecimal defect = request.defectQty() != null && request.defectQty().signum() > 0
+                ? request.defectQty()
+                : null;
+        String defectReason = null;
+        List<String> proofs = List.of();
+        if (defect != null) {
             requireKgEquivalent(defect);
             if (planned != null && request.actualQty().add(defect).compareTo(planned) > 0) {
                 throw ApiException.badRequest(
@@ -418,29 +479,15 @@ public class ProductionOrderService {
                                 + planned.stripTrailingZeros().toPlainString()
                                 + " khay)");
             }
-        }
-
-        LocalDate today = LocalDate.now(clock.withZone(VN));
-        LocalDate issuedOn = issue.getCompletedAt() == null
-                ? null
-                : LocalDate.ofInstant(issue.getCompletedAt(), VN);
-        // Lệnh từ đơn đặt trước: ngày làm xong = hôm nay, không cho client sửa / backdate.
-        if (isPackLocked(order)) {
-            order.setFinishedDate(today);
-        } else {
-            LocalDate finished = request.finishedDate() != null ? request.finishedDate() : today;
-            if (finished.isAfter(today)) {
-                throw ApiException.badRequest("Ngày làm xong không được sau hôm nay");
+            defectReason = Strings.trimToNull(request.defectReason());
+            if (defectReason == null) {
+                throw ApiException.badRequest("Vui lòng nhập lý do hàng hỏng");
             }
-            if (issuedOn != null && finished.isBefore(issuedOn)) {
-                throw ApiException.badRequest(
-                        "Ngày làm xong không được trước ngày xuất nguyên liệu ("
-                                + issuedOn
-                                + ")");
+            proofs = normalizeDefectProofUrls(request.defectProofImageUrls());
+            if (proofs.isEmpty()) {
+                throw ApiException.badRequest("Vui lòng tải ít nhất một ảnh minh chứng khay hỏng");
             }
-            order.setFinishedDate(finished);
         }
-        applyDefect(order, request);
 
         List<GoodsReceiptService.FinishedPackLine> packs = resolveFinishedPacks(order, request);
         // Số đạt = quy đổi khay 1 kg: 1×1kg + 2×0,5kg = 2 đạt (không đếm số khay vật lý).
@@ -456,39 +503,205 @@ public class ProductionOrderService {
                             + request.actualQty().stripTrailingZeros().toPlainString()
                             + "). Ví dụ đạt 2 → 1 khay 1 kg + 2 khay 0,5 kg");
         }
-        ProductVariant primary = packs.stream()
+        return new FinishPlan(request.actualQty(), finishedDate, defect, defectReason, proofs, packs);
+    }
+
+    private static LocalDate finishedDateOf(
+            ProductionOrder order, MaterialIssue issue, ProductionOrderCompleteRequest request, LocalDate today) {
+        // Lệnh từ đơn đặt trước: ngày làm xong = hôm nay, không cho client sửa / backdate.
+        if (isPackLocked(order) || request.finishedDate() == null) {
+            return today;
+        }
+        LocalDate finished = request.finishedDate();
+        if (finished.isAfter(today)) {
+            throw ApiException.badRequest("Ngày làm xong không được sau hôm nay");
+        }
+        LocalDate issuedOn = issue.getCompletedAt() == null
+                ? null
+                : LocalDate.ofInstant(issue.getCompletedAt(), VN);
+        if (issuedOn != null && finished.isBefore(issuedOn)) {
+            throw ApiException.badRequest(
+                    "Ngày làm xong không được trước ngày xuất nguyên liệu ("
+                            + issuedOn
+                            + ")");
+        }
+        return finished;
+    }
+
+    /** Ghi kết quả, trừ vật tư đóng gói và tạo phiếu nhập thành phẩm chờ. */
+    private ProductionOrderResponse finish(
+            ProductionOrder order,
+            MaterialIssue issue,
+            List<ProductionLeftoverInput> leftovers,
+            FinishPlan plan,
+            AppUser actor,
+            Long actorId,
+            LocalDate today) {
+        order.setFinishedDate(plan.finishedDate());
+        order.setDefectQty(plan.defectQty());
+        order.setDefectReason(plan.defectReason());
+        order.setDefectProofImageUrls(new ArrayList<>(plan.defectProofs()));
+        order.setActualQty(plan.actualQty());
+        // Mentor: chi phí SX chung = OH tháng lúc khóa sổ — không dùng ô tay trên lệnh.
+        order.setActualProductionCost(BigDecimal.ZERO);
+        order.setFinishedVariant(plan.packs().stream()
                 .map(GoodsReceiptService.FinishedPackLine::variant)
                 .filter(PackSizes::isOneKg)
                 .findFirst()
-                .orElse(packs.get(0).variant());
-        order.setActualQty(request.actualQty());
-        // Mentor: chi phí SX chung = OH tháng lúc khóa sổ — không dùng ô tay trên lệnh.
-        order.setActualProductionCost(BigDecimal.ZERO);
-        order.setFinishedVariant(primary);
+                .orElse(plan.packs().get(0).variant()));
 
-        AppUser actor = actorId == null ? null : userRepository.findById(actorId).orElse(null);
-        applyLeftovers(order, issue, request.leftovers(), actor, today);
-
-        BigDecimal physicalTrays = BigDecimal.ZERO;
-        for (GoodsReceiptService.FinishedPackLine pack : packs) {
-            physicalTrays = physicalTrays.add(pack.qty());
-        }
-        issuePackagingMaterials(order, issue, physicalTrays, actor);
+        applyLeftovers(order, issue, leftovers, actor, today);
+        issuePackagingMaterials(order, issue, plan.physicalTrays(), actor);
 
         GoodsReceipt receipt = goodsReceiptService.createPendingFinishedFromProduction(
-                order.getId(), order.getCode(), packs, actorId);
+                order.getId(), order.getCode(), plan.packs(), actorId);
         order.setFinishedReceipt(receipt);
         order.setStatus(ProductionOrderStatus.AWAITING_RECEIPT);
         productionOrderRepository.save(order);
         Map<String, Object> detail = new HashMap<>();
         detail.put("code", order.getCode());
         detail.put("status", ProductionOrderStatus.AWAITING_RECEIPT.code());
-        detail.put("qty", request.actualQty());
-        detail.put("packCount", packs.size());
+        detail.put("qty", plan.actualQty());
+        detail.put("packCount", plan.packs().size());
         detail.put("receiptCode", receipt.getCode());
         auditLogService.record(actorId, "complete", REF_TYPE, order.getId(), detail);
         emitProduction(order.getId());
-        return toResponse(requireOrder(id));
+        return toResponse(requireOrder(order.getId()));
+    }
+
+    /** Có hàng hỏng: giữ lại bản báo, cả lệnh chờ Chủ duyệt, chưa trừ kho hay tạo phiếu nhập. */
+    private ProductionOrderResponse submitDefect(
+            ProductionOrder order,
+            MaterialIssue issue,
+            List<ProductionLeftoverInput> leftovers,
+            FinishPlan plan,
+            AppUser actor,
+            Long actorId,
+            LocalDate today) {
+        // Báo lỗi ngay cho kho, đừng để Chủ bấm duyệt mới vướng.
+        checkLeftovers(issue, leftovers, today);
+        requirePackagingLines(order, plan.physicalTrays());
+
+        ProductionOrderCompleteRequest submission = new ProductionOrderCompleteRequest(
+                plan.actualQty(),
+                null,
+                null,
+                plan.finishedDate(),
+                plan.defectQty(),
+                plan.defectReason(),
+                plan.defectProofs(),
+                leftovers == null ? List.of() : leftovers,
+                plan.packs().stream()
+                        .map(pack -> new FinishedPackInput(pack.variant().getId(), pack.qty()))
+                        .toList());
+        if (order.getDefectReviewStatus() == DefectReviewStatus.REJECTED && order.getDefectSubmission() != null) {
+            DefectResubmitRule.check(order.getDefectRejectReason(), order.getDefectSubmission(), submission);
+        }
+        order.setDefectSubmission(submission);
+        order.setDefectReviewStatus(DefectReviewStatus.PENDING);
+        order.setDefectSubmittedBy(actor);
+        order.setDefectSubmittedAt(clock.instant());
+        order.setDefectReviewedBy(null);
+        order.setDefectReviewedAt(null);
+        order.setDefectRejectReason(null);
+        productionOrderRepository.save(order);
+
+        auditLogService.record(actorId, "submit_defect", REF_TYPE, order.getId(), defectDetail(order));
+        emitProduction(order.getId());
+        if (ownerNotifier != null) {
+            ownerNotifier.notifyOwners(
+                    "production-defect",
+                    "Hàng hỏng chờ duyệt",
+                    displayName(actor, "Nhân viên kho") + " báo hỏng " + formatQty(plan.defectQty()) + " kg ở lệnh "
+                            + order.getCode() + " · " + plan.defectReason(),
+                    productionLink(order.getId()));
+        }
+        return toResponse(requireOrder(order.getId()));
+    }
+
+    /** Chủ duyệt → chạy tiếp đúng bản kho đã gửi. Từ chối (bắt buộc lý do) → kho sửa rồi gửi lại. */
+    @Transactional
+    public ProductionOrderResponse reviewDefect(Long id, boolean approved, String note, Long actorId) {
+        ProductionOrder order = productionOrderRepository
+                .findByIdForUpdate(id)
+                .orElseThrow(() -> ApiException.notFound("Không tìm thấy lệnh sản xuất"));
+        ProductionOrderCompleteRequest sent = order.getDefectSubmission();
+        if (order.getStatus() != ProductionOrderStatus.IN_PROGRESS
+                || order.getDefectReviewStatus() != DefectReviewStatus.PENDING
+                || sent == null) {
+            throw ApiException.conflict("Lệnh không còn chờ duyệt hàng hỏng");
+        }
+        String reason = Strings.trimToNull(note);
+        if (!approved && reason == null) {
+            throw ApiException.badRequest("Vui lòng ghi lý do từ chối");
+        }
+        if (!approved && DefectResubmitRule.missingNote(reason)) {
+            throw ApiException.badRequest("Vui lòng ghi chú để kho biết cách xử lý");
+        }
+        AppUser reviewer = actorId == null ? null : userRepository.findById(actorId).orElse(null);
+        AppUser submitter = order.getDefectSubmittedBy();
+        order.setDefectReviewStatus(approved ? DefectReviewStatus.APPROVED : DefectReviewStatus.REJECTED);
+        order.setDefectReviewedBy(reviewer);
+        order.setDefectReviewedAt(clock.instant());
+        order.setDefectRejectReason(approved ? null : reason);
+
+        Map<String, Object> detail = defectDetail(order);
+        if (reason != null) {
+            detail.put("note", reason);
+        }
+        auditLogService.record(
+                actorId, approved ? "approve_defect" : "reject_defect", REF_TYPE, order.getId(), detail);
+
+        ProductionOrderResponse response;
+        if (approved) {
+            // Giữ ngày làm xong lúc kho gửi; người báo vẫn là nhân viên kho.
+            response = finish(
+                    order,
+                    order.getMaterialIssue(),
+                    sent.leftovers(),
+                    planFinish(order, sent, sent.finishedDate()),
+                    submitter,
+                    submitter == null ? actorId : submitter.getId(),
+                    LocalDate.now(clock.withZone(VN)));
+        } else {
+            productionOrderRepository.save(order);
+            emitProduction(order.getId());
+            response = toResponse(requireOrder(id));
+        }
+        notifyDefectReviewed(order, reviewer, submitter, approved, reason);
+        return response;
+    }
+
+    private void notifyDefectReviewed(
+            ProductionOrder order, AppUser reviewer, AppUser submitter, boolean approved, String reason) {
+        String who = displayName(reviewer, "Chủ");
+        String type = approved ? "production-defect-approved" : "production-defect-rejected";
+        String title = approved ? "Hàng hỏng đã được duyệt" : "Hàng hỏng bị từ chối";
+        String body = approved
+                ? who + " đã duyệt hàng hỏng lệnh " + order.getCode() + ", có thể nhập kho thành phẩm"
+                : who + " từ chối lệnh " + order.getCode() + ": " + reason + ". Sửa rồi gửi lại";
+        String link = productionLink(order.getId());
+        notifyWarehouseStaff(type, title, body, link);
+        notifyCreatorExcludingActor(submitter, reviewer, type, title, body, link, true, false);
+    }
+
+    private static Map<String, Object> defectDetail(ProductionOrder order) {
+        Map<String, Object> detail = new HashMap<>();
+        detail.put("code", order.getCode());
+        detail.put("qty", order.getDefectSubmission().actualQty());
+        detail.put("defectQty", order.getDefectSubmission().defectQty());
+        detail.put("defectReason", order.getDefectSubmission().defectReason());
+        return detail;
+    }
+
+    private static void clearDefectReview(ProductionOrder order) {
+        order.setDefectReviewStatus(null);
+        order.setDefectSubmission(null);
+        order.setDefectSubmittedBy(null);
+        order.setDefectSubmittedAt(null);
+        order.setDefectReviewedBy(null);
+        order.setDefectReviewedAt(null);
+        order.setDefectRejectReason(null);
     }
 
     /**
@@ -740,66 +953,46 @@ public class ProductionOrderService {
     }
 
     /**
-     * Ngày cần xong ≤ Ngày dự kiến trên yêu cầu khách (SalesRequest.expectedDate).
-     * Chỉ bắt buộc với lệnh gắn đơn đặt trước.
+     * Ngày cần xong phải trước ngày hẹn khách (SalesRequest.expectedDate); hẹn đúng hôm nay thì cho chọn hôm nay.
+     * Đã quá ngày hẹn khách thì chọn từ hôm nay trở đi. Chỉ bắt buộc với lệnh gắn đơn đặt trước.
      */
-    private static void validatePlannedDueForPreorder(ProductionOrder order, LocalDate plannedDueDate) {
+    private void validatePlannedDueForPreorder(ProductionOrder order, LocalDate plannedDueDate) {
         if (!isPackLocked(order)) {
             return;
         }
-        LocalDate promised = resolveCustomerPromisedDate(order.getSalesOrder());
+        LocalDate promised = PreorderDueDates.promisedDate(order.getSalesOrder());
         if (promised == null) {
             throw ApiException.badRequest(
                     "Yêu cầu khách chưa có Ngày dự kiến — cập nhật Khả năng đáp ứng trước khi lập kế hoạch");
         }
         if (plannedDueDate == null) {
-            throw ApiException.badRequest("Nhập ngày cần hoàn thành (không sau Ngày dự kiến khách)");
+            throw ApiException.badRequest("Nhập ngày cần hoàn thành (trước ngày hẹn giao cho khách)");
         }
-        if (plannedDueDate.isAfter(promised)) {
+        LocalDate today = LocalDate.now(clock.withZone(VN));
+        if (promised.isBefore(today)) {
+            if (plannedDueDate.isBefore(today)) {
+                throw ApiException.badRequest(
+                        "Đã quá ngày hẹn khách — chọn ngày cần hoàn thành từ hôm nay trở đi");
+            }
+            return;
+        }
+        // Không null: ngày hẹn chưa qua.
+        if (plannedDueDate.isAfter(PreorderDueDates.suggest(promised, today))) {
             throw ApiException.badRequest(
-                    "Ngày cần hoàn thành phải trước hoặc bằng Ngày dự kiến khách (" + promised + ")");
+                    promised.equals(today)
+                            ? "Khách hẹn giao hôm nay — cần hoàn thành trong hôm nay"
+                            : "Ngày cần hoàn thành phải trước ngày hẹn giao cho khách ("
+                                    + promised.format(DateTimeFormatter.ofPattern("dd/MM/yyyy")) + ")");
         }
-    }
-
-    private static LocalDate resolveCustomerPromisedDate(SalesOrder salesOrder) {
-        if (salesOrder == null) {
-            return null;
-        }
-        Quote quote = salesOrder.getSourceQuote();
-        if (quote == null) {
-            return null;
-        }
-        SalesRequest request = quote.getRequest();
-        return request == null ? null : request.getExpectedDate();
     }
 
     private static final int MAX_DEFECT_PROOF_IMAGES = 5;
 
-    private void applyDefect(ProductionOrder order, ProductionOrderCompleteRequest request) {
-        BigDecimal defectQty = request.defectQty();
-        if (defectQty == null || defectQty.signum() <= 0) {
-            order.setDefectQty(null);
-            order.setDefectReason(null);
-            order.setDefectProofImageUrls(List.of());
-            return;
-        }
-        String reason = Strings.trimToNull(request.defectReason());
-        if (reason == null) {
-            throw ApiException.badRequest("Vui lòng nhập lý do hàng hỏng");
-        }
-        List<String> proofs = normalizeDefectProofUrls(request.defectProofImageUrls());
-        if (proofs.isEmpty()) {
-            throw ApiException.badRequest("Vui lòng tải ít nhất một ảnh minh chứng khay hỏng");
-        }
-        order.setDefectQty(defectQty);
-        order.setDefectReason(reason);
-        order.setDefectProofImageUrls(new ArrayList<>(proofs));
-    }
-
     /**
-     * Đính kèm / cập nhật ảnh minh chứng hỏng sau khi đã báo làm xong
-     * (lệnh chờ nhập hoặc đã hoàn thành, đã có defectQty).
+     * Bổ sung ảnh minh chứng hỏng cho lệnh đã báo làm xong mà chưa có ảnh.
+     * Đã có ảnh thì khóa, không thay được.
      */
+    @Transactional
     public ProductionOrderResponse attachDefectProof(Long id, List<String> rawUrls, Long actorId) {
         ProductionOrder order = productionOrderRepository
                 .findByIdForUpdate(id)
@@ -810,6 +1003,9 @@ public class ProductionOrderService {
         }
         if (order.getDefectQty() == null || order.getDefectQty().signum() <= 0) {
             throw ApiException.badRequest("Lệnh không có khay hỏng — không cần ảnh minh chứng");
+        }
+        if (order.getDefectProofImageUrls() != null && !order.getDefectProofImageUrls().isEmpty()) {
+            throw ApiException.conflict("Lệnh đã có ảnh minh chứng hỏng, không thay được");
         }
         List<String> proofs = normalizeDefectProofUrls(rawUrls);
         if (proofs.isEmpty()) {
@@ -876,18 +1072,7 @@ public class ProductionOrderService {
             if (input == null || input.qty() == null || input.qty().signum() <= 0) {
                 continue;
             }
-            Long materialId = input.rawMaterialId();
-            IssuedMaterialAgg agg = byMaterial.get(materialId);
-            if (agg == null) {
-                throw ApiException.badRequest("NVL dư không khớp phiếu xuất của lệnh");
-            }
-            BigDecimal already = leftoverRequested.getOrDefault(materialId, BigDecimal.ZERO);
-            BigDecimal nextTotal = already.add(input.qty());
-            if (nextTotal.compareTo(agg.totalIssued) > 0) {
-                throw ApiException.badRequest(
-                        "Số lượng dư " + agg.material.getName() + " vượt tổng đã xuất (" + agg.totalIssued + ")");
-            }
-            leftoverRequested.put(materialId, nextTotal);
+            IssuedMaterialAgg agg = requireLeftoverRoom(byMaterial, leftoverRequested, input);
 
             String note = "Trả lại NVL dư lệnh " + order.getCode();
             if (RawMaterialStockService.isColdStorage(agg.material)) {
@@ -901,12 +1086,41 @@ public class ProductionOrderService {
         }
     }
 
-    /**
-     * Đồ khu lạnh (đã ra khỏi kho lạnh, có thể đã rã đông): tách lô {@code <lô gốc>-TL} (trùng → -TL2…), hạn do kho chọn,
-     * không trước hôm nay và không muộn hơn hạn lô đã xuất; giá theo lô xuất sau cùng.
-     */
-    private ProductionLeftover leftoverToNewLot(
-            ProductionOrder order, IssuedMaterialAgg agg, ProductionLeftoverInput input, AppUser actor, LocalDate today, String note) {
+    /** Kiểm tra NVL dư như lúc ghi thật nhưng chưa đụng kho. */
+    private void checkLeftovers(MaterialIssue issue, List<ProductionLeftoverInput> leftovers, LocalDate today) {
+        if (leftovers == null || leftovers.isEmpty()) {
+            return;
+        }
+        Map<Long, IssuedMaterialAgg> byMaterial = aggregateIssued(
+                materialIssueLineRepository.findByMaterialIssue_IdOrderBySortOrderAscIdAsc(issue.getId()));
+        Map<Long, BigDecimal> requested = new HashMap<>();
+        for (ProductionLeftoverInput input : leftovers) {
+            if (input == null || input.qty() == null || input.qty().signum() <= 0) {
+                continue;
+            }
+            IssuedMaterialAgg agg = requireLeftoverRoom(byMaterial, requested, input);
+            if (RawMaterialStockService.isColdStorage(agg.material)) {
+                requireLeftoverExpiry(agg, input, today);
+            }
+        }
+    }
+
+    /** NVL dư phải có trên phiếu xuất và tổng dư không quá số đã xuất. */
+    private static IssuedMaterialAgg requireLeftoverRoom(
+            Map<Long, IssuedMaterialAgg> byMaterial, Map<Long, BigDecimal> requested, ProductionLeftoverInput input) {
+        IssuedMaterialAgg agg = byMaterial.get(input.rawMaterialId());
+        if (agg == null) {
+            throw ApiException.badRequest("NVL dư không khớp phiếu xuất của lệnh");
+        }
+        BigDecimal total = requested.merge(input.rawMaterialId(), input.qty(), BigDecimal::add);
+        if (total.compareTo(agg.totalIssued) > 0) {
+            throw ApiException.badRequest(
+                    "Số lượng dư " + agg.material.getName() + " vượt tổng đã xuất (" + agg.totalIssued + ")");
+        }
+        return agg;
+    }
+
+    private static void requireLeftoverExpiry(IssuedMaterialAgg agg, ProductionLeftoverInput input, LocalDate today) {
         if (input.expDate() == null) {
             throw ApiException.badRequest("Vui lòng nhập hạn dùng lô dư");
         }
@@ -917,6 +1131,15 @@ public class ProductionOrderService {
             throw ApiException.badRequest(
                     "Hạn dùng lô dư không được muộn hơn hạn lô đã xuất (" + agg.minExpDate + ")");
         }
+    }
+
+    /**
+     * Đồ khu lạnh (đã ra khỏi kho lạnh, có thể đã rã đông): tách lô {@code <lô gốc>-TL} (trùng → -TL2…), hạn do kho chọn,
+     * không trước hôm nay và không muộn hơn hạn lô đã xuất; giá theo lô xuất sau cùng.
+     */
+    private ProductionLeftover leftoverToNewLot(
+            ProductionOrder order, IssuedMaterialAgg agg, ProductionLeftoverInput input, AppUser actor, LocalDate today, String note) {
+        requireLeftoverExpiry(agg, input, today);
         RawMaterialLot sourceLot = agg.lastLot;
         // Trả dư / nhập WAC cùng ĐG lúc xuất (WAC); lô -TL cũng ghi unitPrice = ĐG đó.
         BigDecimal lotPrice = sourceLot.getUnitPrice() == null ? BigDecimal.ZERO : sourceLot.getUnitPrice();
@@ -1007,19 +1230,10 @@ public class ProductionOrderService {
         return map;
     }
 
-    /**
-     * Trừ VT đóng gói (khay xốp, màng…) theo số khay vật lý lúc đóng gói; cộng vào chi phí NVL thực tế.
-     */
-    private void issuePackagingMaterials(
-            ProductionOrder order, MaterialIssue issue, BigDecimal physicalTrays, AppUser actor) {
-        if (physicalTrays == null || physicalTrays.signum() <= 0) {
-            return;
-        }
+    /** VT đóng gói cần cho số khay vật lý; thiếu tồn thì báo lỗi. */
+    private List<ProductionOrderMaterialLine> requirePackagingLines(ProductionOrder order, BigDecimal physicalTrays) {
         BomExplosionService.ExplosionResult pack =
                 bomExplosionService.explodePackaging(order.getProduct().getId(), physicalTrays);
-        if (pack.lines().isEmpty()) {
-            return;
-        }
         for (ProductionOrderMaterialLine mol : pack.lines()) {
             if (!mol.isSufficient()) {
                 throw ApiException.conflict(
@@ -1033,6 +1247,21 @@ public class ProductionOrderService {
                                 + mol.getOnHandQty().stripTrailingZeros().toPlainString()
                                 + ")");
             }
+        }
+        return pack.lines();
+    }
+
+    /**
+     * Trừ VT đóng gói (khay xốp, màng…) theo số khay vật lý lúc đóng gói; cộng vào chi phí NVL thực tế.
+     */
+    private void issuePackagingMaterials(
+            ProductionOrder order, MaterialIssue issue, BigDecimal physicalTrays, AppUser actor) {
+        if (physicalTrays == null || physicalTrays.signum() <= 0) {
+            return;
+        }
+        List<ProductionOrderMaterialLine> packLines = requirePackagingLines(order, physicalTrays);
+        if (packLines.isEmpty()) {
+            return;
         }
         Long refId = issue != null ? issue.getId() : order.getId();
         String note = "VT đóng gói lệnh "
@@ -1049,7 +1278,7 @@ public class ProductionOrderService {
                 sort = existing.get(existing.size() - 1).getSortOrder() + 1;
             }
         }
-        for (ProductionOrderMaterialLine mol : pack.lines()) {
+        for (ProductionOrderMaterialLine mol : packLines) {
             List<RawMaterialStockService.IssueSlice> slices = rawMaterialStockService.issueFefo(
                     mol.getRawMaterial(),
                     mol.getRequiredQty(),
@@ -1183,7 +1412,8 @@ public class ProductionOrderService {
         String title = wasDraft ? "Lệnh SX đã bị từ chối/hủy" : "Lệnh SX đã bị hủy";
         String body = who + " đã hủy " + order.getCode()
                 + (product.isBlank() ? "" : " · " + product)
-                + (wasDraft ? " (bản nháp)" : "");
+                + (wasDraft ? " (bản nháp)" : "")
+                + ". Lý do: " + order.getCancelReason();
         String link = productionLink(order.getId());
         boolean warehouseNotified = false;
         boolean ownersNotified = false;
@@ -1300,6 +1530,10 @@ public class ProductionOrderService {
                 trayPrices = trayPrices(order, suggestedSellPrice);
             }
         }
+        LocalDate suggestedDueDate = order.getStatus() == ProductionOrderStatus.DRAFT && isPackLocked(order)
+                ? PreorderDueDates.suggest(
+                        PreorderDueDates.promisedDate(order.getSalesOrder()), LocalDate.now(clock.withZone(VN)))
+                : null;
         return ProductionOrderResponse.from(
                 order,
                 materials,
@@ -1310,7 +1544,8 @@ public class ProductionOrderService {
                 null,
                 putAway,
                 trayPrices,
-                plannedPacks);
+                plannedPacks,
+                suggestedDueDate);
     }
 
     /**

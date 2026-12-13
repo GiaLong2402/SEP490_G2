@@ -408,7 +408,7 @@ class ProductionOrderCompleteServiceTest {
     }
 
     @Test
-    void complete_withDefect_persistsQtyAndReason() {
+    void complete_withDefect_byOwner_finishesAtOnce() {
         ProductionOrder order = inProgressOrder(7L);
         ProductVariant variant = variant(order.getProduct(), 33L);
         when(productionOrderRepository.findByIdForUpdate(7L)).thenReturn(Optional.of(order));
@@ -423,6 +423,8 @@ class ProductionOrderCompleteServiceTest {
         when(materialLineRepository.findByProductionOrder_IdOrderBySortOrderAscIdAsc(7L)).thenReturn(List.of());
         when(leftoverRepository.findByProductionOrder_IdOrderByIdAsc(7L)).thenReturn(List.of());
 
+        when(userRepository.findById(1L)).thenReturn(Optional.of(user(1L, "owner")));
+
         service.complete(
                 7L,
                 new ProductionOrderCompleteRequest(
@@ -435,12 +437,144 @@ class ProductionOrderCompleteServiceTest {
                         List.of("https://res.cloudinary.com/demo/image/upload/v1/sample.jpg"),
                         List.of(),
                         null),
-                null);
+                1L);
 
         assertThat(order.getDefectQty()).isEqualByComparingTo("2");
         assertThat(order.getDefectReason()).isEqualTo("Vỡ khay");
         assertThat(order.getDefectProofImageUrls()).containsExactly(
                 "https://res.cloudinary.com/demo/image/upload/v1/sample.jpg");
+    }
+
+    private static final String PHOTO = "https://res.cloudinary.com/demo/image/upload/v1/sample.jpg";
+
+    private ProductionOrder defectReadyOrder() {
+        ProductionOrder order = inProgressOrder(7L);
+        ProductVariant variant = variant(order.getProduct(), 33L);
+        when(productionOrderRepository.findByIdForUpdate(7L)).thenReturn(Optional.of(order));
+        org.mockito.Mockito.lenient()
+                .when(productVariantRepository.findByProduct_IdOrderByIdAsc(10L))
+                .thenReturn(List.of(variant));
+        org.mockito.Mockito.lenient()
+                .when(productVariantRepository.findById(33L))
+                .thenReturn(Optional.of(variant));
+        org.mockito.Mockito.lenient()
+                .when(productionOrderRepository.findWithHeaderById(7L))
+                .thenReturn(Optional.of(order));
+        org.mockito.Mockito.lenient()
+                .when(userRepository.findById(1L))
+                .thenReturn(Optional.of(user(1L, "owner")));
+        org.mockito.Mockito.lenient()
+                .when(userRepository.findById(2L))
+                .thenReturn(Optional.of(user(2L, "warehouse")));
+        return order;
+    }
+
+    private static ProductionOrderCompleteRequest defectRequest(LocalDate finishedDate) {
+        return new ProductionOrderCompleteRequest(
+                new BigDecimal("8"), null, null, finishedDate, new BigDecimal("2"), " Vỡ khay ",
+                List.of(PHOTO), List.of(), null);
+    }
+
+    @Test
+    void complete_withDefect_byWarehouse_waitsForOwner() {
+        ProductionOrder order = defectReadyOrder();
+
+        ProductionOrderResponse response = service.complete(7L, defectRequest(TODAY), 2L);
+
+        assertThat(order.getStatus()).isEqualTo(ProductionOrderStatus.IN_PROGRESS);
+        assertThat(order.getActualQty()).isNull();
+        assertThat(order.getDefectQty()).isNull();
+        assertThat(response.defectReview().status()).isEqualTo(DefectReviewStatus.PENDING);
+        assertThat(response.defectReview().defectReason()).isEqualTo("Vỡ khay");
+        verify(goodsReceiptService, never()).createPendingFinishedFromProduction(any(), any(), any(), any());
+
+        assertThatThrownBy(() -> service.complete(7L, defectRequest(TODAY), 2L))
+                .isInstanceOf(ApiException.class)
+                .hasMessageContaining("chờ Chủ duyệt");
+        assertThatThrownBy(() -> service.attachDefectProof(7L, List.of(PHOTO), 2L))
+                .isInstanceOf(ApiException.class);
+    }
+
+    @Test
+    void reviewDefect_approved_finishesWithSubmittedNumbers() {
+        ProductionOrder order = defectReadyOrder();
+        GoodsReceipt receipt = new GoodsReceipt();
+        ReflectionTestUtils.setField(receipt, "id", 1L);
+        receipt.setCode("PN-1");
+        when(goodsReceiptService.createPendingFinishedFromProduction(eq(7L), eq("LSX-7"), any(), eq(2L)))
+                .thenReturn(receipt);
+        LocalDate yesterday = TODAY.minusDays(1);
+        service.complete(7L, defectRequest(yesterday), 2L);
+
+        ProductionOrderResponse response = service.reviewDefect(7L, true, null, 1L);
+
+        assertThat(response.status()).isEqualTo(ProductionOrderStatus.AWAITING_RECEIPT);
+        assertThat(order.getActualQty()).isEqualByComparingTo("8");
+        assertThat(order.getDefectQty()).isEqualByComparingTo("2");
+        assertThat(order.getDefectProofImageUrls()).containsExactly(PHOTO);
+        assertThat(order.getFinishedDate()).isEqualTo(yesterday);
+        assertThat(order.getDefectReviewStatus()).isEqualTo(DefectReviewStatus.APPROVED);
+        assertThatThrownBy(() -> service.reviewDefect(7L, true, null, 1L)).isInstanceOf(ApiException.class);
+        // Ảnh đã duyệt thì khóa.
+        assertThatThrownBy(() -> service.attachDefectProof(7L, List.of(PHOTO + "2"), 2L))
+                .isInstanceOf(ApiException.class)
+                .hasMessageContaining("không thay được");
+    }
+
+    @Test
+    void reviewDefect_rejected_needsReason_thenWarehouseResubmits() {
+        ProductionOrder order = defectReadyOrder();
+        service.complete(7L, defectRequest(TODAY), 2L);
+
+        assertThatThrownBy(() -> service.reviewDefect(7L, false, "  ", 1L))
+                .isInstanceOf(ApiException.class)
+                .hasMessageContaining("lý do");
+        assertThatThrownBy(() -> service.reviewDefect(7L, false, DefectResubmitRule.PHOTO, 1L))
+                .isInstanceOf(ApiException.class)
+                .hasMessageContaining("ghi chú");
+        assertThat(order.getDefectReviewStatus()).isEqualTo(DefectReviewStatus.PENDING);
+
+        ProductionOrderResponse rejected = service.reviewDefect(7L, false, "Ảnh mờ", 1L);
+        assertThat(rejected.defectReview().status()).isEqualTo(DefectReviewStatus.REJECTED);
+        assertThat(rejected.defectReview().rejectReason()).isEqualTo("Ảnh mờ");
+        assertThat(order.getStatus()).isEqualTo(ProductionOrderStatus.IN_PROGRESS);
+
+        assertThatThrownBy(() -> service.complete(7L, defectRequest(TODAY), 2L))
+                .isInstanceOf(ApiException.class)
+                .hasMessageContaining("Chưa có thay đổi");
+        assertThat(order.getDefectReviewStatus()).isEqualTo(DefectReviewStatus.REJECTED);
+
+        ProductionOrderResponse again = service.complete(
+                7L,
+                new ProductionOrderCompleteRequest(
+                        new BigDecimal("8"), null, null, TODAY, new BigDecimal("2"), "Vỡ khay",
+                        List.of(PHOTO + "2"), List.of(), null),
+                2L);
+        assertThat(again.defectReview().status()).isEqualTo(DefectReviewStatus.PENDING);
+        assertThat(again.defectReview().rejectReason()).isNull();
+        verify(goodsReceiptService, never()).createPendingFinishedFromProduction(any(), any(), any(), any());
+    }
+
+    /** Bản gửi duyệt lưu dạng JSON — đọc lại phải y nguyên (ngày, số lẻ, khay). */
+    @Test
+    void defectSubmission_survivesJsonColumn() {
+        ProductionOrderCompleteRequest sent = new ProductionOrderCompleteRequest(
+                new BigDecimal("1.5"), null, null, TODAY, new BigDecimal("0.5"), "Vỡ khay", List.of(PHOTO),
+                List.of(new ProductionLeftoverInput(5L, new BigDecimal("0.2"), TODAY)),
+                List.of(new com.hbsisms.feature.production.dto.FinishedPackInput(33L, new BigDecimal("3"))));
+        var mapper = new org.hibernate.type.format.jackson.JacksonJsonFormatMapper();
+        String json = mapper.toString(sent, ProductionOrderCompleteRequest.class);
+        ProductionOrderCompleteRequest read = mapper.fromString(json, ProductionOrderCompleteRequest.class);
+        assertThat(read).isEqualTo(sent);
+    }
+
+    private static com.hbsisms.feature.user.AppUser user(Long id, String roleCode) {
+        com.hbsisms.feature.role.AppRole role = new com.hbsisms.feature.role.AppRole();
+        ReflectionTestUtils.setField(role, "code", roleCode);
+        com.hbsisms.feature.user.AppUser user = new com.hbsisms.feature.user.AppUser();
+        ReflectionTestUtils.setField(user, "id", id);
+        user.setRole(role);
+        return user;
     }
 
     @Test
