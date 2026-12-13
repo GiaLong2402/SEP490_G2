@@ -7,6 +7,7 @@ import type { CustomerAddress, ID } from '@/shared/domain/entities';
 import { approvalStatusMeta, customerTypeMeta, orderStateMeta } from '@/shared/domain/enums';
 import { date, dateTime, money } from '@/shared/lib/format';
 import { Button, Card, Chip, ConfirmDialog, DataTable, ErrorState, Field, IconButton, InfoList, Input, Modal, PageHeader, PageLoading, Select, StatusChip, Tabs, type Column } from '@/shared/ui';
+import { AddressDistanceLine } from '@/shared/geo/AddressDistanceLine';
 import { customersApi } from '../api';
 import { AddressFormModal, emptyAddress, toAddressInput } from '../components/AddressFormModal';
 import { CustomerFormModal } from '../components/CustomerFormModal';
@@ -150,23 +151,18 @@ export default function CustomerDetailPage() {
               {customer.addresses.length === 0 && <p className="py-6 text-center text-ink-muted">Chưa có địa chỉ giao hàng</p>}
               <ul className="grid gap-3 md:grid-cols-2">
                 {customer.addresses.map((a) => (
-                  <li key={a.id} className="rounded-md border border-line p-3">
-                    <div className="flex items-start gap-2">
+                  <li key={a.id} className="flex flex-col rounded-md border border-line p-3">
+                    <div className="flex items-start gap-2 pb-2">
                       <MapPin size={15} className="mt-0.5 shrink-0 text-ink-faint" aria-hidden />
                       <div className="min-w-0 flex-1">
                         <div className="font-medium">{a.line1}</div>
                         <div className="text-ink-muted">{[a.ward, a.province || a.district].filter(Boolean).join(', ')}</div>
                         <div className="mt-0.5 text-small text-ink-faint">{a.recipientName} · {a.phone}</div>
-                        <div className="mt-2 flex flex-wrap gap-1.5">
-                          {a.isDefault && <Chip tone="blue">Mặc định</Chip>}
-                          {a.distanceKm != null ? (
-                            <Chip tone={a.inDeliveryRadius ? 'green' : 'amber'}>
-                              {a.inDeliveryRadius ? 'Trong bán kính' : 'Ngoài bán kính'} · {a.distanceKm} km
-                            </Chip>
-                          ) : (
-                            <Chip tone="amber">Chưa gắn khoảng cách — sửa và chọn trên bản đồ</Chip>
-                          )}
-                        </div>
+                        {a.isDefault && (
+                          <div className="mt-1.5">
+                            <Chip tone="blue">Mặc định</Chip>
+                          </div>
+                        )}
                       </div>
                       <div className="flex shrink-0 gap-1">
                         <IconButton
@@ -183,6 +179,13 @@ export default function CustomerDetailPage() {
                           <Trash2 size={14} />
                         </IconButton>
                       </div>
+                    </div>
+                    <div className="ml-[23px] mt-auto border-t border-dashed border-line pt-2">
+                      {a.distanceKm != null ? (
+                        <AddressDistanceLine km={a.distanceKm} estimated={a.distanceEstimated} showIcon={false} />
+                      ) : (
+                        <span className="text-small text-ink-faint">Chưa có khoảng cách. Sửa địa chỉ và kéo ghim trên bản đồ.</span>
+                      )}
                     </div>
                   </li>
                 ))}

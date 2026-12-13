@@ -311,13 +311,15 @@ public class GoongGeocodeService {
             String line1 = firstNonBlank(name, streetFromFormatted(formatted, ward, district, province));
 
             GeoPoint point = new GeoPoint(latitude, longitude);
+            // Cùng quy tắc với lưu địa chỉ / báo giá: đường đi Goong → chim bay (estimated).
             DistanceResult dist = distanceTo(point);
             BigDecimal km = dist != null ? dist.distanceKm() : GeoDistance.kmBetween(shopLocation(), point);
+            boolean estimated = dist == null || dist.estimated();
             BigDecimal radius = deliveryRadiusKm();
             boolean inRadius = km != null && radius != null && km.compareTo(radius) <= 0;
 
             return Optional.of(new GeoReverseResponse(
-                    latitude, longitude, km, inRadius, line1, ward, district, province, formatted));
+                    latitude, longitude, km, inRadius, estimated, line1, ward, district, province, formatted));
         } catch (RestClientException ex) {
             log.warn("Goong reverse failed for latlng={}: {}", latlng, ex.getMessage());
             return Optional.empty();

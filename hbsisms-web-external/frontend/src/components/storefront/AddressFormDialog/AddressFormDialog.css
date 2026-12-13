@@ -1,4 +1,5 @@
 .addr-form {
+  min-width: 0;
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));
   gap: 14px 14px;
@@ -26,6 +27,9 @@
 
 .addr-field input,
 .addr-field select {
+  box-sizing: border-box;
+  width: 100%;
+  min-width: 0;
   height: 46px;
   padding: 0 14px;
   border: 1.5px solid var(--color-border);
@@ -61,34 +65,31 @@
   grid-column: 1 / -1;
   display: flex;
   align-items: center;
-  gap: 12px;
-  padding: 12px 14px;
-  border-radius: 12px;
-  background: var(--color-surface);
+  gap: 10px;
+  margin: 0;
+  color: var(--color-brand);
+  font-size: 15px;
+  font-weight: 600;
   cursor: pointer;
 }
 
 .addr-default input {
-  width: 20px;
-  height: 20px;
+  width: 18px;
+  height: 18px;
+  margin: 0;
   accent-color: var(--color-accent);
 }
 
-.addr-default span {
-  display: grid;
-  color: var(--color-brand);
-  font-size: 15px;
-  font-weight: 700;
-}
-
-.addr-default small {
+.addr-default.is-current {
+  gap: 6px;
   color: var(--color-muted);
-  font-size: 13px;
-  font-weight: 400;
+  font-size: 14px;
+  font-weight: 500;
+  cursor: default;
 }
 
-.addr-default.is-locked {
-  cursor: default;
+.addr-default.is-current svg {
+  color: var(--color-success);
 }
 
 .addr-map-block {
@@ -97,21 +98,11 @@
   gap: 10px;
 }
 
-.addr-map-actions {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 10px;
-}
-
-.addr-map-distance {
-  font-size: 13px;
+.addr-map-status {
+  min-height: 20px;
+  text-wrap: pretty;
   color: var(--color-muted);
-}
-
-.addr-map-distance.is-ready {
-  color: var(--color-brand, #073653);
-  font-weight: 600;
+  font-size: 13px;
 }
 
 .addr-form__error {
@@ -128,4 +119,15 @@
   .addr-form {
     grid-template-columns: 1fr;
   }
+}
+
+.addr-map-status .addr-distance {
+  margin-top: 0;
+  padding-top: 0;
+  border-top: 0;
+}
+
+.addr-field input:disabled {
+  opacity: 0.65;
+  cursor: not-allowed;
 }

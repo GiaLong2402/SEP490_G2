@@ -73,6 +73,10 @@ public class CustomerAddress {
     @Column(precision = 6, scale = 2)
     private BigDecimal distanceKm;
 
+    /** true = km chim bay / nhập tay (Goong đường đi lỗi hoặc chưa có); false = km đường đi Goong. */
+    @Column(name = "distance_estimated", nullable = false, columnDefinition = "boolean not null default true")
+    private boolean distanceEstimated = true;
+
     @Column(name = "is_default", nullable = false)
     private boolean defaultAddress;
 

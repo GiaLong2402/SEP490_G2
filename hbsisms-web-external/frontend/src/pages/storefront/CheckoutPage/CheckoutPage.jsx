@@ -5,6 +5,7 @@ import AddressFormDialog from '@/components/storefront/AddressFormDialog/Address
 import LoadState from '@/components/ui/LoadState'
 import Modal from '@/components/ui/Modal'
 import Button from '@/components/ui/Button'
+import IconAction from '@/components/ui/IconAction'
 import {
   ArrowLeftIcon,
   ArrowRightIcon,
@@ -21,6 +22,8 @@ import {
 import { addressesApi } from '@/api/addresses'
 import { checkoutApi, newIdempotencyKey } from '@/api/checkout'
 import { shippingApi } from '@/api/shipping'
+import ShippingFeeTableDialog from '@/components/storefront/ShippingFeeTableDialog/ShippingFeeTableDialog'
+import AddressDistance, { DISTANCE_TOOLTIP, formatKm } from '@/components/storefront/AddressDistance/AddressDistance'
 import { ROUTES } from '@/constants/routes'
 import { useAuth } from '@/context/AuthContext'
 import { useCart } from '@/context/CartContext'
@@ -60,20 +63,28 @@ export default function CheckoutPage() {
     addresses.find((a) => a.id === selectedAddressId) || addresses.find((a) => a.isDefault) || addresses[0] || null
 
   const isDelivery = method === 'delivery'
-  const [shippingQuote, setShippingQuote] = useState(null)
+  /** Báo giá theo từng địa chỉ (cùng API tính phí) → chip km + cách giao trên mỗi thẻ địa chỉ. */
+  const [quotesById, setQuotesById] = useState({})
+  const addressIdsKey = addresses.map((a) => a.id).join(',')
 
   useEffect(() => {
-    if (!isDelivery || !selectedAddress?.id) {
-      setShippingQuote(null)
+    if (!isDelivery || !addressIdsKey) {
+      setQuotesById({})
       return
     }
     const ac = new AbortController()
-    shippingApi
-      .quote({ addressId: selectedAddress.id, subtotal: totalAmount }, ac.signal)
-      .then(setShippingQuote)
-      .catch(() => setShippingQuote(null))
+    setQuotesById({})
+    addressIdsKey.split(',').forEach((id) => {
+      shippingApi
+        .quote({ addressId: id, subtotal: totalAmount }, ac.signal)
+        .then((q) => setQuotesById((prev) => ({ ...prev, [id]: q })))
+        .catch(() => {})
+    })
     return () => ac.abort()
-  }, [isDelivery, selectedAddress?.id, totalAmount])
+    // addresses reload (sửa/thêm) → đổi key hoặc reload; totalAmount đổi → miễn phí ship có thể đổi
+  }, [isDelivery, addressIdsKey, totalAmount, addressesQuery.data])
+
+  const shippingQuote = selectedAddress?.id != null ? quotesById[String(selectedAddress.id)] ?? null : null
 
   const shipping = isDelivery ? Number(shippingQuote?.fee ?? 0) : 0
   const total = totalAmount + shipping
@@ -96,6 +107,7 @@ export default function CheckoutPage() {
     : ''
 
   const [busConsentOpen, setBusConsentOpen] = useState(false)
+  const [feeTableOpen, setFeeTableOpen] = useState(false)
 
   async function placeOrder() {
     if (!canPlace) return
@@ -227,7 +239,7 @@ export default function CheckoutPage() {
             <div className="checkout-options" role="radiogroup" aria-label="Cách nhận hàng">
               {[
                 { id: 'delivery', title: 'Giao tận nơi', desc: 'Phí giao tính theo địa chỉ', Icon: TruckIcon },
-                { id: 'pickup', title: 'Nhận tại cửa hàng', desc: 'Miễn phí · Đến lấy tại Hòa Bình', Icon: StoreIcon },
+                { id: 'pickup', title: 'Nhận tại cửa hàng', desc: 'Miễn phí', Icon: StoreIcon },
               ].map(({ id, title, desc, Icon }) => (
                 <button
                   key={id}
@@ -258,9 +270,9 @@ export default function CheckoutPage() {
                     <MapPinIcon size={22} /> Địa chỉ nhận hàng
                   </h2>
                   {!addressesQuery.loading && !addressesQuery.error && (
-                    <button type="button" className="checkout-link" onClick={() => setAddrDialog({})}>
-                      <PlusIcon size={16} /> Thêm địa chỉ
-                    </button>
+                    <IconAction label="Thêm địa chỉ" tipAlign="end" onClick={() => setAddrDialog({})}>
+                      <PlusIcon size={20} />
+                    </IconAction>
                   )}
                 </div>
 
@@ -298,12 +310,13 @@ export default function CheckoutPage() {
                               <strong>
                                 {a.recipientName} · {a.phone || 'Chưa có SĐT'}
                               </strong>
-                              <span>{a.fullText}</span>
+                              <span className="checkout-address__line">{a.fullText}</span>
+                              <AddressDistance quote={quotesById[String(a.id)]} />
                             </span>
                           </button>
-                          <button type="button" className="checkout-link" onClick={() => setAddrDialog({ address: a })}>
-                            <PencilIcon size={16} /> Sửa
-                          </button>
+                          <IconAction label="Sửa địa chỉ" tipAlign="end" onClick={() => setAddrDialog({ address: a })}>
+                            <PencilIcon size={18} />
+                          </IconAction>
                         </div>
                       )
                     })}
@@ -325,12 +338,11 @@ export default function CheckoutPage() {
             )}
 
             <label className="checkout-note">
-              <span>Ghi chú cho cửa hàng (không bắt buộc)</span>
+              <span>Bạn có ghi chú gì cho cửa hàng không?</span>
               <textarea
                 rows={2}
                 value={note}
                 onChange={(e) => setNote(e.target.value)}
-                placeholder="Ví dụ: gọi trước khi giao, để hàng ở bảo vệ…"
               />
             </label>
           </section>
@@ -390,6 +402,15 @@ export default function CheckoutPage() {
               <span>Tạm tính ({totalItems} khay)</span>
               <strong>{formatPrice(totalAmount)}</strong>
             </p>
+            {isDelivery && shippingQuote?.distanceKm != null && (
+              <p className="checkout-sum__distance" title={DISTANCE_TOOLTIP}>
+                <span>Khoảng cách giao</span>
+                <strong>
+                  {shippingQuote.distanceEstimated ? 'khoảng ' : ''}
+                  {formatKm(shippingQuote.distanceKm)} km
+                </strong>
+              </p>
+            )}
             <p>
               <span>{isDelivery && paysCarrier ? 'Cước nhà xe' : 'Phí giao hàng'}</span>
               <strong>
@@ -406,6 +427,11 @@ export default function CheckoutPage() {
                           : 'Miễn phí'}
               </strong>
             </p>
+            {isDelivery && (
+              <button type="button" className="checkout-sum__fee-link" onClick={() => setFeeTableOpen(true)}>
+                Xem bảng phí giao hàng
+              </button>
+            )}
             {isDelivery && paysCarrier && (
               <div className="checkout-sum__bus-alert" role="status">
                 <strong>Lưu ý đơn gửi nhà xe</strong>
@@ -472,10 +498,7 @@ export default function CheckoutPage() {
       <Modal
         open={busConsentOpen}
         onClose={() => !placing && setBusConsentOpen(false)}
-        title="Xác nhận gửi hàng qua nhà xe"
-        description="Đơn giao xa (trên 30 km) sẽ được cửa hàng gửi qua nhà xe."
-        icon={<TruckIcon size={22} />}
-        tone="warning"
+        title="Đơn này sẽ gửi qua nhà xe"
         busy={placing}
         size="sm"
         footer={
@@ -484,27 +507,52 @@ export default function CheckoutPage() {
               Quay lại
             </Button>
             <Button variant="primary" disabled={placing} onClick={() => void placeOrder()}>
-              {placing ? 'Đang tạo đơn…' : 'Đã hiểu, tiếp tục thanh toán'}
+              {placing ? 'Đang tạo đơn…' : 'Tiếp tục thanh toán'}
             </Button>
           </>
         }
       >
-        <ul className="checkout-bus-modal__list">
-          <li>
-            Trên web bạn chỉ thanh toán <strong>tiền hàng</strong>
-            {totalAmount > 0 ? ` (${formatPrice(totalAmount)})` : ''}.
-          </li>
-          <li>
-            <strong>Cước nhà xe</strong>
-            {carrierFeeRef > 0 ? ` là ${formatPrice(carrierFeeRef)}` : ''} — thanh toán trực tiếp khi nhận
-            hàng, không thu trên web.
-          </li>
-          <li>
-            Sau khi cửa hàng gửi hàng, theo dõi đơn để biết <strong>điểm nhận</strong> và số điện thoại nhà
-            xe.
-          </li>
-        </ul>
+        <div className="checkout-bus-modal">
+          {shippingQuote?.distanceKm != null && (
+            <p className="checkout-bus-modal__lead">
+              Địa chỉ nhận cách cửa hàng{' '}
+              <strong>
+                {shippingQuote.distanceEstimated ? 'khoảng ' : ''}
+                {formatKm(shippingQuote.distanceKm)} km
+              </strong>
+              , nên cửa hàng sẽ gửi hàng qua nhà xe.
+            </p>
+          )}
+          <dl className="checkout-bus-modal__sum">
+            <div>
+              <dt>Thanh toán trên web</dt>
+              <dd>
+                <strong>{formatPrice(totalAmount)}</strong>
+                <span>Tiền hàng</span>
+              </dd>
+            </div>
+            <div>
+              <dt>Cước nhà xe</dt>
+              <dd>
+                <strong>{carrierFeeRef > 0 ? formatPrice(carrierFeeRef) : 'Cửa hàng báo khi gửi'}</strong>
+                <span>Trả khi nhận hàng</span>
+              </dd>
+            </div>
+          </dl>
+          <p className="checkout-bus-modal__note">
+            Sau khi gửi hàng, bạn theo dõi đơn để biết điểm nhận và số điện thoại nhà xe.
+          </p>
+          <button type="button" className="checkout-bus-modal__link" onClick={() => setFeeTableOpen(true)}>
+            Xem bảng phí giao hàng
+          </button>
+        </div>
       </Modal>
+
+      <ShippingFeeTableDialog
+        open={feeTableOpen}
+        onClose={() => setFeeTableOpen(false)}
+        distanceKm={shippingQuote?.distanceKm ?? null}
+      />
     </div>
   )
 }

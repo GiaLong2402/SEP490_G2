@@ -134,6 +134,10 @@ export default function PaymentStep({ order, payment }) {
             <div>
               <h2>Quét mã để thanh toán</h2>
               <p>Dùng ứng dụng ngân hàng hoặc ví điện tử hỗ trợ QR</p>
+              <p className="pay-main__secure">
+                <ShieldIcon size={14} />
+                Thanh toán an toàn qua PayOS
+              </p>
             </div>
             <img src={payosLogo} alt="PayOS" className="pay-main__brand" />
           </div>
@@ -290,9 +294,14 @@ export default function PaymentStep({ order, payment }) {
                       <li key={line.id ?? `${line.variantId}-${line.name}`}>
                         <span className="pay-order__product-name">
                           {line.name}
-                          {line.packLabel ? ` · ${line.packLabel}` : ''}
+                          {line.packLabel ? (
+                            <>
+                              {' '}
+                              <span className="pay-order__product-pack">({line.packLabel})</span>
+                            </>
+                          ) : null}
                         </span>
-                        <span className="pay-order__product-qty">{line.qty} khay</span>
+                        <span className="pay-order__product-qty">× {line.qty}</span>
                       </li>
                     ))}
                   </ul>
@@ -374,11 +383,6 @@ export default function PaymentStep({ order, payment }) {
               </Link>
             </div>
           </div>
-
-          <p className="checkout-sum__secure">
-            <ShieldIcon size={18} />
-            Thanh toán an toàn qua PayOS
-          </p>
         </aside>
       </div>
 

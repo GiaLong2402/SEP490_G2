@@ -1,0 +1,34 @@
+/* Dòng khoảng cách dưới địa chỉ (Thanh toán + Sổ địa chỉ) — chữ, không nền */
+.addr-distance {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin-top: 6px;
+  padding-top: 8px;
+  border-top: 1px dashed var(--color-border);
+  color: var(--color-muted);
+  font-size: 14px;
+  font-weight: 400;
+  line-height: 1.4;
+}
+
+.addr-distance__icon {
+  flex-shrink: 0;
+  color: #0b8ea2; /* cùng màu link Sửa */
+}
+
+.addr-distance__km {
+  color: var(--color-brand);
+  font-weight: 700;
+}
+
+.addr-distance__mode {
+  white-space: nowrap;
+  color: #0b8ea2;
+  font-weight: 600;
+}
+
+.addr-distance.is-blocked .addr-distance__mode,
+.addr-distance.is-blocked .addr-distance__icon {
+  color: var(--color-danger);
+}

@@ -20,6 +20,8 @@ public record AddressResponse(
         BigDecimal longitude,
         boolean inDeliveryRadius,
         BigDecimal distanceKm,
+        /** true = km chim bay / nhập tay; false = km đường đi Goong. */
+        boolean distanceEstimated,
         boolean isDefault,
         Instant createdAt) {
 
@@ -27,7 +29,7 @@ public record AddressResponse(
         return from(address, address.getDistanceKm(), address.isInDeliveryRadius());
     }
 
-    /** Dùng khi tính lại khoảng cách theo shop hiện tại (không phụ thuộc giá trị cũ trong DB). */
+    /** Cho phép tính lại "trong/ngoài bán kính" theo bán kính hiện tại. */
     public static AddressResponse from(
             CustomerAddress address, BigDecimal distanceKm, boolean inDeliveryRadius) {
         return new AddressResponse(
@@ -44,6 +46,7 @@ public record AddressResponse(
                 address.getLongitude(),
                 inDeliveryRadius,
                 distanceKm,
+                address.isDistanceEstimated(),
                 address.isDefaultAddress(),
                 address.getCreatedAt());
     }

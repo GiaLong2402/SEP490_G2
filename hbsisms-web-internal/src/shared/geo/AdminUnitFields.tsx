@@ -1,5 +1,5 @@
 import { useMemo } from 'react';
-import { Field, Select } from '@/shared/ui';
+import { Field, SearchSelect } from '@/shared/ui';
 import { listProvinces, listWardsByProvinceCode, provinceCodeOf } from './vnAdmin';
 
 type Props = {
@@ -18,43 +18,29 @@ export function AdminUnitFields({ province, ward, onChange, className = '' }: Pr
   return (
     <div className={`contents ${className}`}>
       <Field label="Tỉnh/thành" required>
-        <Select
+        <SearchSelect
           value={provinceCode ?? ''}
-          onChange={(e) => {
-            const code = e.target.value;
+          options={provinces}
+          placeholder="Gõ hoặc chọn"
+          onChange={(code) => {
+            if (code === provinceCode) return;
             const p = provinces.find((x) => x.code === code);
             onChange({ province: p?.name ?? null, ward: null });
           }}
-        >
-          <option value="">— Chọn tỉnh/thành —</option>
-          {provinces.map((p) => (
-            <option key={p.code} value={p.code}>
-              {p.name}
-            </option>
-          ))}
-        </Select>
+        />
       </Field>
 
-      <Field
-        label="Phường/xã"
-        hint={!provinceCode ? 'Chọn tỉnh/thành trước' : undefined}
-      >
-        <Select
+      <Field label="Phường/xã">
+        <SearchSelect
           value={wardOptions.find((w) => w.name === ward)?.code ?? ''}
+          options={wardOptions}
           disabled={!provinceCode}
-          onChange={(e) => {
-            const code = e.target.value;
+          placeholder={provinceCode ? 'Gõ hoặc chọn' : 'Chọn tỉnh/thành trước'}
+          onChange={(code) => {
             const w = wardOptions.find((x) => x.code === code);
             onChange({ province, ward: w?.name ?? null });
           }}
-        >
-          <option value="">— Chọn phường/xã —</option>
-          {wardOptions.map((w) => (
-            <option key={w.code} value={w.code}>
-              {w.name}
-            </option>
-          ))}
-        </Select>
+        />
       </Field>
     </div>
   );

@@ -22,11 +22,11 @@
 /* ---------- Khung form (viền xanh ngọc) ---------- */
 .bulk-order__panel {
   display: grid;
-  gap: 14px;
+  gap: 16px;
   margin-top: 12px;
   padding: 18px;
-  border: 2px solid var(--color-accent);
-  border-radius: 8px;
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-md);
   background: var(--color-white);
   animation: bulk-slide-down 0.25s ease;
 }
@@ -38,12 +38,13 @@
 }
 
 .bulk-order__hint {
-  color: var(--color-text);
-  font-size: 15px;
+  margin: 0;
+  color: var(--color-muted);
+  font-size: 14px;
 }
 
 .bulk-order__product {
-  margin-top: -8px;
+  margin: -10px 0 0;
   color: var(--color-brand);
   font-size: 15px;
   font-weight: 600;
@@ -141,20 +142,198 @@
 .bulk-order__note {
   display: flex;
   align-items: flex-start;
-  gap: 12px;
-  color: var(--color-text);
-  font-size: 14px;
+  gap: 8px;
+  margin: 0;
+  color: var(--color-muted);
+  font-size: 13px;
+  line-height: 1.5;
 }
 
 .bulk-order__note svg {
   flex-shrink: 0;
-  color: #1d8fe1;
+  margin-top: 1px;
 }
 
 .field-error {
   color: var(--color-danger);
   font-size: 13px;
   font-weight: 500;
+}
+
+/* ---------- Chọn địa chỉ từ sổ ---------- */
+.bulk-order__field-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  min-height: 34px;
+  margin: -6px 0 -4px;
+}
+
+.bulk-order__addresses {
+  display: grid;
+  gap: 8px;
+}
+
+.bulk-order__address {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+  padding: 12px 14px;
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-sm);
+  font-weight: 400;
+  cursor: pointer;
+  transition: border-color 0.15s ease, background-color 0.15s ease;
+}
+
+.bulk-order__address:hover {
+  border-color: var(--color-accent);
+}
+
+.bulk-order__address.is-active {
+  border-color: var(--color-accent);
+  background: var(--color-surface);
+}
+
+.bulk-order__address input {
+  flex-shrink: 0;
+  width: 16px;
+  height: 16px;
+  margin: 3px 0 0;
+  accent-color: var(--color-accent);
+}
+
+.bulk-order__address-text {
+  display: grid;
+  gap: 2px;
+  min-width: 0;
+}
+
+.bulk-order__address-line {
+  color: var(--color-text);
+  font-size: 14px;
+  line-height: 1.4;
+}
+
+.bulk-order__address .bulk-order__distance {
+  margin-top: 4px;
+  padding-top: 6px;
+  font-size: 13px;
+}
+
+.bulk-order__address-default {
+  color: var(--color-muted);
+}
+
+.bulk-order__address--summary {
+  width: 100%;
+  align-items: center;
+  justify-content: space-between;
+  background: var(--color-white);
+  font: inherit;
+  text-align: left;
+}
+
+.bulk-order__address-line.is-placeholder {
+  color: var(--color-muted);
+}
+
+.bulk-order__address-change,
+.bulk-order__collapse {
+  display: inline-flex;
+  flex-shrink: 0;
+  align-items: center;
+  gap: 4px;
+  color: #0b8ea2;
+  font-size: 13px;
+  font-weight: 600;
+}
+
+.bulk-order__collapse {
+  justify-self: end;
+  margin-top: -4px;
+  padding: 0;
+  border: none;
+  background: none;
+  cursor: pointer;
+}
+
+.bulk-order__reveal {
+  display: grid;
+  grid-template-rows: 0fr;
+  opacity: 0;
+  transition:
+    grid-template-rows 0.25s ease,
+    opacity 0.2s ease;
+}
+
+.bulk-order__reveal.is-open {
+  grid-template-rows: 1fr;
+  opacity: 1;
+}
+
+.bulk-order__reveal-inner {
+  min-height: 0;
+  overflow: hidden;
+}
+
+/* Hai khối nằm sát nhau trong grid gap của field: bỏ gap khi khối đang đóng */
+.bulk-order__reveal:not(.is-open) {
+  margin-top: -6px;
+}
+
+.bulk-order__collapse svg {
+  transform: rotate(180deg);
+}
+
+.bulk-order__address-change svg,
+.bulk-order__collapse svg {
+  transition: transform 0.25s ease;
+}
+
+.bulk-order__address--summary:hover .bulk-order__address-change svg {
+  transform: translateY(1px);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .bulk-order__reveal,
+  .bulk-order__address-change svg,
+  .bulk-order__collapse svg {
+    transition: none;
+  }
+}
+
+.bulk-order__empty {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 14px;
+  border: 1px dashed var(--color-border);
+  border-radius: var(--radius-sm);
+  color: var(--color-muted);
+  font-size: 14px;
+  font-weight: 400;
+}
+
+.bulk-order__add {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 0;
+  border: none;
+  background: none;
+  color: #0b8ea2;
+  font-size: 14px;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.bulk-order__add:hover,
+.bulk-order__add:focus-visible {
+  text-decoration: underline;
 }
 
 .bulk-order__field select {

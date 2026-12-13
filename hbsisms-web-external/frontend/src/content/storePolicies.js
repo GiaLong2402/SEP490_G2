@@ -118,6 +118,58 @@ export const POLICY_REGISTER_SUMMARY = buildRegisterSummary(DEFAULT_POLICY_SETTI
 export const DEPOSIT_ZONE_SUMMARY_BULLETS = buildDepositZoneBullets(DEFAULT_POLICY_SETTINGS)
 
 /**
+ * Các bậc phí giao hàng công khai (dùng chung: bảng giá trang Chính sách + bảng phí ở trang Thanh toán).
+ * Dòng freeship 0→alwaysFreeKm lấy từ «Miễn phí gần (luôn)» admin, không nằm trong bảng phí DB.
+ * @param {ReturnType<typeof normalizePolicySettings>} s
+ * @returns {{ fromKm: number, toKm: number | null, fee: number, feeLabel: string, handlerLabel: string, isBus: boolean, isFree: boolean, note: string }[]}
+ */
+export function buildFeeBands(s = DEFAULT_POLICY_SETTINGS) {
+  const free = s.alwaysFreeShipMaxKm
+  const bands = []
+  if (free > 0) {
+    bands.push({
+      fromKm: 0,
+      toKm: free,
+      fee: 0,
+      feeLabel: 'Freeship (0đ)',
+      handlerLabel: 'Nhân viên',
+      isBus: false,
+      isFree: true,
+      note: 'Miễn phí giao gần — Khách Hàng chỉ thanh toán tiền hàng',
+    })
+  }
+  for (const b of s.feeBands) {
+    const fromRaw = Number(b.fromKm)
+    const toRaw = b.toKm == null || b.toKm === '' ? null : Number(b.toKm)
+    // Không chồng lên dòng freeship: bậc 0–8 hiện thành 2–8 khi miễn phí gần = 2 km.
+    const fromKm = free > 0 && Number.isFinite(fromRaw) && fromRaw < free ? free : fromRaw
+    if (toRaw != null && Number.isFinite(fromKm) && fromKm >= toRaw) continue
+    const feeNum = Number(b.fee)
+    const isBus = String(b.handler || '').toUpperCase() === 'BUS' || Boolean(b.customerPaysCarrier)
+    const feeLabel = isBus
+      ? feeNum > 0
+        ? `${money(feeNum)} (trả nhà xe ngoài)`
+        : 'Báo giá nhà xe (trả ngoài)'
+      : money(feeNum)
+    const note = isBus
+      ? 'Đơn giao xa — cửa hàng sẽ báo giá cước xe khách; Khách Hàng chỉ thanh toán tiền hàng, còn phí Ship sẽ thanh toán với nhà xe khi nhận hàng'
+      : b.note?.trim() ||
+        'Tiền hàng + phí ship — Khách Hàng thanh toán chung luôn vào đơn hàng'
+    bands.push({
+      fromKm: Number.isFinite(fromKm) ? fromKm : 0,
+      toKm: toRaw == null || !Number.isFinite(toRaw) ? null : toRaw,
+      fee: Number.isFinite(feeNum) ? feeNum : 0,
+      feeLabel,
+      handlerLabel: handlerLabel(b.handler),
+      isBus,
+      isFree: false,
+      note,
+    })
+  }
+  return bands
+}
+
+/**
  * @typedef {{ headers: string[], rows: string[][], caption?: string }} PolicyTable
  * @typedef {{ id: string, title: string, paragraphs?: string[], bullets?: string[], table?: PolicyTable, tables?: PolicyTable[] }} PolicySection
  * @param {ReturnType<typeof normalizePolicySettings>} s
@@ -135,42 +187,13 @@ export function buildStorePolicySections(s = DEFAULT_POLICY_SETTINGS) {
   /** @type {PolicyTable[]} */
   const deliveryTables = []
 
-  // Dòng freeship 0→alwaysFreeKm lấy từ «Miễn phí gần (luôn)» admin — không nằm trong bảng phí DB.
-  const feeRows = []
-  if (free > 0) {
-    feeRows.push([
-      '0',
-      String(free),
-      'Freeship (0đ)',
-      'Nhân viên',
-      'Miễn phí giao gần — Khách Hàng chỉ thanh toán tiền hàng',
-    ])
-  }
-  for (const b of s.feeBands) {
-    const fromRaw = Number(b.fromKm)
-    const toRaw = b.toKm == null || b.toKm === '' ? null : Number(b.toKm)
-    // Không chồng lên dòng freeship: bậc 0–8 hiện thành 2–8 khi miễn phí gần = 2 km.
-    const fromKm = free > 0 && Number.isFinite(fromRaw) && fromRaw < free ? free : fromRaw
-    if (toRaw != null && Number.isFinite(fromKm) && fromKm >= toRaw) continue
-    const feeNum = Number(b.fee)
-    const isBus = String(b.handler || '').toUpperCase() === 'BUS' || b.customerPaysCarrier
-    const feeLabel = isBus
-      ? feeNum > 0
-        ? `${money(feeNum)} (trả nhà xe ngoài)`
-        : 'Báo giá nhà xe (trả ngoài)'
-      : money(feeNum)
-    const note = isBus
-      ? 'Đơn giao xa — cửa hàng sẽ báo giá cước xe khách; Khách Hàng chỉ thanh toán tiền hàng, còn phí Ship sẽ thanh toán với nhà xe khi nhận hàng'
-      : b.note?.trim() ||
-        'Tiền hàng + phí ship — Khách Hàng thanh toán chung luôn vào đơn hàng'
-    feeRows.push([
-      Number.isFinite(fromKm) ? String(fromKm) : String(b.fromKm ?? '—'),
-      toRaw == null || !Number.isFinite(toRaw) ? '—' : String(toRaw),
-      feeLabel,
-      handlerLabel(b.handler),
-      note,
-    ])
-  }
+  const feeRows = buildFeeBands(s).map((band) => [
+    String(band.fromKm),
+    band.toKm == null ? '—' : String(band.toKm),
+    band.feeLabel,
+    band.handlerLabel,
+    band.note,
+  ])
   if (feeRows.length > 0) {
     deliveryTables.push({
       caption: 'Bảng Giá',

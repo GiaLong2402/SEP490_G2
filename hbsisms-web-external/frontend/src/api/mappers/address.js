@@ -20,6 +20,8 @@ export function fromAddressDto(dto) {
     isDefault: Boolean(dto.isDefault),
     inDeliveryRadius: dto.inDeliveryRadius !== false,
     distanceKm: dto.distanceKm == null ? null : Number(dto.distanceKm),
+    /** true = km chim bay (Goong đường đi lỗi) / nhập tay. */
+    distanceEstimated: Boolean(dto.distanceEstimated),
     fullText: formatAddress(dto),
   }
 }

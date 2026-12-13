@@ -4,7 +4,6 @@ import com.hbsisms.common.exception.ApiException;
 import com.hbsisms.common.text.Strings;
 import com.hbsisms.feature.customer.dto.AddressRequest;
 import com.hbsisms.feature.customer.dto.AddressResponse;
-import com.hbsisms.feature.goong.GeoDistance;
 import com.hbsisms.feature.goong.GeoPoint;
 import com.hbsisms.feature.goong.GoongGeocodeService;
 import java.math.BigDecimal;
@@ -50,44 +49,28 @@ public class CustomerAddressService {
     }
 
     /**
-     * Nếu đã có pin (lat/lng) thì luôn tính lại km theo shop hiện tại — tránh khoảng cách
-     * cũ lưu khi shop còn đặt ở tọa độ mặc định Hải Phòng.
+     * Trả km đã lưu (đường đi Goong, hoặc chim bay nếu Goong lỗi) — không tự tính lại bằng chim bay,
+     * để Sổ địa chỉ / trang khách / checkout cùng một số km. Chỉ "trong/ngoài bán kính" theo bán kính hiện tại.
      */
     AddressResponse toResponse(CustomerAddress address) {
-        if (address.getLatitude() != null && address.getLongitude() != null) {
-            GeoPoint dest = new GeoPoint(address.getLatitude(), address.getLongitude());
-            BigDecimal km = GeoDistance.kmBetween(goongGeocodeService.shopLocation(), dest);
-            BigDecimal radius = goongGeocodeService.deliveryRadiusKm() != null
-                    ? goongGeocodeService.deliveryRadiusKm()
-                    : DELIVERY_RADIUS_KM;
-            return AddressResponse.from(address, km, isInDeliveryRadius(km, radius));
-        }
-        return AddressResponse.from(address);
+        BigDecimal radius = goongGeocodeService.deliveryRadiusKm() != null
+                ? goongGeocodeService.deliveryRadiusKm()
+                : DELIVERY_RADIUS_KM;
+        BigDecimal km = address.getDistanceKm();
+        boolean inRadius = km != null ? isInDeliveryRadius(km, radius) : address.isInDeliveryRadius();
+        return AddressResponse.from(address, km, inRadius);
     }
 
-    /** Cập nhật lại distanceKm / inDeliveryRadius trên entity khi đã có pin (ưu tiên đường đi Goong). */
+    /**
+     * Tính lại km theo shop hiện tại khi đã có pin (đường đi Goong → chim bay). Goong lỗi thì
+     * giữ km đường đi đang có, không ghi đè bằng chim bay.
+     */
     public boolean refreshDistanceFromShop(CustomerAddress address) {
         if (address.getLatitude() == null || address.getLongitude() == null) {
             return false;
         }
-        GeoPoint dest = new GeoPoint(address.getLatitude(), address.getLongitude());
-        var dist = goongGeocodeService.distanceTo(dest);
-        BigDecimal km = dist != null
-                ? dist.distanceKm()
-                : GeoDistance.kmBetween(goongGeocodeService.shopLocation(), dest);
-        BigDecimal radius = goongGeocodeService.deliveryRadiusKm() != null
-                ? goongGeocodeService.deliveryRadiusKm()
-                : DELIVERY_RADIUS_KM;
-        boolean inRadius = isInDeliveryRadius(km, radius);
-        boolean changed = address.getDistanceKm() == null
-                || address.getDistanceKm().compareTo(km) != 0
-                || address.isInDeliveryRadius() != inRadius;
-        if (!changed) {
-            return false;
-        }
-        address.setDistanceKm(km);
-        address.setInDeliveryRadius(inRadius);
-        return true;
+        return AddressDistances.recompute(
+                address, new GeoPoint(address.getLatitude(), address.getLongitude()), goongGeocodeService);
     }
 
     @Transactional
@@ -142,26 +125,16 @@ public class CustomerAddressService {
     }
 
     /**
-     * Prefer map pin (lat/lng) → haversine. Else Goong forward-geocode. Else manual
-     * {@code distanceKm}.
+     * Ưu tiên ghim bản đồ (lat/lng) → nếu không có thì Goong geocode từ chữ → cuối cùng km nhập tay.
+     * Km luôn theo {@link AddressDistances}: đường đi Goong trước, chim bay sau.
      */
     private void resolveLocation(
             CustomerAddress address,
             BigDecimal requestLat,
             BigDecimal requestLng,
             BigDecimal requestedDistanceKm) {
-        BigDecimal radius = goongGeocodeService.deliveryRadiusKm() != null
-                ? goongGeocodeService.deliveryRadiusKm()
-                : DELIVERY_RADIUS_KM;
-
         if (requestLat != null && requestLng != null) {
-            GeoPoint dest = new GeoPoint(requestLat, requestLng);
-            var dist = goongGeocodeService.distanceTo(dest);
-            BigDecimal km = dist != null ? dist.distanceKm() : GeoDistance.kmBetween(goongGeocodeService.shopLocation(), dest);
-            address.setLatitude(dest.latitude());
-            address.setLongitude(dest.longitude());
-            address.setDistanceKm(km);
-            address.setInDeliveryRadius(isInDeliveryRadius(km, radius));
+            AddressDistances.recompute(address, new GeoPoint(requestLat, requestLng), goongGeocodeService);
             return;
         }
 
@@ -169,22 +142,18 @@ public class CustomerAddressService {
             String query = buildGeocodeQuery(address);
             var point = goongGeocodeService.geocode(query);
             if (point.isPresent()) {
-                GeoPoint dest = point.get();
-                var dist = goongGeocodeService.distanceTo(dest);
-                BigDecimal km = dist != null
-                        ? dist.distanceKm()
-                        : GeoDistance.kmBetween(goongGeocodeService.shopLocation(), dest);
-                address.setLatitude(dest.latitude());
-                address.setLongitude(dest.longitude());
-                address.setDistanceKm(km);
-                address.setInDeliveryRadius(isInDeliveryRadius(km, radius));
+                AddressDistances.recompute(address, point.get(), goongGeocodeService);
                 return;
             }
         }
 
+        BigDecimal radius = goongGeocodeService.deliveryRadiusKm() != null
+                ? goongGeocodeService.deliveryRadiusKm()
+                : DELIVERY_RADIUS_KM;
         address.setLatitude(null);
         address.setLongitude(null);
         address.setDistanceKm(requestedDistanceKm);
+        address.setDistanceEstimated(true);
         address.setInDeliveryRadius(isInDeliveryRadius(requestedDistanceKm, radius));
     }
 

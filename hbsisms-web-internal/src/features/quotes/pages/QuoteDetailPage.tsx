@@ -183,8 +183,19 @@ export default function QuoteDetailPage() {
             </p>
             {requestQuery.data?.shipping?.distanceKm != null && (
               <div className="mb-3 rounded-md border border-green-200 bg-green-50 px-3 py-2.5 text-small">
+                {requestQuery.data.shipping.addressText && (
+                  <div className="mb-1 flex flex-wrap items-baseline justify-between gap-2">
+                    <span className="text-ink-muted">Tính theo địa chỉ</span>
+                    <span className="text-right text-ink">{requestQuery.data.shipping.addressText}</span>
+                  </div>
+                )}
+                {requestQuery.data.shipping.addressBasis === 'DEFAULT' && (
+                  <p className="mb-1 text-micro text-amber-fg">
+                    ⚠ Không khớp địa chỉ khách ghi — đang tạm tính theo địa chỉ mặc định.
+                  </p>
+                )}
                 <div className="flex flex-wrap items-baseline justify-between gap-2">
-                  <span className="text-ink-muted">Khoảng cách giao ước tính</span>
+                  <span className="text-ink-muted">Khoảng cách giao</span>
                   <span className="font-semibold tabular-nums text-ink">
                     {num(requestQuery.data.shipping.distanceKm)} km
                     {requestQuery.data.shipping.distanceEstimated ? ' (ước tính)' : ''}

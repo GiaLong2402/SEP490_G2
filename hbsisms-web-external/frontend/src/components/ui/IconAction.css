@@ -1,0 +1,92 @@
+.icon-action {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 34px;
+  height: 34px;
+  padding: 0;
+  border: none;
+  border-radius: 8px;
+  background: transparent;
+  color: var(--color-muted);
+  cursor: pointer;
+  transition: background-color 0.15s, color 0.15s;
+}
+
+.icon-action:hover,
+.icon-action:focus-visible {
+  background: #eef6f8;
+  color: #0b8ea2;
+}
+
+.icon-action:focus-visible {
+  outline: 2px solid rgba(18, 184, 208, 0.45);
+  outline-offset: 1px;
+}
+
+.icon-action.is-danger:hover,
+.icon-action.is-danger:focus-visible {
+  background: #fdeeee;
+  color: var(--color-danger);
+}
+
+.icon-action.is-primary {
+  background: var(--color-action);
+  color: #fff;
+}
+
+.icon-action.is-primary:hover,
+.icon-action.is-primary:focus-visible {
+  background: var(--color-action-hover);
+  color: #fff;
+}
+
+.icon-action:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
+}
+
+/* Nhãn hover */
+.icon-action__tip {
+  position: absolute;
+  top: calc(100% + 6px);
+  left: 50%;
+  z-index: 20;
+  padding: 4px 8px;
+  border-radius: 6px;
+  background: var(--color-brand);
+  color: #fff;
+  font-size: 12px;
+  font-weight: 500;
+  line-height: 1.4;
+  white-space: nowrap;
+  pointer-events: none;
+  opacity: 0;
+  transform: translate(-50%, -2px);
+  transition: opacity 0.15s, transform 0.15s;
+}
+
+.icon-action__tip.is-end {
+  left: auto;
+  right: 0;
+  transform: translateY(-2px);
+}
+
+.icon-action:hover .icon-action__tip,
+.icon-action:focus-visible .icon-action__tip {
+  opacity: 1;
+  transform: translate(-50%, 0);
+}
+
+.icon-action:hover .icon-action__tip.is-end,
+.icon-action:focus-visible .icon-action__tip.is-end {
+  transform: translateY(0);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .icon-action,
+  .icon-action__tip {
+    transition: none;
+  }
+}
