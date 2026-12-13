@@ -15,6 +15,7 @@ import com.hbsisms.feature.inventory.dto.GoodsReceiptResponse;
 import com.hbsisms.feature.inventory.dto.RawReceiptCompleteLineRequest;
 import com.hbsisms.feature.inventory.dto.RawReceiptCompleteRequest;
 import com.hbsisms.feature.inventory.dto.RawReceiptLineRequest;
+import com.hbsisms.feature.inventory.dto.RawReceiptLotRequest;
 import com.hbsisms.feature.inventory.dto.ReceiptDeliveryResponse;
 import com.hbsisms.feature.inventory.dto.ReceiptItemResponse;
 import com.hbsisms.feature.inventory.dto.ReceiptLineResponse;
@@ -562,6 +563,7 @@ public class GoodsReceiptService {
     /**
      * Inter 1 dòng 47: thủ kho xác nhận nhập kho phiếu NVL — mỗi dòng nhập SL thực nhận (có thể khác dự kiến,
      * 0 = không về), mã lô (trống = tự sinh), NSX/HSD, đơn giá. Cộng tồn theo lô NVL, phiếu → Hoàn thành.
+     * Một dòng có thể tách nhiều lô khác NSX/HSD: tổng các lô phải bằng SL thực nhận, đơn giá chung cả dòng.
      * Khóa phiếu để 2 người xác nhận cùng lúc không cộng tồn 2 lần.
      */
     @Transactional
@@ -585,11 +587,14 @@ public class GoodsReceiptService {
                 if (input.unitPrice() == null || input.unitPrice().signum() <= 0) {
                     throw ApiException.badRequest("Vui lòng nhập đơn giá nhập lớn hơn 0 cho " + name);
                 }
-                if (input.mfgDate() != null && input.expDate() != null && input.expDate().isBefore(input.mfgDate())) {
-                    throw ApiException.badRequest("HSD của " + name + " không được trước ngày sản xuất");
-                }
-                if (input.expDate() != null && input.expDate().isBefore(today)) {
-                    throw ApiException.badRequest("HSD của " + name + " đã qua - không nhập kho lô hết hạn");
+                requireLotsMatchReceived(input, name);
+                for (RawReceiptLotRequest lot : input.effectiveLots()) {
+                    if (lot.mfgDate() != null && lot.expDate() != null && lot.expDate().isBefore(lot.mfgDate())) {
+                        throw ApiException.badRequest("HSD của " + name + " không được trước ngày sản xuất");
+                    }
+                    if (lot.expDate() != null && lot.expDate().isBefore(today)) {
+                        throw ApiException.badRequest("HSD của " + name + " đã qua - không nhập kho lô hết hạn");
+                    }
                 }
             }
             totalReceived = totalReceived.add(input.qtyReceived());
@@ -614,7 +619,9 @@ public class GoodsReceiptService {
         // Ngày sản xuất phải bằng hoặc trước ngày hàng về: hàng chưa sản xuất thì không thể về kho.
         for (GoodsReceiptLine line : lines) {
             RawReceiptCompleteLineRequest input = inputs.get(line.getId());
-            if (input.qtyReceived().signum() > 0 && input.mfgDate() != null && input.mfgDate().isAfter(deliveredOn)) {
+            if (input.qtyReceived().signum() > 0
+                    && input.effectiveLots().stream()
+                            .anyMatch(lot -> lot.mfgDate() != null && lot.mfgDate().isAfter(deliveredOn))) {
                 throw ApiException.badRequest("Ngày sản xuất của " + line.getRawMaterial().getName()
                         + " không được sau ngày hàng về ("
                         + deliveredOn.format(DateTimeFormatter.ofPattern("dd/MM/yyyy")) + ")");
@@ -635,27 +642,36 @@ public class GoodsReceiptService {
         for (GoodsReceiptLine line : lines) {
             RawReceiptCompleteLineRequest input = inputs.get(line.getId());
             line.setQtyReceived(input.qtyReceived());
-            line.setMfgDate(input.mfgDate());
-            line.setExpDate(input.expDate());
             if (input.qtyReceived().signum() <= 0) {
+                line.setMfgDate(input.mfgDate());
+                line.setExpDate(input.expDate());
                 line.setLotCode(null);
                 line.setUnitPrice(null);
                 continue;
             }
-            RawMaterialLot lot = rawMaterialStockService.receive(
-                    locked.get(line.getRawMaterial().getId()),
-                    // Mã lô nguyên liệu luôn tự sinh (NVL-yyMMdd-NN), bỏ qua mã gửi lên.
-                    null,
-                    input.mfgDate(),
-                    input.expDate(),
-                    input.unitPrice(),
-                    input.qtyReceived(),
-                    receipt,
-                    actor,
-                    "Nhập nguyên liệu " + receipt.getCode());
-            line.setLotCode(lot.getLotCode());
             line.setUnitPrice(input.unitPrice());
-            line.setRawLot(lot);
+            boolean first = true;
+            for (RawReceiptLotRequest lotInput : input.effectiveLots()) {
+                RawMaterialLot lot = rawMaterialStockService.receive(
+                        locked.get(line.getRawMaterial().getId()),
+                        // Mã lô nguyên liệu luôn tự sinh (NVL-yyMMdd-NN), bỏ qua mã gửi lên.
+                        null,
+                        lotInput.mfgDate(),
+                        lotInput.expDate(),
+                        input.unitPrice(),
+                        lotInput.qty(),
+                        receipt,
+                        actor,
+                        "Nhập nguyên liệu " + receipt.getCode());
+                // Dòng phiếu chỉ giữ được một lô → lấy lô hết hạn sớm nhất (xuất trước theo FEFO).
+                if (first || expiresBefore(lotInput.expDate(), line.getExpDate())) {
+                    line.setLotCode(lot.getLotCode());
+                    line.setMfgDate(lotInput.mfgDate());
+                    line.setExpDate(lotInput.expDate());
+                    line.setRawLot(lot);
+                }
+                first = false;
+            }
         }
         goodsReceiptLineRepository.saveAll(lines);
 
@@ -1051,6 +1067,30 @@ public class GoodsReceiptService {
         if (receipt.getStatus() == ReceiptStatus.CANCELLED) {
             throw ApiException.conflict("Phiếu " + receipt.getCode() + " đã hủy");
         }
+    }
+
+    /** Dòng tách lô: mỗi lô phải có số lượng, tổng các lô bằng đúng SL thực nhận của dòng. */
+    private static void requireLotsMatchReceived(RawReceiptCompleteLineRequest input, String name) {
+        BigDecimal sum = BigDecimal.ZERO;
+        for (RawReceiptLotRequest lot : input.effectiveLots()) {
+            if (lot == null || lot.qty() == null || lot.qty().signum() <= 0) {
+                throw ApiException.badRequest("Số lượng từng lô của " + name + " phải lớn hơn 0");
+            }
+            sum = sum.add(lot.qty());
+        }
+        if (sum.compareTo(input.qtyReceived()) != 0) {
+            throw ApiException.badRequest("Tổng số lượng các lô của " + name + " (" + plain(sum)
+                    + ") phải bằng số thực nhận (" + plain(input.qtyReceived()) + ")");
+        }
+    }
+
+    private static String plain(BigDecimal value) {
+        return value.stripTrailingZeros().toPlainString().replace('.', ',');
+    }
+
+    /** Lô không có HSD coi như hết hạn sau cùng (giống thứ tự FEFO). */
+    private static boolean expiresBefore(LocalDate candidate, LocalDate current) {
+        return candidate != null && (current == null || candidate.isBefore(current));
     }
 
     /** Mỗi dòng phiếu phải có đúng 1 dòng xác nhận, không thừa, không trùng. */

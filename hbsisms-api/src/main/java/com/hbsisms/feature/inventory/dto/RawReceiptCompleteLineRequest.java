@@ -1,10 +1,12 @@
 package com.hbsisms.feature.inventory.dto;
 
+import jakarta.validation.Valid;
 import jakarta.validation.constraints.DecimalMin;
 import jakarta.validation.constraints.NotNull;
 import jakarta.validation.constraints.Size;
 import java.math.BigDecimal;
 import java.time.LocalDate;
+import java.util.List;
 
 /**
  * Một dòng khi xác nhận nhập kho phiếu NVL ({@code POST /goods-receipts/{id}/complete}).
@@ -12,6 +14,8 @@ import java.time.LocalDate;
  * @param qtyReceived SL thực nhận (có thể khác SL dự kiến; 0 = dòng đó không về)
  * @param lotCode trống → tự sinh
  * @param unitPrice đơn giá nhập / 1 đơn vị — bắt buộc khi SL thực nhận > 0
+ * @param lots tách dòng thành nhiều lô khác NSX / HSD, tổng số lượng phải bằng {@code qtyReceived}; trống = cả dòng là
+ *     một lô theo {@code mfgDate} / {@code expDate}
  */
 public record RawReceiptCompleteLineRequest(
         @NotNull(message = "Thiếu dòng phiếu") Long lineId,
@@ -21,5 +25,24 @@ public record RawReceiptCompleteLineRequest(
         @Size(max = 40, message = "Mã lô tối đa 40 ký tự") String lotCode,
         LocalDate mfgDate,
         LocalDate expDate,
-        @DecimalMin(value = "0", message = "Đơn giá không được âm") BigDecimal unitPrice) {
+        @DecimalMin(value = "0", message = "Đơn giá không được âm") BigDecimal unitPrice,
+        @Valid List<@NotNull(message = "Lô không hợp lệ") RawReceiptLotRequest> lots) {
+
+    /** Dòng không tách lô. */
+    public RawReceiptCompleteLineRequest(
+            Long lineId,
+            BigDecimal qtyReceived,
+            String lotCode,
+            LocalDate mfgDate,
+            LocalDate expDate,
+            BigDecimal unitPrice) {
+        this(lineId, qtyReceived, lotCode, mfgDate, expDate, unitPrice, null);
+    }
+
+    /** Các lô sẽ nhập của dòng: danh sách đã tách, hoặc đúng một lô cho cả dòng. */
+    public List<RawReceiptLotRequest> effectiveLots() {
+        return lots == null || lots.isEmpty()
+                ? List.of(new RawReceiptLotRequest(qtyReceived, mfgDate, expDate))
+                : lots;
+    }
 }

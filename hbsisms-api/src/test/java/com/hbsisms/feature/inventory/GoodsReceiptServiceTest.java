@@ -23,6 +23,7 @@ import com.hbsisms.feature.inventory.dto.GoodsReceiptResponse;
 import com.hbsisms.feature.inventory.dto.RawReceiptCompleteLineRequest;
 import com.hbsisms.feature.inventory.dto.RawReceiptCompleteRequest;
 import com.hbsisms.feature.inventory.dto.RawReceiptLineRequest;
+import com.hbsisms.feature.inventory.dto.RawReceiptLotRequest;
 import com.hbsisms.feature.inventory.dto.ReceiptItemResponse;
 import com.hbsisms.feature.production.MaterialIssue;
 import com.hbsisms.feature.production.ProductionOrder;
@@ -405,6 +406,70 @@ class GoodsReceiptServiceTest {
                 eq(LocalDate.of(2026, 12, 5)), eq(new BigDecimal("4000")), eq(new BigDecimal("9.5")),
                 eq(receipt), eq(actor), anyString());
         verify(auditLogService).record(eq(1L), eq("complete"), eq("goods_receipt"), eq(20L), anyMap());
+    }
+
+    @Test
+    void complete_splitLine_receivesEachLot_lineKeepsEarliestExpiry() {
+        GoodsReceipt receipt = pendingReceipt(26L);
+        RawMaterial spice = material(3L, "Gia vị", "kg");
+        GoodsReceiptLine spiceLine = line(260L, receipt, spice, 1, "10");
+        when(goodsReceiptRepository.findByIdForUpdate(26L)).thenReturn(Optional.of(receipt));
+        when(goodsReceiptLineRepository.findByReceipt_IdOrderByLineNoAsc(26L)).thenReturn(List.of(spiceLine));
+        when(rawMaterialRepository.findByIdForUpdate(3L)).thenReturn(Optional.of(spice));
+        when(rawMaterialStockService.receive(eq(spice), isNull(), any(), any(), any(), any(), eq(receipt), any(), anyString()))
+                .thenReturn(
+                        lot(360L, spice, "NVL-261123-01"),
+                        lot(361L, spice, "NVL-261123-02"),
+                        lot(362L, spice, "NVL-261123-03"));
+        BigDecimal price = new BigDecimal("50000");
+
+        GoodsReceiptResponse done = service.complete(26L, complete(split(260L, "10", price,
+                new RawReceiptLotRequest(new BigDecimal("2"), null, null),
+                new RawReceiptLotRequest(new BigDecimal("5.5"), LocalDate.of(2026, 10, 1), LocalDate.of(2027, 10, 1)),
+                new RawReceiptLotRequest(new BigDecimal("2.5"), LocalDate.of(2026, 6, 1), LocalDate.of(2027, 6, 1)))), null);
+
+        verify(rawMaterialStockService).receive(eq(spice), isNull(), isNull(), isNull(), eq(price),
+                eq(new BigDecimal("2")), eq(receipt), any(), anyString());
+        verify(rawMaterialStockService).receive(eq(spice), isNull(), eq(LocalDate.of(2026, 10, 1)),
+                eq(LocalDate.of(2027, 10, 1)), eq(price), eq(new BigDecimal("5.5")), eq(receipt), any(), anyString());
+        verify(rawMaterialStockService).receive(eq(spice), isNull(), eq(LocalDate.of(2026, 6, 1)),
+                eq(LocalDate.of(2027, 6, 1)), eq(price), eq(new BigDecimal("2.5")), eq(receipt), any(), anyString());
+        assertThat(spiceLine.getQtyReceived()).isEqualByComparingTo("10");
+        assertThat(spiceLine.getRawLot().getId()).isEqualTo(362L);
+        assertThat(spiceLine.getLotCode()).isEqualTo("NVL-261123-03");
+        assertThat(spiceLine.getExpDate()).isEqualTo(LocalDate.of(2027, 6, 1));
+        assertThat(done.totalAmount()).isEqualByComparingTo("500000");
+    }
+
+    @Test
+    void complete_splitLine_validatesSumAndEachLot_beforeTouchingStock() {
+        GoodsReceipt receipt = pendingReceipt(27L);
+        RawMaterial spice = material(3L, "Gia vị", "kg");
+        when(goodsReceiptRepository.findByIdForUpdate(27L)).thenReturn(Optional.of(receipt));
+        when(goodsReceiptLineRepository.findByReceipt_IdOrderByLineNoAsc(27L))
+                .thenReturn(List.of(line(270L, receipt, spice, 1, "10")));
+        RawReceiptLotRequest six = new RawReceiptLotRequest(new BigDecimal("6"), null, null);
+        BigDecimal four = new BigDecimal("4");
+
+        assertStatus(() -> service.complete(27L, complete(split(270L, "10", BigDecimal.TEN, six,
+                        new RawReceiptLotRequest(new BigDecimal("3.5"), null, null))), null),
+                HttpStatus.BAD_REQUEST, "(9,5) phải bằng số thực nhận (10)");
+        assertStatus(() -> service.complete(27L, complete(split(270L, "6", BigDecimal.TEN, six,
+                        new RawReceiptLotRequest(BigDecimal.ZERO, null, null))), null),
+                HttpStatus.BAD_REQUEST, "phải lớn hơn 0");
+        // Lô thứ hai sai ngày cũng bị chặn.
+        assertStatus(() -> service.complete(27L, complete(split(270L, "10", BigDecimal.TEN, six,
+                        new RawReceiptLotRequest(four, null, LocalDate.of(2026, 11, 22)))), null),
+                HttpStatus.BAD_REQUEST, "đã qua");
+        assertStatus(() -> service.complete(27L, complete(split(270L, "10", BigDecimal.TEN, six,
+                        new RawReceiptLotRequest(four, LocalDate.of(2026, 12, 10), LocalDate.of(2026, 12, 1)))), null),
+                HttpStatus.BAD_REQUEST, "trước ngày sản xuất");
+        assertStatus(() -> service.complete(27L, complete(split(270L, "10", BigDecimal.TEN, six,
+                        new RawReceiptLotRequest(four, LocalDate.of(2026, 11, 24), null))), null),
+                HttpStatus.BAD_REQUEST, "không được sau ngày hàng về");
+
+        verify(rawMaterialStockService, never()).receive(any(), any(), any(), any(), any(), any(), any(), any(), any());
+        assertThat(receipt.getStatus()).isEqualTo(ReceiptStatus.PENDING);
     }
 
     @Test
@@ -937,6 +1002,12 @@ class GoodsReceiptServiceTest {
 
     private static GoodsReceiptRequest rawRequest(List<RawReceiptLineRequest> lines) {
         return new GoodsReceiptRequest(ReceiptType.RAW, null, null, null, lines, LocalDate.of(2026, 11, 25), 2L, null);
+    }
+
+    private static RawReceiptCompleteLineRequest split(
+            long lineId, String qtyReceived, BigDecimal unitPrice, RawReceiptLotRequest... lots) {
+        return new RawReceiptCompleteLineRequest(
+                lineId, new BigDecimal(qtyReceived), null, null, null, unitPrice, List.of(lots));
     }
 
     private static RawReceiptCompleteRequest complete(RawReceiptCompleteLineRequest... lines) {

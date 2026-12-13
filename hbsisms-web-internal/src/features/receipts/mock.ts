@@ -28,6 +28,10 @@ function ensureOpeningLots() {
   });
 }
 
+/** Các lô sẽ nhập của một dòng xác nhận: danh sách đã tách, hoặc đúng một lô cho cả dòng. */
+const lotsOf = (input: any): { qty: number; mfgDate: string | null; expDate: string | null }[] =>
+  (input.lots?.length ? input.lots : [{ ...input, qty: input.qtyReceived }]).map((l: any) => ({ qty: Number(l.qty), mfgDate: l.mfgDate ?? null, expDate: l.expDate ?? null }));
+
 const lineView = (line: MockLine) => {
   const material = db.rawMaterials.find((m) => m.id === line.rawMaterialId);
   return {
@@ -332,8 +336,13 @@ mock('POST', '/goods-receipts/:id/complete', ({ params, body, userId }) => {
         fail(400, `${name}: đơn vị đếm cái không được nhập số thập phân — nhập số nguyên`);
       }
       if (!(Number(input.unitPrice) > 0)) fail(400, `Vui lòng nhập đơn giá nhập lớn hơn 0 cho ${name}`);
-      if (input.mfgDate && input.expDate && input.expDate < input.mfgDate) fail(400, `HSD của ${name} không được trước ngày sản xuất`);
-      if (input.expDate && input.expDate < today) fail(400, `HSD của ${name} đã qua - không nhập kho lô hết hạn`);
+      const lots = lotsOf(input);
+      if (lots.some((l) => !(l.qty > 0))) fail(400, `Số lượng từng lô của ${name} phải lớn hơn 0`);
+      if (Math.abs(lots.reduce((sum, l) => sum + l.qty, 0) - qty) > 0.0005) fail(400, `Tổng số lượng các lô của ${name} phải bằng số thực nhận`);
+      lots.forEach((l) => {
+        if (l.mfgDate && l.expDate && l.expDate < l.mfgDate) fail(400, `HSD của ${name} không được trước ngày sản xuất`);
+        if (l.expDate && l.expDate < today) fail(400, `HSD của ${name} đã qua - không nhập kho lô hết hạn`);
+      });
     }
     total += qty;
   });
@@ -350,22 +359,23 @@ mock('POST', '/goods-receipts/:id/complete', ({ params, body, userId }) => {
     const input = inputs.get(line.id);
     const qty = Number(input.qtyReceived);
     line.qtyReceived = qty;
-    line.mfgDate = input.mfgDate ?? null;
-    line.expDate = input.expDate ?? null;
     if (qty <= 0) return;
-    let lotCode = String(input.lotCode ?? '').trim();
-    if (!lotCode) {
-      const day = now.slice(2, 10).replace(/-/g, '');
+    line.unitPrice = Number(input.unitPrice);
+    const day = now.slice(2, 10).replace(/-/g, '');
+    lotsOf(input).forEach((lot, index) => {
+      let lotCode = '';
       for (let i = 1; ; i++) {
         lotCode = `NVL-${day}-${String(i).padStart(2, '0')}`;
         if (!rawLots.some((l) => l.rawMaterialId === line.rawMaterialId && l.lotCode === lotCode)) break;
       }
-    } else if (rawLots.some((l) => l.rawMaterialId === line.rawMaterialId && l.lotCode.toLowerCase() === lotCode.toLowerCase())) {
-      fail(409, `Mã lô ${lotCode} đã có cho nguyên liệu ${lineView(line).rawMaterialName}`);
-    }
-    line.lotCode = lotCode;
-    line.unitPrice = Number(input.unitPrice);
-    rawLots.push({ id: rawLots.length + 1, rawMaterialId: line.rawMaterialId, lotCode, mfgDate: line.mfgDate, expDate: line.expDate, unitPrice: line.unitPrice, qtyReceived: qty, qtyRemaining: qty, receiptId: row.id, receiptCode: row.code, receivedAt: now, note: null });
+      // Dòng phiếu giữ lô hết hạn sớm nhất (giống backend).
+      if (index === 0 || (lot.expDate && (!line.expDate || lot.expDate < line.expDate))) {
+        line.lotCode = lotCode;
+        line.mfgDate = lot.mfgDate;
+        line.expDate = lot.expDate;
+      }
+      rawLots.push({ id: rawLots.length + 1, rawMaterialId: line.rawMaterialId, lotCode, mfgDate: lot.mfgDate, expDate: lot.expDate, unitPrice: line.unitPrice, qtyReceived: lot.qty, qtyRemaining: lot.qty, receiptId: row.id, receiptCode: row.code, receivedAt: now, note: null });
+    });
     const material = db.rawMaterials.find((m) => m.id === line.rawMaterialId);
     if (material) material.qtyOnHand += qty;
   });
