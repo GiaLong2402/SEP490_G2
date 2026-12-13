@@ -18,6 +18,10 @@ import com.hbsisms.feature.payment.payos.PayosClient;
 import com.hbsisms.feature.payment.payos.PayosLinkService;
 import com.hbsisms.feature.payment.payos.dto.PayosLinkResponse;
 import com.hbsisms.feature.production.LinkedProductionCanceller;
+import com.hbsisms.feature.production.MaterialIssueStatus;
+import com.hbsisms.feature.production.ProductionOrder;
+import com.hbsisms.feature.production.ProductionOrderRepository;
+import com.hbsisms.feature.production.ProductionOrderStatus;
 import com.hbsisms.feature.sales.Delivery;
 import com.hbsisms.feature.sales.DeliveryRepository;
 import com.hbsisms.feature.sales.DeliveryState;
@@ -41,7 +45,9 @@ import com.hbsisms.feature.storefront.dto.MeOrderDetailResponse.MePayment;
 import java.math.BigDecimal;
 import java.time.Instant;
 import java.util.Comparator;
+import java.util.HashMap;
 import java.util.List;
+import java.util.Map;
 import java.util.regex.Pattern;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.data.domain.Sort;
@@ -50,13 +56,16 @@ import org.springframework.transaction.annotation.Transactional;
 
 /**
  * Inter 2 #29 list/detail + #30 cancel — B2C {@code /me/orders}.
- * Hủy khi chờ cọc (chưa trả) hoặc khi chờ tất toán (đã cọc → mất cọc + nhả hàng).
+ * Hủy khi chờ thanh toán; đã cọc thì hủy theo duyệt SX (chưa duyệt → hoàn cọc, đã duyệt → mất cọc).
  */
 @Service
 public class MeOrderService {
 
     private static final Sort LIST_SORT = Sort.by(Sort.Direction.DESC, "placedAt", "id");
     private static final BigDecimal ZERO = BigDecimal.ZERO;
+    static final String DEPOSIT_CANCEL_NONE = "NONE";
+    static final String DEPOSIT_CANCEL_FORFEIT = "FORFEIT";
+    static final String DEPOSIT_CANCEL_REFUND = "REFUND";
 
     private final SalesOrderRepository salesOrderRepository;
     private final DeliveryRepository deliveryRepository;
@@ -66,6 +75,7 @@ public class MeOrderService {
     private final ShippingFeeService shippingFeeService;
     private final PayosClient payosClient;
     private final PayosLinkService payosLinkService;
+    private final ProductionOrderRepository productionOrderRepository;
     private RealtimeEventService realtimeEvents;
     private LinkedProductionCanceller linkedProductionCanceller;
 
@@ -87,7 +97,8 @@ public class MeOrderService {
             OrderAllocationService orderAllocationService,
             ShippingFeeService shippingFeeService,
             PayosClient payosClient,
-            PayosLinkService payosLinkService) {
+            PayosLinkService payosLinkService,
+            ProductionOrderRepository productionOrderRepository) {
         this.salesOrderRepository = salesOrderRepository;
         this.deliveryRepository = deliveryRepository;
         this.paymentRepository = paymentRepository;
@@ -96,6 +107,7 @@ public class MeOrderService {
         this.orderAllocationService = orderAllocationService;
         this.payosClient = payosClient;
         this.payosLinkService = payosLinkService;
+        this.productionOrderRepository = productionOrderRepository;
     }
 
     @Transactional(readOnly = true)
@@ -307,26 +319,40 @@ public class MeOrderService {
     public MeOrderDetailResponse cancelMine(Customer customer, String code) {
         SalesOrder order = requireOwned(customer, code);
         if (!portalCanCancel(order)) {
-            throw ApiException.conflict("Đơn không thể hủy (chỉ hủy khi chờ thanh toán hoặc chờ tất toán)");
+            throw ApiException.conflict(
+                    "Đơn không thể hủy (chỉ hủy khi chờ thanh toán, đang sản xuất sau cọc, hoặc chờ tất toán)");
         }
 
-        boolean forfeitDeposit = isSettlementCancel(order);
+        List<ProductionOrder> linkedPos = productionOrderRepository.findBySalesOrder_Id(order.getId());
+        boolean deposited = order.getPaymentStatus() == PaymentStatus.DEPOSITED;
+        boolean settlementCancel = isSettlementCancel(order);
+        boolean forfeitDeposit = deposited && shouldForfeitDeposit(order, linkedPos);
+        boolean refundDeposit = deposited && !forfeitDeposit;
         Long actorId = customer.getAccountUser() == null ? null : customer.getAccountUser().getId();
         Long orderId = order.getId();
-        orderAllocationService.releaseForOrder(
-                order,
-                actorId,
-                forfeitDeposit
-                        ? "Khách hủy khi tất toán — giải phóng hold (mất cọc)"
-                        : "Khách hủy đơn — giải phóng hold");
+        String releaseNote;
+        if (forfeitDeposit) {
+            releaseNote = settlementCancel
+                    ? "Khách hủy khi tất toán — giải phóng hold (mất cọc)"
+                    : "Khách hủy sau duyệt SX — giải phóng hold (mất cọc)";
+        } else if (refundDeposit) {
+            releaseNote = "Khách hủy trước duyệt SX — giải phóng hold (chờ hoàn cọc)";
+        } else {
+            releaseNote = "Khách hủy đơn — giải phóng hold";
+        }
+        orderAllocationService.releaseForOrder(order, actorId, releaseNote);
 
         // releaseForOrder đã save + bump @Version — load lại trước CANCELLED.
         SalesOrder fresh = salesOrderRepository
                 .findWithDetailsById(orderId)
                 .orElseThrow(() -> ApiException.notFound("Không tìm thấy đơn hàng"));
         fresh.setState(OrderState.CANCELLED);
-        // Chưa trả → UNPAID; đã cọc → giữ DEPOSITED (cửa hàng giữ tiền cọc, không hoàn).
-        if (!forfeitDeposit) {
+        if (forfeitDeposit) {
+            // Giữ DEPOSITED: cửa hàng giữ tiền cọc, không đánh needsRefund.
+        } else if (refundDeposit) {
+            fresh.setPaymentStatus(PaymentStatus.REFUND_PENDING);
+            markPaymentsNeedRefund(fresh);
+        } else {
             fresh.setPaymentStatus(PaymentStatus.UNPAID);
         }
         fresh.setHoldExpiresAt(null);
@@ -337,10 +363,13 @@ public class MeOrderService {
                 payosClient.cancelPaymentRequest(PayosCancelIds.from(payment), "Khách hủy đơn");
                 payment.setStatus(PayTxnStatus.CANCELLED);
                 payment.setCheckoutUrl(null);
-                payment.setNote(
-                        forfeitDeposit
-                                ? "Khách hủy khi tất toán — đã hủy link PayOS (cọc không hoàn)"
-                                : "Khách hủy đơn — đã hủy link PayOS");
+                if (forfeitDeposit) {
+                    payment.setNote("Khách hủy — đã hủy link PayOS (cọc không hoàn)");
+                } else if (refundDeposit) {
+                    payment.setNote("Khách hủy trước duyệt SX — đã hủy link PayOS (chờ hoàn cọc)");
+                } else {
+                    payment.setNote("Khách hủy đơn — đã hủy link PayOS");
+                }
                 paymentRepository.save(payment);
             }
         }
@@ -351,10 +380,16 @@ public class MeOrderService {
         OrderEvent event = new OrderEvent();
         event.setOrder(fresh);
         event.setEventType("cancelled");
-        event.setDescription(
-                forfeitDeposit
-                        ? "Khách hủy khi tất toán — mất tiền cọc, hàng trả kho"
-                        : "Khách hủy đơn chưa thanh toán");
+        if (forfeitDeposit) {
+            event.setDescription(
+                    settlementCancel
+                            ? "Khách hủy khi tất toán — mất tiền cọc, hàng trả kho"
+                            : "Khách hủy sau duyệt lệnh SX — mất tiền cọc, hàng trả kho");
+        } else if (refundDeposit) {
+            event.setDescription("Khách hủy trước khi duyệt SX — chờ hoàn cọc");
+        } else {
+            event.setDescription("Khách hủy đơn chưa thanh toán");
+        }
         event.setCreatedBy(customer.getAccountUser());
         orderEventRepository.save(event);
         if (linkedProductionCanceller != null) {
@@ -395,8 +430,8 @@ public class MeOrderService {
     }
 
     /**
-     * Khách hủy được khi: (1) chờ thanh toán (PENDING/CONFIRMED chưa PAID — gồm đơn từ báo giá),
-     * hoặc (2) chờ tất toán sau khi đã cọc — hủy lúc này = mất cọc + nhả hàng.
+     * Khách hủy được khi: (1) chờ thanh toán (PENDING/CONFIRMED chưa PAID),
+     * hoặc (2) đã cọc và đang {@code IN_PRODUCTION} / {@code AWAITING_SETTLEMENT}.
      */
     static boolean portalCanCancel(SalesOrder order) {
         if (order.getPaymentStatus() == PaymentStatus.PAID) {
@@ -405,13 +440,72 @@ public class MeOrderService {
         if (order.getState() == OrderState.PENDING || order.getState() == OrderState.CONFIRMED) {
             return true;
         }
-        return isSettlementCancel(order);
+        return isDepositedCancelable(order);
+    }
+
+    /** Đã cọc, còn trong giai đoạn sản xuất / chờ tất toán — chưa sang chuẩn bị giao. */
+    static boolean isDepositedCancelable(SalesOrder order) {
+        if (order.getPaymentStatus() != PaymentStatus.DEPOSITED) {
+            return false;
+        }
+        OrderState state = order.getState();
+        return state == OrderState.IN_PRODUCTION || state == OrderState.AWAITING_SETTLEMENT;
     }
 
     /** Đơn đặt trước đã cọc, đủ hàng, đang chờ tất toán phần còn lại. */
     static boolean isSettlementCancel(SalesOrder order) {
         return order.getState() == OrderState.AWAITING_SETTLEMENT
                 && order.getPaymentStatus() == PaymentStatus.DEPOSITED;
+    }
+
+    /**
+     * Mất cọc khi đã tới tất toán, hoặc có lệnh SX đã duyệt trở lên / đã xuất NVL.
+     * Chỉ DRAFT (hoặc không có PO) → hoàn cọc.
+     */
+    static boolean shouldForfeitDeposit(SalesOrder order, List<ProductionOrder> linkedPos) {
+        if (isSettlementCancel(order)) {
+            return true;
+        }
+        if (linkedPos == null || linkedPos.isEmpty()) {
+            return false;
+        }
+        for (ProductionOrder po : linkedPos) {
+            if (po == null) {
+                continue;
+            }
+            ProductionOrderStatus status = po.getStatus();
+            if (status != null
+                    && status != ProductionOrderStatus.DRAFT
+                    && status != ProductionOrderStatus.CANCELLED) {
+                return true;
+            }
+            if (po.getMaterialIssue() != null
+                    && po.getMaterialIssue().getStatus() == MaterialIssueStatus.COMPLETED) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    static String depositCancelOutcome(SalesOrder order, List<ProductionOrder> linkedPos) {
+        if (order.getPaymentStatus() != PaymentStatus.DEPOSITED || !isDepositedCancelable(order)) {
+            return DEPOSIT_CANCEL_NONE;
+        }
+        return shouldForfeitDeposit(order, linkedPos) ? DEPOSIT_CANCEL_FORFEIT : DEPOSIT_CANCEL_REFUND;
+    }
+
+    private void markPaymentsNeedRefund(SalesOrder order) {
+        for (Payment payment : paymentRepository.findByOrder_IdOrderByPaidAtAscIdAsc(order.getId())) {
+            if (payment.getDirection() != PayDirection.IN || payment.getStatus() != PayTxnStatus.SUCCESS) {
+                continue;
+            }
+            Map<String, Object> raw = payment.getRawPayload() == null
+                    ? new HashMap<>()
+                    : new HashMap<>(payment.getRawPayload());
+            raw.put("needsRefund", true);
+            payment.setRawPayload(raw);
+            paymentRepository.save(payment);
+        }
     }
 
     private MeOrderDetailResponse toMeDetail(SalesOrder order) {
@@ -457,6 +551,7 @@ public class MeOrderService {
                 .toList();
 
         ShippingDisplay shippingDisplay = resolveShippingDisplay(order);
+        List<ProductionOrder> linkedPos = productionOrderRepository.findBySalesOrder_Id(order.getId());
 
         return new MeOrderDetailResponse(
                 order.getId(),
@@ -481,6 +576,7 @@ public class MeOrderService {
                 order.getDepositDueAt(),
                 customerNote(order.getNote()),
                 portalCanCancel(order),
+                depositCancelOutcome(order, linkedPos),
                 order.getState() == OrderState.DELIVERED,
                 customer == null ? null : customer.getName(),
                 meCustomer,

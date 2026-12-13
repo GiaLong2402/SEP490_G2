@@ -34,6 +34,11 @@ public record MeOrderDetailResponse(
         Instant depositDueAt,
         String note,
         boolean canCancel,
+        /**
+         * Khi hủy đơn đã cọc: {@code NONE} (chưa cọc / không áp dụng), {@code FORFEIT} (mất cọc),
+         * {@code REFUND} (chờ cửa hàng hoàn cọc — lệnh SX chưa duyệt).
+         */
+        String depositCancelOutcome,
         /** Khách có thể bấm xác nhận đã nhận hàng (đơn đang DELIVERED). */
         boolean canConfirmReceived,
         String customerName,

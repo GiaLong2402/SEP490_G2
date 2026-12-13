@@ -101,18 +101,29 @@ function orderRoutes(method, parts) {
   }
   if (parts[3] === 'cancel' && method === 'POST') {
     if (!o.canCancel) throw new ApiError(409, 'Đơn này không thể hủy nữa.')
-    const forfeitDeposit = o.state === 'AWAITING_SETTLEMENT' && o.paymentStatus === 'DEPOSITED'
+    const outcome = String(o.depositCancelOutcome || 'NONE').toUpperCase()
+    const forfeitDeposit = outcome === 'FORFEIT'
+    const refundDeposit = outcome === 'REFUND'
     o.state = 'CANCELLED'
-    if (!forfeitDeposit) o.paymentStatus = 'UNPAID'
+    if (forfeitDeposit) {
+      // giữ DEPOSITED
+    } else if (refundDeposit) {
+      o.paymentStatus = 'REFUND_PENDING'
+    } else {
+      o.paymentStatus = 'UNPAID'
+    }
     o.canCancel = false
     o.canConfirmReceived = false
+    o.depositCancelOutcome = 'NONE'
     o.holdExpiresAt = null
     o.events.unshift({
       id: nextId++,
       eventType: 'CANCELLED',
       description: forfeitDeposit
-        ? 'Khách hủy khi tất toán — mất tiền cọc, hàng trả kho'
-        : 'Khách hủy đơn',
+        ? 'Khách hủy — mất tiền cọc, hàng trả kho'
+        : refundDeposit
+          ? 'Khách hủy trước khi duyệt SX — chờ hoàn cọc'
+          : 'Khách hủy đơn',
       createdAt: new Date().toISOString(),
     })
     return clone(o)

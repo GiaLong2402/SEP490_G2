@@ -118,7 +118,7 @@ File FE: `src/api/orders.js`, mapper `mappers/order.js`. Dùng ở Đơn & Yêu 
 
 **Đã nối (#29 list/detail):** `GET /me/orders`, `GET /me/orders/{code}` (JWT + `MeCustomerResolver`). Enums trên `/me` là **UPPERCASE**. List trả kèm `lines` (+ `imageUrl` nếu có). Seed: `DH-DEMO-001` / `DH-DEMO-C{id}`.
 
-**Đã nối (#30 hủy chưa thanh toán):** `POST /me/orders/{code}/cancel`. `canCancel` = `PENDING` và chưa `PAID`. Hủy → `state=CANCELLED`, `paymentStatus=UNPAID`, giải phóng hold, gọi hủy link PayOS (#38) rồi payment `PENDING` → `CANCELLED` + clear `checkoutUrl`. Hủy lần 2 / không đủ điều kiện → 409.
+**Đã nối (#30 hủy đơn):** `POST /me/orders/{code}/cancel`. `canCancel` khi: (1) `PENDING`/`CONFIRMED` chưa `PAID`, hoặc (2) `DEPOSITED` + `IN_PRODUCTION` / `AWAITING_SETTLEMENT`. Field `depositCancelOutcome`: `NONE` | `FORFEIT` | `REFUND`. Hủy chưa cọc → `UNPAID`; đã cọc + SX chưa duyệt → `REFUND_PENDING` + `needsRefund`; đã cọc + SX đã duyệt / tất toán → giữ `DEPOSITED` (mất cọc). Luôn giải phóng hold + hủy link PayOS PENDING. Hủy lần 2 / không đủ điều kiện → 409.
 
 | Method | URL | Trả về |
 |---|---|---|
@@ -127,7 +127,7 @@ File FE: `src/api/orders.js`, mapper `mappers/order.js`. Dùng ở Đơn & Yêu 
 | POST | `/me/orders/{code}/cancel` | `MeOrderDetailResponse` sau khi hủy; không hủy được → 409 |
 | POST | `/me/orders/{code}/confirm-received` | `MeOrderDetailResponse`; `DELIVERED` → `COMPLETED`; sai trạng thái → 409 |
 
-Field FE đọc: `id, code, state, paymentStatus, fulfillmentMethod, subtotal, discountTotal, shippingFee, shippingFeeReference, shippingPayOnDelivery, total, paidAmount, placedAt, holdExpiresAt, note, canCancel, canConfirmReceived, customer{name,phone}, address, deliveries[]{scheduledDate,timeWindow,state,shipperType,shipperName,carrierPhone,driverName,driverPhone,driverLicensePlate,pickupStopName,pickupStopAddressText,pickupStopDistanceKm}, payments[]{method,direction,status,paidAt,checkoutUrl,payosOrderCode}, events[]{id,eventType,description,createdAt}, lines[]{productName,qtyKhay,unitPrice,lineTotal,imageUrl?}`.
+Field FE đọc: `id, code, state, paymentStatus, fulfillmentMethod, subtotal, discountTotal, shippingFee, shippingFeeReference, shippingPayOnDelivery, total, paidAmount, placedAt, holdExpiresAt, isPreorder, depositAmount, depositPercent, depositDueAt, note, canCancel, depositCancelOutcome, canConfirmReceived, customer{name,phone}, address, deliveries[]{scheduledDate,timeWindow,state,shipperType,shipperName,carrierPhone,driverName,driverPhone,driverLicensePlate,pickupStopName,pickupStopAddressText,pickupStopDistanceKm}, payments[]{method,direction,status,paidAt,checkoutUrl,payosOrderCode}, events[]{id,eventType,description,createdAt}, lines[]{productName,qtyKhay,unitPrice,lineTotal,imageUrl?}`.
 
 Đơn gửi nhà xe: `shipperName` / `carrierPhone` / `driver*` / `pickupStop*` chỉ có sau khi cửa hàng bắt đầu gửi (`state` chuyến ≥ GOING).
 
@@ -142,7 +142,7 @@ Trạng thái hiển thị (`constants/orderStatus.js` → `orderUiStatus`):
 | `COMPLETED` | Hoàn thành |
 | `CANCELLED` | Đã hủy |
 
-Hủy đơn (#30+#38): chỉ khi `canCancel` (đơn chờ thanh toán) → giải phóng hàng giữ + hủy link PayOS thật. UI: `CancelOrderDialog` trên chi tiết đơn và bước QR checkout.
+Hủy đơn (#30+#38): khi `canCancel` — chờ thanh toán hoặc đã cọc (SX/tất toán). UI: nút **Hủy đơn** trong card thanh toán/cọc + `CancelOrderDialog` (nhánh mất cọc / hoàn cọc theo `depositCancelOutcome`); bước QR checkout vẫn hủy được khi chưa trả.
 
 ## 3. Yêu cầu mua vượt tồn — task "Gửi yêu cầu mua vượt tồn" (Duy)
 

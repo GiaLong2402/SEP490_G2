@@ -84,7 +84,7 @@ export function buildRegisterSummary(s = DEFAULT_POLICY_SETTINGS) {
   return [
     `Giao hàng theo km: ≤${free}km freeship; ${free}–${bus}km phí ship cửa hàng tính vào đơn; trên ${bus}km gửi nhà xe (bạn trả nhà xe); trên ${max}km không giao.`,
     `Đơn đặt trước / thiếu hàng: cọc ${pct}% theo vùng (≤${free}km: tiền hàng; ${free}–${bus}km: hàng + ship shop; nhà xe: chỉ tiền hàng).`,
-    'Đã cọc mà hủy theo yêu cầu khách: mất toàn bộ tiền cọc, hàng trả kho.',
+    'Đã cọc: hủy trước khi duyệt lệnh SX → hoàn cọc; sau khi duyệt SX → mất cọc.',
     'SĐT và địa chỉ chỉ dùng để bán hàng và giao nhận.',
   ]
 }
@@ -107,7 +107,8 @@ export function buildDepositZoneBullets(s = DEFAULT_POLICY_SETTINGS) {
 
 export const DEPOSIT_CANCEL_SUMMARY_BULLETS = [
   'Hủy trước khi nộp cọc: không mất tiền (theo trạng thái cho phép).',
-  'Đã cọc mà hủy theo yêu cầu khách: mất toàn bộ tiền cọc.',
+  'Đã cọc — lệnh sản xuất chưa duyệt: hủy được, cửa hàng hoàn tiền cọc theo quy trình.',
+  'Đã cọc — lệnh sản xuất đã duyệt (hoặc đang tất toán): hủy được nhưng mất toàn bộ tiền cọc.',
   'Đã thanh toán đủ / một phần: xử lý hoàn theo quy trình cửa hàng (nếu còn được hủy).',
 ]
 
@@ -261,9 +262,10 @@ export function buildStorePolicySections(s = DEFAULT_POLICY_SETTINGS) {
       title: 'Hủy đơn, mất cọc, hoàn tiền',
       bullets: [
         'Chưa thanh toán / chưa cọc: có thể hủy theo trạng thái đơn cho phép — không mất tiền.',
-        'Đã cọc — bạn hủy hoặc cửa hàng hủy theo yêu cầu của bạn: mất toàn bộ tiền cọc, hàng trả kho, không hoàn cọc.',
+        'Đã cọc và lệnh sản xuất chưa được duyệt: bạn có thể hủy; cửa hàng hoàn tiền cọc theo quy trình (không hoàn tự động qua PayOS).',
+        'Đã cọc và lệnh sản xuất đã được duyệt, hoặc đơn đã tới bước tất toán: bạn vẫn có thể hủy nhưng mất toàn bộ tiền cọc; hàng trả kho.',
         'Đã thanh toán một phần hoặc đủ: nếu còn được hủy theo quy trình, tiền vào diện chờ hoàn theo cửa hàng.',
-        'Đã chuẩn bị / xuất kho / đang giao: không hủy thẳng — xử lý đổi trả theo mục Đổi trả.',
+        'Đã chuẩn bị giao / xuất kho / đang giao: không hủy thẳng trên website — xử lý đổi trả theo mục Đổi trả.',
         'Lỗi thuộc cửa hàng (không giao được do lỗi shop): liên hệ cửa hàng để được xử lý hoàn / đền theo từng trường hợp.',
         'Phí ship nhà xe (nếu bạn đã trả nhà xe) không thuộc khoản hoàn của cửa hàng.',
       ],

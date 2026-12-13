@@ -173,6 +173,13 @@
   color: var(--color-accent);
 }
 
+.rq-quote__tax-note {
+  margin-left: 6px;
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--color-muted, #6b7280);
+}
+
 .rq-quote__valid {
   margin: 8px 0 0;
   font-size: 13px;

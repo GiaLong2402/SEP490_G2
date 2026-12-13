@@ -530,6 +530,25 @@
   height: 48px;
 }
 
+.od-pay__cancel {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px 16px;
+  padding-top: 14px;
+  border-top: 1px solid var(--color-border);
+}
+
+.od-pay__cancel-hint {
+  margin: 0;
+  flex: 1;
+  min-width: 200px;
+  color: var(--color-muted);
+  font-size: 14px;
+  line-height: 1.45;
+}
+
 .od-sum {
   margin: 0;
 }

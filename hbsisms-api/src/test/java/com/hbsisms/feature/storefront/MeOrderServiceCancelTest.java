@@ -9,6 +9,7 @@ import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
 import com.hbsisms.feature.customer.Customer;
+import com.hbsisms.feature.payment.PayDirection;
 import com.hbsisms.feature.payment.PayTxnStatus;
 import com.hbsisms.feature.payment.Payment;
 import com.hbsisms.feature.payment.PaymentMethod;
@@ -18,6 +19,9 @@ import com.hbsisms.feature.payment.PaymentPurpose;
 import com.hbsisms.feature.payment.payos.PayosClient;
 import com.hbsisms.feature.payment.payos.PayosLinkService;
 import com.hbsisms.feature.payment.payos.dto.PayosLinkResponse;
+import com.hbsisms.feature.production.ProductionOrder;
+import com.hbsisms.feature.production.ProductionOrderRepository;
+import com.hbsisms.feature.production.ProductionOrderStatus;
 import com.hbsisms.feature.sales.Delivery;
 import com.hbsisms.feature.sales.DeliveryRepository;
 import com.hbsisms.feature.sales.DeliveryState;
@@ -56,6 +60,8 @@ class MeOrderServiceCancelTest {
     private PayosClient payosClient;
     @Mock
     private PayosLinkService payosLinkService;
+    @Mock
+    private ProductionOrderRepository productionOrderRepository;
 
     private MeOrderService service;
 
@@ -69,7 +75,8 @@ class MeOrderServiceCancelTest {
                 orderAllocationService,
                 org.mockito.Mockito.mock(com.hbsisms.feature.sales.ShippingFeeService.class),
                 payosClient,
-                payosLinkService);
+                payosLinkService,
+                productionOrderRepository);
     }
 
     @Test
@@ -81,6 +88,7 @@ class MeOrderServiceCancelTest {
         when(salesOrderRepository.findByCodeAndCustomer_Id("SO-1", 3L)).thenReturn(Optional.of(order));
         when(salesOrderRepository.findWithDetailsById(9L)).thenReturn(Optional.of(order));
         when(paymentRepository.findByOrder_IdOrderByPaidAtAscIdAsc(9L)).thenReturn(List.of(payment));
+        when(productionOrderRepository.findBySalesOrder_Id(9L)).thenReturn(List.of());
         when(payosClient.cancelPaymentRequest("plink-1", "Khách hủy đơn")).thenReturn(true);
         when(salesOrderRepository.save(any(SalesOrder.class))).thenAnswer(inv -> inv.getArgument(0));
         when(paymentRepository.save(any(Payment.class))).thenAnswer(inv -> inv.getArgument(0));
@@ -108,6 +116,7 @@ class MeOrderServiceCancelTest {
         when(salesOrderRepository.findByCodeAndCustomer_Id("SO-1", 3L)).thenReturn(Optional.of(order));
         when(salesOrderRepository.findWithDetailsById(9L)).thenReturn(Optional.of(order));
         when(paymentRepository.findByOrder_IdOrderByPaidAtAscIdAsc(9L)).thenReturn(List.of(payment));
+        when(productionOrderRepository.findBySalesOrder_Id(9L)).thenReturn(List.of());
         when(payosClient.cancelPaymentRequest(anyString(), anyString())).thenReturn(false);
         when(salesOrderRepository.save(any(SalesOrder.class))).thenAnswer(inv -> inv.getArgument(0));
         when(paymentRepository.save(any(Payment.class))).thenAnswer(inv -> inv.getArgument(0));
@@ -133,6 +142,7 @@ class MeOrderServiceCancelTest {
         when(salesOrderRepository.findByCodeAndCustomer_Id("SO-1", 3L)).thenReturn(Optional.of(order));
         when(salesOrderRepository.findWithDetailsById(9L)).thenReturn(Optional.of(order));
         when(paymentRepository.findByOrder_IdOrderByPaidAtAscIdAsc(9L)).thenReturn(List.of(cash));
+        when(productionOrderRepository.findBySalesOrder_Id(9L)).thenReturn(List.of());
         when(salesOrderRepository.save(any(SalesOrder.class))).thenAnswer(inv -> inv.getArgument(0));
         when(orderEventRepository.save(any(OrderEvent.class))).thenAnswer(inv -> inv.getArgument(0));
         when(deliveryRepository.findByOrder_IdOrderByIdAsc(9L)).thenReturn(List.of());
@@ -153,6 +163,7 @@ class MeOrderServiceCancelTest {
         when(salesOrderRepository.findByCodeAndCustomer_Id("SO-160", 3L)).thenReturn(Optional.of(order));
         when(salesOrderRepository.findWithDetailsById(9L)).thenReturn(Optional.of(order));
         when(paymentRepository.findByOrder_IdOrderByPaidAtAscIdAsc(9L)).thenReturn(List.of(balanceLink));
+        when(productionOrderRepository.findBySalesOrder_Id(9L)).thenReturn(List.of());
         when(payosClient.cancelPaymentRequest("plink-bal", "Khách hủy đơn")).thenReturn(true);
         when(salesOrderRepository.save(any(SalesOrder.class))).thenAnswer(inv -> inv.getArgument(0));
         when(paymentRepository.save(any(Payment.class))).thenAnswer(inv -> inv.getArgument(0));
@@ -172,6 +183,62 @@ class MeOrderServiceCancelTest {
     }
 
     @Test
+    void cancelMine_inProductionDraftPo_refundsDeposit() {
+        Customer customer = customer(3L);
+        SalesOrder order = depositedInProduction(9L, "SO-DRAFT", customer);
+        Payment deposit = successDeposit(order, new BigDecimal("100000"));
+        ProductionOrder draftPo = productionOrder(ProductionOrderStatus.DRAFT);
+
+        when(salesOrderRepository.findByCodeAndCustomer_Id("SO-DRAFT", 3L)).thenReturn(Optional.of(order));
+        when(salesOrderRepository.findWithDetailsById(9L)).thenReturn(Optional.of(order));
+        when(paymentRepository.findByOrder_IdOrderByPaidAtAscIdAsc(9L)).thenReturn(List.of(deposit));
+        when(productionOrderRepository.findBySalesOrder_Id(9L)).thenReturn(List.of(draftPo));
+        when(salesOrderRepository.save(any(SalesOrder.class))).thenAnswer(inv -> inv.getArgument(0));
+        when(paymentRepository.save(any(Payment.class))).thenAnswer(inv -> inv.getArgument(0));
+        when(orderEventRepository.save(any(OrderEvent.class))).thenAnswer(inv -> inv.getArgument(0));
+        when(deliveryRepository.findByOrder_IdOrderByIdAsc(9L)).thenReturn(List.of());
+        when(orderEventRepository.findTimelineByOrderId(9L)).thenReturn(List.of());
+
+        service.cancelMine(customer, "SO-DRAFT");
+
+        assertThat(order.getState()).isEqualTo(OrderState.CANCELLED);
+        assertThat(order.getPaymentStatus()).isEqualTo(PaymentStatus.REFUND_PENDING);
+        assertThat(deposit.getRawPayload()).containsEntry("needsRefund", true);
+        verify(orderAllocationService)
+                .releaseForOrder(eq(order), any(), org.mockito.ArgumentMatchers.contains("chờ hoàn cọc"));
+        verify(orderEventRepository).save(org.mockito.ArgumentMatchers.argThat(
+                (OrderEvent e) -> e.getDescription() != null && e.getDescription().contains("chờ hoàn cọc")));
+    }
+
+    @Test
+    void cancelMine_inProductionApprovedPo_forfeitsDeposit() {
+        Customer customer = customer(3L);
+        SalesOrder order = depositedInProduction(9L, "SO-APPROVED", customer);
+        Payment deposit = successDeposit(order, new BigDecimal("100000"));
+        ProductionOrder approvedPo = productionOrder(ProductionOrderStatus.APPROVED);
+
+        when(salesOrderRepository.findByCodeAndCustomer_Id("SO-APPROVED", 3L)).thenReturn(Optional.of(order));
+        when(salesOrderRepository.findWithDetailsById(9L)).thenReturn(Optional.of(order));
+        when(paymentRepository.findByOrder_IdOrderByPaidAtAscIdAsc(9L)).thenReturn(List.of(deposit));
+        when(productionOrderRepository.findBySalesOrder_Id(9L)).thenReturn(List.of(approvedPo));
+        when(salesOrderRepository.save(any(SalesOrder.class))).thenAnswer(inv -> inv.getArgument(0));
+        when(orderEventRepository.save(any(OrderEvent.class))).thenAnswer(inv -> inv.getArgument(0));
+        when(deliveryRepository.findByOrder_IdOrderByIdAsc(9L)).thenReturn(List.of());
+        when(orderEventRepository.findTimelineByOrderId(9L)).thenReturn(List.of());
+
+        service.cancelMine(customer, "SO-APPROVED");
+
+        assertThat(order.getState()).isEqualTo(OrderState.CANCELLED);
+        assertThat(order.getPaymentStatus()).isEqualTo(PaymentStatus.DEPOSITED);
+        assertThat(deposit.getRawPayload() == null || !Boolean.TRUE.equals(deposit.getRawPayload().get("needsRefund")))
+                .isTrue();
+        verify(orderAllocationService)
+                .releaseForOrder(eq(order), any(), org.mockito.ArgumentMatchers.contains("mất cọc"));
+        verify(orderEventRepository).save(org.mockito.ArgumentMatchers.argThat(
+                (OrderEvent e) -> e.getDescription() != null && e.getDescription().contains("mất tiền cọc")));
+    }
+
+    @Test
     void cancelMine_closesCheckoutReadyDelivery() {
         Customer customer = customer(3L);
         SalesOrder order = unpaidOrder(9L, "SO-376", customer);
@@ -182,6 +249,7 @@ class MeOrderServiceCancelTest {
         when(salesOrderRepository.findByCodeAndCustomer_Id("SO-376", 3L)).thenReturn(Optional.of(order));
         when(salesOrderRepository.findWithDetailsById(9L)).thenReturn(Optional.of(order));
         when(paymentRepository.findByOrder_IdOrderByPaidAtAscIdAsc(9L)).thenReturn(List.of(payment));
+        when(productionOrderRepository.findBySalesOrder_Id(9L)).thenReturn(List.of());
         when(payosClient.cancelPaymentRequest("plink-1", "Khách hủy đơn")).thenReturn(true);
         when(salesOrderRepository.save(any(SalesOrder.class))).thenAnswer(inv -> inv.getArgument(0));
         when(paymentRepository.save(any(Payment.class))).thenAnswer(inv -> inv.getArgument(0));
@@ -201,13 +269,26 @@ class MeOrderServiceCancelTest {
         SalesOrder order = settlementOrder(1L, "SO-x", customer(1L));
         assertThat(MeOrderService.portalCanCancel(order)).isTrue();
         assertThat(MeOrderService.isSettlementCancel(order)).isTrue();
+        assertThat(MeOrderService.depositCancelOutcome(order, List.of())).isEqualTo(MeOrderService.DEPOSIT_CANCEL_FORFEIT);
     }
 
     @Test
-    void portalCanCancel_inProduction_false() {
-        SalesOrder order = settlementOrder(1L, "SO-x", customer(1L));
-        order.setState(OrderState.IN_PRODUCTION);
+    void portalCanCancel_inProductionDeposited_true() {
+        SalesOrder order = depositedInProduction(1L, "SO-x", customer(1L));
+        assertThat(MeOrderService.portalCanCancel(order)).isTrue();
+        assertThat(MeOrderService.depositCancelOutcome(order, List.of(productionOrder(ProductionOrderStatus.DRAFT))))
+                .isEqualTo(MeOrderService.DEPOSIT_CANCEL_REFUND);
+        assertThat(MeOrderService.depositCancelOutcome(
+                        order, List.of(productionOrder(ProductionOrderStatus.APPROVED))))
+                .isEqualTo(MeOrderService.DEPOSIT_CANCEL_FORFEIT);
+    }
+
+    @Test
+    void portalCanCancel_preparingDeposited_false() {
+        SalesOrder order = depositedInProduction(1L, "SO-x", customer(1L));
+        order.setState(OrderState.PREPARING);
         assertThat(MeOrderService.portalCanCancel(order)).isFalse();
+        assertThat(MeOrderService.depositCancelOutcome(order, List.of())).isEqualTo(MeOrderService.DEPOSIT_CANCEL_NONE);
     }
 
     @Test
@@ -274,6 +355,33 @@ class MeOrderServiceCancelTest {
         order.setState(OrderState.AWAITING_SETTLEMENT);
         order.setPaymentStatus(PaymentStatus.DEPOSITED);
         return order;
+    }
+
+    private static SalesOrder depositedInProduction(long id, String code, Customer customer) {
+        SalesOrder order = unpaidOrder(id, code, customer);
+        order.setState(OrderState.IN_PRODUCTION);
+        order.setPaymentStatus(PaymentStatus.DEPOSITED);
+        order.setPreorder(true);
+        order.setDepositAmount(new BigDecimal("100000"));
+        return order;
+    }
+
+    private static ProductionOrder productionOrder(ProductionOrderStatus status) {
+        ProductionOrder po = new ProductionOrder();
+        po.setStatus(status);
+        return po;
+    }
+
+    private static Payment successDeposit(SalesOrder order, BigDecimal amount) {
+        Payment payment = new Payment();
+        payment.setOrder(order);
+        payment.setMethod(PaymentMethod.PAYOS);
+        payment.setDirection(PayDirection.IN);
+        payment.setStatus(PayTxnStatus.SUCCESS);
+        payment.setPurpose(PaymentPurpose.DEPOSIT);
+        payment.setAmount(amount);
+        payment.setRawPayload(new HashMap<>());
+        return payment;
     }
 
     private static Payment pendingPayos(SalesOrder order, long orderCode, String linkId) {
