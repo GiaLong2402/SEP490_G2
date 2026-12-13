@@ -65,12 +65,6 @@ function fmtPeriod(period: string, groupBy: 'day' | 'month') {
   return fmtDate(period);
 }
 
-function growthLabel(pct: number | null | undefined) {
-  if (pct == null) return '—';
-  const sign = pct > 0 ? '+' : '';
-  return `${sign}${pct}%`;
-}
-
 const STYLES = `
  <Styles>
   <Style ss:ID="Default" ss:Name="Normal">
@@ -121,19 +115,10 @@ const STYLES = `
    <NumberFormat ss:Format="#,##0"/>
    <Alignment ss:Horizontal="Right" ss:Vertical="Center"/>
   </Style>
-  <Style ss:ID="pct">
-   <Font ss:FontName="Calibri" ss:Size="11"/>
-   <Alignment ss:Horizontal="Right" ss:Vertical="Center"/>
-  </Style>
  </Styles>`;
 
-function kpiRow(label: string, value: number, growth?: number | null, prev?: number | null) {
-  return row(
-    cell(label, 'label') +
-      cell(value, 'moneyBold', 'Number') +
-      cell(growthLabel(growth), 'pct') +
-      cell(prev == null ? '—' : prev, prev == null ? 'text' : 'money', prev == null ? 'String' : 'Number'),
-  );
+function kpiRow(label: string, value: number) {
+  return row(cell(label, 'label') + cell(value, 'moneyBold', 'Number'));
 }
 
 /** Xuất báo cáo SpreadsheetML (.xls) — mở Excel, có style/header/định dạng tiền. */
@@ -142,61 +127,33 @@ export function downloadSalesReportExcel(report: SalesReport) {
   const periodCol = report.groupBy === 'month' ? 'Tháng' : 'Ngày';
 
   const overview = [
-    row(cell('BÁO CÁO BÁN HÀNG', 'title') + emptyCell() + emptyCell() + emptyCell(), 24),
-    row(cell('Hải sản Hòa Bình', 'muted') + emptyCell() + emptyCell() + emptyCell()),
+    row(cell('BÁO CÁO BÁN HÀNG', 'title') + emptyCell(), 24),
+    row(cell('Hải sản Hòa Bình', 'muted') + emptyCell()),
     blankRow(),
-    row(cell('Thông tin kỳ', 'section') + emptyCell() + emptyCell() + emptyCell(), 20),
-    row(cell('Kỳ báo cáo', 'label') + cell(report.label, 'text') + emptyCell() + emptyCell()),
-    row(
-      cell('Từ ngày', 'label') +
-        cell(fmtDate(report.fromDate), 'text') +
-        cell('Đến ngày', 'label') +
-        cell(fmtDate(report.toDate), 'text'),
-    ),
+    row(cell('Thông tin kỳ', 'section') + emptyCell(), 20),
+    row(cell('Kỳ báo cáo', 'label') + cell(report.label, 'text')),
+    row(cell('Từ ngày', 'label') + cell(fmtDate(report.fromDate), 'text')),
+    row(cell('Đến ngày', 'label') + cell(fmtDate(report.toDate), 'text')),
     row(
       cell('Phạm vi', 'label') +
-        cell('Đơn COMPLETED − trừ hoàn (giữ cọc vẫn tính)', 'text') +
-        emptyCell() +
-        emptyCell(),
+        cell('Đơn COMPLETED − trừ hoàn (giữ cọc vẫn tính)', 'text'),
     ),
     blankRow(),
-    row(cell('Chỉ tiêu kỳ này', 'section') + emptyCell() + emptyCell() + emptyCell(), 20),
-    row(
-      cell('Chỉ tiêu', 'header') +
-        cell('Giá trị (₫)', 'header') +
-        cell('% vs kỳ trước', 'header') +
-        cell('Kỳ trước (₫)', 'header'),
-      22,
-    ),
-    kpiRow('Doanh thu', report.revenue, report.revenueGrowthPct, report.previousRevenue),
-    kpiRow('Vốn hàng', report.cogs, null, null),
-    kpiRow('Lợi nhuận gộp', report.profit, report.profitGrowthPct, report.previousProfit),
-    kpiRow('Chi phí sản xuất', report.overhead, null, report.previousOverhead),
-    kpiRow('Lợi nhuận ròng', report.netProfit, report.netProfitGrowthPct, report.previousNetProfit),
-    kpiRow('Số đơn', report.orderCount, report.orderCountGrowthPct, report.previousOrderCount),
-    kpiRow('Giá trị đơn trung bình', report.avgOrder, null, null),
-    blankRow(),
-    row(cell('Kỳ so sánh', 'section') + emptyCell() + emptyCell() + emptyCell(), 20),
-    row(
-      cell('Kỳ trước', 'label') +
-        cell(
-          report.previousFrom && report.previousTo
-            ? `${fmtDate(report.previousFrom)} → ${fmtDate(report.previousTo)}`
-            : '—',
-          'text',
-        ) +
-        emptyCell() +
-        emptyCell(),
-    ),
+    row(cell('Chỉ tiêu kỳ này', 'section') + emptyCell(), 20),
+    row(cell('Chỉ tiêu', 'header') + cell('Giá trị (₫)', 'header'), 22),
+    kpiRow('Doanh thu', report.revenue),
+    kpiRow('Vốn hàng', report.cogs),
+    kpiRow('Lợi nhuận gộp', report.profit),
+    kpiRow('Chi phí sản xuất', report.overhead),
+    kpiRow('Lợi nhuận ròng', report.netProfit),
+    kpiRow('Số đơn', report.orderCount),
+    kpiRow('Giá trị đơn trung bình', report.avgOrder),
     blankRow(),
     row(
       cell(
         'Ghi chú: Lãi ròng = lãi gộp − chi phí SX kỳ (điện/nước/gas, chu kỳ 25→24) − phí giao thực tế. OH không chia vào lệnh/vốn đơn. Top SP/khách theo lãi gộp đã trừ hoàn.',
         'muted',
-      ) +
-        emptyCell() +
-        emptyCell() +
-        emptyCell(),
+      ) + emptyCell(),
       36,
     ),
   ].join('');
@@ -290,7 +247,7 @@ export function downloadSalesReportExcel(report: SalesReport) {
   <Author>HBSISMS</Author>
  </DocumentProperties>
 ${STYLES}
-${sheet('1. Tong quan', col(200) + col(140) + col(120) + col(140), overview)}
+${sheet('1. Tong quan', col(220) + col(160), overview)}
 ${sheet(
   report.groupBy === 'month' ? '2. Theo thang' : '2. Theo ngay',
   col(120) + col(140) + col(90) + col(140),

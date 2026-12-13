@@ -29,12 +29,6 @@ const toBars = (rows: RankRow[]) =>
     href: r.href,
   }));
 
-function growthHint(pct: number | null | undefined) {
-  if (pct == null) return null;
-  const sign = pct > 0 ? '+' : '';
-  return `${sign}${pct}% so với kỳ trước`;
-}
-
 function parseMode(raw: string | null): ReportMode {
   if (raw === 'quarter' || raw === 'days' || raw === 'month') return raw;
   return 'month';
@@ -307,7 +301,6 @@ export default function ReportsPage() {
                 <Metric
                   label="Doanh thu"
                   value={money(data.revenue)}
-                  hint={growthHint(data.revenueGrowthPct)}
                   to={ordersHref}
                   emphasize
                 />
@@ -324,7 +317,6 @@ export default function ReportsPage() {
                   label="Lợi nhuận gộp"
                   value={money(data.profit)}
                   tip="Doanh thu − vốn hàng"
-                  hint={growthHint(data.profitGrowthPct)}
                   emphasize
                 />
               </div>
@@ -348,7 +340,6 @@ export default function ReportsPage() {
                   label="Lợi nhuận ròng"
                   value={money(data.netProfit)}
                   tip="Lãi gộp − chi phí SX (điện/nước/gas)"
-                  hint={growthHint(data.netProfitGrowthPct)}
                   emphasize
                   danger={data.netProfit < 0}
                 />
@@ -366,11 +357,6 @@ export default function ReportsPage() {
                 <div className="mt-1 text-h2 font-semibold tabular-nums text-ink">
                   {num(data.orderCount)}
                 </div>
-                {growthHint(data.orderCountGrowthPct) ? (
-                  <div className="mt-0.5 text-micro text-ink-faint">
-                    {growthHint(data.orderCountGrowthPct)}
-                  </div>
-                ) : null}
               </Link>
               <div className="px-4 py-3">
                 <div className="flex items-center gap-1 text-micro font-semibold uppercase tracking-wide text-ink-faint">

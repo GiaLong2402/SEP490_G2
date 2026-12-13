@@ -2,7 +2,7 @@ import { ArrowDown, Plus } from 'lucide-react';
 import { useQueries } from '@tanstack/react-query';
 import { Link } from 'react-router-dom';
 import { productionOrderStatusMeta } from '@/shared/domain/enums';
-import { date, dateTimeFull, num } from '@/shared/lib/format';
+import { dateTimeFull, num } from '@/shared/lib/format';
 import { Card, DataTable, FilterBar, FilterSelect, LinkButton, PageHeader, Pagination, SearchBox, StatusChip, enumOptions, useListParams, type Column } from '@/shared/ui';
 import { StepDots } from '../components/StepTracker';
 import { productionApi } from '../api';
@@ -81,7 +81,6 @@ export default function ProductionOrdersPage() {
         );
       },
     },
-    { key: 'due', header: 'Hạn hoàn thành', cell: (o) => <span className="whitespace-nowrap">{date(o.plannedDueDate)}</span> },
     { key: 'step', header: 'Tiến trình', cell: (o) => <StepDots status={o.status} /> },
     {
       key: 'status',
