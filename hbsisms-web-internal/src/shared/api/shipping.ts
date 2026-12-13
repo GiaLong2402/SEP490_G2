@@ -63,6 +63,21 @@ export type ShippingCarrierStopInput = {
   sortOrder: number;
 };
 
+/** Tài xế của nhà xe — khách gọi trực tiếp số này để hẹn chỗ nhận. */
+export interface ShippingCarrierDriver {
+  id: number;
+  carrierId: number;
+  name: string;
+  phone: string;
+  licensePlate: string | null;
+}
+
+export type ShippingCarrierDriverInput = {
+  name: string;
+  phone: string;
+  licensePlate: string | null;
+};
+
 export interface ShippingCarrier {
   id: number;
   name: string;
@@ -73,6 +88,9 @@ export interface ShippingCarrier {
   sortOrder: number;
   displayName: string;
   stops?: ShippingCarrierStop[];
+  drivers?: ShippingCarrierDriver[];
+  /** Đã có chuyến giao → chỉ ngừng dùng, không xóa được. */
+  hasDeliveries?: boolean;
 }
 
 export type ShippingCarrierInput = {
@@ -163,6 +181,18 @@ export const shippingApi = {
   },
   deleteStop(carrierId: number, stopId: number) {
     return api.delete<void>(`/shipping/carriers/${carrierId}/stops/${stopId}`);
+  },
+  listDrivers(carrierId: number, signal?: AbortSignal) {
+    return api.get<ShippingCarrierDriver[]>(`/shipping/carriers/${carrierId}/drivers`, undefined, signal);
+  },
+  createDriver(carrierId: number, body: ShippingCarrierDriverInput) {
+    return api.post<ShippingCarrierDriver>(`/shipping/carriers/${carrierId}/drivers`, body);
+  },
+  updateDriver(carrierId: number, driverId: number, body: ShippingCarrierDriverInput) {
+    return api.put<ShippingCarrierDriver>(`/shipping/carriers/${carrierId}/drivers/${driverId}`, body);
+  },
+  deleteDriver(carrierId: number, driverId: number) {
+    return api.delete<void>(`/shipping/carriers/${carrierId}/drivers/${driverId}`);
   },
   suggestForDelivery(deliveryId: number, signal?: AbortSignal) {
     return api.get<CarrierStopSuggest[]>(

@@ -2,6 +2,7 @@ import { fail, matches, mock, paginate } from '@/shared/api/mockServer';
 import { fulfillmentLabels } from '@/shared/domain/enums';
 import { db, nextCode, nextId } from '@/shared/mock/db';
 import { addOrderEvent, audit, customerName, shipHeld } from '@/shared/mock/services';
+import { shipperTypeFor } from './types';
 
 function toItem(d: (typeof db.deliveries)[number]) {
   const order = db.orders.find((o) => o.id === d.orderId);
@@ -145,6 +146,11 @@ mock('PATCH', '/deliveries/:id', ({ params, body, userId }) => {
         fail(400, 'Giao tận nơi cần chọn người giao (nhân viên hoặc đơn vị vận chuyển)');
       }
       const shipperType = String((row as { shipperType?: string }).shipperType ?? body.shipperType ?? '');
+      const handoffKm = Number(db.config.find((c) => c.key === 'bus_handoff_km')?.value) || 0;
+      const required = shipperTypeFor(row.distanceKm, handoffKm);
+      if (required && shipperType !== required) {
+        fail(400, required === 'carrier' ? `Đơn từ ${handoffKm} km trở lên chỉ gửi nhà xe` : `Đơn dưới ${handoffKm} km chỉ do nhân viên cửa hàng giao`);
+      }
       if (shipperType === 'carrier') {
         const stopId = body.carrierStopId != null ? Number(body.carrierStopId) : null;
         if (stopId == null || !Number.isFinite(stopId)) {
@@ -153,6 +159,15 @@ mock('PATCH', '/deliveries/:id', ({ params, body, userId }) => {
         const stop = db.shippingCarrierStops?.find((s) => s.id === stopId && s.active);
         const carrier = stop ? db.shippingCarriers?.find((c) => c.id === stop.carrierId && c.active) : null;
         if (!stop || !carrier) fail(400, 'Điểm dừng hoặc nhà xe không còn hoạt động');
+        const driverId = body.carrierDriverId != null ? Number(body.carrierDriverId) : null;
+        if (driverId == null) fail(400, 'Vui lòng chọn tài xế');
+        const driver = db.shippingCarrierDrivers?.find((x) => x.id === driverId && x.carrierId === carrier.id);
+        if (!driver) fail(400, 'Tài xế không còn trong danh sách của nhà xe này');
+        Object.assign(row, {
+          driverName: driver.name,
+          driverPhone: driver.phone,
+          driverLicensePlate: driver.licensePlate,
+        });
         const displayName = carrier.route?.trim()
           ? `${carrier.name} (${carrier.route.trim()})`
           : carrier.name;

@@ -182,7 +182,31 @@ function stopsOf(carrierId: number) {
 }
 
 function toCarrierResponse(row: (typeof db.shippingCarriers)[number]) {
-  return { ...row, displayName: carrierDisplayName(row), stops: stopsOf(row.id) };
+  return { ...row, displayName: carrierDisplayName(row), stops: stopsOf(row.id), drivers: driversOf(row.id), hasDeliveries: carrierHasDeliveries(row) };
+}
+
+function carrierHasDeliveries(row: (typeof db.shippingCarriers)[number]) {
+  const stopIds = new Set(stopsOf(row.id).map((s) => s.id));
+  return db.deliveries.some(
+    (d) =>
+      d.shipperType === 'carrier'
+      && ((d.carrierStopId != null && stopIds.has(d.carrierStopId)) || d.shipperName === carrierDisplayName(row)),
+  );
+}
+
+function driversOf(carrierId: number) {
+  if (!db.shippingCarrierDrivers) db.shippingCarrierDrivers = [];
+  return db.shippingCarrierDrivers.filter((d) => d.carrierId === carrierId);
+}
+
+function driverInput(carrierId: number, body: Record<string, unknown>, selfId?: number) {
+  const name = String(body.name ?? '').trim();
+  const phone = String(body.phone ?? '').replace(/[\s.()-]/g, '').replace(/^\+84/, '0');
+  if (!name) fail(400, 'Vui lòng nhập tên tài xế');
+  if (!/^0[3-9]\d{8}$/.test(phone)) fail(400, 'Số điện thoại tài xế phải là số di động 10 số (đầu 03–09)');
+  const dup = driversOf(carrierId).find((d) => d.phone === phone && d.id !== selfId);
+  if (dup) fail(409, `Số ${phone} đã có trong nhà xe này (tài xế ${dup.name})`);
+  return { name, phone, licensePlate: String(body.licensePlate ?? '').trim().toUpperCase() || null };
 }
 
 function haversineKm(lat1: number, lng1: number, lat2: number, lng2: number) {
@@ -286,9 +310,11 @@ mock('DELETE', '/shipping/carriers/:id', ({ params }) => {
   ensureStops();
   const idx = db.shippingCarriers.findIndex((c) => c.id === Number(params.id));
   if (idx < 0) fail(404, 'Không tìm thấy nhà xe');
+  if (carrierHasDeliveries(db.shippingCarriers[idx])) fail(409, 'Nhà xe đã có chuyến giao, bạn chuyển sang Ngừng dùng nhé');
   const carrierId = db.shippingCarriers[idx].id;
   db.shippingCarriers.splice(idx, 1);
   db.shippingCarrierStops = db.shippingCarrierStops.filter((s) => s.carrierId !== carrierId);
+  db.shippingCarrierDrivers = (db.shippingCarrierDrivers ?? []).filter((d) => d.carrierId !== carrierId);
 });
 
 mock('GET', '/shipping/carriers/:id/stops', ({ params }) => {
@@ -353,6 +379,34 @@ mock('DELETE', '/shipping/carriers/:id/stops/:stopId', ({ params }) => {
   const idx = db.shippingCarrierStops.findIndex((s) => s.id === stopId && s.carrierId === carrierId);
   if (idx < 0) fail(404, 'Không tìm thấy điểm dừng');
   db.shippingCarrierStops.splice(idx, 1);
+});
+
+mock('GET', '/shipping/carriers/:id/drivers', ({ params }) => {
+  const carrierId = Number(params.id);
+  if (!db.shippingCarriers?.some((c) => c.id === carrierId)) fail(404, 'Không tìm thấy nhà xe');
+  return driversOf(carrierId);
+});
+
+mock('POST', '/shipping/carriers/:id/drivers', ({ params, body }) => {
+  const carrierId = Number(params.id);
+  if (!db.shippingCarriers?.some((c) => c.id === carrierId)) fail(404, 'Không tìm thấy nhà xe');
+  const input = driverInput(carrierId, body);
+  const row = { id: nextId(db.shippingCarrierDrivers), carrierId, ...input };
+  db.shippingCarrierDrivers.push(row);
+  return row;
+});
+
+mock('PUT', '/shipping/carriers/:id/drivers/:driverId', ({ params, body }) => {
+  const carrierId = Number(params.id);
+  const row = driversOf(carrierId).find((d) => d.id === Number(params.driverId));
+  if (!row) fail(404, 'Không tìm thấy tài xế');
+  return Object.assign(row, driverInput(carrierId, body, row.id));
+});
+
+mock('DELETE', '/shipping/carriers/:id/drivers/:driverId', ({ params }) => {
+  const row = driversOf(Number(params.id)).find((d) => d.id === Number(params.driverId));
+  if (!row) fail(404, 'Không tìm thấy tài xế');
+  db.shippingCarrierDrivers.splice(db.shippingCarrierDrivers.indexOf(row), 1);
 });
 
 mock('GET', '/shipping/staff-options', () => {

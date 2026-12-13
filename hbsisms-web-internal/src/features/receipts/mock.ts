@@ -1,6 +1,6 @@
 import { fail, matches, mock, paginate } from '@/shared/api/mockServer';
 import { db, nextCode, nextId } from '@/shared/mock/db';
-import { appendLedger, audit, userName, variantLabel } from '@/shared/mock/services';
+import { appendLedger, audit, userName } from '@/shared/mock/services';
 
 type ReceiptRow = (typeof db.receipts)[number];
 type ReceiptStatus = 'pending' | 'completed' | 'cancelled';

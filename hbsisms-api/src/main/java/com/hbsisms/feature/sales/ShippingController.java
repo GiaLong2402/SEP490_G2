@@ -3,6 +3,8 @@ package com.hbsisms.feature.sales;
 import com.hbsisms.feature.sales.dto.CarrierStopSuggestResponse;
 import com.hbsisms.feature.sales.dto.DeliveryFeeRuleInputRequest;
 import com.hbsisms.feature.sales.dto.DeliveryFeeRuleResponse;
+import com.hbsisms.feature.sales.dto.ShippingCarrierDriverInputRequest;
+import com.hbsisms.feature.sales.dto.ShippingCarrierDriverResponse;
 import com.hbsisms.feature.sales.dto.ShippingCarrierInputRequest;
 import com.hbsisms.feature.sales.dto.ShippingCarrierResponse;
 import com.hbsisms.feature.sales.dto.ShippingCarrierStopInputRequest;
@@ -12,6 +14,7 @@ import com.hbsisms.feature.sales.dto.StaffShipperOptionResponse;
 import jakarta.validation.Valid;
 import java.math.BigDecimal;
 import java.util.List;
+import java.util.Set;
 import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.web.bind.annotation.DeleteMapping;
 import org.springframework.web.bind.annotation.GetMapping;
@@ -113,8 +116,9 @@ public class ShippingController {
     @PreAuthorize("hasAnyAuthority('orders', 'inventory', 'admin')")
     public List<ShippingCarrierResponse> listCarriers(
             @RequestParam(required = false, defaultValue = "true") boolean activeOnly) {
+        Set<Long> idsWithDeliveries = shippingCarrierService.idsWithDeliveries();
         return shippingCarrierService.list(activeOnly).stream()
-                .map(c -> ShippingCarrierResponse.from(c, shippingCarrierService.listStops(c.getId())))
+                .map(carrier -> toCarrierResponse(carrier, idsWithDeliveries))
                 .toList();
     }
 
@@ -128,15 +132,15 @@ public class ShippingController {
     @PostMapping("/carriers")
     @PreAuthorize("hasAuthority('admin')")
     public ShippingCarrierResponse createCarrier(@Valid @RequestBody ShippingCarrierInputRequest request) {
-        return ShippingCarrierResponse.from(shippingCarrierService.create(request), List.of());
+        return ShippingCarrierResponse.from(shippingCarrierService.create(request), List.of(), List.of(), false);
     }
 
     @PutMapping("/carriers/{id}")
     @PreAuthorize("hasAuthority('admin')")
     public ShippingCarrierResponse updateCarrier(
             @PathVariable Long id, @Valid @RequestBody ShippingCarrierInputRequest request) {
-        ShippingCarrier carrier = shippingCarrierService.update(id, request);
-        return ShippingCarrierResponse.from(carrier, shippingCarrierService.listStops(id));
+        return toCarrierResponse(
+                shippingCarrierService.update(id, request), shippingCarrierService.idsWithDeliveries());
     }
 
     @DeleteMapping("/carriers/{id}")
@@ -173,6 +177,45 @@ public class ShippingController {
     @PreAuthorize("hasAuthority('admin')")
     public void deleteStop(@PathVariable Long id, @PathVariable Long stopId) {
         shippingCarrierService.deleteStop(id, stopId);
+    }
+
+    @GetMapping("/carriers/{id}/drivers")
+    @PreAuthorize("hasAnyAuthority('orders', 'inventory', 'admin')")
+    public List<ShippingCarrierDriverResponse> listDrivers(@PathVariable Long id) {
+        return shippingCarrierService.listDrivers(id).stream()
+                .map(ShippingCarrierDriverResponse::from)
+                .toList();
+    }
+
+    /** Người bắt đầu giao cũng thêm được tài xế mới (nhập tại chỗ, lưu vào danh bạ); sửa / xóa chỉ admin. */
+    @PostMapping("/carriers/{id}/drivers")
+    @PreAuthorize("hasAnyAuthority('orders', 'inventory', 'admin')")
+    public ShippingCarrierDriverResponse createDriver(
+            @PathVariable Long id, @Valid @RequestBody ShippingCarrierDriverInputRequest request) {
+        return ShippingCarrierDriverResponse.from(shippingCarrierService.createDriver(id, request));
+    }
+
+    @PutMapping("/carriers/{id}/drivers/{driverId}")
+    @PreAuthorize("hasAuthority('admin')")
+    public ShippingCarrierDriverResponse updateDriver(
+            @PathVariable Long id,
+            @PathVariable Long driverId,
+            @Valid @RequestBody ShippingCarrierDriverInputRequest request) {
+        return ShippingCarrierDriverResponse.from(shippingCarrierService.updateDriver(id, driverId, request));
+    }
+
+    @DeleteMapping("/carriers/{id}/drivers/{driverId}")
+    @PreAuthorize("hasAuthority('admin')")
+    public void deleteDriver(@PathVariable Long id, @PathVariable Long driverId) {
+        shippingCarrierService.deleteDriver(id, driverId);
+    }
+
+    private ShippingCarrierResponse toCarrierResponse(ShippingCarrier carrier, Set<Long> idsWithDeliveries) {
+        return ShippingCarrierResponse.from(
+                carrier,
+                shippingCarrierService.listStops(carrier.getId()),
+                shippingCarrierService.listDrivers(carrier.getId()),
+                idsWithDeliveries.contains(carrier.getId()));
     }
 
     /** Nhân viên đang hoạt động — chọn người giao. */

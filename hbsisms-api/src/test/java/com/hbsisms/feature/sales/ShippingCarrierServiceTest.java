@@ -1,12 +1,16 @@
 package com.hbsisms.feature.sales;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
 import com.hbsisms.feature.role.AppRole;
 import com.hbsisms.feature.role.DefaultRoles;
 import com.hbsisms.feature.sales.dto.CarrierStopSuggestResponse;
+import com.hbsisms.feature.sales.dto.ShippingCarrierDriverInputRequest;
 import com.hbsisms.feature.sales.dto.StaffShipperOptionResponse;
 import com.hbsisms.feature.user.AppUser;
 import com.hbsisms.feature.user.UserRepository;
@@ -29,6 +33,8 @@ class ShippingCarrierServiceTest {
     @Mock
     private ShippingCarrierStopRepository stopRepository;
     @Mock
+    private ShippingCarrierDriverRepository driverRepository;
+    @Mock
     private DeliveryRepository deliveryRepository;
     @Mock
     private UserRepository userRepository;
@@ -38,7 +44,7 @@ class ShippingCarrierServiceTest {
     @BeforeEach
     void setUp() {
         service = new ShippingCarrierService(
-                carrierRepository, stopRepository, deliveryRepository, userRepository);
+                carrierRepository, stopRepository, driverRepository, deliveryRepository, userRepository);
     }
 
     @Test
@@ -80,6 +86,62 @@ class ShippingCarrierServiceTest {
         assertThat(suggestions.get(0).stopId()).isEqualTo(11L);
         assertThat(suggestions.get(0).distanceKm()).isLessThan(suggestions.get(1).distanceKm());
         assertThat(suggestions.get(1).carrierId()).isEqualTo(2L);
+    }
+
+    @Test
+    void createDriver_normalizesPhoneAndPlate() {
+        when(carrierRepository.findById(1L)).thenReturn(Optional.of(carrier(1L, "Hải Âu", "HP")));
+        when(driverRepository.findFirstByCarrier_IdAndPhone(1L, "0912345678")).thenReturn(Optional.empty());
+        when(driverRepository.save(any())).thenAnswer(inv -> inv.getArgument(0));
+
+        ShippingCarrierDriver driver = service.createDriver(
+                1L, new ShippingCarrierDriverInputRequest(" Anh Hùng ", "+84 912.345.678", "15b-123.45"));
+
+        assertThat(driver.getName()).isEqualTo("Anh Hùng");
+        assertThat(driver.getPhone()).isEqualTo("0912345678");
+        assertThat(driver.getLicensePlate()).isEqualTo("15B-123.45");
+        assertThat(driver.getCarrier().getId()).isEqualTo(1L);
+    }
+
+    @Test
+    void createDriver_rejectsInvalidAndDuplicatePhone() {
+        ShippingCarrier carrier = carrier(1L, "Hải Âu", "HP");
+        when(carrierRepository.findById(1L)).thenReturn(Optional.of(carrier));
+        ShippingCarrierDriver existing = new ShippingCarrierDriver();
+        setId(existing, 5L);
+        existing.setName("Anh Hùng");
+        when(driverRepository.findFirstByCarrier_IdAndPhone(1L, "0912345678")).thenReturn(Optional.of(existing));
+
+        assertThatThrownBy(() -> service.createDriver(
+                        1L, new ShippingCarrierDriverInputRequest("Nam", "12345", null)))
+                .hasMessageContaining("di động");
+        assertThatThrownBy(() -> service.createDriver(
+                        1L, new ShippingCarrierDriverInputRequest("Nam", "0912345678", null)))
+                .hasMessageContaining("đã có");
+        verify(driverRepository, never()).save(any());
+    }
+
+    @Test
+    void requireDriverOfCarrier_rejectsMissingOrOtherCarrier() {
+        when(driverRepository.findByIdAndCarrier_Id(5L, 2L)).thenReturn(Optional.empty());
+
+        assertThatThrownBy(() -> service.requireDriverOfCarrier(2L, null)).hasMessageContaining("chọn tài xế");
+        assertThatThrownBy(() -> service.requireDriverOfCarrier(2L, 5L)).hasMessageContaining("Tài xế");
+    }
+
+    @Test
+    void delete_blockedWhenCarrierHasDeliveries() {
+        ShippingCarrier used = carrier(1L, "Hải Âu", "HP");
+        ShippingCarrier unused = carrier(2L, "Hoàng Long", "NB");
+        when(carrierRepository.findById(1L)).thenReturn(Optional.of(used));
+        when(carrierRepository.findById(2L)).thenReturn(Optional.of(unused));
+        when(carrierRepository.findIdsWithDeliveries()).thenReturn(Set.of(1L));
+
+        assertThatThrownBy(() -> service.delete(1L)).hasMessageContaining("Ngừng dùng");
+        service.delete(2L);
+
+        verify(carrierRepository, never()).delete(used);
+        verify(carrierRepository).delete(unused);
     }
 
     private static ShippingCarrier carrier(long id, String name, String route) {

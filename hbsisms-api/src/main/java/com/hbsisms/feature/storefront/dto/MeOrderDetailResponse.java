@@ -64,6 +64,9 @@ public record MeOrderDetailResponse(
             String shipperType,
             String shipperName,
             String carrierPhone,
+            String driverName,
+            String driverPhone,
+            String driverLicensePlate,
             String pickupStopName,
             String pickupStopAddressText,
             BigDecimal pickupStopDistanceKm) {}

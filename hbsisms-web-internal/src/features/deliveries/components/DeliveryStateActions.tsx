@@ -1,5 +1,6 @@
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { useQuery } from '@tanstack/react-query';
+import { Bike, Bus } from 'lucide-react';
 import { PaymentFormModal } from '@/features/payments';
 import { returnsApi } from '@/features/returns/api';
 import { api } from '@/shared/api/client';
@@ -7,7 +8,7 @@ import { useAction } from '@/shared/api/useAction';
 import { shippingApi } from '@/shared/api/shipping';
 import type { Delivery, DeliveryFailureReason, ID, ShipperType } from '@/shared/domain/entities';
 import type { DeliveryState, FulfillmentMethod, OrderState, PaymentMethod, PaymentStatus } from '@/shared/domain/enums';
-import { date, todayISO } from '@/shared/lib/format';
+import { date, num, todayISO } from '@/shared/lib/format';
 import { uploadImageToCloudinary } from '@/shared/media/cloudinaryUpload';
 import { Button, ConfirmDialog, Field, Input, LinkButton, Modal, Select } from '@/shared/ui';
 import { useToast } from '@/shared/ui/Toast';
@@ -16,8 +17,9 @@ import { deliveriesApi } from '../api';
 import {
   DEFAULT_BUS_HANDOFF_KM,
   failureReasonLabels,
-  requiresCarrierShipper,
+  shipperTypeFor,
   shipperTypeLabels,
+  type DeliveryUpdate,
 } from '../types';
 
 const SHIPPING_ORDER_STATES: OrderState[] = ['to_ship', 'partial'];
@@ -36,13 +38,380 @@ type CodCollectContext = {
   orderCode: string;
 };
 
+type NewDriverForm = { name: string; phone: string; licensePlate: string };
+
+const EMPTY_DRIVER: NewDriverForm = { name: '', phone: '', licensePlate: '' };
+
+function isDriverPhone(raw: string) {
+  return /^(0|\+84)[3-9]\d{8}$/.test(raw.replace(/[\s.()-]/g, ''));
+}
+
+/** 133.16 → «133 km», 7.24 → «7,2 km». */
+function kmText(km: number) {
+  return `${num(km >= 100 ? Math.round(km) : Math.round(km * 10) / 10)} km`;
+}
+
+/** Danh sách chọn một: mỗi dòng là một radio thật nên dùng được phím mũi tên. */
+function ChoiceList({
+  label,
+  action,
+  error,
+  children,
+}: {
+  label: string;
+  action?: ReactNode;
+  error?: string;
+  children: ReactNode;
+}) {
+  return (
+    <fieldset className="min-w-0">
+      <legend className="sr-only">{label}</legend>
+      <div className="mb-1.5 flex items-center justify-between gap-3">
+        <span aria-hidden className="text-body font-semibold leading-5 text-ink">{label}</span>
+        {action}
+      </div>
+      {children}
+      {error && <p role="alert" className="mt-1.5 text-small leading-5 text-red-fg">{error}</p>}
+    </fieldset>
+  );
+}
+
+const CHOICE_BOX = 'max-h-64 divide-y divide-line overflow-y-auto rounded-md border border-line';
+
+function ChoiceRow({
+  name,
+  checked,
+  invalid,
+  onSelect,
+  title,
+  aside,
+  detail,
+}: {
+  name: string;
+  checked: boolean;
+  invalid?: boolean;
+  onSelect: () => void;
+  title: string;
+  aside?: ReactNode;
+  detail?: string;
+}) {
+  return (
+    <label className={`flex cursor-pointer items-start gap-3 px-3 py-2.5 transition-colors ${checked ? 'bg-rowalt' : 'hover:bg-canvas'}`}>
+      <input
+        type="radio"
+        name={name}
+        checked={checked}
+        aria-invalid={invalid || undefined}
+        onChange={onSelect}
+        className="mt-0.5 h-4 w-4 shrink-0 accent-primary"
+      />
+      <span className="min-w-0 flex-1">
+        <span className="flex items-baseline justify-between gap-3 text-body leading-5">
+          <span className={`min-w-0 text-ink ${checked ? 'font-semibold' : 'font-medium'}`}>{title}</span>
+          {aside && <span className="shrink-0 tabular-nums text-ink-muted">{aside}</span>}
+        </span>
+        {detail && <span className="mt-0.5 block text-small leading-[18px] text-ink-muted">{detail}</span>}
+      </span>
+    </label>
+  );
+}
+
+function ListMessage({ children }: { children: ReactNode }) {
+  return <p className="rounded-md border border-line px-3 py-2.5 text-body leading-5 text-ink-muted">{children}</p>;
+}
+
+function LoadFailed({ onRetry }: { onRetry: () => void }) {
+  return (
+    <ListMessage>
+      Không tải được danh sách.{' '}
+      <button type="button" className={TEXT_BTN} onClick={onRetry}>Thử lại</button>
+    </ListMessage>
+  );
+}
+
+const TEXT_BTN = 'shrink-0 text-small font-medium leading-5 text-primary hover:underline';
+
+type StartableDelivery = Pick<Delivery, 'id' | 'shipperName' | 'shipperType' | 'distanceKm'> & { orderCode?: string };
+
+/** Chọn người giao rồi chuyển chuyến sang Đang giao. Loại người giao do số km quyết định. */
+function StartDeliveryModal({ open, delivery, onClose }: { open: boolean; delivery: StartableDelivery; onClose: () => void }) {
+  const [pickedType, setPickedType] = useState<ShipperType>('staff');
+  const [staffId, setStaffId] = useState<number | null>(null);
+  const [stopId, setStopId] = useState<number | null>(null);
+  const [driverId, setDriverId] = useState<number | null>(null);
+  const [addingDriver, setAddingDriver] = useState(false);
+  const [newDriver, setNewDriver] = useState<NewDriverForm>(EMPTY_DRIVER);
+  const [touched, setTouched] = useState(false);
+
+  useEffect(() => {
+    if (!open) return;
+    setPickedType(delivery.shipperType ?? 'staff');
+    setStaffId(null);
+    setStopId(null);
+    setDriverId(null);
+    setAddingDriver(false);
+    setNewDriver(EMPTY_DRIVER);
+    setTouched(false);
+  }, [open, delivery.shipperType]);
+
+  const policyQ = useQuery({
+    queryKey: ['storefront-policy-settings'],
+    queryFn: () => api.get<{ busHandoffKm?: number }>('/storefront/policy-settings'),
+    staleTime: 60_000,
+    enabled: open,
+  });
+  const fixedType = shipperTypeFor(delivery.distanceKm, policyQ.data?.busHandoffKm ?? DEFAULT_BUS_HANDOFF_KM);
+  const type = fixedType ?? pickedType;
+  // Chờ biết ngưỡng km rồi mới hiện danh sách, tránh nháy từ nhân viên sang nhà xe.
+  const ready = open && !policyQ.isLoading;
+
+  const staffQ = useQuery({
+    queryKey: ['shipping-staff-options'],
+    queryFn: ({ signal }) => shippingApi.staffOptions(signal),
+    enabled: ready && type === 'staff',
+    staleTime: 60_000,
+  });
+  const carriersQ = useQuery({
+    queryKey: ['shipping-carrier-suggest', delivery.id],
+    queryFn: ({ signal }) => shippingApi.suggestForDelivery(delivery.id, signal),
+    enabled: ready && type === 'carrier',
+    staleTime: 30_000,
+  });
+  const staff = staffQ.data?.find((u) => (staffId != null ? u.id === staffId : u.fullName === delivery.shipperName));
+  const carrier = carriersQ.data?.find((s) => s.stopId === stopId);
+  const carrierId = carrier?.carrierId ?? null;
+  const driversQ = useQuery({
+    queryKey: ['shipping-carrier-drivers', carrierId],
+    queryFn: ({ signal }) => shippingApi.listDrivers(carrierId!, signal),
+    enabled: ready && type === 'carrier' && carrierId != null,
+  });
+  const noDrivers = driversQ.data?.length === 0;
+  const driverForm = addingDriver || noDrivers;
+
+  const start = useAction((body: DeliveryUpdate) => deliveriesApi.update(delivery.id, { ...body, state: 'going' }), {
+    success: 'Đã bắt đầu giao',
+    onDone: onClose,
+  });
+  const startCarrier = (carrierDriverId: number) =>
+    start.mutate({ shipperType: 'carrier', shipperName: carrier!.displayName, carrierStopId: carrier!.stopId, carrierDriverId });
+
+  // Tài xế mới: lưu vào danh bạ nhà xe trước rồi mới bắt đầu giao.
+  const startWithNewDriver = useAction(
+    (form: NewDriverForm) =>
+      shippingApi.createDriver(carrierId!, {
+        name: form.name.trim(),
+        phone: form.phone.trim(),
+        licensePlate: form.licensePlate.trim() || null,
+      }),
+    {
+      onDone: (driver) => {
+        setAddingDriver(false);
+        setNewDriver(EMPTY_DRIVER);
+        setDriverId(driver.id);
+        startCarrier(driver.id);
+      },
+    },
+  );
+  const pending = start.isPending || startWithNewDriver.isPending;
+
+  const submit = () => {
+    if (!ready || pending) return;
+    setTouched(true);
+    if (type === 'staff') {
+      if (staff) start.mutate({ shipperType: 'staff', shipperName: staff.fullName });
+      return;
+    }
+    if (!carrier) return;
+    if (driverForm) {
+      if (newDriver.name.trim() && isDriverPhone(newDriver.phone)) startWithNewDriver.mutate(newDriver);
+    } else if (driverId != null) {
+      startCarrier(driverId);
+    }
+  };
+
+  const selectCarrier = (next: { carrierId: number; stopId: number }) => {
+    setStopId(next.stopId);
+    if (next.carrierId === carrierId) return;
+    setDriverId(null);
+    setAddingDriver(false);
+    setNewDriver(EMPTY_DRIVER);
+    setTouched(false);
+  };
+
+  return (
+    <Modal
+      open={open}
+      title={delivery.orderCode ? `Bắt đầu giao ${delivery.orderCode}` : 'Bắt đầu giao'}
+      onClose={onClose}
+      onSubmit={submit}
+      footer={
+        <>
+          <Button onClick={onClose}>Hủy</Button>
+          <Button type="submit" variant="primary" disabled={!ready} loading={pending}>
+            Bắt đầu giao
+          </Button>
+        </>
+      }
+    >
+      {!ready ? (
+        <p className="text-body text-ink-muted">Đang tải…</p>
+      ) : (
+        <div className="space-y-5 text-left">
+          {fixedType ? (
+            <div className="flex items-center justify-between gap-3 border-b border-line pb-3 text-[14px] leading-5">
+              <span className="flex items-center gap-2 font-semibold text-ink">
+                {type === 'carrier' ? <Bus size={17} aria-hidden /> : <Bike size={17} aria-hidden />}
+                {type === 'carrier' ? 'Gửi nhà xe' : 'Nhân viên cửa hàng giao'}
+              </span>
+              <span className="tabular-nums text-ink-muted">{kmText(Number(delivery.distanceKm))}</span>
+            </div>
+          ) : (
+            <ChoiceList label="Cách giao">
+              <div className={CHOICE_BOX}>
+                {(['staff', 'carrier'] as const).map((value) => (
+                  <ChoiceRow
+                    key={value}
+                    name={`shipper-type-${delivery.id}`}
+                    checked={type === value}
+                    title={shipperTypeLabels[value]}
+                    onSelect={() => {
+                      setPickedType(value);
+                      setTouched(false);
+                    }}
+                  />
+                ))}
+              </div>
+            </ChoiceList>
+          )}
+
+          {type === 'staff' && (
+            <ChoiceList label="Người giao" error={touched && !staff ? 'Vui lòng chọn người giao' : undefined}>
+              {staffQ.isLoading ? (
+                <ListMessage>Đang tải…</ListMessage>
+              ) : staffQ.isError ? (
+                <LoadFailed onRetry={() => void staffQ.refetch()} />
+              ) : !staffQ.data?.length ? (
+                <ListMessage>Chưa có nhân viên đang làm việc</ListMessage>
+              ) : (
+                <div className={CHOICE_BOX}>
+                  {staffQ.data.map((u) => (
+                    <ChoiceRow
+                      key={u.id}
+                      name={`staff-${delivery.id}`}
+                      checked={staff?.id === u.id}
+                      invalid={touched && !staff}
+                      title={u.fullName}
+                      aside={u.employeeCode}
+                      onSelect={() => setStaffId(u.id)}
+                    />
+                  ))}
+                </div>
+              )}
+            </ChoiceList>
+          )}
+
+          {type === 'carrier' && (
+            <ChoiceList label="Nhà xe" error={touched && !carrier ? 'Vui lòng chọn nhà xe' : undefined}>
+              {carriersQ.isLoading ? (
+                <ListMessage>Đang tải…</ListMessage>
+              ) : carriersQ.isError ? (
+                <LoadFailed onRetry={() => void carriersQ.refetch()} />
+              ) : !carriersQ.data?.length ? (
+                <ListMessage>Chưa có nhà xe phù hợp. Kiểm tra vị trí địa chỉ khách và điểm dừng của nhà xe.</ListMessage>
+              ) : (
+                <div className={CHOICE_BOX}>
+                  {carriersQ.data.map((s) => (
+                    <ChoiceRow
+                      key={s.stopId}
+                      name={`carrier-${delivery.id}`}
+                      checked={stopId === s.stopId}
+                      invalid={touched && !carrier}
+                      title={s.displayName}
+                      aside={`Cách khách ${kmText(Number(s.distanceKm))}`}
+                      detail={s.stopAddress.startsWith(s.stopName) ? s.stopAddress : `${s.stopName}, ${s.stopAddress}`}
+                      onSelect={() => selectCarrier(s)}
+                    />
+                  ))}
+                </div>
+              )}
+            </ChoiceList>
+          )}
+
+          {type === 'carrier' && carrier && (
+            <ChoiceList
+              label={driverForm ? 'Tài xế mới' : 'Tài xế'}
+              error={touched && !driverForm && driverId == null && driversQ.data ? 'Vui lòng chọn tài xế' : undefined}
+              action={
+                noDrivers || !driversQ.data ? undefined : (
+                  <button
+                    type="button"
+                    className={TEXT_BTN}
+                    onClick={() => {
+                      setAddingDriver(!addingDriver);
+                      setDriverId(null);
+                      setTouched(false);
+                    }}
+                  >
+                    {addingDriver ? 'Chọn tài xế có sẵn' : 'Thêm tài xế'}
+                  </button>
+                )
+              }
+            >
+              {driversQ.isLoading ? (
+                <ListMessage>Đang tải…</ListMessage>
+              ) : driversQ.isError ? (
+                <LoadFailed onRetry={() => void driversQ.refetch()} />
+              ) : driverForm ? (
+                <div className="grid gap-x-4 gap-y-3 sm:grid-cols-2">
+                  <Field
+                    label="Họ tên"
+                    required
+                    className="sm:col-span-2"
+                    error={touched && !newDriver.name.trim() ? 'Vui lòng nhập tên tài xế' : undefined}
+                  >
+                    <Input value={newDriver.name} maxLength={120} onChange={(e) => setNewDriver({ ...newDriver, name: e.target.value })} />
+                  </Field>
+                  <Field
+                    label="Số điện thoại"
+                    required
+                    error={touched && !isDriverPhone(newDriver.phone) ? 'Nhập số di động 10 số' : undefined}
+                  >
+                    <Input type="tel" value={newDriver.phone} maxLength={20} onChange={(e) => setNewDriver({ ...newDriver, phone: e.target.value })} />
+                  </Field>
+                  <Field label="Biển số xe">
+                    <Input value={newDriver.licensePlate} maxLength={20} onChange={(e) => setNewDriver({ ...newDriver, licensePlate: e.target.value })} />
+                  </Field>
+                </div>
+              ) : (
+                <div className={CHOICE_BOX}>
+                  {driversQ.data?.map((d) => (
+                    <ChoiceRow
+                      key={d.id}
+                      name={`driver-${delivery.id}`}
+                      checked={driverId === d.id}
+                      invalid={touched && driverId == null}
+                      title={d.name}
+                      aside={d.phone}
+                      detail={d.licensePlate ?? undefined}
+                      onSelect={() => setDriverId(d.id)}
+                    />
+                  ))}
+                </div>
+              )}
+            </ChoiceList>
+          )}
+        </div>
+      )}
+    </Modal>
+  );
+}
+
 /** Nút chuyển trạng thái giao hàng, dùng ở cả danh sách giao hàng và chi tiết đơn. */
 export function DeliveryStateActions({
   delivery,
   orderState,
   codCollect,
   receiveBackSuperseded = false,
-  shippingPayOnDelivery = false,
 }: {
   delivery: Pick<
     Delivery,
@@ -63,8 +432,6 @@ export function DeliveryStateActions({
   codCollect?: CodCollectContext | null;
   /** Đã có chuyến giao lại / không phải fail mới nhất → ẩn «Nhận về». */
   receiveBackSuperseded?: boolean;
-  /** Đơn đã gắn trả cước nhà xe ngoài — khóa loại người giao = nhà xe. */
-  shippingPayOnDelivery?: boolean;
 }) {
   const toast = useToast();
   const proofInputRef = useRef<HTMLInputElement>(null);
@@ -73,42 +440,11 @@ export function DeliveryStateActions({
   const [delivering, setDelivering] = useState(false);
   const [viewingProof, setViewingProof] = useState(false);
   const [paymentOpen, setPaymentOpen] = useState(false);
-  const [shipperType, setShipperType] = useState<ShipperType>('staff');
-  const [shipperName, setShipperName] = useState('');
-  const [carrierStopId, setCarrierStopId] = useState<number | null>(null);
   const [failureReason, setFailureReason] = useState<DeliveryFailureReason>('customer_unavailable');
   const [failNote, setFailNote] = useState('');
   const [touched, setTouched] = useState(false);
   const [proofUrls, setProofUrls] = useState<string[]>([]);
   const [uploadingProof, setUploadingProof] = useState(false);
-
-  const { data: policySettings } = useQuery({
-    queryKey: ['storefront-policy-settings'],
-    queryFn: () => api.get<{ busHandoffKm?: number }>('/storefront/policy-settings'),
-    staleTime: 60_000,
-    enabled: starting,
-  });
-  const handoffKm = policySettings?.busHandoffKm ?? DEFAULT_BUS_HANDOFF_KM;
-  const carrierOnly = requiresCarrierShipper(delivery.distanceKm, handoffKm, shippingPayOnDelivery);
-
-  useEffect(() => {
-    if (starting) {
-      const initialType: ShipperType =
-        carrierOnly || delivery.shipperType === 'carrier' ? 'carrier' : (delivery.shipperType ?? 'staff');
-      setShipperType(initialType);
-      setShipperName(delivery.shipperName ?? '');
-      setCarrierStopId(null);
-      setTouched(false);
-    }
-  }, [starting, delivery.shipperName, delivery.shipperType, carrierOnly]);
-
-  useEffect(() => {
-    if (starting && carrierOnly && shipperType !== 'carrier') {
-      setShipperType('carrier');
-      setShipperName('');
-      setCarrierStopId(null);
-    }
-  }, [starting, carrierOnly, shipperType]);
 
   useEffect(() => {
     if (failing) {
@@ -131,16 +467,12 @@ export function DeliveryStateActions({
     (body: {
       state?: DeliveryState;
       note?: string;
-      shipperType?: ShipperType;
-      shipperName?: string;
-      carrierStopId?: number | null;
       failureReason?: DeliveryFailureReason;
       proofImageUrls?: string[];
     }) => deliveriesApi.update(delivery.id, body),
     {
       success: 'Đã cập nhật giao hàng',
       onDone: () => {
-        setStarting(false);
         setFailing(false);
         setDelivering(false);
         setPaymentOpen(false);
@@ -178,20 +510,6 @@ export function DeliveryStateActions({
     },
     enabled: failed && !receiveBackSuperseded && !returnableLoading && !canCreateReceiveBack,
     staleTime: 15_000,
-  });
-
-  const { data: staffOptions = [], isLoading: staffLoading } = useQuery({
-    queryKey: ['shipping-staff-options'],
-    queryFn: ({ signal }) => shippingApi.staffOptions(signal),
-    enabled: starting && shipperType === 'staff',
-    staleTime: 60_000,
-  });
-
-  const { data: carrierSuggestions = [], isLoading: carriersLoading } = useQuery({
-    queryKey: ['shipping-carrier-suggest', delivery.id],
-    queryFn: ({ signal }) => shippingApi.suggestForDelivery(delivery.id, signal),
-    enabled: starting && shipperType === 'carrier',
-    staleTime: 30_000,
   });
 
   const pickup = delivery.fulfillmentMethod === 'pickup';
@@ -306,19 +624,6 @@ export function DeliveryStateActions({
     setDelivering(true);
   };
 
-  const confirmStart = () => {
-    setTouched(true);
-    if (!shipperName.trim()) return;
-    const type: ShipperType = carrierOnly ? 'carrier' : shipperType;
-    if (type === 'carrier' && carrierStopId == null) return;
-    update.mutate({
-      state: 'going',
-      shipperType: type,
-      shipperName: shipperName.trim(),
-      ...(type === 'carrier' ? { carrierStopId } : {}),
-    });
-  };
-
   const confirmFail = () => {
     setTouched(true);
     if (failureReason === 'other' && !failNote.trim()) return;
@@ -366,7 +671,6 @@ export function DeliveryStateActions({
       {delivery.state === 'ready' && !pickup && (
         <Button
           className={ROW_BTN}
-          loading={update.isPending}
           disabled={beforeSchedule}
           title={beforeSchedule ? `Chưa đến ngày giao (${date(scheduled)})` : undefined}
           onClick={() => setStarting(true)}
@@ -388,179 +692,7 @@ export function DeliveryStateActions({
         </>
       )}
 
-      <Modal
-        open={starting}
-        title={`Bắt đầu giao: ${delivery.legLabel ?? ''}`}
-        onClose={() => setStarting(false)}
-        onSubmit={confirmStart}
-        footer={
-          <>
-            <Button onClick={() => setStarting(false)}>Hủy bỏ</Button>
-            <Button type="submit" variant="primary" loading={update.isPending}>
-              Bắt đầu giao
-            </Button>
-          </>
-        }
-      >
-        <div className="space-y-3">
-          <Field
-            label="Loại người giao"
-            required
-            hint={
-              carrierOnly
-                ? `Khoảng cách ${delivery.distanceKm != null ? `${delivery.distanceKm} km` : ''} vượt ngưỡng nhà xe (${handoffKm} km) — chỉ chọn nhà xe.`
-                : undefined
-            }
-          >
-            <div
-              className="grid grid-cols-2 overflow-hidden rounded-lg border border-line bg-card"
-              role="radiogroup"
-              aria-label="Loại người giao"
-            >
-              {([
-                ['staff', shipperTypeLabels.staff],
-                ['carrier', shipperTypeLabels.carrier],
-              ] as const).map(([value, label], idx) => {
-                const active = shipperType === value;
-                const locked = carrierOnly && value === 'staff';
-                return (
-                  <button
-                    key={value}
-                    type="button"
-                    role="radio"
-                    aria-checked={active}
-                    aria-disabled={locked || undefined}
-                    disabled={locked}
-                    title={
-                      locked
-                        ? `Đơn trên ${handoffKm} km — chỉ giao bằng nhà xe`
-                        : undefined
-                    }
-                    className={[
-                      'px-3 py-2.5 text-small font-semibold transition-colors',
-                      idx === 0 ? 'border-r border-line' : '',
-                      locked
-                        ? 'cursor-not-allowed bg-rowalt text-ink-faint'
-                        : active
-                          ? 'bg-primary text-card'
-                          : 'bg-card text-ink-muted hover:bg-rowalt hover:text-ink',
-                    ].join(' ')}
-                    onClick={() => {
-                      if (locked || value === shipperType) return;
-                      setShipperType(value);
-                      setShipperName('');
-                      setCarrierStopId(null);
-                    }}
-                  >
-                    {label}
-                  </button>
-                );
-              })}
-            </div>
-          </Field>
-          {shipperType === 'staff' ? (
-            <Field
-              label="Tên nhân viên"
-              required
-              error={touched && !shipperName.trim() ? 'Vui lòng chọn nhân viên' : undefined}
-            >
-              {staffLoading ? (
-                <p className="text-small text-ink-muted">Đang tải danh sách nhân viên…</p>
-              ) : staffOptions.length === 0 ? (
-                <p className="text-small text-ink-muted">Chưa có nhân viên đang hoạt động.</p>
-              ) : (
-                <div className="flex flex-wrap gap-2" role="listbox" aria-label="Chọn nhân viên">
-                  {staffOptions.map((u) => {
-                    const label = u.employeeCode ? `${u.fullName} (${u.employeeCode})` : u.fullName;
-                    const active = shipperName === u.fullName;
-                    return (
-                      <button
-                        key={u.id}
-                        type="button"
-                        role="option"
-                        aria-selected={active}
-                        className={[
-                          'rounded-full border px-3 py-1.5 text-small font-medium transition-colors',
-                          active
-                            ? 'border-primary bg-primary text-card'
-                            : 'border-line bg-card text-ink-muted hover:border-primary/40 hover:text-ink',
-                        ].join(' ')}
-                        onClick={() => {
-                          setShipperName(u.fullName);
-                          setCarrierStopId(null);
-                        }}
-                      >
-                        {label}
-                      </button>
-                    );
-                  })}
-                  {shipperName && !staffOptions.some((u) => u.fullName === shipperName) && (
-                    <button
-                      type="button"
-                      role="option"
-                      aria-selected
-                      className="rounded-full border border-primary bg-primary px-3 py-1.5 text-small font-medium text-card"
-                    >
-                      {shipperName}
-                    </button>
-                  )}
-                </div>
-              )}
-            </Field>
-          ) : (
-            <Field
-              label="Nhà xe · điểm nhận gần khách"
-              required
-              hint="Sắp xếp theo khoảng cách khách → điểm dừng gần nhất của từng nhà xe."
-              error={
-                touched && (!shipperName.trim() || carrierStopId == null)
-                  ? 'Vui lòng chọn nhà xe / điểm dừng'
-                  : undefined
-              }
-            >
-              {carriersLoading ? (
-                <p className="text-small text-ink-muted">Đang tải gợi ý nhà xe…</p>
-              ) : carrierSuggestions.length === 0 ? (
-                <p className="text-small text-ink-muted">
-                  Chưa có điểm dừng có tọa độ trong danh bạ — thêm ở Cài đặt giao hàng.
-                </p>
-              ) : (
-                <div className="flex flex-col gap-2" role="listbox" aria-label="Chọn nhà xe và điểm dừng">
-                  {carrierSuggestions.map((s) => {
-                    const active = carrierStopId === s.stopId;
-                    return (
-                      <button
-                        key={`${s.carrierId}-${s.stopId}`}
-                        type="button"
-                        role="option"
-                        aria-selected={active}
-                        className={[
-                          'rounded-lg border px-3 py-2 text-left text-small transition-colors',
-                          active
-                            ? 'border-primary bg-primary/10 text-ink'
-                            : 'border-line bg-card text-ink-muted hover:border-primary/40 hover:text-ink',
-                        ].join(' ')}
-                        onClick={() => {
-                          setShipperName(s.displayName);
-                          setCarrierStopId(s.stopId);
-                        }}
-                      >
-                        <div className="font-semibold text-ink">{s.displayName}</div>
-                        <div className="mt-0.5">
-                          {s.stopName} · {s.stopAddress}
-                        </div>
-                        <div className="mt-0.5 text-micro text-ink-faint">
-                          Cách khách ~{Number(s.distanceKm).toFixed(1)} km
-                        </div>
-                      </button>
-                    );
-                  })}
-                </div>
-              )}
-            </Field>
-          )}
-        </div>
-      </Modal>
+      <StartDeliveryModal open={starting} delivery={delivery} onClose={() => setStarting(false)} />
 
       <Modal
         open={delivering}

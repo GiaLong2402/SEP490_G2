@@ -127,9 +127,9 @@ File FE: `src/api/orders.js`, mapper `mappers/order.js`. Dùng ở Đơn & Yêu 
 | POST | `/me/orders/{code}/cancel` | `MeOrderDetailResponse` sau khi hủy; không hủy được → 409 |
 | POST | `/me/orders/{code}/confirm-received` | `MeOrderDetailResponse`; `DELIVERED` → `COMPLETED`; sai trạng thái → 409 |
 
-Field FE đọc: `id, code, state, paymentStatus, fulfillmentMethod, subtotal, discountTotal, shippingFee, shippingFeeReference, shippingPayOnDelivery, total, paidAmount, placedAt, holdExpiresAt, note, canCancel, canConfirmReceived, customer{name,phone}, address, deliveries[]{scheduledDate,timeWindow,state,shipperType,shipperName,carrierPhone,pickupStopName,pickupStopAddressText,pickupStopDistanceKm}, payments[]{method,direction,status,paidAt,checkoutUrl,payosOrderCode}, events[]{id,eventType,description,createdAt}, lines[]{productName,qtyKhay,unitPrice,lineTotal,imageUrl?}`.
+Field FE đọc: `id, code, state, paymentStatus, fulfillmentMethod, subtotal, discountTotal, shippingFee, shippingFeeReference, shippingPayOnDelivery, total, paidAmount, placedAt, holdExpiresAt, note, canCancel, canConfirmReceived, customer{name,phone}, address, deliveries[]{scheduledDate,timeWindow,state,shipperType,shipperName,carrierPhone,driverName,driverPhone,driverLicensePlate,pickupStopName,pickupStopAddressText,pickupStopDistanceKm}, payments[]{method,direction,status,paidAt,checkoutUrl,payosOrderCode}, events[]{id,eventType,description,createdAt}, lines[]{productName,qtyKhay,unitPrice,lineTotal,imageUrl?}`.
 
-Đơn gửi nhà xe: `shipperName` / `carrierPhone` / `pickupStop*` chỉ có sau khi cửa hàng bắt đầu gửi (`state` chuyến ≥ GOING).
+Đơn gửi nhà xe: `shipperName` / `carrierPhone` / `driver*` / `pickupStop*` chỉ có sau khi cửa hàng bắt đầu gửi (`state` chuyến ≥ GOING).
 
 Trạng thái hiển thị (`constants/orderStatus.js` → `orderUiStatus`):
 

@@ -5,7 +5,7 @@ import { Link, useNavigate, useParams } from 'react-router-dom';
 import { approvalsApi } from '@/features/approvals/api';
 import { useAuth } from '@/features/auth';
 import { DeliveryFormModal, DeliveryStateActions } from '@/features/deliveries';
-import { failureReasonLabels, maxDeliveryAttempts } from '@/features/deliveries/types';
+import { carrierContactText, failureReasonLabels, maxDeliveryAttempts } from '@/features/deliveries/types';
 import { PaymentFormModal } from '@/features/payments';
 import { PickingSlipDialog, pickingApi } from '@/features/picking';
 import type { OrderPickingSlip } from '@/features/picking';
@@ -285,8 +285,10 @@ export default function OrderDetailPage() {
                 <div className="leading-snug">{d.shipperName}</div>
                 <div className="text-micro text-ink-faint">
                   {d.shipperType === 'carrier' ? 'Nhà xe' : d.shipperType === 'staff' ? 'Nhân viên' : null}
-                  {d.shipperType === 'carrier' && d.carrierPhone ? ` · ${d.carrierPhone}` : null}
                 </div>
+                {carrierContactText(d) && (
+                  <div className="mt-0.5 text-micro text-ink-muted">{carrierContactText(d)}</div>
+                )}
                 {d.shipperType === 'carrier' && d.pickupStopName ? (
                   <div className="mt-0.5 text-micro text-ink-muted">
                     Nhận tại: {d.pickupStopName}
@@ -358,9 +360,9 @@ export default function OrderDetailPage() {
           delivery={{
             ...d,
             distanceKm: d.distanceKm ?? order.distanceKm ?? order.address?.distanceKm ?? null,
+            orderCode: order.code,
           }}
           orderState={order.state}
-          shippingPayOnDelivery={order.shippingPayOnDelivery}
           receiveBackSuperseded={
             d.state === 'failed'
             && (hasActiveDelivery || (latestFailedId != null && d.id !== latestFailedId))

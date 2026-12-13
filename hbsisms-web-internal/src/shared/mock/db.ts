@@ -88,6 +88,13 @@ export interface MockDb {
     active: boolean;
     sortOrder: number;
   }[];
+  shippingCarrierDrivers: {
+    id: number;
+    carrierId: number;
+    name: string;
+    phone: string;
+    licensePlate: string | null;
+  }[];
 }
 
 function seed(): MockDb {
@@ -485,6 +492,11 @@ function seed(): MockDb {
     },
   ];
 
+  const shippingCarrierDrivers: MockDb['shippingCarrierDrivers'] = [
+    { id: 1, carrierId: 1, name: 'Anh Hùng', phone: '0912345678', licensePlate: '15B-123.45' },
+    { id: 2, carrierId: 1, name: 'Anh Tuấn', phone: '0987654321', licensePlate: null },
+  ];
+
   const auditLog: T.AuditLog[] = [
     { id: 1, userId: 2, action: 'approve', entityType: 'damage_report', entityId: 3, detail: { status: 'approved' }, ipAddress: '10.0.0.12', createdAt: isoTime(-12, 16) },
     { id: 2, userId: 1, action: 'update', entityType: 'app_config', entityId: null, detail: { key: 'low_stock_threshold', value: '15' }, ipAddress: '10.0.0.4', createdAt: isoTime(-30, 9) },
@@ -493,7 +505,7 @@ function seed(): MockDb {
 
   return {
     roles, users, customers, addresses, categories, products, variants, tiers, customerPrices, warehouses, locations, units, rawMaterials, productBomLines, suppliers, lots, stock, ledger, receipts, stocktakes, stocktakeLines,
-    damageReports, requests, quotes, quoteLines, orders, orderLines, deliveries, returns, orderEvents, payments, reviews, vouchers, approvals, notifications, config, auditLog, deliveryFeeRules, shippingCarriers, shippingCarrierStops,
+    damageReports, requests, quotes, quoteLines, orders, orderLines, deliveries, returns, orderEvents, payments, reviews, vouchers, approvals, notifications, config, auditLog, deliveryFeeRules, shippingCarriers, shippingCarrierStops, shippingCarrierDrivers,
   };
 }
 

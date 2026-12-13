@@ -7,6 +7,7 @@ import com.hbsisms.feature.goong.GeoDistance;
 import com.hbsisms.feature.goong.GeoPoint;
 import com.hbsisms.feature.role.DefaultRoles;
 import com.hbsisms.feature.sales.dto.CarrierStopSuggestResponse;
+import com.hbsisms.feature.sales.dto.ShippingCarrierDriverInputRequest;
 import com.hbsisms.feature.sales.dto.ShippingCarrierInputRequest;
 import com.hbsisms.feature.sales.dto.ShippingCarrierStopInputRequest;
 import com.hbsisms.feature.sales.dto.StaffShipperOptionResponse;
@@ -22,6 +23,7 @@ import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 import java.util.Set;
+import java.util.regex.Pattern;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -31,18 +33,24 @@ public class ShippingCarrierService {
     /** Role được chọn làm người giao — không gồm admin / owner. */
     private static final Set<String> SHIPPER_STAFF_ROLES = Set.of(DefaultRoles.SALES, DefaultRoles.WAREHOUSE);
 
+    /** Di động VN: 0 + đầu 3–9 + 8 số — khách bấm gọi thẳng tài xế nên phải đúng số. */
+    private static final Pattern VN_MOBILE = Pattern.compile("^0[3-9]\\d{8}$");
+
     private final ShippingCarrierRepository carrierRepository;
     private final ShippingCarrierStopRepository stopRepository;
+    private final ShippingCarrierDriverRepository driverRepository;
     private final DeliveryRepository deliveryRepository;
     private final UserRepository userRepository;
 
     public ShippingCarrierService(
             ShippingCarrierRepository carrierRepository,
             ShippingCarrierStopRepository stopRepository,
+            ShippingCarrierDriverRepository driverRepository,
             DeliveryRepository deliveryRepository,
             UserRepository userRepository) {
         this.carrierRepository = carrierRepository;
         this.stopRepository = stopRepository;
+        this.driverRepository = driverRepository;
         this.deliveryRepository = deliveryRepository;
         this.userRepository = userRepository;
     }
@@ -81,7 +89,16 @@ public class ShippingCarrierService {
     @Transactional
     public void delete(Long id) {
         ShippingCarrier carrier = requireCarrier(id);
+        if (idsWithDeliveries().contains(id)) {
+            throw ApiException.conflict("Nhà xe đã có chuyến giao, bạn chuyển sang Ngừng dùng nhé");
+        }
         carrierRepository.delete(carrier);
+    }
+
+    /** Nhà xe đã có chuyến giao thì chỉ ngừng dùng, không xóa. */
+    @Transactional(readOnly = true)
+    public Set<Long> idsWithDeliveries() {
+        return carrierRepository.findIdsWithDeliveries();
     }
 
     @Transactional
@@ -107,6 +124,44 @@ public class ShippingCarrierService {
     public void deleteStop(Long carrierId, Long stopId) {
         ShippingCarrierStop stop = requireStop(carrierId, stopId);
         stopRepository.delete(stop);
+    }
+
+    @Transactional(readOnly = true)
+    public List<ShippingCarrierDriver> listDrivers(Long carrierId) {
+        requireCarrier(carrierId);
+        return driverRepository.findByCarrier_IdOrderByIdAsc(carrierId);
+    }
+
+    @Transactional
+    public ShippingCarrierDriver createDriver(Long carrierId, ShippingCarrierDriverInputRequest request) {
+        ShippingCarrierDriver driver = new ShippingCarrierDriver();
+        driver.setCarrier(requireCarrier(carrierId));
+        applyDriver(driver, request);
+        return driverRepository.save(driver);
+    }
+
+    @Transactional
+    public ShippingCarrierDriver updateDriver(
+            Long carrierId, Long driverId, ShippingCarrierDriverInputRequest request) {
+        ShippingCarrierDriver driver = requireDriver(carrierId, driverId);
+        applyDriver(driver, request);
+        return driverRepository.save(driver);
+    }
+
+    @Transactional
+    public void deleteDriver(Long carrierId, Long driverId) {
+        driverRepository.delete(requireDriver(carrierId, driverId));
+    }
+
+    /** Tài xế được chọn lúc bắt đầu giao — phải thuộc đúng nhà xe đã chọn. */
+    @Transactional(readOnly = true)
+    public ShippingCarrierDriver requireDriverOfCarrier(Long carrierId, Long driverId) {
+        if (driverId == null) {
+            throw ApiException.badRequest("Vui lòng chọn tài xế");
+        }
+        return driverRepository
+                .findByIdAndCarrier_Id(driverId, carrierId)
+                .orElseThrow(() -> ApiException.badRequest("Tài xế không còn trong danh sách của nhà xe này"));
     }
 
     /**
@@ -217,6 +272,47 @@ public class ShippingCarrierService {
         return stopRepository
                 .findByIdAndCarrier_Id(stopId, carrierId)
                 .orElseThrow(() -> ApiException.notFound("Không tìm thấy điểm dừng"));
+    }
+
+    private ShippingCarrierDriver requireDriver(Long carrierId, Long driverId) {
+        requireCarrier(carrierId);
+        return driverRepository
+                .findByIdAndCarrier_Id(driverId, carrierId)
+                .orElseThrow(() -> ApiException.notFound("Không tìm thấy tài xế"));
+    }
+
+    private void applyDriver(ShippingCarrierDriver driver, ShippingCarrierDriverInputRequest request) {
+        String name = Strings.trimToNull(request.name());
+        if (name == null) {
+            throw ApiException.badRequest("Vui lòng nhập tên tài xế");
+        }
+        String phone = normalizeDriverPhone(request.phone());
+        driverRepository
+                .findFirstByCarrier_IdAndPhone(driver.getCarrier().getId(), phone)
+                .filter(other -> !other.getId().equals(driver.getId()))
+                .ifPresent(other -> {
+                    throw ApiException.conflict(
+                            "Số " + phone + " đã có trong nhà xe này (tài xế " + other.getName() + ")");
+                });
+        driver.setName(name);
+        driver.setPhone(phone);
+        String plate = Strings.trimToNull(request.licensePlate());
+        driver.setLicensePlate(plate == null ? null : plate.toUpperCase(Locale.ROOT));
+    }
+
+    static String normalizeDriverPhone(String raw) {
+        String value = Strings.trimToNull(raw);
+        if (value == null) {
+            throw ApiException.badRequest("Vui lòng nhập số điện thoại tài xế");
+        }
+        String digits = value.replaceAll("[\\s.()-]", "");
+        if (digits.startsWith("+84")) {
+            digits = "0" + digits.substring(3);
+        }
+        if (!VN_MOBILE.matcher(digits).matches()) {
+            throw ApiException.badRequest("Số điện thoại tài xế phải là số di động 10 số (đầu 03–09)");
+        }
+        return digits;
     }
 
     private static StaffShipperOptionResponse toStaffOption(AppUser user) {

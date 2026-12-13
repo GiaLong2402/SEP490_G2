@@ -3,11 +3,10 @@ import { Link, useParams } from 'react-router-dom'
 import AccountShell from '@/components/storefront/AccountShell/AccountShell'
 import CancelOrderDialog from '@/components/storefront/CancelOrderDialog/CancelOrderDialog'
 import LoadState from '@/components/ui/LoadState'
-import AddressDistance from '@/components/storefront/AddressDistance/AddressDistance'
+import { DISTANCE_TOOLTIP, formatKm } from '@/components/storefront/AddressDistance/AddressDistance'
 import ShippingFeeTableDialog from '@/components/storefront/ShippingFeeTableDialog/ShippingFeeTableDialog'
 import {
   ArrowLeftIcon,
-  CalendarIcon,
   CheckIcon,
   ClipboardIcon,
   ClockIcon,
@@ -16,7 +15,6 @@ import {
   HistoryIcon,
   MapPinIcon,
   PackageIcon,
-  PhoneIcon,
   QrIcon,
   ShieldIcon,
   StoreIcon,
@@ -111,6 +109,9 @@ export default function OrderDetailPage() {
   )
 }
 
+/** Nối 3 từ cuối bằng khoảng trắng không ngắt để dòng cuối không bị lẻ một chữ. */
+const keepLastWords = (text) => text.trim().replace(/\s+(\S+)\s+(\S+)$/, '\u00a0$1\u00a0$2')
+
 function OrderDetail({ order, onChanged }) {
   const [cancelOpen, setCancelOpen] = useState(false)
   const [feeTableOpen, setFeeTableOpen] = useState(false)
@@ -126,6 +127,19 @@ function OrderDetail({ order, onChanged }) {
   const stepTimes = [order.placedAt, order.payment?.paidAt]
   const schedule = formatSchedule(order.schedule)
   const isBusOrder = Boolean(order.shippingPayOnDelivery || order.carrierPickup?.shipperType === 'carrier')
+  const carrier = order.carrierPickup?.shipperType === 'carrier' ? order.carrierPickup : null
+  const shipTitle = !order.isDelivery
+    ? 'Nhận tại cửa hàng Hòa Bình'
+    : isBusOrder
+      ? 'Giao qua nhà xe'
+      : 'Nhân viên cửa hàng giao'
+  // Địa chỉ điểm dừng thường lặp lại tên bến ở đầu → chỉ giữ phần còn lại.
+  const pickupAddress = (() => {
+    const { pickupStopName: name, pickupStopAddressText: text } = carrier || {}
+    if (!text) return ''
+    return name && text.startsWith(name) ? text.slice(name.length).replace(/^[\s,·-]+/, '') : text
+  })()
+  const waitingDriver = order.isDelivery && isBusOrder && !carrier && !['cancelled', 'expired'].includes(uiStatus)
   const awaitingPayment = uiStatus === 'awaiting_payment' && !checking
   const awaitingSettlement = uiStatus === 'awaiting_settlement'
   const awaitingReceipt = uiStatus === 'awaiting_receipt' || order.canConfirmReceived
@@ -277,78 +291,93 @@ function OrderDetail({ order, onChanged }) {
           <h3 className="od-title">
             <MapPinIcon size={22} /> Thông tin nhận hàng
           </h3>
-          <p className="od-receiver__name">{order.receiver.name}</p>
-          <ul className="od-info">
-            {order.receiver.phone && (
-              <li>
-                <PhoneIcon size={18} /> {order.receiver.phone}
-              </li>
+          <div className="od-receiver">
+            <p className="od-receiver__name">{order.receiver.name}</p>
+            {order.receiver.phone && <p>{order.receiver.phone}</p>}
+            {order.isDelivery && <p>{order.receiver.address || '—'}</p>}
+          </div>
+
+          <div className="od-ship">
+            <h4 className="od-ship__title">{shipTitle}</h4>
+            {carrier && carrier.driverName && (
+              <div className="od-driver">
+                <span className="od-driver__label">Tài xế</span>
+                <strong className="od-driver__name">{carrier.driverName}</strong>
+                {carrier.driverPhone && (
+                  <a className="od-driver__phone" href={`tel:${carrier.driverPhone}`}>
+                    {carrier.driverPhone}
+                  </a>
+                )}
+              </div>
             )}
-            <li>
-              <MapPinIcon size={18} /> {order.isDelivery ? order.receiver.address || '—' : 'Nhận tại cửa hàng Hòa Bình'}
-            </li>
-            <li className="od-info__sep">
-              {order.isDelivery ? <TruckIcon size={18} /> : <StoreIcon size={18} />}
-              {order.isDelivery && order.distanceKm != null ? (
-                // Km đã chụp trên đơn lúc đặt — không tính lại theo địa chỉ hiện tại.
-                <AddressDistance
-                  className="od-distance"
-                  quote={{
-                    distanceKm: order.distanceKm,
-                    distanceEstimated: order.distanceEstimated,
-                    customerPaysCarrier: isBusOrder,
-                  }}
-                />
-              ) : order.isDelivery ? (
-                isBusOrder ? 'Giao qua nhà xe' : 'Nhân viên của cửa hàng giao'
-              ) : (
-                'Nhận tại cửa hàng'
+            <dl className="od-facts">
+              {carrier && carrier.driverLicensePlate && (
+                <div>
+                  <dt>Biển số</dt>
+                  <dd className="is-strong">{carrier.driverLicensePlate}</dd>
+                </div>
               )}
-            </li>
-            {schedule && (
-              <li>
-                <CalendarIcon size={18} /> {schedule}
-              </li>
-            )}
-            {order.carrierPickup && (order.carrierPickup.shipperName || order.carrierPickup.pickupStopName) ? (
-              <li>
-                <TruckIcon size={18} />
-                <span>
-                  {order.carrierPickup.shipperName ? (
-                    <>
-                      Nhà xe: <strong>{order.carrierPickup.shipperName}</strong>
-                      {order.carrierPickup.carrierPhone
-                        ? ` · ${order.carrierPickup.carrierPhone}`
-                        : ''}
-                    </>
-                  ) : (
-                    <strong>Nhà xe</strong>
-                  )}
-                  {order.carrierPickup.pickupStopName ? (
-                    <>
-                      <br />
-                      Điểm nhận: <strong>{order.carrierPickup.pickupStopName}</strong>
-                      {order.carrierPickup.pickupStopAddressText
-                        ? ` — ${order.carrierPickup.pickupStopAddressText}`
-                        : ''}
-                      {order.carrierPickup.pickupStopDistanceKm != null
-                        ? ` (~${Number(order.carrierPickup.pickupStopDistanceKm).toFixed(1)} km)`
-                        : ''}
-                    </>
-                  ) : null}
-                  <br />
-                  <span className="od-muted">
-                    Muốn nhận điểm khác trên tuyến: tự thỏa thuận với nhà xe.
-                  </span>
-                </span>
-              </li>
-            ) : null}
-            {order.note && (
-              <li>
-                <ClipboardIcon size={18} /> {order.note}
-              </li>
-            )}
-          </ul>
+              {carrier && carrier.shipperName && (
+                <div>
+                  <dt>Nhà xe</dt>
+                  <dd>
+                    {carrier.shipperName.replace(/^nhà xe\s+/i, '')}
+                  </dd>
+                </div>
+              )}
+              {carrier && carrier.carrierPhone && (
+                <div>
+                  <dt>Hotline</dt>
+                  <dd className="is-strong">
+                    <a className="od-facts__call" href={`tel:${carrier.carrierPhone}`}>
+                      {carrier.carrierPhone}
+                    </a>
+                  </dd>
+                </div>
+              )}
+              {carrier && carrier.pickupStopName && (
+                <div>
+                  <dt>Điểm nhận</dt>
+                  <dd>
+                    <strong>{carrier.pickupStopName}</strong>
+                    {pickupAddress && <span>{pickupAddress}</span>}
+                    {carrier.pickupStopDistanceKm != null && (
+                      <span>Cách bạn {formatKm(carrier.pickupStopDistanceKm)} km</span>
+                    )}
+                    <span className="od-muted">
+                      {carrier.driverPhone
+                        ? 'Muốn nhận chỗ khác trên tuyến, bạn gọi tài xế nhé.'
+                        : 'Muốn nhận chỗ khác trên tuyến, bạn gọi nhà xe nhé.'}
+                    </span>
+                  </dd>
+                </div>
+              )}
+              {schedule && (
+                <div>
+                  <dt>{order.isDelivery ? 'Ngày giao' : 'Ngày nhận'}</dt>
+                  <dd className="is-strong">{schedule}</dd>
+                </div>
+              )}
+              {order.isDelivery && order.distanceKm != null && (
+                // Km đã chụp trên đơn lúc đặt — không tính lại theo địa chỉ hiện tại.
+                <div title={DISTANCE_TOOLTIP}>
+                  <dt>Quãng đường</dt>
+                  <dd>
+                    {order.distanceEstimated ? 'khoảng ' : ''}
+                    {formatKm(order.distanceKm)} km
+                  </dd>
+                </div>
+              )}
+            </dl>
+            {waitingDriver && <p className="od-muted">Thông tin tài xế sẽ có khi hàng được gửi lên xe.</p>}
+          </div>
+
+          {order.note && (
+            <div className="od-ship">
+              <h4 className="od-ship__title">Ghi chú đơn hàng</h4>
+              <p className="od-note">{keepLastWords(order.note)}</p>
+            </div>
+          )}
         </section>
 
         <section className="od-card">

@@ -3,9 +3,11 @@ package com.hbsisms.feature.sales;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.contains;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.atLeastOnce;
 import static org.mockito.Mockito.lenient;
+import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
@@ -21,6 +23,7 @@ import com.hbsisms.feature.sales.dto.DeliveryUpdateRequest;
 import com.hbsisms.feature.system.AppConfigService;
 import com.hbsisms.feature.system.AuditLogService;
 import com.hbsisms.feature.system.BusinessCodeService;
+import com.hbsisms.feature.system.CustomerOrderNotifier;
 import com.hbsisms.feature.user.AppUser;
 import com.hbsisms.feature.user.UserRepository;
 import java.time.Clock;
@@ -258,17 +261,36 @@ class DeliveryServiceTest {
         stop.setLongitude(new java.math.BigDecimal("106.670000"));
         stop.setActive(true);
         when(shippingCarrierService.requireActiveStop(70L)).thenReturn(stop);
+        ShippingCarrierDriver driver = new ShippingCarrierDriver();
+        driver.setName("Anh Hùng");
+        driver.setPhone("0987654321");
+        driver.setLicensePlate("15B-123.45");
+        when(shippingCarrierService.requireDriverOfCarrier(7L, 700L)).thenReturn(driver);
+        CustomerOrderNotifier notifier = mock(CustomerOrderNotifier.class);
+        service.setCustomerOrderNotifier(notifier);
 
         service.update(
                 61L,
                 new DeliveryUpdateRequest(
-                        DeliveryState.GOING, null, ShipperType.CARRIER, "Grab Express", null, null, null, 70L),
+                        DeliveryState.GOING, null, ShipperType.CARRIER, "Grab Express", null, null, null, 70L, 700L),
                 9L);
 
         assertThat(delivery.getState()).isEqualTo(DeliveryState.GOING);
         assertThat(delivery.getPickupStopName()).isEqualTo("Bến Niệm Nghĩa");
         assertThat(delivery.getCarrierStopId()).isEqualTo(70L);
+        assertThat(delivery.getCarrierId()).isNotNull();
         assertThat(delivery.getCarrierPhone()).isEqualTo("0912345678");
+        // Sửa danh bạ sau khi gửi không đổi thông tin đã chụp trên chuyến.
+        driver.setPhone("0900000000");
+        assertThat(delivery.getDriverName()).isEqualTo("Anh Hùng");
+        assertThat(delivery.getDriverPhone()).isEqualTo("0987654321");
+        assertThat(delivery.getDriverLicensePlate()).isEqualTo("15B-123.45");
+        verify(notifier)
+                .notify(
+                        eq(order),
+                        eq("order-shipping"),
+                        eq("Hàng đã gửi nhà xe"),
+                        contains("đã gửi Grab Express, tài xế Anh Hùng 0987654321, biển số 15B-123.45."));
         assertThat(savedEvent().getDescription())
                 .isEqualTo("Bắt đầu giao Đợt 1 · Giao tận nơi · Nhà xe · Grab Express");
     }
@@ -290,6 +312,7 @@ class DeliveryServiceTest {
                                         null,
                                         ShipperType.CARRIER,
                                         "Nhà xe Hải Âu",
+                                        null,
                                         null,
                                         null,
                                         null,
@@ -324,6 +347,59 @@ class DeliveryServiceTest {
                     assertThat(api.getMessage()).contains("nhà xe");
                 });
         assertThat(delivery.getState()).isEqualTo(DeliveryState.READY);
+    }
+
+    @Test
+    void start_belowHandoffKm_rejectsCarrier() {
+        SalesOrder order = order(53L, PaymentMethod.BANK_TRANSFER, PaymentStatus.PAID, OrderState.TO_SHIP);
+        Delivery delivery = delivery(63L, order, DeliveryState.READY);
+        delivery.setDistanceKm(new java.math.BigDecimal("29.99"));
+        when(deliveryRepository.findByIdForUpdate(63L)).thenReturn(Optional.of(delivery));
+        when(userRepository.findById(9L)).thenReturn(Optional.of(actor));
+
+        assertThatThrownBy(
+                        () -> service.update(
+                                63L,
+                                new DeliveryUpdateRequest(
+                                        DeliveryState.GOING, null, ShipperType.CARRIER, "Hải Âu", null, null, null, 70L, 700L),
+                                9L))
+                .isInstanceOf(ApiException.class)
+                .hasMessageContaining("nhân viên cửa hàng");
+        assertThat(delivery.getState()).isEqualTo(DeliveryState.READY);
+    }
+
+    @Test
+    void start_exactlyHandoffKm_rejectsStaff() {
+        SalesOrder order = order(54L, PaymentMethod.BANK_TRANSFER, PaymentStatus.PAID, OrderState.TO_SHIP);
+        Delivery delivery = delivery(64L, order, DeliveryState.READY);
+        delivery.setDistanceKm(new java.math.BigDecimal("30.00"));
+        when(deliveryRepository.findByIdForUpdate(64L)).thenReturn(Optional.of(delivery));
+        when(userRepository.findById(9L)).thenReturn(Optional.of(actor));
+
+        assertThatThrownBy(
+                        () -> service.update(
+                                64L,
+                                new DeliveryUpdateRequest(
+                                        DeliveryState.GOING, null, ShipperType.STAFF, "NV Test", null, null, null),
+                                9L))
+                .isInstanceOf(ApiException.class)
+                .hasMessageContaining("nhà xe");
+    }
+
+    @Test
+    void start_belowHandoffKm_allowsStaff() {
+        SalesOrder order = order(57L, PaymentMethod.BANK_TRANSFER, PaymentStatus.PAID, OrderState.TO_SHIP);
+        Delivery delivery = delivery(67L, order, DeliveryState.READY);
+        delivery.setDistanceKm(new java.math.BigDecimal("7.20"));
+        when(deliveryRepository.findByIdForUpdate(67L)).thenReturn(Optional.of(delivery));
+        when(userRepository.findById(9L)).thenReturn(Optional.of(actor));
+
+        service.update(
+                67L,
+                new DeliveryUpdateRequest(DeliveryState.GOING, null, ShipperType.STAFF, "NV Test", null, null, null),
+                9L);
+
+        assertThat(delivery.getState()).isEqualTo(DeliveryState.GOING);
     }
 
     @Test

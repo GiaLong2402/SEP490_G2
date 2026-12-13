@@ -200,7 +200,7 @@ function replaceBom(productId: number, body: any, userId: number | null | undefi
     line.id = nextId(db.productBomLines);
     db.productBomLines.push(line);
   });
-  audit(userId, 'update', 'product_bom', productId);
+  audit(userId ?? null, 'update', 'product_bom', productId);
   return toBomResponse(productId);
 }
 
@@ -310,7 +310,7 @@ mock('GET', '/products', ({ query }) => {
   const rows = db.products
     .filter((p) => matches(query.q, p.name, p.code) || db.variants.some((v) => v.productId === p.id && matches(query.q, v.sku)))
     .filter((p) => !categoryIds || (p.categoryId != null && categoryIds.has(p.categoryId)));
-  return paginate(rows.map(toItem), query);
+  return paginate(rows.map((product) => toItem(product)), query);
 });
 
 mock('GET', '/products/:id', ({ params }) => {
@@ -321,7 +321,7 @@ mock('GET', '/products/:id', ({ params }) => {
 
 mock('POST', '/products/images', ({ body }) => {
   if (!(typeof FormData !== 'undefined' && body instanceof FormData)) fail(400, 'Cần gửi multipart form-data');
-  const files = body.getAll('files').filter((entry) => entry instanceof File || (typeof Blob !== 'undefined' && entry instanceof Blob));
+  const files = body.getAll('files').filter((entry) => typeof entry !== 'string');
   if (!files.length) fail(400, 'Chọn ít nhất một ảnh để tải lên');
   return {
     urls: files.map((_, index) => `https://res.cloudinary.com/demo/image/upload/v1/products/mock-${Date.now()}-${index}.jpg`),
