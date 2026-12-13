@@ -2,7 +2,7 @@ import { ArrowDown, Plus } from 'lucide-react';
 import { useQueries } from '@tanstack/react-query';
 import { Link } from 'react-router-dom';
 import { productionOrderStatusMeta } from '@/shared/domain/enums';
-import { dateTimeFull, num } from '@/shared/lib/format';
+import { date, dateTimeFull, num } from '@/shared/lib/format';
 import { Card, DataTable, FilterBar, FilterSelect, LinkButton, PageHeader, Pagination, SearchBox, StatusChip, enumOptions, useListParams, type Column } from '@/shared/ui';
 import { StepDots } from '../components/StepTracker';
 import { productionApi } from '../api';
@@ -81,6 +81,7 @@ export default function ProductionOrdersPage() {
         );
       },
     },
+    { key: 'due', header: 'Hạn hoàn thành', cell: (o) => <span className="whitespace-nowrap">{date(o.plannedDueDate)}</span> },
     { key: 'step', header: 'Tiến trình', cell: (o) => <StepDots status={o.status} /> },
     {
       key: 'status',
@@ -106,11 +107,11 @@ export default function ProductionOrdersPage() {
       cell: (o) => {
         const a = lastAction(o);
         return (
-          <div className="whitespace-nowrap">
+          <div className="min-w-[130px]">
             <div>
               <span className="text-ink-muted">{a.verb}</span> {a.who ?? '—'}
             </div>
-            <div className="text-small tabular-nums text-ink-faint">{dateTimeFull(a.at)}</div>
+            <div className="whitespace-nowrap text-small tabular-nums text-ink-faint">{dateTimeFull(a.at)}</div>
           </div>
         );
       },

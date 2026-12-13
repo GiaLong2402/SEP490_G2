@@ -113,4 +113,18 @@ class MeOrderServiceGetMineTest {
         ReflectionTestUtils.setField(order, "lines", new ArrayList<>());
         return order;
     }
+
+    @Test
+    void customerTextHidesQuoteCode() {
+        org.junit.jupiter.api.Assertions.assertEquals(
+                "Đơn đặt trước, chuẩn bị hàng sau khi nhận cọc.",
+                MeOrderService.customerNote("Đặt trước (thiếu hàng, cọc) từ báo giá BG-2026-0067"));
+        org.junit.jupiter.api.Assertions.assertEquals("", MeOrderService.customerNote("Từ báo giá BG-2026-0067"));
+        org.junit.jupiter.api.Assertions.assertEquals("", MeOrderService.customerNote(null));
+        org.junit.jupiter.api.Assertions.assertEquals(
+                "Giao giờ hành chính", MeOrderService.customerNote("Giao giờ hành chính"));
+        org.junit.jupiter.api.Assertions.assertEquals(
+                "Tạo đơn — chờ thanh toán PayOS",
+                MeOrderService.withoutQuoteCode("Tạo đơn từ báo giá BG-2026-0067 — chờ thanh toán PayOS"));
+    }
 }

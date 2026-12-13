@@ -484,6 +484,9 @@ public class DeliveryService {
         } else {
             if (request.shipperType() != null || Strings.trimToNull(request.shipperName()) != null) {
                 applyShipper(delivery, request.shipperType(), request.shipperName());
+                if (request.shipperType() != null) {
+                    requireShipperMatchesDistance(delivery);
+                }
             }
             if (request.actualCost() != null) {
                 delivery.setActualCost(request.actualCost().max(java.math.BigDecimal.ZERO));
@@ -529,9 +532,9 @@ public class DeliveryService {
             if (delivery.getShipperType() == null || Strings.trimToNull(delivery.getShipperName()) == null) {
                 throw ApiException.badRequest("Giao tận nơi cần chọn người giao (nhân viên hoặc đơn vị vận chuyển)");
             }
-            requireCarrierBeyondHandoff(delivery);
+            requireShipperMatchesDistance(delivery);
             if (delivery.getShipperType() == ShipperType.CARRIER) {
-                applyCarrierPickupStop(delivery, request.carrierStopId());
+                applyCarrierPickupStop(delivery, request.carrierStopId(), request.carrierDriverId());
             } else {
                 clearCarrierPickupStop(delivery);
             }
@@ -579,7 +582,11 @@ public class DeliveryService {
                     "delivery",
                     "Bắt đầu giao " + leg + " · " + methodLabel(delivery.getFulfillmentMethod()) + " · " + who,
                     actor);
-            notifyCustomerDelivery(order, "order-shipping", "Đơn đang được giao", "Đơn #" + codeOf(order) + " đang trên đường giao.");
+            if (delivery.getShipperType() == ShipperType.CARRIER) {
+                notifyCustomerDelivery(order, "order-shipping", "Hàng đã gửi nhà xe", carrierSentMessage(order, delivery));
+            } else {
+                notifyCustomerDelivery(order, "order-shipping", "Đơn đang được giao", "Đơn #" + codeOf(order) + " đang trên đường giao.");
+            }
         } else if (target == DeliveryState.FAILED) {
             String reasonLabel = delivery.getFailureReason() == null
                     ? ""
@@ -671,15 +678,29 @@ public class DeliveryService {
         }
     }
 
-    /** Gắn snapshot điểm dừng nhà xe khi bắt đầu gửi. */
-    private void applyCarrierPickupStop(Delivery delivery, Long carrierStopId) {
+    /** «Đơn #DH-1 đã gửi Nhà xe Hải Âu, tài xế Hùng 0912345678, biển số 15B-123.45.» */
+    private static String carrierSentMessage(SalesOrder order, Delivery delivery) {
+        String plate = delivery.getDriverLicensePlate();
+        return "Đơn #" + codeOf(order) + " đã gửi " + delivery.getShipperName()
+                + ", tài xế " + delivery.getDriverName() + " " + delivery.getDriverPhone()
+                + (plate == null ? "" : ", biển số " + plate) + ".";
+    }
+
+    /** Gắn snapshot điểm dừng + tài xế nhà xe khi bắt đầu gửi. */
+    private void applyCarrierPickupStop(Delivery delivery, Long carrierStopId, Long carrierDriverId) {
         ShippingCarrierStop stop = shippingCarrierService.requireActiveStop(carrierStopId);
         ShippingCarrier carrier = stop.getCarrier();
+        ShippingCarrierDriver driver =
+                shippingCarrierService.requireDriverOfCarrier(carrier.getId(), carrierDriverId);
+        delivery.setDriverName(driver.getName());
+        delivery.setDriverPhone(driver.getPhone());
+        delivery.setDriverLicensePlate(driver.getLicensePlate());
         String displayName = carrier.displayName();
         delivery.setShipperType(ShipperType.CARRIER);
         delivery.setShipperName(displayName);
         delivery.setCarrier(displayName);
         delivery.setCarrierPhone(Strings.trimToNull(carrier.getPhone()));
+        delivery.setCarrierId(carrier.getId());
         delivery.setCarrierStopId(stop.getId());
         delivery.setPickupStopName(stop.getName());
         delivery.setPickupStopAddressText(stop.getAddressText());
@@ -695,8 +716,12 @@ public class DeliveryService {
     }
 
     private static void clearCarrierPickupStop(Delivery delivery) {
+        delivery.setCarrierId(null);
         delivery.setCarrierStopId(null);
         delivery.setCarrierPhone(null);
+        delivery.setDriverName(null);
+        delivery.setDriverPhone(null);
+        delivery.setDriverLicensePlate(null);
         delivery.setPickupStopName(null);
         delivery.setPickupStopAddressText(null);
         delivery.setPickupStopLat(null);
@@ -704,17 +729,25 @@ public class DeliveryService {
         delivery.setPickupStopDistanceKm(null);
     }
 
-    /** Trên ngưỡng {@code bus_handoff_km} chỉ được chọn nhà xe (không giao NV). */
-    private void requireCarrierBeyondHandoff(Delivery delivery) {
-        if (delivery.getShipperType() != ShipperType.STAFF) {
-            return;
-        }
+    /**
+     * Người giao theo km của chuyến, cùng mốc với cách tính phí: từ {@code bus_handoff_km} trở lên gửi nhà xe,
+     * gần hơn do nhân viên giao. Chuyến chưa có km hoặc chưa đặt ngưỡng thì chọn loại nào cũng được.
+     */
+    private void requireShipperMatchesDistance(Delivery delivery) {
         BigDecimal km = delivery.getDistanceKm();
         int handoffKm = Math.max(0, appConfigService.busHandoffKm());
-        if (km != null && handoffKm > 0 && km.compareTo(java.math.BigDecimal.valueOf(handoffKm)) > 0) {
-            throw ApiException.badRequest(
-                    "Đơn trên " + handoffKm + " km — chỉ giao bằng nhà xe (không chọn nhân viên)");
+        if (km == null || handoffKm == 0) {
+            return;
         }
+        ShipperType required =
+                km.compareTo(BigDecimal.valueOf(handoffKm)) >= 0 ? ShipperType.CARRIER : ShipperType.STAFF;
+        if (delivery.getShipperType() == required) {
+            return;
+        }
+        throw ApiException.badRequest(
+                required == ShipperType.CARRIER
+                        ? "Đơn từ " + handoffKm + " km trở lên chỉ gửi nhà xe"
+                        : "Đơn dưới " + handoffKm + " km chỉ do nhân viên cửa hàng giao");
     }
 
     /**

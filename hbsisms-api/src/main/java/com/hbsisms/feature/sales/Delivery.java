@@ -98,6 +98,10 @@ public class Delivery {
     @Column(name = "shipper_name", length = 160)
     private String shipperName;
 
+    /** Nhà xe chở chuyến này — dùng để chặn xóa nhà xe đã có chuyến (nullable — đơn NV / lịch sử cũ). */
+    @Column(name = "carrier_id")
+    private Long carrierId;
+
     /** Điểm dừng nhà xe đã chọn lúc bắt đầu gửi (nullable — đơn NV / lịch sử cũ). */
     @Column(name = "carrier_stop_id")
     private Long carrierStopId;
@@ -105,6 +109,16 @@ public class Delivery {
     /** SĐT nhà xe snapshot lúc bắt đầu gửi (từ danh bạ). */
     @Column(name = "carrier_phone", length = 20)
     private String carrierPhone;
+
+    /** Tài xế chở chuyến này — chụp lại lúc bắt đầu gửi, không đổi khi sửa/xóa trong danh bạ. */
+    @Column(name = "driver_name", length = 120)
+    private String driverName;
+
+    @Column(name = "driver_phone", length = 20)
+    private String driverPhone;
+
+    @Column(name = "driver_license_plate", length = 20)
+    private String driverLicensePlate;
 
     @Column(name = "pickup_stop_name", length = 160)
     private String pickupStopName;

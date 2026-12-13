@@ -259,6 +259,10 @@ export interface Delivery {
   shipperName?: string | null;
   /** SĐT nhà xe snapshot lúc bắt đầu gửi. */
   carrierPhone?: string | null;
+  /** Tài xế nhà xe snapshot lúc bắt đầu gửi. */
+  driverName?: string | null;
+  driverPhone?: string | null;
+  driverLicensePlate?: string | null;
   carrierStopId?: ID | null;
   pickupStopName?: string | null;
   pickupStopAddressText?: string | null;

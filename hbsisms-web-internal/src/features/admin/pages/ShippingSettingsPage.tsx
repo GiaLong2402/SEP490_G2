@@ -1,6 +1,6 @@
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { Fragment, useEffect, useMemo, useRef, useState, type InputHTMLAttributes } from 'react';
 import { useQuery } from '@tanstack/react-query';
-import { Pencil, Plus, Trash2 } from 'lucide-react';
+import { ChevronRight, Pencil, Plus, Trash2 } from 'lucide-react';
 import { useAction } from '@/shared/api/useAction';
 import {
   shippingApi,
@@ -8,66 +8,80 @@ import {
   type DeliveryFeeRule,
   type DeliveryFeeRuleInput,
   type ShippingCarrier,
+  type ShippingCarrierDriver,
   type ShippingCarrierInput,
   type ShippingCarrierStop,
   type ShippingCarrierStopInput,
 } from '@/shared/api/shipping';
 import { geoApi, type GeoPlaceSuggestion } from '@/shared/api/geo';
 import { GoongMapPicker } from '@/shared/maps/GoongMapPicker';
-import { money } from '@/shared/lib/format';
+import { money, num } from '@/shared/lib/format';
 import {
   Button,
   Card,
-  Chip,
+  Checkbox,
   ConfirmDialog,
   ErrorState,
+  Field,
+  InfoTip,
   Input,
   Modal,
   PageHeader,
   PageLoading,
+  RowAction,
   Select,
 } from '@/shared/ui';
 import { adminApi } from '../api';
 import type { AppConfig } from '../types';
 
-const CONFIG_KEYS = [
-  'max_delivery_km',
-  'bus_handoff_km',
-  'always_free_ship_max_km',
-  'free_ship_max_km',
-  'free_ship_threshold',
-] as const;
+type ConfigItem = { key: string; label: string; unit: 'km' | '₫'; tip: string; emptyText?: string };
+
+const CONFIG_GROUPS: { title: string; items: ConfigItem[] }[] = [
+  {
+    title: 'Phạm vi giao',
+    items: [
+      {
+        key: 'max_delivery_km',
+        label: 'Giao xa nhất',
+        unit: 'km',
+        tip: 'Xa hơn mức này khách chỉ nhận tại cửa hàng.',
+        emptyText: 'Không giới hạn',
+      },
+      {
+        key: 'bus_handoff_km',
+        label: 'Gửi nhà xe từ',
+        unit: 'km',
+        tip: 'Từ mức này đơn gửi qua nhà xe, khách trả cước cho nhà xe.',
+      },
+    ],
+  },
+  {
+    title: 'Miễn phí giao',
+    items: [
+      {
+        key: 'always_free_ship_max_km',
+        label: 'Mọi đơn trong',
+        unit: 'km',
+        tip: 'Trong khoảng này đơn nào cũng miễn phí giao. Nhập 0 nếu không áp dụng.',
+      },
+      {
+        key: 'free_ship_max_km',
+        label: 'Đơn lớn trong',
+        unit: 'km',
+        tip: 'Trong khoảng này, đơn đạt mức tiền bên cạnh được miễn phí giao.',
+      },
+      {
+        key: 'free_ship_threshold',
+        label: 'Đơn lớn từ',
+        unit: '₫',
+        tip: 'Tiền hàng tối thiểu để được miễn phí giao.',
+      },
+    ],
+  },
+];
 
 const STOP_AUTOCOMPLETE_MS = 350;
 const STOP_REVERSE_MS = 450;
-
-const CONFIG_COPY: Record<string, { title: string; hint: string; unit?: string }> = {
-  max_delivery_km: {
-    title: 'Giao xa nhất',
-    hint: 'Ngoài mức này chỉ nhận tại cửa hàng. Đồng thời là «Đến km» của bậc nhà xe (từ ngưỡng gửi nhà xe).',
-    unit: 'km',
-  },
-  bus_handoff_km: {
-    title: 'Xa hơn mức này thì gửi nhà xe',
-    hint: 'Từ mức này trở đi: Nhà xe; web chỉ thu tiền hàng; cước tham chiếu lấy từ bảng phí.',
-    unit: 'km',
-  },
-  always_free_ship_max_km: {
-    title: 'Miễn phí gần (luôn) — vd. 0–3 km',
-    hint: 'Trong số km này → miễn phí mọi đơn, không cần đủ 500k. Không cần thêm dòng trong bảng phí. 0 = tắt.',
-    unit: 'km',
-  },
-  free_ship_max_km: {
-    title: 'Miễn phí trong bán kính (kèm ngưỡng tiền)',
-    hint: 'Trong bán kính này và đủ ngưỡng tạm tính bên dưới → miễn phí.',
-    unit: 'km',
-  },
-  free_ship_threshold: {
-    title: 'Miễn phí giao khi đơn từ',
-    hint: 'Tạm tính ≥ mức này trong bán kính free_ship_max_km → miễn phí.',
-    unit: '₫',
-  },
-};
 
 type RuleForm = {
   fromKm: string;
@@ -92,6 +106,10 @@ type StopForm = {
   longitude: number | null;
   active: boolean;
 };
+
+type DriverForm = { name: string; phone: string; licensePlate: string };
+
+const emptyDriverForm = (): DriverForm => ({ name: '', phone: '', licensePlate: '' });
 
 const emptyCarrierForm = (): CarrierForm => ({
   name: '',
@@ -193,56 +211,106 @@ function formToInput(form: RuleForm, maxKm: number | null, handoffKm: number): D
   };
 }
 
-function ConfigRow({
-  row,
-  onSaved,
-}: {
-  row: AppConfig;
-  onSaved?: (key: string, value: string) => void;
-}) {
-  const [value, setValue] = useState(row.value ?? '');
-  useEffect(() => setValue(row.value ?? ''), [row.value]);
-  const save = useAction(() => adminApi.updateConfig(row.key, value), {
-    success: 'Đã lưu cấu hình',
-    onDone: () => onSaved?.(row.key, value),
-  });
-  const copy = CONFIG_COPY[row.key];
-  const dirty = value !== (row.value ?? '');
-  const isInt = row.valueType === 'int';
-  const invalid = isInt && value !== '' && !/^\d+$/.test(value);
+/** Ô số có đơn vị ở cuối; id và aria-* từ Field rơi thẳng vào thẻ input. */
+function UnitInput({ unit, ...rest }: InputHTMLAttributes<HTMLInputElement> & { unit: string }) {
+  return (
+    <div className="relative">
+      <Input inputMode="numeric" autoComplete="off" {...rest} className="pr-10 tabular-nums" />
+      <span aria-hidden className="pointer-events-none absolute inset-y-0 right-3 flex items-center text-body text-ink-muted">
+        {unit}
+      </span>
+    </div>
+  );
+}
+
+/** Các ngưỡng giao hàng, lưu chung một lần — chỉ gửi những ô đã đổi. */
+function ThresholdCard({ rows, onSaved }: { rows: AppConfig[]; onSaved: () => Promise<unknown> }) {
+  const [draft, setDraft] = useState<Record<string, string>>({});
+  const saved = (key: string) => rows.find((r) => r.key === key)?.value?.trim() ?? '';
+  const valueOf = (key: string) => draft[key] ?? saved(key);
+  const items = CONFIG_GROUPS.flatMap((g) => g.items).filter((item) => rows.some((r) => r.key === item.key));
+  const changed = items.filter((item) => valueOf(item.key) !== saved(item.key));
+  const errorOf = (item: ConfigItem) => {
+    const value = valueOf(item.key);
+    if (value === saved(item.key)) return undefined;
+    if (value === '') return item.emptyText ? undefined : 'Vui lòng nhập số';
+    return /^\d+$/.test(value) ? undefined : 'Chỉ nhập số nguyên';
+  };
+  const invalid = changed.some((item) => errorOf(item));
+
+  const save = useAction(
+    async () => {
+      try {
+        for (const item of changed) await adminApi.updateConfig(item.key, valueOf(item.key));
+      } catch (err) {
+        // Có thể đã lưu được vài ô trước ô lỗi: tải lại để ô nào chưa lưu vẫn còn hiện là đang sửa.
+        await onSaved();
+        throw err;
+      }
+      await onSaved();
+    },
+    { success: 'Đã lưu', onDone: () => setDraft({}) },
+  );
 
   return (
     <form
-      className="rounded-md border border-line bg-canvas/40 p-3"
+      noValidate
       onSubmit={(e) => {
         e.preventDefault();
-        if (!invalid && dirty) save.mutate();
+        if (changed.length > 0 && !invalid && !save.isPending) save.mutate();
       }}
     >
-      <label className="block text-small font-medium text-ink" htmlFor={`ship-cfg-${row.key}`}>
-        {copy?.title ?? row.description ?? row.key}
-      </label>
-      {copy?.hint && <p className="mt-0.5 text-micro leading-snug text-ink-muted">{copy.hint}</p>}
-      <div className="mt-2 flex items-center gap-2">
-        <div className="relative min-w-0 flex-1">
-          <Input
-            id={`ship-cfg-${row.key}`}
-            type={isInt || row.key === 'max_delivery_km' ? 'number' : 'text'}
-            min={0}
-            value={value}
-            onChange={(e) => setValue(e.target.value)}
-            className={copy?.unit ? 'pr-12' : undefined}
-          />
-          {copy?.unit && (
-            <span className="pointer-events-none absolute inset-y-0 right-3 flex items-center text-micro text-ink-faint">
-              {copy.unit}
-            </span>
-          )}
-        </div>
-        <Button type="submit" disabled={!dirty || invalid} loading={save.isPending}>
-          Lưu
-        </Button>
-      </div>
+      <Card
+        title="Phạm vi & miễn phí giao"
+        actions={
+          <>
+            {changed.length > 0 && (
+              <Button variant="ghost" disabled={save.isPending} onClick={() => setDraft({})}>
+                Hoàn tác
+              </Button>
+            )}
+            <Button type="submit" variant="primary" disabled={changed.length === 0 || invalid} loading={save.isPending}>
+              Lưu
+            </Button>
+          </>
+        }
+        flush
+      >
+        {items.length === 0 ? (
+          <p className="py-8 text-center text-body text-ink-muted">Chưa có cấu hình giao hàng</p>
+        ) : (
+          <div className="grid divide-y divide-line lg:grid-cols-[2fr_3fr] lg:divide-x lg:divide-y-0">
+            {CONFIG_GROUPS.map((group) => {
+              const groupItems = group.items.filter((item) => items.includes(item));
+              return (
+                <section key={group.title} className="px-4 pb-5 pt-3.5">
+                  <h3 className="mb-3 text-body font-semibold text-ink">{group.title}</h3>
+                  <div className={`grid gap-4 ${group.items.length === 3 ? 'sm:grid-cols-3' : 'sm:grid-cols-2'}`}>
+                    {groupItems.map((item) => {
+                      const value = valueOf(item.key);
+                      return (
+                        <Field key={item.key} label={item.label} tip={item.tip} error={errorOf(item)}>
+                          <UnitInput
+                            unit={item.unit}
+                            placeholder={item.emptyText}
+                            disabled={save.isPending}
+                            value={item.unit === '₫' && /^\d+$/.test(value) ? num(Number(value)) : value}
+                            onChange={(e) => {
+                              const raw = e.target.value.trim();
+                              const next = item.unit === '₫' ? raw.replace(/[.\s]/g, '') : raw;
+                              setDraft((d) => ({ ...d, [item.key]: next }));
+                            }}
+                          />
+                        </Field>
+                      );
+                    })}
+                  </div>
+                </section>
+              );
+            })}
+          </div>
+        )}
+      </Card>
     </form>
   );
 }
@@ -271,10 +339,19 @@ export default function ShippingSettingsPage() {
   const [editingStop, setEditingStop] = useState<ShippingCarrierStop | 'new' | null>(null);
   const [stopForm, setStopForm] = useState<StopForm>(emptyStopForm());
   const [deletingStop, setDeletingStop] = useState<ShippingCarrierStop | null>(null);
+  const [expandedCarrierId, setExpandedCarrierId] = useState<number | null>(null);
+  const [editingDriver, setEditingDriver] = useState<ShippingCarrierDriver | 'new' | null>(null);
+  const [driverForm, setDriverForm] = useState<DriverForm>(emptyDriverForm);
+  const [deletingDriver, setDeletingDriver] = useState<ShippingCarrierDriver | null>(null);
   const [stopSuggestions, setStopSuggestions] = useState<GeoPlaceSuggestion[]>([]);
   const [stopSuggestOpen, setStopSuggestOpen] = useState(false);
   const [stopLocating, setStopLocating] = useState(false);
   const [stopGeoError, setStopGeoError] = useState<string | null>(null);
+  // Chỉ báo ô thiếu sau khi đã bấm Lưu.
+  const [ruleTouched, setRuleTouched] = useState(false);
+  const [carrierTouched, setCarrierTouched] = useState(false);
+  const [stopTouched, setStopTouched] = useState(false);
+  const [driverTouched, setDriverTouched] = useState(false);
   const stopPinFromMapRef = useRef(false);
   const stopSelectedPlaceRef = useRef(false);
   const stopSuggestSeqRef = useRef(0);
@@ -298,6 +375,12 @@ export default function ShippingSettingsPage() {
   const stopsQ = useQuery({
     queryKey: ['admin-carrier-stops', editingCarrierId],
     queryFn: ({ signal }) => shippingApi.listStops(editingCarrierId!, signal),
+    enabled: editingCarrierId != null,
+  });
+
+  const driversQ = useQuery({
+    queryKey: ['admin-carrier-drivers', editingCarrierId],
+    queryFn: ({ signal }) => shippingApi.listDrivers(editingCarrierId!, signal),
     enabled: editingCarrierId != null,
   });
 
@@ -362,11 +445,6 @@ export default function ShippingSettingsPage() {
     return () => window.clearTimeout(t);
   }, [stopModalOpen, stopForm.latitude, stopForm.longitude]);
 
-  const configRows = useMemo(() => {
-    const all = configQ.data ?? [];
-    return CONFIG_KEYS.map((k) => all.find((c) => c.key === k)).filter((r): r is AppConfig => Boolean(r));
-  }, [configQ.data]);
-
   const maxDeliveryKm = useMemo(() => {
     const raw = configQ.data?.find((c) => c.key === 'max_delivery_km')?.value?.trim();
     if (!raw) return null;
@@ -378,12 +456,6 @@ export default function ShippingSettingsPage() {
     const raw = configQ.data?.find((c) => c.key === 'bus_handoff_km')?.value?.trim();
     const n = Number(raw);
     return Number.isFinite(n) && n > 0 ? n : 30;
-  }, [configQ.data]);
-
-  const alwaysFreeKm = useMemo(() => {
-    const raw = configQ.data?.find((c) => c.key === 'always_free_ship_max_km')?.value?.trim();
-    const n = Number(raw);
-    return Number.isFinite(n) && n > 0 ? n : null;
   }, [configQ.data]);
 
   const formFromKm = Number(form.fromKm) || 0;
@@ -413,17 +485,19 @@ export default function ShippingSettingsPage() {
 
   const openNew = () => {
     setEditing('new');
+    setRuleTouched(false);
     setForm({ fromKm: '0', toKm: '', fee: '0', handler: 'shop', note: '' });
   };
   const openEdit = (rule: DeliveryFeeRule) => {
     setEditing(rule);
+    setRuleTouched(false);
     setForm(ruleToForm(rule, maxDeliveryKm, busHandoffKm));
   };
 
   const saveRule = useAction(
     () => {
       if (formIsBus && maxDeliveryKm == null) {
-        return Promise.reject(new Error('Cần cấu hình «Giao xa nhất» trước khi lưu bậc nhà xe'));
+        return Promise.reject(new Error('Vui lòng nhập «Giao xa nhất» trước khi lưu mức phí nhà xe'));
       }
       const body = formToInput(form, maxDeliveryKm, busHandoffKm);
       return editing === 'new'
@@ -431,7 +505,7 @@ export default function ShippingSettingsPage() {
         : shippingApi.updateFeeRule((editing as DeliveryFeeRule).id, body);
     },
     {
-      success: editing === 'new' ? 'Đã thêm bậc phí' : 'Đã cập nhật bậc phí',
+      success: editing === 'new' ? 'Đã thêm mức phí' : 'Đã cập nhật mức phí',
       onDone: () => {
         setEditing(null);
         void rulesQ.refetch();
@@ -440,25 +514,29 @@ export default function ShippingSettingsPage() {
   );
 
   const deleteRule = useAction(() => shippingApi.deleteFeeRule(deleting!.id), {
-    success: 'Đã xóa bậc phí',
+    success: 'Đã xóa mức phí',
     onDone: () => setDeleting(null),
   });
 
   const openNewCarrier = () => {
     setEditingCarrier('new');
     setCarrierForm(emptyCarrierForm());
+    setCarrierTouched(false);
     setEditingStop(null);
     setDeletingStop(null);
   };
   const openEditCarrier = (row: ShippingCarrier) => {
     setEditingCarrier(row);
     setCarrierForm(carrierToForm(row));
+    setCarrierTouched(false);
     setEditingStop(null);
     setDeletingStop(null);
   };
 
   const closeCarrierModal = () => {
     setEditingCarrier(null);
+    setEditingDriver(null);
+    setDeletingDriver(null);
     setEditingStop(null);
     setDeletingStop(null);
   };
@@ -481,7 +559,7 @@ export default function ShippingSettingsPage() {
       return shippingApi.updateCarrier((editingCarrier as ShippingCarrier).id, body);
     },
     {
-      success: editingCarrier === 'new' ? 'Đã thêm nhà xe — tiếp tục thêm điểm dừng' : 'Đã cập nhật nhà xe',
+      success: editingCarrier === 'new' ? 'Đã thêm nhà xe' : 'Đã cập nhật nhà xe',
       onDone: (row) => {
         if (editingCarrier === 'new' && row) {
           setEditingCarrier(row);
@@ -505,6 +583,7 @@ export default function ShippingSettingsPage() {
     setStopGeoError(null);
     stopPinFromMapRef.current = false;
     stopSelectedPlaceRef.current = false;
+    setStopTouched(false);
   };
 
   const openNewStop = () => {
@@ -586,6 +665,75 @@ export default function ShippingSettingsPage() {
     },
   );
 
+  const openNewDriver = () => {
+    setDriverForm(emptyDriverForm());
+    setDriverTouched(false);
+    setEditingDriver('new');
+  };
+  const openEditDriver = (row: ShippingCarrierDriver) => {
+    setDriverForm({ name: row.name, phone: row.phone, licensePlate: row.licensePlate ?? '' });
+    setDriverTouched(false);
+    setEditingDriver(row);
+  };
+
+  const saveDriver = useAction(
+    () => {
+      const body = {
+        name: driverForm.name.trim(),
+        phone: driverForm.phone.trim(),
+        licensePlate: driverForm.licensePlate.trim() || null,
+      };
+      return editingDriver === 'new'
+        ? shippingApi.createDriver(editingCarrierId!, body)
+        : shippingApi.updateDriver(editingCarrierId!, (editingDriver as ShippingCarrierDriver).id, body);
+    },
+    {
+      success: editingDriver === 'new' ? 'Đã thêm tài xế' : 'Đã cập nhật tài xế',
+      onDone: () => {
+        setEditingDriver(null);
+        void driversQ.refetch();
+        void carriersQ.refetch();
+      },
+    },
+  );
+
+  const deleteDriver = useAction(
+    () => shippingApi.deleteDriver(editingCarrierId!, deletingDriver!.id),
+    {
+      success: 'Đã xóa tài xế',
+      onDone: () => {
+        setDeletingDriver(null);
+        void driversQ.refetch();
+        void carriersQ.refetch();
+      },
+    },
+  );
+
+  const isAmount = (raw: string) => raw.trim() !== '' && Number(raw) >= 0;
+  const ruleErrors = {
+    fromKm: isAmount(form.fromKm) ? undefined : 'Vui lòng nhập số km',
+    toKm: !formIsBus && form.toKm.trim() !== '' && !isAmount(form.toKm) ? 'Số km không hợp lệ' : undefined,
+    fee: isAmount(form.fee) ? undefined : 'Vui lòng nhập phí',
+  };
+  const submitRule = () => {
+    setRuleTouched(true);
+    if (!ruleErrors.fromKm && !ruleErrors.toKm && !ruleErrors.fee) saveRule.mutate();
+  };
+
+  const submitCarrier = () => {
+    setCarrierTouched(true);
+    if (carrierForm.name.trim()) saveCarrier.mutate();
+  };
+  const stopHasPin = stopForm.latitude != null && stopForm.longitude != null;
+  const submitStop = () => {
+    setStopTouched(true);
+    if (stopForm.name.trim() && stopForm.addressText.trim() && stopHasPin) saveStop.mutate();
+  };
+  const submitDriver = () => {
+    setDriverTouched(true);
+    if (driverForm.name.trim() && driverForm.phone.trim()) saveDriver.mutate();
+  };
+
   if (configQ.isLoading || rulesQ.isLoading) return <PageLoading />;
   if (configQ.error || rulesQ.error) {
     return (
@@ -602,192 +750,214 @@ export default function ShippingSettingsPage() {
   const rules = rulesQ.data ?? [];
   const carriers = carriersQ.data ?? [];
   const carriersError = carriersQ.error;
-  const displayToKm = (rule: DeliveryFeeRule) => {
-    const from = Number(rule.fromKm) || 0;
-    if (rule.handler === 'bus' || rule.customerPaysCarrier || isFarTier(from, busHandoffKm)) {
-      return maxDeliveryKm ?? rule.toKm ?? '∞';
-    }
-    return rule.toKm ?? '∞';
+  const rangeText = (rule: DeliveryFeeRule) => {
+    const to = displayHandlerBus(rule) ? (maxDeliveryKm ?? rule.toKm) : rule.toKm;
+    return to == null ? `Từ ${num(rule.fromKm)} km` : `${num(rule.fromKm)} – ${num(to)} km`;
   };
   const displayHandlerBus = (rule: DeliveryFeeRule) =>
     rule.handler === 'bus' || rule.customerPaysCarrier || isFarTier(Number(rule.fromKm) || 0, busHandoffKm);
 
   return (
     <>
-      <PageHeader
-        title="Cài đặt giao hàng"
-        subtitle="Ngưỡng miễn phí, bảng phí theo km và danh bạ nhà xe để gán khi giao hàng"
-      />
+      <PageHeader title="Cài đặt giao hàng" />
 
       <div className="space-y-4">
-        <Card title="Ngưỡng giao & miễn phí">
-          <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-3">
-            {configRows.map((row) => (
-              <ConfigRow
-                key={row.key}
-                row={row}
-                onSaved={() => {
-                  void configQ.refetch();
-                  void rulesQ.refetch();
-                }}
-              />
-            ))}
-          </div>
-          {configRows.length === 0 && (
-            <p className="text-small text-ink-muted">
-              Chưa có cấu hình giao hàng trên hệ thống. Khởi động lại API để seed.
-            </p>
-          )}
-          {alwaysFreeKm != null && (
-            <p className="mt-3 rounded-md border border-line bg-canvas/60 px-3 py-2 text-small text-ink-muted">
-              Free ship gần: đơn ≤ <span className="font-medium text-ink">{alwaysFreeKm} km</span> luôn miễn
-              phí (cấu hình «Miễn phí gần»). Bảng phí bên dưới chỉ là giá trước khi miễn phí.
-            </p>
-          )}
-        </Card>
+        <ThresholdCard
+          rows={configQ.data ?? []}
+          onSaved={() => Promise.all([configQ.refetch(), rulesQ.refetch()])}
+        />
 
         <Card
-          title={
-            <span className="flex flex-wrap items-center justify-between gap-2">
-              <span>Bảng phí giao</span>
-              <Button type="button" icon={<Plus size={14} />} onClick={openNew}>
-                Thêm dòng
-              </Button>
-            </span>
+          title="Bảng phí giao"
+          actions={
+            <Button type="button" icon={<Plus size={14} />} onClick={openNew}>
+              Thêm mức phí
+            </Button>
           }
+          flush
         >
-          <p className="mb-3 text-small text-ink-muted">
-            Dòng từ {busHandoffKm} km trở đi tự gắn Nhà xe và «Đến km» = Giao xa nhất
-            {maxDeliveryKm != null ? ` (${maxDeliveryKm} km)` : ''}. Phí bậc nhà xe là cước tham chiếu
-            (khách trả ngoài; web không thu). Không cần dòng 0–{alwaysFreeKm ?? 3} km phí 0 — free gần lấy từ
-            cấu hình phía trên.
-          </p>
-          <div className="overflow-x-auto">
-            <table className="w-full min-w-[640px] text-left text-small">
-              <thead className="border-b border-line text-micro uppercase tracking-wide text-ink-faint">
-                <tr>
-                  <th className="py-2 pr-3 font-medium">Từ km</th>
-                  <th className="py-2 pr-3 font-medium">Đến km</th>
-                  <th className="py-2 pr-3 font-medium">Phí / cước tham chiếu</th>
-                  <th className="py-2 pr-3 font-medium">Người giao</th>
-                  <th className="py-2 pr-3 font-medium">Ghi chú</th>
-                  <th className="py-2 font-medium" />
-                </tr>
-              </thead>
-              <tbody className="divide-y divide-line">
-                {rules.map((rule) => {
-                  const bus = displayHandlerBus(rule);
-                  return (
-                    <tr key={rule.id}>
-                      <td className="py-2.5 pr-3 tabular-nums">{rule.fromKm}</td>
-                      <td className="py-2.5 pr-3 tabular-nums">{displayToKm(rule)}</td>
-                      <td className="py-2.5 pr-3">
-                        {bus ? (
-                          <span>
-                            {money(rule.fee)}
-                            <span className="ml-1 text-micro text-ink-muted">(trả nhà xe ngoài)</span>
-                          </span>
-                        ) : (
-                          money(rule.fee)
-                        )}
-                      </td>
-                      <td className="py-2.5 pr-3">
-                        <Chip tone={bus ? 'amber' : 'green'}>{bus ? 'Nhà xe' : 'Nhân viên'}</Chip>
-                      </td>
-                      <td className="py-2.5 pr-3 text-ink-muted">{rule.note || '—'}</td>
-                      <td className="py-2.5 whitespace-nowrap text-right">
-                        <Button type="button" variant="ghost" icon={<Pencil size={14} />} onClick={() => openEdit(rule)}>
-                          Sửa
-                        </Button>
-                        <Button
-                          type="button"
-                          variant="ghost"
-                          icon={<Trash2 size={14} />}
-                          onClick={() => setDeleting(rule)}
-                        >
-                          Xóa
-                        </Button>
-                      </td>
-                    </tr>
-                  );
-                })}
-                {rules.length === 0 && (
-                  <tr>
-                    <td colSpan={6} className="py-6 text-center text-ink-muted">
-                      Chưa có bậc phí. Bấm Thêm dòng hoặc khởi động lại API để seed mặc định.
-                    </td>
-                  </tr>
-                )}
-              </tbody>
-            </table>
-          </div>
-        </Card>
-
-        <Card
-          title={
-            <span className="flex flex-wrap items-center justify-between gap-2">
-              <span>Danh bạ nhà xe</span>
-              <Button type="button" icon={<Plus size={14} />} onClick={openNewCarrier}>
-                Thêm nhà xe
-              </Button>
-            </span>
-          }
-        >
-          <p className="mb-3 text-small text-ink-muted">
-            Dùng khi «Bắt đầu giao» chọn loại Nhà xe. Mỗi nhà xe cần điểm dừng có tọa độ để gợi ý điểm nhận gần khách.
-          </p>
-          {carriersQ.isLoading ? (
-            <p className="py-6 text-center text-small text-ink-muted">Đang tải danh bạ…</p>
-          ) : carriersError ? (
-            <ErrorState error={carriersError} onRetry={() => void carriersQ.refetch()} />
+          {rules.length === 0 ? (
+            <p className="py-8 text-center text-body text-ink-muted">Chưa có mức phí</p>
           ) : (
             <div className="overflow-x-auto">
-              <table className="w-full min-w-[560px] text-left text-small">
-                <thead className="border-b border-line text-micro uppercase tracking-wide text-ink-faint">
+              <table className="w-full min-w-[720px] table-fixed text-left text-body">
+                <thead className="bg-thead text-small text-ink-muted">
                   <tr>
-                    <th className="py-2 pr-3 font-medium">Tên hiển thị</th>
-                    <th className="py-2 pr-3 font-medium">SĐT</th>
-                    <th className="py-2 pr-3 font-medium">Điểm dừng</th>
-                    <th className="py-2 pr-3 font-medium">Trạng thái</th>
-                    <th className="py-2 pr-3 font-medium">Ghi chú</th>
-                    <th className="py-2 font-medium" />
+                    <th className="w-[20%] py-2.5 pl-4 pr-3 font-semibold">Khoảng cách</th>
+                    <th className="w-[18%] px-3 py-2.5 font-semibold">
+                      <span className="inline-flex items-center gap-1">
+                        Phí giao
+                        <InfoTip label="Ghi chú: Phí giao">
+                          Với nhà xe đây là cước tham khảo, khách trả thẳng cho nhà xe khi nhận hàng.
+                        </InfoTip>
+                      </span>
+                    </th>
+                    <th className="w-[16%] px-3 py-2.5 font-semibold">Người giao</th>
+                    <th className="px-3 py-2.5 font-semibold">Ghi chú</th>
+                    <th className="w-[96px] py-2.5 pr-4"><span className="sr-only">Thao tác</span></th>
                   </tr>
                 </thead>
-                <tbody className="divide-y divide-line">
-                  {carriers.map((row) => (
-                    <tr key={row.id}>
-                      <td className="py-2.5 pr-3 font-medium text-ink">{row.displayName}</td>
-                      <td className="py-2.5 pr-3 tabular-nums text-ink-muted">{row.phone || '—'}</td>
-                      <td className="py-2.5 pr-3 tabular-nums text-ink-muted">
-                        {(row.stops ?? []).filter((s) => s.active).length}
-                        <span className="text-ink-faint"> / {(row.stops ?? []).length}</span>
-                      </td>
-                      <td className="py-2.5 pr-3">
-                        <Chip tone={row.active ? 'green' : 'neutral'}>{row.active ? 'Đang dùng' : 'Tắt'}</Chip>
-                      </td>
-                      <td className="py-2.5 pr-3 text-ink-muted">{row.note || '—'}</td>
-                      <td className="py-2.5 whitespace-nowrap text-right">
-                        <Button type="button" variant="ghost" icon={<Pencil size={14} />} onClick={() => openEditCarrier(row)}>
-                          Sửa
-                        </Button>
-                        <Button
-                          type="button"
-                          variant="ghost"
-                          icon={<Trash2 size={14} />}
-                          onClick={() => setDeletingCarrier(row)}
+                <tbody>
+                  {rules.map((rule) => {
+                    const range = rangeText(rule);
+                    return (
+                      <tr key={rule.id} className="border-t border-line transition-colors hover:bg-canvas">
+                        <td className="whitespace-nowrap py-3.5 pl-4 pr-3 text-[14px] font-semibold leading-5 tabular-nums">{range}</td>
+                        <td className="whitespace-nowrap px-3 py-3.5 tabular-nums">{money(rule.fee)}</td>
+                        <td className="px-3 py-3.5">{displayHandlerBus(rule) ? 'Nhà xe' : 'Nhân viên'}</td>
+                        <td className="truncate px-3 py-3.5 text-ink-muted" title={rule.note ?? undefined}>{rule.note || '—'}</td>
+                        <td className="whitespace-nowrap py-2 pr-4 text-right">
+                          <RowAction label="Sửa" aria-label={`Sửa mức phí ${range}`} onClick={() => openEdit(rule)}>
+                            <Pencil size={15} aria-hidden />
+                          </RowAction>
+                          <RowAction label="Xóa" danger aria-label={`Xóa mức phí ${range}`} onClick={() => setDeleting(rule)}>
+                            <Trash2 size={15} aria-hidden />
+                          </RowAction>
+                        </td>
+                      </tr>
+                    );
+                  })}
+                </tbody>
+              </table>
+            </div>
+          )}
+        </Card>
+
+        <Card
+          title="Danh bạ nhà xe"
+          actions={
+            <Button type="button" icon={<Plus size={14} />} onClick={openNewCarrier}>
+              Thêm nhà xe
+            </Button>
+          }
+          flush
+        >
+          {carriersQ.isLoading ? (
+            <p className="py-8 text-center text-body text-ink-muted">Đang tải…</p>
+          ) : carriersError ? (
+            <ErrorState error={carriersError} onRetry={() => void carriersQ.refetch()} />
+          ) : carriers.length === 0 ? (
+            <p className="py-8 text-center text-body text-ink-muted">Chưa có nhà xe</p>
+          ) : (
+            <div className="overflow-x-auto">
+              <table className="w-full min-w-[940px] table-fixed text-left text-body">
+                <thead className="bg-thead text-small text-ink-muted">
+                  <tr>
+                    <th className="w-[22%] py-2.5 pl-4 pr-3 font-semibold">Nhà xe</th>
+                    <th className="w-[14%] px-3 py-2.5 font-semibold">Tuyến</th>
+                    <th className="w-[13%] px-3 py-2.5 font-semibold">Hotline</th>
+                    <th className="w-[13%] px-3 py-2.5 font-semibold">Trạng thái</th>
+                    <th className="w-[9%] px-3 py-2.5 font-semibold">Tài xế</th>
+                    <th className="w-[10%] whitespace-nowrap px-3 py-2.5 font-semibold">Điểm dừng</th>
+                    <th className="px-3 py-2.5 font-semibold">Ghi chú</th>
+                    <th className="w-[96px] py-2.5 pr-4"><span className="sr-only">Thao tác</span></th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {carriers.map((row) => {
+                    const drivers = row.drivers ?? [];
+                    const stops = (row.stops ?? []).filter((s) => s.active);
+                    const expanded = expandedCarrierId === row.id;
+                    const toggle = () => setExpandedCarrierId(expanded ? null : row.id);
+                    return (
+                      <Fragment key={row.id}>
+                        <tr
+                          className={`cursor-pointer border-t border-line transition-colors ${expanded ? 'bg-canvas' : 'hover:bg-canvas'}`}
+                          onClick={(e) => {
+                            if (!(e.target as HTMLElement).closest('button')) toggle();
+                          }}
                         >
-                          Xóa
-                        </Button>
-                      </td>
-                    </tr>
-                  ))}
-                  {carriers.length === 0 && (
-                    <tr>
-                      <td colSpan={6} className="py-6 text-center text-ink-muted">
-                        Chưa có nhà xe. Bấm Thêm nhà xe để tạo danh bạ.
-                      </td>
-                    </tr>
-                  )}
+                          <td className="py-3.5 pl-4 pr-3">
+                            <button
+                              type="button"
+                              className="flex max-w-full items-center gap-2.5 text-left hover:text-primary"
+                              aria-expanded={expanded}
+                              onClick={toggle}
+                            >
+                              <ChevronRight
+                                size={16}
+                                aria-hidden
+                                className={`shrink-0 text-ink-muted transition-transform ${expanded ? 'rotate-90' : ''}`}
+                              />
+                              <span className={`truncate text-[14px] font-semibold leading-5 ${row.active ? '' : 'text-ink-muted'}`} title={row.name}>
+                                {row.name}
+                              </span>
+                            </button>
+                          </td>
+                          <td className="truncate px-3 py-3.5" title={row.route ?? undefined}>{row.route || '—'}</td>
+                          <td className="whitespace-nowrap px-3 py-3.5 tabular-nums">{row.phone || '—'}</td>
+                          <td className="px-3 py-3.5">
+                            <span
+                              className={`inline-flex items-center gap-2 whitespace-nowrap font-semibold ${row.active ? 'text-green-fg' : 'text-red-fg'}`}
+                            >
+                              <span aria-hidden className="h-2 w-2 shrink-0 rounded-full bg-current" />
+                              {row.active ? 'Đang dùng' : 'Ngừng dùng'}
+                            </span>
+                          </td>
+                          <td className="px-3 py-3.5 tabular-nums">
+                            {drivers.length || <span className="text-ink-faint">Chưa có</span>}
+                          </td>
+                          <td className="px-3 py-3.5 tabular-nums">
+                            {stops.length || <span className="text-ink-faint">Chưa có</span>}
+                          </td>
+                          <td className="truncate px-3 py-3.5 text-ink-muted" title={row.note ?? undefined}>{row.note || '—'}</td>
+                          <td className="whitespace-nowrap py-2 pr-4 text-right">
+                            <RowAction label="Sửa" aria-label={`Sửa ${row.displayName}`} onClick={() => openEditCarrier(row)}>
+                              <Pencil size={15} aria-hidden />
+                            </RowAction>
+                            <RowAction
+                              label="Xóa"
+                              danger
+                              aria-label={`Xóa ${row.displayName}`}
+                              disabledReason={row.hasDeliveries ? 'Nhà xe đã có chuyến giao, bạn chuyển sang Ngừng dùng nhé' : undefined}
+                              onClick={() => setDeletingCarrier(row)}
+                            >
+                              <Trash2 size={15} aria-hidden />
+                            </RowAction>
+                          </td>
+                        </tr>
+                        {expanded && (
+                          <tr className="bg-canvas">
+                            <td colSpan={8} className="pb-4 pl-[42px] pr-4">
+                              <div className="grid grid-cols-2 divide-x divide-line rounded-md border border-line bg-card">
+                                <div className="px-4 py-3">
+                                  <p className="mb-1 text-small font-semibold text-ink-muted">Tài xế ({drivers.length})</p>
+                                  {drivers.length === 0 ? (
+                                    <p className="py-2 text-ink-faint">Chưa có tài xế</p>
+                                  ) : (
+                                    <ul className="divide-y divide-line">
+                                      {drivers.map((driver) => (
+                                        <li key={driver.id} className="grid grid-cols-[1.5fr_1fr_1fr] items-center gap-3 py-2.5 tabular-nums">
+                                          <span className="truncate font-medium" title={driver.name}>{driver.name}</span>
+                                          <span>{driver.phone}</span>
+                                          <span className="text-ink-muted">{driver.licensePlate || '—'}</span>
+                                        </li>
+                                      ))}
+                                    </ul>
+                                  )}
+                                </div>
+                                <div className="px-4 py-3">
+                                  <p className="mb-1 text-small font-semibold text-ink-muted">Điểm dừng ({stops.length})</p>
+                                  {stops.length === 0 ? (
+                                    <p className="py-2 text-ink-faint">Chưa có điểm dừng</p>
+                                  ) : (
+                                    <ul className="divide-y divide-line">
+                                      {stops.map((stop) => (
+                                        <li key={stop.id} className="grid grid-cols-[1fr_1.6fr] items-center gap-3 py-2.5">
+                                          <span className="truncate font-medium" title={stop.name}>{stop.name}</span>
+                                          <span className="truncate text-ink-muted" title={stop.addressText}>{stop.addressText}</span>
+                                        </li>
+                                      ))}
+                                    </ul>
+                                  )}
+                                </div>
+                              </div>
+                            </td>
+                          </tr>
+                        )}
+                      </Fragment>
+                    );
+                  })}
                 </tbody>
               </table>
             </div>
@@ -795,66 +965,57 @@ export default function ShippingSettingsPage() {
         </Card>
       </div>
 
-      <Modal open={editing != null} onClose={() => setEditing(null)} title={editing === 'new' ? 'Thêm bậc phí' : 'Sửa bậc phí'}>
-        <form
-          className="space-y-3"
-          onSubmit={(e) => {
-            e.preventDefault();
-            saveRule.mutate();
-          }}
-        >
-          <div className="grid grid-cols-2 gap-3">
-            <label className="block text-small">
-              <span className="text-ink-muted">Từ km</span>
-              <Input
-                className="mt-1"
-                type="number"
-                min={0}
-                step="0.01"
-                value={form.fromKm}
-                onChange={(e) => {
-                  const fromKm = e.target.value;
-                  const far = isFarTier(Number(fromKm) || 0, busHandoffKm);
-                  setForm((f) => ({
-                    ...f,
-                    fromKm,
-                    ...(far
-                      ? {
-                          handler: 'bus' as const,
-                          toKm: String(maxDeliveryKm ?? ''),
-                        }
-                      : {}),
-                  }));
-                }}
-                required
-              />
-            </label>
-            <label className="block text-small">
-              <span className="text-ink-muted">
-                {formIsBus ? 'Đến km (= Giao xa nhất)' : 'Đến km (trống = không giới hạn)'}
-              </span>
-              <Input
-                className="mt-1"
-                type="number"
-                min={0}
-                step="0.01"
-                value={formIsBus ? String(maxDeliveryKm ?? '') : form.toKm}
-                onChange={(e) => setForm((f) => ({ ...f, toKm: e.target.value }))}
-                disabled={formIsBus}
-                required={formIsBus}
-              />
-              {formIsBus && (
-                <p className="mt-1 text-micro text-ink-muted">
-                  Tự lấy từ «Giao xa nhất»
-                  {maxDeliveryKm != null ? ` (${maxDeliveryKm} km)` : ' — hãy cấu hình phía trên'}.
-                </p>
-              )}
-            </label>
-          </div>
-          <label className="block text-small">
-            <span className="text-ink-muted">Người giao</span>
+      <Modal
+        open={editing != null}
+        onClose={() => setEditing(null)}
+        title={editing === 'new' ? 'Thêm mức phí' : 'Sửa mức phí'}
+        onSubmit={submitRule}
+        footer={
+          <>
+            <Button onClick={() => setEditing(null)}>Hủy</Button>
+            <Button type="submit" variant="primary" loading={saveRule.isPending}>
+              Lưu
+            </Button>
+          </>
+        }
+      >
+        <div className="grid gap-x-4 gap-y-3.5 sm:grid-cols-2">
+          <Field label="Từ km" required error={ruleTouched ? ruleErrors.fromKm : undefined}>
+            <Input
+              type="number"
+              min={0}
+              step="0.01"
+              value={form.fromKm}
+              onChange={(e) => {
+                const fromKm = e.target.value;
+                const far = isFarTier(Number(fromKm) || 0, busHandoffKm);
+                setForm((f) => ({
+                  ...f,
+                  fromKm,
+                  ...(far ? { handler: 'bus' as const, toKm: String(maxDeliveryKm ?? '') } : {}),
+                }));
+              }}
+            />
+          </Field>
+          <Field
+            label="Đến km"
+            tip={formIsBus ? 'Với nhà xe, mức này luôn bằng «Giao xa nhất».' : 'Bỏ trống nếu không giới hạn.'}
+            error={ruleTouched ? ruleErrors.toKm : undefined}
+          >
+            <Input
+              type="number"
+              min={0}
+              step="0.01"
+              value={formIsBus ? String(maxDeliveryKm ?? '') : form.toKm}
+              onChange={(e) => setForm((f) => ({ ...f, toKm: e.target.value }))}
+              disabled={formIsBus}
+            />
+          </Field>
+          <Field
+            label="Người giao"
+            tip={formIsBus ? `Từ ${busHandoffKm} km trở đi luôn gửi nhà xe.` : undefined}
+          >
             <Select
-              className="mt-1"
               value={formIsBus ? 'bus' : form.handler}
               disabled={formIsBus}
               onChange={(e) => {
@@ -874,53 +1035,32 @@ export default function ShippingSettingsPage() {
               <option value="shop">Nhân viên</option>
               <option value="bus">Nhà xe</option>
             </Select>
-            {formIsBus && (
-              <p className="mt-1 text-micro text-ink-muted">
-                Từ {busHandoffKm} km trở đi hệ thống gắn Nhà xe (không chọn Nhân viên).
-              </p>
-            )}
-          </label>
-          <label className="block text-small">
-            <span className="text-ink-muted">
-              {formIsBus ? 'Cước tham chiếu nhà xe (₫)' : 'Phí cửa hàng thu (₫)'}
-            </span>
+          </Field>
+          <Field
+            label={formIsBus ? 'Cước tham khảo (₫)' : 'Phí giao (₫)'}
+            required
+            tip={formIsBus ? 'Khách xem trước khi đặt và trả thẳng cho nhà xe khi nhận hàng.' : undefined}
+            error={ruleTouched ? ruleErrors.fee : undefined}
+          >
             <Input
-              className="mt-1"
               type="number"
               min={0}
               step="1000"
               value={form.fee}
               onChange={(e) => setForm((f) => ({ ...f, fee: e.target.value }))}
-              required
             />
-            {formIsBus && (
-              <p className="mt-1 text-micro text-ink-muted">
-                Hiện cho khách trước khi đặt. Web không thu — khách trả nhà xe khi nhận hàng. «Đến km» =
-                Giao xa nhất
-                {maxDeliveryKm != null ? ` (${maxDeliveryKm} km)` : ''}.
-              </p>
-            )}
-          </label>
-          <label className="block text-small">
-            <span className="text-ink-muted">Ghi chú nội bộ</span>
-            <Input className="mt-1" value={form.note} onChange={(e) => setForm((f) => ({ ...f, note: e.target.value }))} />
-          </label>
-          <div className="flex justify-end gap-2 pt-2">
-            <Button type="button" variant="ghost" onClick={() => setEditing(null)}>
-              Hủy
-            </Button>
-            <Button type="submit" loading={saveRule.isPending} disabled={formIsBus && maxDeliveryKm == null}>
-              Lưu
-            </Button>
-          </div>
-        </form>
+          </Field>
+          <Field label="Ghi chú" className="sm:col-span-2">
+            <Input value={form.note} onChange={(e) => setForm((f) => ({ ...f, note: e.target.value }))} />
+          </Field>
+        </div>
       </Modal>
 
       <ConfirmDialog
         open={deleting != null}
         danger
-        title="Xóa bậc phí?"
-        message={deleting ? `Xóa khoảng ${deleting.fromKm}–${displayToKm(deleting)} km?` : ''}
+        title="Xóa mức phí?"
+        message={deleting && <span className="font-medium text-ink">{rangeText(deleting)}</span>}
         confirmLabel="Xóa"
         onConfirm={() => deleteRule.mutate()}
         onClose={() => setDeleting(null)}
@@ -930,121 +1070,128 @@ export default function ShippingSettingsPage() {
         open={editingCarrier != null}
         onClose={closeCarrierModal}
         title={editingCarrier === 'new' ? 'Thêm nhà xe' : 'Sửa nhà xe'}
+        width={editingCarrier === 'new' ? 'md' : 'lg'}
+        onSubmit={submitCarrier}
+        footer={
+          <>
+            <Button onClick={closeCarrierModal}>{editingCarrier === 'new' ? 'Hủy' : 'Đóng'}</Button>
+            <Button type="submit" variant="primary" loading={saveCarrier.isPending}>
+              Lưu
+            </Button>
+          </>
+        }
       >
-        <form
-          className="space-y-3"
-          onSubmit={(e) => {
-            e.preventDefault();
-            saveCarrier.mutate();
-          }}
-        >
-          <label className="block text-small">
-            <span className="text-ink-muted">Tên nhà xe</span>
+        <div className="grid gap-x-4 gap-y-3.5 sm:grid-cols-2">
+          <Field
+            label="Tên nhà xe"
+            required
+            error={carrierTouched && !carrierForm.name.trim() ? 'Vui lòng nhập tên nhà xe' : undefined}
+          >
+            <Input value={carrierForm.name} onChange={(e) => setCarrierForm((f) => ({ ...f, name: e.target.value }))} />
+          </Field>
+          <Field label="Tuyến">
+            <Input value={carrierForm.route} onChange={(e) => setCarrierForm((f) => ({ ...f, route: e.target.value }))} />
+          </Field>
+          <Field label="Hotline">
             <Input
-              className="mt-1"
-              value={carrierForm.name}
-              onChange={(e) => setCarrierForm((f) => ({ ...f, name: e.target.value }))}
-              placeholder="VD: Nhà xe Hải Âu"
-              required
-            />
-          </label>
-          <label className="block text-small">
-            <span className="text-ink-muted">Tuyến (tuỳ chọn)</span>
-            <Input
-              className="mt-1"
-              value={carrierForm.route}
-              onChange={(e) => setCarrierForm((f) => ({ ...f, route: e.target.value }))}
-              placeholder="VD: HN - HP"
-            />
-            <p className="mt-1 text-micro text-ink-muted">
-              Hiện thành «Tên (Tuyến)» khi chọn lúc bắt đầu giao.
-            </p>
-          </label>
-          <label className="block text-small">
-            <span className="text-ink-muted">Số điện thoại</span>
-            <Input
-              className="mt-1"
+              type="tel"
               value={carrierForm.phone}
               onChange={(e) => setCarrierForm((f) => ({ ...f, phone: e.target.value }))}
-              placeholder="VD: 0912345678"
             />
-          </label>
-          <label className="block text-small">
-            <span className="text-ink-muted">Ghi chú</span>
-            <Input
-              className="mt-1"
-              value={carrierForm.note}
-              onChange={(e) => setCarrierForm((f) => ({ ...f, note: e.target.value }))}
-            />
-          </label>
-          <label className="flex items-center gap-2 text-small">
-            <input
-              type="checkbox"
-              checked={carrierForm.active}
-              onChange={(e) => setCarrierForm((f) => ({ ...f, active: e.target.checked }))}
-            />
-            <span>Đang dùng (hiện trong form giao hàng)</span>
-          </label>
-
+          </Field>
+          <Field label="Ghi chú">
+            <Input value={carrierForm.note} onChange={(e) => setCarrierForm((f) => ({ ...f, note: e.target.value }))} />
+          </Field>
           {editingCarrierId != null && (
-            <div className="space-y-2 border-t border-line pt-3">
-              <div className="flex flex-wrap items-center justify-between gap-2">
-                <div>
-                  <p className="text-small font-medium text-ink">Điểm dừng trên tuyến</p>
-                  <p className="text-micro text-ink-muted">
-                    Bắt buộc tọa độ — hệ thống so với địa chỉ khách để gợi ý điểm nhận.
-                  </p>
-                </div>
-                <Button type="button" variant="ghost" icon={<Plus size={14} />} onClick={openNewStop}>
-                  Thêm điểm
+            <div className="sm:col-span-2">
+              <Checkbox
+                label="Đang dùng"
+                checked={carrierForm.active}
+                onChange={(e) => setCarrierForm((f) => ({ ...f, active: e.target.checked }))}
+              />
+            </div>
+          )}
+        </div>
+
+        {editingCarrierId != null && (
+          <>
+            <section className="mt-5 border-t border-line pt-3">
+              <div className="flex items-center justify-between gap-3">
+                <h3 className="text-h2 text-ink">Tài xế</h3>
+                <Button variant="ghost" icon={<Plus size={14} />} onClick={openNewDriver}>
+                  Thêm tài xế
                 </Button>
               </div>
-              {stopsQ.isLoading ? (
-                <p className="text-small text-ink-muted">Đang tải điểm dừng…</p>
-              ) : (stopsQ.data ?? []).length === 0 ? (
-                <p className="text-small text-ink-muted">Chưa có điểm dừng.</p>
+              {driversQ.isLoading ? (
+                <p className="py-2 text-body text-ink-muted">Đang tải…</p>
+              ) : driversQ.error ? (
+                <ErrorState error={driversQ.error} onRetry={() => void driversQ.refetch()} />
+              ) : (driversQ.data ?? []).length === 0 ? (
+                <p className="py-2 text-body text-ink-muted">Chưa có tài xế</p>
               ) : (
-                <ul className="divide-y divide-line rounded-md border border-line">
-                  {(stopsQ.data ?? []).map((stop) => (
-                    <li key={stop.id} className="flex flex-wrap items-start justify-between gap-2 px-3 py-2">
-                      <div className="min-w-0">
-                        <p className="text-small font-medium text-ink">
-                          {stop.name}{' '}
-                          <Chip tone={stop.active ? 'green' : 'neutral'}>
-                            {stop.active ? 'Dùng' : 'Tắt'}
-                          </Chip>
-                        </p>
-                        <p className="text-micro text-ink-muted">{stop.addressText}</p>
+                <ul className="divide-y divide-line">
+                  {(driversQ.data ?? []).map((driver) => (
+                    <li key={driver.id} className="flex items-center gap-3 py-2 text-body">
+                      <div className="grid min-w-0 flex-1 gap-x-3 gap-y-0.5 sm:grid-cols-[1.4fr_1fr_1fr]">
+                        <span className="font-medium text-ink">{driver.name}</span>
+                        <span className="tabular-nums text-ink-muted">{driver.phone}</span>
+                        <span className="tabular-nums text-ink-muted">{driver.licensePlate}</span>
                       </div>
                       <div className="shrink-0">
-                        <Button type="button" variant="ghost" icon={<Pencil size={14} />} onClick={() => openEditStop(stop)}>
-                          Sửa
-                        </Button>
-                        <Button
-                          type="button"
-                          variant="ghost"
-                          icon={<Trash2 size={14} />}
-                          onClick={() => setDeletingStop(stop)}
-                        >
-                          Xóa
-                        </Button>
+                        <RowAction label="Sửa" aria-label={`Sửa tài xế ${driver.name}`} onClick={() => openEditDriver(driver)}>
+                          <Pencil size={15} aria-hidden />
+                        </RowAction>
+                        <RowAction label="Xóa" danger aria-label={`Xóa tài xế ${driver.name}`} onClick={() => setDeletingDriver(driver)}>
+                          <Trash2 size={15} aria-hidden />
+                        </RowAction>
                       </div>
                     </li>
                   ))}
                 </ul>
               )}
-            </div>
-          )}
+            </section>
 
-          <div className="flex justify-end gap-2 pt-2">
-            <Button type="button" variant="ghost" onClick={closeCarrierModal}>
-              {editingCarrier === 'new' ? 'Hủy' : 'Đóng'}
-            </Button>
-            <Button type="submit" loading={saveCarrier.isPending}>
-              {editingCarrier === 'new' ? 'Lưu nhà xe' : 'Lưu thông tin'}
-            </Button>
-          </div>
-        </form>
+            <section className="mt-3 border-t border-line pt-3">
+              <div className="flex items-center justify-between gap-3">
+                <h3 className="text-h2 text-ink">Điểm dừng</h3>
+                <Button variant="ghost" icon={<Plus size={14} />} onClick={openNewStop}>
+                  Thêm điểm dừng
+                </Button>
+              </div>
+              {stopsQ.isLoading ? (
+                <p className="py-2 text-body text-ink-muted">Đang tải…</p>
+              ) : stopsQ.error ? (
+                <ErrorState error={stopsQ.error} onRetry={() => void stopsQ.refetch()} />
+              ) : (stopsQ.data ?? []).length === 0 ? (
+                <p className="py-2 text-body text-ink-muted">Chưa có điểm dừng</p>
+              ) : (
+                <ul className="divide-y divide-line">
+                  {(stopsQ.data ?? []).map((stop) => (
+                    <li key={stop.id} className="flex items-center gap-3 py-2 text-body">
+                      <div className="min-w-0 flex-1">
+                        <p className={`font-medium ${stop.active ? 'text-ink' : 'text-ink-muted'}`}>
+                          {stop.name}
+                          {!stop.active && <span className="ml-2 font-normal">Ngừng dùng</span>}
+                        </p>
+                        <p className="mt-0.5 truncate text-ink-muted" title={stop.addressText}>
+                          {stop.addressText}
+                        </p>
+                      </div>
+                      <div className="shrink-0">
+                        <RowAction label="Sửa" aria-label={`Sửa điểm dừng ${stop.name}`} onClick={() => openEditStop(stop)}>
+                          <Pencil size={15} aria-hidden />
+                        </RowAction>
+                        <RowAction label="Xóa" danger aria-label={`Xóa điểm dừng ${stop.name}`} onClick={() => setDeletingStop(stop)}>
+                          <Trash2 size={15} aria-hidden />
+                        </RowAction>
+                      </div>
+                    </li>
+                  ))}
+                </ul>
+              )}
+            </section>
+          </>
+        )}
       </Modal>
 
       <Modal
@@ -1054,81 +1201,74 @@ export default function ShippingSettingsPage() {
           setEditingStop(null);
         }}
         title={editingStop === 'new' ? 'Thêm điểm dừng' : 'Sửa điểm dừng'}
+        onSubmit={submitStop}
+        footer={
+          <>
+            <Button
+              onClick={() => {
+                resetStopGeoUi();
+                setEditingStop(null);
+              }}
+            >
+              Hủy
+            </Button>
+            <Button type="submit" variant="primary" loading={saveStop.isPending || stopLocating}>
+              Lưu
+            </Button>
+          </>
+        }
       >
-        <form
-          className="space-y-3"
-          onSubmit={(e) => {
-            e.preventDefault();
-            saveStop.mutate();
-          }}
-        >
-          <label className="block text-small">
-            <span className="text-ink-muted">Tên điểm</span>
-            <Input
-              className="mt-1"
-              value={stopForm.name}
-              onChange={(e) => setStopForm((f) => ({ ...f, name: e.target.value }))}
-              placeholder="VD: Bến xe Mỹ Đình"
+        <div className="space-y-3.5">
+          <Field
+            label="Tên điểm"
+            required
+            error={stopTouched && !stopForm.name.trim() ? 'Vui lòng nhập tên điểm' : undefined}
+          >
+            <Input value={stopForm.name} onChange={(e) => setStopForm((f) => ({ ...f, name: e.target.value }))} />
+          </Field>
+          <div className="relative">
+            <Field
+              label="Địa chỉ"
               required
-            />
-          </label>
-          <div className="relative block text-small">
-            <span className="text-ink-muted">Địa chỉ</span>
-            <Input
-              className="mt-1"
-              value={stopForm.addressText}
-              onChange={(e) => {
-                stopSelectedPlaceRef.current = false;
-                setStopForm((f) => ({ ...f, addressText: e.target.value }));
-              }}
-              onFocus={() => {
-                if (stopSuggestions.length > 0) setStopSuggestOpen(true);
-              }}
-              onBlur={() => {
-                window.setTimeout(() => setStopSuggestOpen(false), 150);
-              }}
-              placeholder="Gõ để gợi ý — vd. Bến xe Mỹ Đình, Hà Nội"
-              autoComplete="off"
-              required
-            />
-            <p className="mt-1 text-micro text-ink-muted">
-              Chọn một gợi ý để gắn tọa độ; hoặc bấm/kéo trên bản đồ.
-            </p>
+              error={stopTouched && !stopForm.addressText.trim() ? 'Vui lòng nhập địa chỉ' : undefined}
+            >
+              <Input
+                value={stopForm.addressText}
+                onChange={(e) => {
+                  stopSelectedPlaceRef.current = false;
+                  setStopForm((f) => ({ ...f, addressText: e.target.value }));
+                }}
+                onFocus={() => {
+                  if (stopSuggestions.length > 0) setStopSuggestOpen(true);
+                }}
+                onBlur={() => {
+                  window.setTimeout(() => setStopSuggestOpen(false), 150);
+                }}
+                autoComplete="off"
+              />
+            </Field>
             {stopSuggestOpen && stopSuggestions.length > 0 && (
               <ul
-                className="absolute z-20 mt-1 max-h-56 w-full overflow-auto rounded-md border border-line bg-card shadow-md"
+                className="absolute z-20 mt-1 max-h-56 w-full overflow-auto rounded-md border border-line bg-card shadow-pop"
                 role="listbox"
               >
                 {stopSuggestions.map((s) => (
                   <li key={s.placeId}>
                     <button
                       type="button"
-                      className="w-full px-3 py-2 text-left hover:bg-rowalt"
+                      className="w-full px-3 py-2 text-left text-body hover:bg-rowalt"
                       onMouseDown={(e) => e.preventDefault()}
                       onClick={() => void pickStopSuggestion(s)}
                     >
                       <div className="font-medium text-ink">{s.mainText || s.description}</div>
-                      {s.secondaryText ? (
-                        <div className="text-micro text-ink-muted">{s.secondaryText}</div>
-                      ) : null}
+                      {s.secondaryText ? <div className="text-small text-ink-muted">{s.secondaryText}</div> : null}
                     </button>
                   </li>
                 ))}
               </ul>
             )}
           </div>
-          <div className="space-y-1">
-            <p className="text-small text-ink-muted">Vị trí trên bản đồ (bắt buộc)</p>
-            {stopLocating ? (
-              <p className="text-micro text-ink-muted">Đang lấy vị trí…</p>
-            ) : stopForm.latitude != null && stopForm.longitude != null ? (
-              <p className="text-micro tabular-nums text-ink-muted">
-                {stopForm.latitude.toFixed(6)}, {stopForm.longitude.toFixed(6)}
-              </p>
-            ) : (
-              <p className="text-micro text-red-fg">Chưa có tọa độ — chọn gợi ý địa chỉ hoặc bấm trên bản đồ.</p>
-            )}
-            {stopGeoError ? <p className="text-micro text-red-fg">{stopGeoError}</p> : null}
+          <div>
             <GoongMapPicker
               open={stopModalOpen}
               latitude={stopForm.latitude}
@@ -1140,38 +1280,95 @@ export default function ShippingSettingsPage() {
                 setStopForm((f) => ({ ...f, latitude: pos.lat, longitude: pos.lng }));
               }}
             />
+            {stopGeoError || (stopTouched && !stopHasPin) ? (
+              <p className="mt-1 text-small text-red-fg" role="alert">
+                {stopGeoError ?? 'Chọn địa chỉ trong gợi ý hoặc bấm vào bản đồ'}
+              </p>
+            ) : null}
           </div>
-          <label className="flex items-center gap-2 text-small">
-            <input
-              type="checkbox"
+          {editingStop !== 'new' && (
+            <Checkbox
+              label="Đang dùng"
               checked={stopForm.active}
               onChange={(e) => setStopForm((f) => ({ ...f, active: e.target.checked }))}
             />
-            <span>Đang dùng (đưa vào gợi ý giao hàng)</span>
-          </label>
-          <div className="flex justify-end gap-2 pt-2">
-            <Button
-              type="button"
-              variant="ghost"
-              onClick={() => {
-                resetStopGeoUi();
-                setEditingStop(null);
-              }}
-            >
-              Hủy
-            </Button>
-            <Button type="submit" loading={saveStop.isPending || stopLocating}>
-              Lưu điểm dừng
-            </Button>
-          </div>
-        </form>
+          )}
+        </div>
       </Modal>
+
+      <Modal
+        open={editingDriver != null && editingCarrierId != null}
+        onClose={() => setEditingDriver(null)}
+        title={editingDriver === 'new' ? 'Thêm tài xế' : 'Sửa tài xế'}
+        onSubmit={submitDriver}
+        footer={
+          <>
+            <Button onClick={() => setEditingDriver(null)}>Hủy</Button>
+            <Button type="submit" variant="primary" loading={saveDriver.isPending}>
+              Lưu
+            </Button>
+          </>
+        }
+      >
+        <div className="grid gap-x-4 gap-y-3.5 sm:grid-cols-2">
+          <Field
+            label="Tên tài xế"
+            required
+            className="sm:col-span-2"
+            error={driverTouched && !driverForm.name.trim() ? 'Vui lòng nhập tên tài xế' : undefined}
+          >
+            <Input
+              value={driverForm.name}
+              maxLength={120}
+              onChange={(e) => setDriverForm((f) => ({ ...f, name: e.target.value }))}
+            />
+          </Field>
+          <Field
+            label="Số điện thoại"
+            required
+            error={driverTouched && !driverForm.phone.trim() ? 'Vui lòng nhập số điện thoại' : undefined}
+          >
+            <Input
+              type="tel"
+              value={driverForm.phone}
+              maxLength={20}
+              onChange={(e) => setDriverForm((f) => ({ ...f, phone: e.target.value }))}
+            />
+          </Field>
+          <Field label="Biển số xe">
+            <Input
+              value={driverForm.licensePlate}
+              maxLength={20}
+              onChange={(e) => setDriverForm((f) => ({ ...f, licensePlate: e.target.value }))}
+            />
+          </Field>
+        </div>
+      </Modal>
+
+      <ConfirmDialog
+        open={deletingDriver != null}
+        danger
+        title="Xóa tài xế?"
+        message={deletingDriver && <span className="font-medium text-ink">{deletingDriver.name}</span>}
+        confirmLabel="Xóa"
+        onConfirm={() => deleteDriver.mutate()}
+        onClose={() => setDeletingDriver(null)}
+      />
 
       <ConfirmDialog
         open={deletingCarrier != null}
         danger
         title="Xóa nhà xe?"
-        message={deletingCarrier ? `Xóa «${deletingCarrier.displayName}» và toàn bộ điểm dừng?` : ''}
+        message={
+          deletingCarrier && (
+            <>
+              <span className="font-medium text-ink">{deletingCarrier.displayName}</span>
+              {((deletingCarrier.drivers ?? []).length > 0 || (deletingCarrier.stops ?? []).length > 0) && (
+                <p className="mt-1">Tài xế và điểm dừng của nhà xe cũng bị xóa.</p>
+              )}
+            </>
+          )
+        }
         confirmLabel="Xóa"
         onConfirm={() => deleteCarrier.mutate()}
         onClose={() => setDeletingCarrier(null)}
@@ -1181,7 +1378,7 @@ export default function ShippingSettingsPage() {
         open={deletingStop != null}
         danger
         title="Xóa điểm dừng?"
-        message={deletingStop ? `Xóa «${deletingStop.name}»?` : ''}
+        message={deletingStop && <span className="font-medium text-ink">{deletingStop.name}</span>}
         confirmLabel="Xóa"
         onConfirm={() => deleteStop.mutate()}
         onClose={() => setDeletingStop(null)}

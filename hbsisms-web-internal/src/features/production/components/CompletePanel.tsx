@@ -3,11 +3,10 @@ import { useQueryClient } from '@tanstack/react-query';
 import { Check, CircleAlert, PackagePlus, Send } from 'lucide-react';
 import { useNavigate } from 'react-router-dom';
 import { canWarehouseOps, isOwnerOrAdmin, useAuth } from '@/features/auth';
-import { useUnitLabel } from '@/features/receipts';
 import { useAction } from '@/shared/api/useAction';
 import { date, dateTimeFull, money, num, todayISO } from '@/shared/lib/format';
 import { uploadImageToCloudinary } from '@/shared/media/cloudinaryUpload';
-import { Alert, Button, Chip, DateInput, ErrorState, Field, InfoTip, Input, PageLoading, useToast } from '@/shared/ui';
+import { Alert, Button, Chip, DateInput, ErrorState, Field, Input, PageLoading, useToast } from '@/shared/ui';
 import { productionApi } from '../api';
 import { REJECT_REASONS, REJECT_REPACK, isRejectedFor, resubmitBlock } from '../defectReject';
 import { useMaterialIssue, usePackagingPreview, useProductVariants } from '../hooks';
@@ -45,7 +44,6 @@ export function CompletePanel({ order }: { order: ProductionOrder }) {
   /** Bị Chủ từ chối: điền lại đúng số liệu và ảnh đã gửi để kho sửa. */
   const rejected = order.defectReview?.status === 'rejected' ? order.defectReview : null;
   const rejectParts = rejected && reasonParts(rejected.rejectReason ?? '', REJECT_REASONS);
-  const unitLabel = useUnitLabel();
   const plannedPacks = order.plannedPacks ?? [];
   const planPackLocked = plannedPacks.length > 0;
   /**

@@ -6,9 +6,9 @@ import { customersApi, CustomerSearchField } from '@/features/customers';
 import { useAction } from '@/shared/api/useAction';
 import type { CustomerAddress } from '@/shared/domain/entities';
 import { requestStatusMeta, saleChannelLabels, staffSaleChannelLabels, type SaleChannel } from '@/shared/domain/enums';
-import { dateTime, num, todayISO } from '@/shared/lib/format';
-import { Button, Card, DataTable, DateInput, Field, FilterBar, FilterSelect, LinkButton, Modal, PageHeader, Pagination, SearchBox, Select, StatusChip, Textarea, enumOptions, useListParams, type Column } from '@/shared/ui';
-import { requestsApi } from '../api';
+import { date, dateTime, num, todayISO } from '@/shared/lib/format';
+import { Button, Card, DataTable, DateInput, Field, FilterBar, FilterSelect, LinkButton, Modal, PageHeader, Pagination, RowAction, SearchBox, Select, StatusChip, Textarea, enumOptions, useListParams, type Column } from '@/shared/ui';
+import { requestsApi, type FeasibilityResult } from '../api';
 import { useRequest, useRequests } from '../hooks';
 import type { RequestListItem } from '../types';
 
@@ -174,7 +174,7 @@ export default function RequestsPage() {
   );
 
   const saveFeasibility = useAction(
-    () => {
+    (): Promise<RequestListItem | FeasibilityResult> => {
       if (!feasForm.feasible) {
         return requestsApi.reject(feasibilityId!, { rejectReason: feasForm.note.trim() });
       }
@@ -212,7 +212,17 @@ export default function RequestsPage() {
       ),
     },
     { key: 'channel', header: 'Kênh', cell: (r) => saleChannelLabels[r.channel] },
-    { key: 'summary', header: 'Nội dung', cell: (r) => <span className="line-clamp-2 min-w-[200px]">{r.summary}</span> },
+    { key: 'summary', header: 'Nội dung', cell: (r) => <span className="line-clamp-2 min-w-[150px]">{r.summary}</span> },
+    {
+      key: 'neededDate',
+      header: 'Ngày cần giao',
+      cell: (r) =>
+        r.neededDate ? (
+          <span className="whitespace-nowrap">{date(r.neededDate)}</span>
+        ) : (
+          <span className="text-ink-faint">—</span>
+        ),
+    },
     {
       key: 'feasible',
       header: 'Đáp ứng',
@@ -227,7 +237,7 @@ export default function RequestsPage() {
           <span className="text-red-700">Không</span>
         ),
     },
-    { key: 'at', header: 'Tiếp nhận', cell: (r) => <span className="whitespace-nowrap">{dateTime(r.receivedAt)}</span> },
+    { key: 'at', header: 'Tiếp nhận', cell: (r) => <span className="block min-w-[76px]">{dateTime(r.receivedAt)}</span> },
     { key: 'handler', header: 'Phụ trách', cell: (r) => r.handlerName ?? <span className="text-ink-faint">Chưa có</span> },
     {
       key: 'status',
@@ -244,11 +254,13 @@ export default function RequestsPage() {
     {
       key: 'actions', header: '', align: 'right',
       cell: (r) => (r.status === 'new' || r.status === 'quoting') && (
-        <div className="flex justify-end gap-1.5">
-          <Button variant="ghost" icon={<CheckCircle2 size={14} />} onClick={() => {
+        <div className="flex items-center justify-end gap-1.5">
+          <RowAction label="Khả năng đáp ứng" onClick={() => {
             setFeasibilityId(r.id);
             setFeasTouched(false);
-          }}>Khả năng đáp ứng</Button>
+          }}>
+            <CheckCircle2 size={15} aria-hidden />
+          </RowAction>
           <LinkButton
             to={
               r.customerId

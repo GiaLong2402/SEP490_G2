@@ -217,40 +217,109 @@
   align-items: start;
 }
 
-.od-receiver__name {
-  margin: 0 0 8px;
+.od-receiver p {
+  margin: 0;
   color: var(--color-brand);
+  font-size: 15px;
+  line-height: 1.5;
+}
+
+.od-receiver .od-receiver__name {
   font-size: 17px;
   font-weight: 800;
 }
 
-.od-info {
+/* Cách giao: tài xế nổi bật, còn lại là cặp nhãn – nội dung */
+.od-ship {
+  margin-top: 16px;
+  padding-top: 16px;
+  border-top: 1px solid var(--color-border);
+}
+
+.od-ship__title {
+  margin: 0 0 12px;
+  color: var(--color-brand);
+  font-size: 16px;
+  font-weight: 800;
+}
+
+.od-driver {
+  display: grid;
+  justify-items: start;
+  margin-bottom: 14px;
+  padding: 12px 14px;
+  border-radius: var(--radius-md);
+  background: var(--color-surface);
+  color: var(--color-brand);
+  line-height: 1.4;
+}
+
+.od-driver__label {
+  color: var(--color-muted);
+  font-size: 14px;
+}
+
+.od-driver__name,
+.od-driver__phone {
+  color: inherit;
+  font-size: 18px;
+  font-weight: 800;
+}
+
+.od-driver__phone {
+  text-decoration: none;
+}
+
+.od-note {
+  margin: 0;
+  color: var(--color-brand);
+  font-size: 15px;
+  line-height: 1.45;
+  overflow-wrap: anywhere;
+}
+
+.od-facts {
   display: grid;
   gap: 10px;
   margin: 0;
-  padding: 0;
-  list-style: none;
 }
 
-.od-info li {
-  display: flex;
-  align-items: flex-start;
-  gap: 10px;
-  color: var(--color-brand);
+.od-facts > div {
+  display: grid;
+  grid-template-columns: 100px minmax(0, 1fr);
+  gap: 12px;
   font-size: 15px;
   line-height: 1.45;
 }
 
-.od-info svg {
-  flex-shrink: 0;
-  margin-top: 1px;
-  color: var(--color-accent);
+.od-facts dt {
+  white-space: nowrap;
+  color: var(--color-muted);
 }
 
-.od-info__sep {
-  margin-top: 4px;
-  padding-top: 12px;
-  border-top: 1px solid var(--color-border);
+.od-facts dd {
+  margin: 0;
+  color: var(--color-brand);
+  overflow-wrap: anywhere;
+}
+
+.od-facts dd.is-strong,
+.od-facts dd strong {
+  font-weight: 800;
+}
+
+.od-facts dd > strong,
+.od-facts dd > span {
+  display: block;
+}
+
+.od-facts__call {
+  color: inherit;
+  text-decoration: none;
+}
+
+.od-facts + .od-muted {
+  margin-top: 12px;
 }
 
 /* Lịch sử: dòng thời gian dọc */
@@ -703,19 +772,6 @@
   margin: 0;
   color: var(--color-muted);
   font-size: 14px;
-}
-
-/* Dòng khoảng cách trong Thông tin nhận hàng — icon xe tải ở đầu dòng đã đủ, ẩn ghim */
-.od-info .od-distance {
-  margin: 0;
-  padding: 0;
-  border: 0;
-  color: var(--color-muted);
-  font-size: 15px;
-}
-
-.od-info .od-distance .addr-distance__icon {
-  display: none;
 }
 
 .od-sum__fee-link {

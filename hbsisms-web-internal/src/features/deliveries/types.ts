@@ -27,20 +27,30 @@ export function maxDeliveryAttempts(
   return 2;
 }
 
-/** Trên ngưỡng nhà xe (hoặc đơn đã gắn trả cước nhà xe) → chỉ giao bằng nhà xe. */
-export function requiresCarrierShipper(
-  distanceKm: number | null | undefined,
-  handoffKm: number = DEFAULT_BUS_HANDOFF_KM,
-  shippingPayOnDelivery?: boolean | null,
-): boolean {
-  if (shippingPayOnDelivery) return true;
-  return distanceKm != null && handoffKm > 0 && distanceKm > handoffKm;
+/**
+ * Người giao theo km, cùng mốc với cách tính phí: từ ngưỡng trở lên gửi nhà xe, gần hơn do nhân viên giao.
+ * null = chưa có km hoặc chưa đặt ngưỡng → được tự chọn.
+ */
+export function shipperTypeFor(distanceKm: number | null | undefined, handoffKm: number): 'staff' | 'carrier' | null {
+  if (distanceKm == null || handoffKm <= 0) return null;
+  return distanceKm >= handoffKm ? 'carrier' : 'staff';
 }
 
 export const shipperTypeLabels: Record<'staff' | 'carrier', string> = {
   staff: 'Nhân viên',
   carrier: 'Nhà xe',
 };
+
+/** «Tài xế Anh Hùng · 0912345678 · 15B-123.45»; chuyến cũ chưa có tài xế thì hiện SĐT nhà xe. */
+export function carrierContactText(
+  d: Pick<Delivery, 'shipperType' | 'carrierPhone' | 'driverName' | 'driverPhone' | 'driverLicensePlate'>,
+): string | null {
+  if (d.shipperType !== 'carrier') return null;
+  if (d.driverName) {
+    return [`Tài xế ${d.driverName}`, d.driverPhone, d.driverLicensePlate].filter(Boolean).join(' · ');
+  }
+  return d.carrierPhone ?? null;
+}
 
 export const failureReasonLabels: Record<
   'shop_fault' | 'customer_unavailable' | 'wrong_address' | 'customer_refused' | 'other',
@@ -73,6 +83,8 @@ export interface DeliveryUpdate {
   shipperName?: string | null;
   /** Bắt buộc khi shipperType=carrier lúc bắt đầu giao. */
   carrierStopId?: number | null;
+  /** Bắt buộc khi shipperType=carrier lúc bắt đầu giao. */
+  carrierDriverId?: number | null;
   actualCost?: number | null;
   failureReason?:
     | 'shop_fault'

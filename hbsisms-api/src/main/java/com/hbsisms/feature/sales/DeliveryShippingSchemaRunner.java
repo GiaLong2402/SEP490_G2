@@ -52,8 +52,13 @@ public class DeliveryShippingSchemaRunner implements ApplicationRunner {
         ensureFeeRuleTable();
         ensureShippingCarrierTable();
         ensureShippingCarrierStopTable();
+        ensureShippingCarrierDriverTable();
+        addDeliveryColumn("carrier_id", "bigint");
         addDeliveryColumn("carrier_stop_id", "bigint");
         addDeliveryColumn("carrier_phone", "varchar(20)");
+        addDeliveryColumn("driver_name", "varchar(120)");
+        addDeliveryColumn("driver_phone", "varchar(20)");
+        addDeliveryColumn("driver_license_plate", "varchar(20)");
         addDeliveryColumn("pickup_stop_name", "varchar(160)");
         addDeliveryColumn("pickup_stop_address_text", "varchar(500)");
         addDeliveryColumn("pickup_stop_lat", "numeric(9,6)");
@@ -109,6 +114,30 @@ public class DeliveryShippingSchemaRunner implements ApplicationRunner {
                             .formatted(SCHEMA));
         } catch (Exception ex) {
             log.warn("Could not ensure shipping_carrier_stop: {}", ex.getMessage());
+        }
+    }
+
+    private void ensureShippingCarrierDriverTable() {
+        try {
+            jdbc.execute(
+                    """
+                    create table if not exists "%s".shipping_carrier_driver (
+                      id bigserial primary key,
+                      carrier_id bigint not null references "%s".shipping_carrier(id) on delete cascade,
+                      name varchar(120) not null,
+                      phone varchar(20) not null,
+                      license_plate varchar(20)
+                    )
+                    """
+                            .formatted(SCHEMA, SCHEMA));
+            jdbc.execute(
+                    """
+                    create index if not exists idx_carrier_driver_carrier
+                    on "%s".shipping_carrier_driver (carrier_id)
+                    """
+                            .formatted(SCHEMA));
+        } catch (Exception ex) {
+            log.warn("Could not ensure shipping_carrier_driver: {}", ex.getMessage());
         }
     }
 

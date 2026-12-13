@@ -6,7 +6,7 @@ import { date, dateTime, money, num, todayISO } from '@/shared/lib/format';
 import { Button, Card, Chip, DataTable, FilterBar, FilterSelect, Input, PageHeader, Pagination, SearchBox, StatusChip, enumOptions, useListParams, type Column } from '@/shared/ui';
 import { DeliveryStateActions } from '../components/DeliveryStateActions';
 import { useDeliveries } from '../hooks';
-import { failureReasonLabels, shipperTypeLabels, type DeliveryListItem } from '../types';
+import { carrierContactText, failureReasonLabels, shipperTypeLabels, type DeliveryListItem } from '../types';
 
 /** `date=all` = xem mọi ngày; thiếu `date` trên URL = mặc định hôm nay (gồm cả đợt chờ giao). */
 function resolveDateFilter(raw: string, today: string) {
@@ -141,8 +141,10 @@ export default function DeliveriesPage() {
             <div className="mt-0.5 text-micro text-ink-faint">
               {d.shipperName}
               {d.shipperType ? ` · ${shipperTypeLabels[d.shipperType]}` : ''}
-              {d.shipperType === 'carrier' && d.carrierPhone ? ` · ${d.carrierPhone}` : ''}
             </div>
+          )}
+          {d.shipperName && carrierContactText(d) && (
+            <div className="mt-0.5 text-micro text-ink-faint">{carrierContactText(d)}</div>
           )}
           {d.redeliveryFee != null && d.redeliveryFee > 0 && (
             <div className="mt-0.5 text-micro text-ink-faint">Phí giao lại {money(d.redeliveryFee)}</div>

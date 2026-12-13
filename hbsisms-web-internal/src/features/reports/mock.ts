@@ -51,12 +51,12 @@ function orderPaidIn(orderId: number) {
     .reduce((s, p) => s + p.amount, 0);
 }
 
-/** Doanh thu nhận diện: trừ hoàn; đơn refunded giữ phần còn lại (cọc / paidAmount). */
+/** Doanh thu nhận diện: trừ hoàn; đơn refunded giữ phần còn lại (cọc / storedPaidAmount). */
 function recognizedRevenue(o: (typeof db.orders)[number]) {
   const refund = orderRefund(o.id);
   if (o.paymentStatus === 'refunded') {
     if (refund > 0) return Math.max(0, orderPaidIn(o.id) - refund);
-    return Math.max(0, Number(o.paidAmount ?? 0));
+    return Math.max(0, Number(o.storedPaidAmount ?? 0));
   }
   return Math.max(0, o.total - refund);
 }

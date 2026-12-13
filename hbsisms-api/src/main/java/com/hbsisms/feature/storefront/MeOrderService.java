@@ -42,6 +42,7 @@ import java.math.BigDecimal;
 import java.time.Instant;
 import java.util.Comparator;
 import java.util.List;
+import java.util.regex.Pattern;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.data.domain.Sort;
 import org.springframework.stereotype.Service;
@@ -443,7 +444,7 @@ public class MeOrderService {
                 .sorted(Comparator.comparing(OrderEvent::getCreatedAt)
                         .reversed()
                         .thenComparing(OrderEvent::getId, Comparator.reverseOrder()))
-                .map(e -> new MeEvent(e.getId(), e.getEventType(), e.getDescription(), e.getCreatedAt()))
+                .map(e -> new MeEvent(e.getId(), e.getEventType(), withoutQuoteCode(e.getDescription()), e.getCreatedAt()))
                 .toList();
 
         Customer customer = order.getCustomer();
@@ -478,7 +479,7 @@ public class MeOrderService {
                 order.getDepositAmount() == null ? ZERO : order.getDepositAmount(),
                 order.getDepositPercent() == null ? ZERO : order.getDepositPercent(),
                 order.getDepositDueAt(),
-                order.getNote() == null ? "" : order.getNote(),
+                customerNote(order.getNote()),
                 portalCanCancel(order),
                 order.getState() == OrderState.DELIVERED,
                 customer == null ? null : customer.getName(),
@@ -522,6 +523,26 @@ public class MeOrderService {
 
     private record ShippingDisplay(BigDecimal feeReference, boolean payOnDelivery) {}
 
+    private static final Pattern QUOTE_REF =
+            Pattern.compile("\\s*từ báo giá BG-[\\d-]+", Pattern.CASE_INSENSITIVE | Pattern.UNICODE_CASE);
+    private static final Pattern AUTO_PREORDER_NOTE = Pattern.compile("Đặt trước \\((thiếu hàng|đơn lớn), cọc\\)");
+
+    /** Mã báo giá chỉ dùng nội bộ — không hiện cho khách. */
+    static String withoutQuoteCode(String text) {
+        return text == null ? null : QUOTE_REF.matcher(text).replaceAll("").trim();
+    }
+
+    /** Ghi chú hệ thống tự ghi khi tạo đơn từ báo giá → lời dễ hiểu cho khách; ghi chú khác giữ nguyên. */
+    static String customerNote(String note) {
+        String text = withoutQuoteCode(note);
+        if (text == null) {
+            return "";
+        }
+        return AUTO_PREORDER_NOTE
+                .matcher(text)
+                .replaceFirst("Đơn đặt trước, chuẩn bị hàng sau khi nhận cọc.");
+    }
+
     private static MeDelivery toMeDelivery(Delivery d) {
         String shipperName = Strings.trimToNull(d.getShipperName());
         if (shipperName == null) {
@@ -534,6 +555,9 @@ public class MeOrderService {
                 d.getShipperType() == null ? null : d.getShipperType().code(),
                 shipperName,
                 Strings.trimToNull(d.getCarrierPhone()),
+                d.getDriverName(),
+                d.getDriverPhone(),
+                d.getDriverLicensePlate(),
                 Strings.trimToNull(d.getPickupStopName()),
                 Strings.trimToNull(d.getPickupStopAddressText()),
                 d.getPickupStopDistanceKm());
