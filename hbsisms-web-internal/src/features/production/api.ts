@@ -13,6 +13,8 @@ import type {
 
 export interface ProductionOrderQuery extends ListQuery {
   status?: string;
+  /** Chỉ lệnh đang chờ Chủ duyệt: bản nháp và báo làm xong có hàng hỏng. */
+  awaitingApproval?: boolean;
 }
 
 export const productionApi = {
@@ -22,7 +24,7 @@ export const productionApi = {
   create: (body: ProductionOrderInput) => api.post<ProductionOrder>('/production-orders', body),
   update: (id: ID, body: ProductionOrderUpdateInput) => api.put<ProductionOrder>(`/production-orders/${id}`, body),
   approve: (id: ID) => api.post<ProductionOrder>(`/production-orders/${id}/approve`),
-  cancel: (id: ID) => api.post<ProductionOrder>(`/production-orders/${id}/cancel`),
+  cancel: (id: ID, reason: string) => api.post<ProductionOrder>(`/production-orders/${id}/cancel`, { reason }),
   /** Inter1 #48 note: SP đã có BOM — quyền inventory. */
   bomProducts: (signal?: AbortSignal) => api.get<ProductionBomProduct[]>('/production-orders/bom-products', undefined, signal),
   /** Inter1 #48 note: xem trước NVL (tồn dùng được, bỏ lô hết hạn). */
@@ -42,7 +44,10 @@ export const productionApi = {
 
   // Dòng 51 (Cường) — đã có; defectQty / defectReason / leftovers cần Cường nhận thêm.
   complete: (id: ID, body: ProductionCompleteInput) => api.post<ProductionOrder>(`/production-orders/${id}/complete`, body),
-  /** Bổ sung / cập nhật ảnh minh chứng hỏng sau khi đã báo làm xong. */
+  /** Chủ duyệt / từ chối (bắt buộc lý do) hàng hỏng kho đã gửi. */
+  reviewDefect: (id: ID, approved: boolean, note: string | null) =>
+    api.post<ProductionOrder>(`/production-orders/${id}/defect-review`, { approved, note }),
+  /** Bổ sung ảnh minh chứng hỏng khi lệnh chưa có ảnh. */
   attachDefectProof: (id: ID, defectProofImageUrls: string[]) =>
     api.patch<ProductionOrder>(`/production-orders/${id}/defect-proof`, { defectProofImageUrls }),
 

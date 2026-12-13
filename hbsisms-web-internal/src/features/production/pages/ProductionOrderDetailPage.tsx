@@ -1,6 +1,8 @@
 import { Navigate, useParams } from 'react-router-dom';
 import { Alert, ErrorState, PageLoading } from '@/shared/ui';
+import { CANCEL_REASONS } from '../cancelReasons';
 import { CompletePanel } from '../components/CompletePanel';
+import { DefectReviewPanel } from '../components/DefectReviewPanel';
 import { IssuePanel } from '../components/IssuePanel';
 import { MaterialPlanCard } from '../components/MaterialPlanCard';
 import { HistoryCard, OrderShell, StepLayout, orderHistory } from '../components/OrderShell';
@@ -8,6 +10,8 @@ import { PlanEditor } from '../components/PlanEditor';
 import { ReceiptPanel } from '../components/ReceiptPanel';
 import { SummaryPanel } from '../components/SummaryPanel';
 import { useProductionOrder } from '../hooks';
+import { reasonParts } from '../quickReasons';
+import type { ProductionOrder } from '../types';
 
 /*
  * Đã chốt 24/11/2026 — việc còn lại theo bước (xem bản thiết kế "Lệnh sản xuất - thiết kế tham khảo"):
@@ -34,6 +38,19 @@ export function EditRedirect() {
   return <Navigate to={`/production-orders/${useParams().id}`} replace />;
 }
 
+function CancelledAlert({ order }: { order: ProductionOrder }) {
+  if (!order.cancelReason) return <Alert tone="danger">Lệnh đã hủy.</Alert>;
+  const { reason, note } = reasonParts(order.cancelReason, CANCEL_REASONS);
+  return (
+    <Alert tone="danger">
+      <div>
+        Lệnh đã hủy với lý do: <b>{reason}</b>
+      </div>
+      {note && <div className="whitespace-pre-line">Ghi chú: {note}</div>}
+    </Alert>
+  );
+}
+
 /** Chi tiết lệnh: hiện đúng màn của bước đang làm (B → F trong bản thiết kế). */
 export default function ProductionOrderDetailPage() {
   const id = Number(useParams().id);
@@ -45,12 +62,17 @@ export default function ProductionOrderDetailPage() {
     <OrderShell order={order} status={order.status}>
       {order.status === 'draft' && <PlanEditor order={order} />}
       {order.status === 'approved' && <IssuePanel order={order} />}
-      {order.status === 'in_progress' && <CompletePanel order={order} />}
+      {order.status === 'in_progress' &&
+        (order.defectReview?.status === 'pending' ? (
+          <DefectReviewPanel order={order} review={order.defectReview} />
+        ) : (
+          <CompletePanel order={order} />
+        ))}
       {order.status === 'awaiting_receipt' && <ReceiptPanel order={order} />}
       {order.status === 'completed' && <SummaryPanel order={order} />}
       {order.status === 'cancelled' && (
         <StepLayout aside={<HistoryCard events={orderHistory(order)} />}>
-          <Alert tone="danger">Lệnh đã hủy.</Alert>
+          <CancelledAlert order={order} />
           <MaterialPlanCard order={order} />
         </StepLayout>
       )}

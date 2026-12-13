@@ -124,7 +124,7 @@ class DashboardTaskServiceTest {
         assertThat(finishedGroup.items().get(0).link()).isEqualTo("/production-orders/19");
 
         verifyNoInteractions(approvalTaskRepository);
-        verify(productionOrderRepository, never()).search(any(), any(), any());
+        verify(productionOrderRepository, never()).searchAwaitingApproval(any(), any());
     }
 
     @Test
@@ -141,7 +141,7 @@ class DashboardTaskServiceTest {
                 .thenReturn(List.of(price, overLimit, stocktake, damage));
 
         ProductionOrder draft = order(30L, "LSX-2026-0030", "Chả mực", ProductionOrderStatus.DRAFT, TODAY);
-        when(productionOrderRepository.search(isNull(), eq(ProductionOrderStatus.DRAFT), any(Pageable.class)))
+        when(productionOrderRepository.searchAwaitingApproval(isNull(), any(Pageable.class)))
                 .thenReturn(new PageImpl<>(List.of(draft)));
 
         DashboardTasksResponse res = service.tasks(user("owner", "inventory", "approve"));
@@ -164,7 +164,7 @@ class DashboardTaskServiceTest {
                 .containsExactly("/stocktakes/4", "/orders/9");
 
         TaskGroup production = res.pending().groups().get(3);
-        assertThat(production.link()).isEqualTo("/production-orders?status=draft");
+        assertThat(production.link()).isEqualTo("/approvals?approvalType=production");
         assertThat(production.items().get(0).urgent()).as("hạn hoàn thành là hôm nay").isTrue();
         assertThat(production.items().get(0).title()).isEqualTo("Chả mực");
     }

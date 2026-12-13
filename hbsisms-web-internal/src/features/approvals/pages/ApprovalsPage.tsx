@@ -2,6 +2,9 @@
 import { keepPreviousData, useQuery } from '@tanstack/react-query';
 import { Check, X } from 'lucide-react';
 import { Link } from 'react-router-dom';
+import { isOwnerOrAdmin, useAuth } from '@/features/auth';
+import { awaitingApprovalCells, awaitingSince, useAwaitingApproval, type ProductionOrder } from '@/features/production';
+import { fetchAllPages } from '@/shared/api/fetchAllPages';
 import { useAction } from '@/shared/api/useAction';
 import { approvalStatusMeta, approvalTypeLabels } from '@/shared/domain/enums';
 import { dateTime } from '@/shared/lib/format';
@@ -11,13 +14,40 @@ import { formatApprovalNote } from '../formatNote';
 import type { ApprovalListItem } from '../types';
 
 type Tab = 'pending' | 'history';
+/** Danh sách Chờ duyệt gộp hai nguồn: yêu cầu phê duyệt và lệnh sản xuất. */
+type PendingRow = { task: ApprovalListItem; order?: undefined } | { order: ProductionOrder; task?: undefined };
+/** Giá trị bộ lọc Loại dành cho lệnh sản xuất (không phải loại yêu cầu phê duyệt). */
+const PRODUCTION = 'production';
+const PAGE_SIZE = 15;
 type DecideKind = 'approved' | 'recount' | 'cancel' | 'rejected';
 
+const sentAt = (row: PendingRow) => new Date(row.task ? row.task.createdAt : awaitingSince(row.order)).toISOString();
+
 export default function ApprovalsPage() {
-  const [tab, setTab] = useState<Tab>('pending');
-  const list = useListParams(['approvalType'] as const);
-  const query = { q: list.q, page: list.page, approvalType: list.filters.approvalType, status: tab === 'pending' ? 'pending' : undefined };
-  const { data, isLoading, error, refetch } = useQuery({ queryKey: ['approvals', query], queryFn: ({ signal }) => approvalsApi.list(query, signal), placeholderData: keepPreviousData });
+  const { user } = useAuth();
+  const canProduction = isOwnerOrAdmin(user?.roleCode);
+  const list = useListParams(['approvalType', 'tab'] as const);
+  const tab: Tab = list.filters.tab === 'history' ? 'history' : 'pending';
+  const type = list.filters.approvalType;
+  const query = { q: list.q, page: list.page, approvalType: type };
+  const history = useQuery({ queryKey: ['approvals', query], queryFn: ({ signal }) => approvalsApi.list(query, signal), placeholderData: keepPreviousData, enabled: tab === 'history' });
+  const wantsTasks = tab === 'pending' && type !== PRODUCTION;
+  const wantsOrders = tab === 'pending' && canProduction && (!type || type === PRODUCTION);
+  const tasks = useQuery({
+    queryKey: ['approvals', 'pending', list.q, type],
+    queryFn: ({ signal }) =>
+      fetchAllPages((page, pageSize) => approvalsApi.list({ q: list.q, approvalType: type, status: 'pending', page, pageSize }, signal)),
+    placeholderData: keepPreviousData,
+    enabled: wantsTasks,
+  });
+  const orders = useAwaitingApproval(list.q, wantsOrders);
+  const pendingRows: PendingRow[] = [
+    ...(wantsTasks ? (tasks.data ?? []).map((task) => ({ task })) : []),
+    ...(wantsOrders ? (orders.data ?? []).map((order) => ({ order })) : []),
+  ].sort((a, b) => sentAt(b).localeCompare(sentAt(a)));
+  // Duyệt bớt làm danh sách ngắn lại thì lùi về trang cuối còn dữ liệu.
+  const pendingPage = Math.min(list.page, Math.max(1, Math.ceil(pendingRows.length / PAGE_SIZE)));
+
   const [deciding, setDeciding] = useState<{ task: ApprovalListItem; kind: DecideKind } | null>(null);
 
   const decide = useAction(
@@ -44,7 +74,6 @@ export default function ApprovalsPage() {
     },
   );
 
-  const rows = tab === 'history' ? data?.items.filter((a) => a.status !== 'pending') : data?.items;
   const columns: Column<ApprovalListItem>[] = [
     {
       key: 'type',
@@ -123,6 +152,13 @@ export default function ApprovalsPage() {
         ] as Column<ApprovalListItem>[])),
   ];
 
+  const pendingColumns: Column<PendingRow>[] = columns.map((c) => ({
+    key: c.key,
+    header: c.header,
+    align: c.align,
+    cell: (row) => (row.task ? c.cell(row.task) : awaitingApprovalCells[c.key]?.(row.order)),
+  }));
+
   const dialogTitle =
     deciding?.kind === 'approved'
       ? 'Duyệt kiểm kê'
@@ -161,15 +197,49 @@ export default function ApprovalsPage() {
 
   return (
     <>
-      <PageHeader title="Phê duyệt" subtitle="Đơn vượt hạn mức, báo hỏng, giá riêng và chênh lệch kiểm kê" />
+      <PageHeader title="Phê duyệt" subtitle="Đơn vượt hạn mức, báo hỏng, giá riêng, chênh lệch kiểm kê và lệnh sản xuất" />
       <Card flush>
-        <Tabs label="Phê duyệt" value={tab} onChange={(next) => { setTab(next); list.setPage(1); }} tabs={[{ key: 'pending', label: 'Chờ duyệt' }, { key: 'history', label: 'Lịch sử' }]} />
+        <Tabs label="Phê duyệt" value={tab} onChange={(next) => list.setFilters({ tab: next === 'pending' ? '' : next, approvalType: '' })} tabs={[
+          { key: 'pending', label: 'Chờ duyệt' },
+          { key: 'history', label: 'Lịch sử' },
+        ]} />
         <FilterBar>
           <SearchBox value={list.q} onChange={list.setQ} placeholder="Tìm nội dung..." />
-          <FilterSelect label="Loại" value={list.filters.approvalType} onChange={(v) => list.setFilter('approvalType', v)}>{enumOptions(approvalTypeLabels)}</FilterSelect>
+          <FilterSelect label="Loại" value={type} onChange={(v) => list.setFilter('approvalType', v)}>
+            {enumOptions(approvalTypeLabels)}
+            {tab === 'pending' && canProduction && <option value={PRODUCTION}>Lệnh sản xuất</option>}
+          </FilterSelect>
         </FilterBar>
-        <DataTable columns={columns} rows={rows} rowKey={(a) => a.id} loading={isLoading} error={error} onRetry={refetch} emptyText={tab === 'pending' ? 'Không còn việc nào chờ duyệt' : 'Chưa có lịch sử duyệt'} />
-        {data && <Pagination page={data.page} pageSize={data.pageSize} total={data.total} onChange={list.setPage} />}
+        {tab === 'pending' ? (
+          <>
+            <DataTable
+              columns={pendingColumns}
+              rows={pendingRows.slice((pendingPage - 1) * PAGE_SIZE, pendingPage * PAGE_SIZE)}
+              rowKey={(row) => (row.task ? `task-${row.task.id}` : `order-${row.order.id}`)}
+              loading={(wantsTasks && tasks.isLoading) || (wantsOrders && orders.isLoading)}
+              error={(wantsTasks && tasks.error) || (wantsOrders && orders.error) || null}
+              onRetry={() => {
+                if (wantsTasks) void tasks.refetch();
+                if (wantsOrders) void orders.refetch();
+              }}
+              emptyText="Không còn việc nào chờ duyệt"
+            />
+            <Pagination page={pendingPage} pageSize={PAGE_SIZE} total={pendingRows.length} onChange={list.setPage} />
+          </>
+        ) : (
+          <>
+            <DataTable
+              columns={columns}
+              rows={history.data?.items.filter((a) => a.status !== 'pending')}
+              rowKey={(a) => a.id}
+              loading={history.isLoading}
+              error={history.error}
+              onRetry={history.refetch}
+              emptyText="Chưa có lịch sử duyệt"
+            />
+            {history.data && <Pagination page={history.data.page} pageSize={history.data.pageSize} total={history.data.total} onChange={list.setPage} />}
+          </>
+        )}
       </Card>
       <ConfirmDialog
         open={!!deciding}

@@ -82,7 +82,34 @@ public interface ProductionOrderRepository extends JpaRepository<ProductionOrder
     Page<ProductionOrder> search(
             @Param("q") String q, @Param("status") ProductionOrderStatus status, Pageable pageable);
 
+    /** Lệnh chờ Chủ duyệt: bản nháp, hoặc báo làm xong có hàng hỏng. */
+    @EntityGraph(attributePaths = {
+        "product",
+        "createdBy",
+        "approvedBy",
+        "materialIssue",
+        "finishedVariant",
+        "salesOrder",
+        "defectSubmittedBy"
+    })
+    @Query("""
+            select o from ProductionOrder o
+            where (o.status = com.hbsisms.feature.production.ProductionOrderStatus.DRAFT
+                or (o.status = com.hbsisms.feature.production.ProductionOrderStatus.IN_PROGRESS
+                    and o.defectReviewStatus = com.hbsisms.feature.production.DefectReviewStatus.PENDING))
+              and (
+                :q is null or :q = ''
+                or lower(o.code) like lower(concat('%', cast(:q as string), '%'))
+                or lower(o.product.code) like lower(concat('%', cast(:q as string), '%'))
+                or lower(o.product.name) like lower(concat('%', cast(:q as string), '%'))
+              )
+            """)
+    Page<ProductionOrder> searchAwaitingApproval(@Param("q") String q, Pageable pageable);
+
     List<ProductionOrder> findBySalesOrder_Id(Long salesOrderId);
+
+    @Query("select o.id from ProductionOrder o where o.salesOrder.id = :salesOrderId order by o.id")
+    List<Long> findIdsBySalesOrderId(@Param("salesOrderId") Long salesOrderId);
 
     /** Task 59 — lệnh SX hoàn thành mới nhất gắn quy cách TP. */
     Optional<ProductionOrder> findFirstByFinishedVariant_IdAndStatusOrderByIdDesc(

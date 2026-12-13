@@ -102,7 +102,7 @@ public class DashboardTaskService {
             groups.addAll(approvalGroups(now));
         }
         if (approveProduction) {
-            addIfAny(groups, draftProductionOrders(today));
+            addIfAny(groups, productionOrdersAwaitingApproval(today));
         }
         if (warehouseOps) {
             addIfAny(groups, pendingRawReceipts(today));
@@ -199,17 +199,19 @@ public class DashboardTaskService {
 
     // ---------------------------------------------------------------- sản xuất
 
-    private TaskGroup draftProductionOrders(LocalDate today) {
-        List<ProductionOrder> drafts = productionOrderRepository
-                .search(null, ProductionOrderStatus.DRAFT,
+    private TaskGroup productionOrdersAwaitingApproval(LocalDate today) {
+        List<ProductionOrder> waiting = productionOrderRepository
+                .searchAwaitingApproval(null,
                         PageRequest.of(0, MAX_DRAFT_ORDERS, Sort.by(Sort.Direction.ASC, "createdAt")))
                 .getContent();
         return group("production_approval", "Lệnh sản xuất chờ duyệt",
-                "/production-orders?status=" + ProductionOrderStatus.DRAFT.code(), drafts,
+                "/approvals?approvalType=production", waiting,
                 o -> new TaskItem(
                         o.getCode(),
-                        productName(o),
-                        o.getCreatedAt(),
+                        o.getStatus() == ProductionOrderStatus.DRAFT
+                                ? productName(o)
+                                : "Hàng hỏng · " + productName(o),
+                        o.getStatus() == ProductionOrderStatus.DRAFT ? o.getCreatedAt() : o.getDefectSubmittedAt(),
                         o.getPlannedDueDate(),
                         isDue(o.getPlannedDueDate(), today),
                         "/production-orders/" + o.getId()));

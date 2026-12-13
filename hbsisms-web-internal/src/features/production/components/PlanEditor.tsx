@@ -5,13 +5,14 @@ import { Link, useNavigate, useSearchParams } from 'react-router-dom';
 import { isOwnerOrAdmin, useAuth } from '@/features/auth';
 import { useAction } from '@/shared/api/useAction';
 import { date, dateTimeFull, money, num, todayISO } from '@/shared/lib/format';
-import { Button, Chip, ConfirmDialog, DateInput, Field, InfoTip, Textarea } from '@/shared/ui';
+import { Button, Chip, DateInput, Field, InfoTip, Textarea } from '@/shared/ui';
 import { useUnitLabel } from '@/features/receipts';
 import { productionApi } from '../api';
 import { useBomProducts, useMaterialPreview, usePackagingPreview } from '../hooks';
 import type { FinishedPackInput, ProductionOrder, ProductionTrayOption } from '../types';
+import { CancelBlockedHint, CancelOrderButton, CancelOrderModal } from './CancelOrderModal';
 import { ProductPicker } from './ProductPicker';
-import { ActionBar, HistoryCard, OverviewCard, Section, Stacked, StepLayout, SuffixInput, orderHistory } from './OrderShell';
+import { ActionBar, HistoryCard, OverviewCard, Section, Stacked, StepLayout, SuffixInput, orderHistory, type OverviewItem } from './OrderShell';
 
 type PackMode = 'ONE_KG' | 'HALF_KG' | 'SPLIT';
 
@@ -83,7 +84,7 @@ export function PlanEditor({ order }: { order: ProductionOrder | null }) {
   const [qty, setQty] = useState(order ? String(order.plannedQty) : '');
   const [qtyBadInput, setQtyBadInput] = useState(false);
   /** Chỉ dùng cho lệnh đặt trước (packLocked); lệnh tay không nhập ngày. */
-  const [due, setDue] = useState(order?.plannedDueDate ?? '');
+  const [due, setDue] = useState(order?.plannedDueDate ?? order?.suggestedDueDate ?? '');
   const [note, setNote] = useState(order?.note ?? '');
   const [touched, setTouched] = useState(false);
   const [cancelling, setCancelling] = useState(false);
@@ -94,7 +95,7 @@ export function PlanEditor({ order }: { order: ProductionOrder | null }) {
   useEffect(() => {
     if (!order) return;
     setProductId(String(order.productId));
-    setDue(order.plannedDueDate ?? '');
+    setDue(order.plannedDueDate ?? order.suggestedDueDate ?? '');
     setNote(order.note ?? '');
     const packs = order.plannedPacks ?? [];
     if (packs.length === 1) {
@@ -129,7 +130,11 @@ export function PlanEditor({ order }: { order: ProductionOrder | null }) {
   const qtyWhole = !qtyBadInput && /^[1-9]\d*$/.test(qtyText);
   const showQtyError = touched || qtyText !== '' || qtyBadInput;
   const promised = order?.customerPromisedDate ?? null;
-  const dueAfterPromised = !!promised && !!due && due > promised;
+  /** Đã quá ngày hẹn khách → không chặn theo ngày hẹn nữa, chọn từ hôm nay trở đi. */
+  const promisedPassed = !!promised && promised < todayISO();
+  /** Ngày muộn nhất được chọn: trước ngày hẹn 1 ngày; hẹn đúng hôm nay thì là hôm nay. */
+  const latestDue = promisedPassed ? null : (order?.suggestedDueDate ?? promised);
+  const dueTooLate = !!latestDue && !!due && due > latestDue;
   const product = bomProducts.items.find((p) => String(p.id) === productId);
   const pid = Number(productId) || 0;
   const variants = product?.variants ?? [];
@@ -291,9 +296,13 @@ export function PlanEditor({ order }: { order: ProductionOrder | null }) {
       ? packLocked
         ? 'Nhập ngày cần hoàn thành'
         : undefined
-      : dueAfterPromised
-        ? `Không sau Ngày dự kiến giao (${date(promised)})`
-        : undefined,
+      : dueTooLate
+        ? promised === todayISO()
+          ? 'Khách hẹn giao hôm nay, cần hoàn thành trong hôm nay'
+          : `Phải trước ngày hẹn giao cho khách (${date(promised)})`
+        : promisedPassed && due < todayISO()
+          ? 'Không chọn ngày quá khứ'
+          : undefined,
   };
   const valid =
     !errors.product
@@ -389,7 +398,7 @@ export function PlanEditor({ order }: { order: ProductionOrder | null }) {
     success: valid && (dirty || !order) ? () => 'Đã lưu lệnh — mở phiếu nhập hàng thiếu' : undefined,
   });
   const hasShortage = shortNvl.length > 0 || shortPack.length > 0;
-  const cancel = useAction(() => productionApi.cancel(order!.id), {
+  const cancel = useAction((reason: string) => productionApi.cancel(order!.id, reason), {
     success: (r) => `Đã hủy lệnh ${r.code}`,
     onDone: () => {
       bumpProductionLists();
@@ -434,7 +443,7 @@ export function PlanEditor({ order }: { order: ProductionOrder | null }) {
                     : '—',
           ],
           ...(packLocked && order?.salesOrderCode
-            ? ([['Đơn đặt trước', order.salesOrderCode]] as [string, string][])
+            ? ([['Đơn đặt trước', order.salesOrderCode, <CancelBlockedHint order={order} />]] as OverviewItem[])
             : []),
           ...(packLocked
             ? ([
@@ -487,11 +496,11 @@ export function PlanEditor({ order }: { order: ProductionOrder | null }) {
         title="Thông tin lệnh"
         subtitle={
           packLocked
-            ? 'Số lượng và quy cách theo đơn đặt trước — chọn ngày cần xong (≤ Ngày dự kiến giao)'
+            ? 'Số lượng và quy cách lấy theo đơn đặt trước'
             : undefined
         }
       >
-        <div className="grid items-end gap-3 sm:grid-cols-2 lg:grid-cols-4">
+        <div className="grid items-start gap-3 sm:grid-cols-2 lg:grid-cols-4">
           <div className="sm:col-span-2 lg:col-span-4">
             <div className="mb-1 text-small font-medium text-ink-muted">
               Thành phẩm <span className="text-red-fg">*</span>
@@ -520,10 +529,11 @@ export function PlanEditor({ order }: { order: ProductionOrder | null }) {
           </div>
           {packLocked ? (
             <Field
+              className="lg:col-span-2"
               label="Số lượng / quy cách"
               tip="Khóa theo đơn đặt trước — không đổi sau khi tạo lệnh."
             >
-              <div className="flex h-10 items-center rounded-md border border-line bg-rowalt px-3 text-body tabular-nums text-ink">
+              <div className="flex h-[34px] items-center rounded-sm border border-line bg-rowalt px-2.5 text-body tabular-nums text-ink">
                 {num(lockedPhysical)} khay · {lockedTrayLabel}
               </div>
             </Field>
@@ -655,14 +665,27 @@ export function PlanEditor({ order }: { order: ProductionOrder | null }) {
           ) : null}
           {packLocked && (
             <Field
+              className="lg:col-span-2"
               label="Ngày cần hoàn thành"
               required
               error={touched || due ? errors.due : undefined}
-              tip="Cần hoàn thành trước ngày dự kiến giao"
+              hint={promisedPassed ? `Đã quá ngày hẹn khách ${date(promised)}, chọn từ hôm nay trở đi` : undefined}
+              tip={
+                !promised || promisedPassed ? (
+                  'Ngày xưởng cần làm xong lệnh này'
+                ) : promised === todayISO() ? (
+                  'Khách hẹn giao hôm nay, cần hoàn thành trong hôm nay'
+                ) : (
+                  <>
+                    <span className="block">Cần hoàn thành trước ngày hẹn giao cho khách ({date(promised)})</span>
+                    <span className="block">Có thể đổi nhưng phải hoàn thành trước ngày hẹn giao cho khách</span>
+                  </>
+                )
+              }
             >
               <DateInput
                 min={todayISO()}
-                max={promised ?? undefined}
+                max={latestDue ?? undefined}
                 value={due}
                 onChange={setDue}
               />
@@ -892,11 +915,7 @@ export function PlanEditor({ order }: { order: ProductionOrder | null }) {
         stacked
         actions={
           <>
-            {order && (
-              <Button variant="ghost" className="!text-red-fg" onClick={() => setCancelling(true)}>
-                Hủy lệnh
-              </Button>
-            )}
+            {order && <CancelOrderButton order={order} onClick={() => setCancelling(true)} />}
             <Button
               loading={save.isPending}
               disabled={(!!order && !dirty) || !packStockOk || !packs}
@@ -944,14 +963,12 @@ export function PlanEditor({ order }: { order: ProductionOrder | null }) {
       </ActionBar>
 
       {order && (
-        <ConfirmDialog
+        <CancelOrderModal
+          order={order}
           open={cancelling}
-          danger
-          title={`Hủy lệnh ${order.code}?`}
           message="Lệnh chờ duyệt sẽ chuyển sang Đã hủy."
-          confirmLabel="Hủy lệnh"
           loading={cancel.isPending}
-          onConfirm={() => cancel.mutate()}
+          onConfirm={(reason) => cancel.mutate(reason)}
           onClose={() => setCancelling(false)}
         />
       )}

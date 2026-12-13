@@ -7,6 +7,7 @@ import com.hbsisms.feature.catalog.ProductVariant;
 import com.hbsisms.feature.customer.Customer;
 import com.hbsisms.feature.payment.PaymentStatus;
 import com.hbsisms.feature.production.BomExplosionService;
+import com.hbsisms.feature.production.PreorderDueDates;
 import com.hbsisms.feature.production.ProductionOrder;
 import com.hbsisms.feature.production.ProductionOrderPlannedPack;
 import com.hbsisms.feature.production.ProductionOrderRepository;
@@ -22,6 +23,8 @@ import java.math.RoundingMode;
 import java.text.NumberFormat;
 import java.time.Clock;
 import java.time.Instant;
+import java.time.LocalDate;
+import java.time.ZoneId;
 import java.time.temporal.ChronoUnit;
 import java.util.HashMap;
 import java.util.LinkedHashMap;
@@ -46,6 +49,8 @@ import org.springframework.transaction.support.TransactionTemplate;
 public class PreorderFulfillmentService {
 
     private static final Logger log = LoggerFactory.getLogger(PreorderFulfillmentService.class);
+
+    private static final ZoneId VN = ZoneId.of("Asia/Ho_Chi_Minh");
 
     private final SalesOrderRepository salesOrderRepository;
     private final OrderEventRepository orderEventRepository;
@@ -500,6 +505,8 @@ public class PreorderFulfillmentService {
                 po.setProduct(product);
                 po.setFinishedVariant(variant);
                 po.setPlannedQty(plannedOneKg);
+                po.setPlannedDueDate(PreorderDueDates.suggest(
+                        PreorderDueDates.promisedDate(order), LocalDate.now(clock.withZone(VN))));
                 po.setNote("Tự tạo từ đơn đặt trước " + order.getCode()
                         + (alreadyPlanned.signum() > 0 ? " (phần còn thiếu)" : ""));
                 po.setStatus(ProductionOrderStatus.DRAFT);
