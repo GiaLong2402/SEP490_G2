@@ -6,6 +6,7 @@ import { NotificationBell } from '@/features/notifications';
 import { isMockMode } from '@/shared/api/config';
 import { useRealtimeEvents } from '@/shared/realtime/useRealtimeEvents';
 import { IconButton, PageLoading } from '@/shared/ui';
+import { LoginIntro } from './LoginIntro';
 import { navigation } from './navigation';
 
 const COLLAPSE_KEY = 'hbsisms.sidebar.collapsed';
@@ -81,7 +82,10 @@ function Brand({
         collapsed ? 'h-auto flex-col justify-center gap-1.5 px-2 py-2.5' : 'h-[52px] px-3'
       }`}
     >
-      <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-primary shadow-sm">
+      <span
+        data-brand-icon
+        className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-primary shadow-sm"
+      >
         <Fish size={16} aria-hidden />
       </span>
       {!collapsed && (
@@ -142,7 +146,7 @@ function SidebarShell({
 }
 
 export function AppLayout() {
-  const { user, logout } = useAuth();
+  const { user, logout, justLoggedIn, endLoginIntro } = useAuth();
   const location = useLocation();
   const navigate = useNavigate();
   const [collapsed, setCollapsed] = useState(readCollapsed);
@@ -167,6 +171,7 @@ export function AppLayout() {
 
   return (
     <div className="flex h-full min-h-0">
+      {justLoggedIn && <LoginIntro onDone={endLoginIntro} />}
       <aside
         className={`hidden h-full min-h-0 shrink-0 flex-col bg-sidebar transition-[width] duration-200 ease-out md:flex ${
           collapsed ? 'w-[64px]' : 'w-[240px]'
