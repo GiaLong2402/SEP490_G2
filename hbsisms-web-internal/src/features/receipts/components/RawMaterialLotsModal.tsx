@@ -1,7 +1,7 @@
 ﻿import { useEffect, useMemo, useState } from 'react';
 import { ArrowDownWideNarrow, CalendarClock } from 'lucide-react';
 import { canWarehouseOps, useAuth } from '@/features/auth';
-import { date, daysUntil, money, num } from '@/shared/lib/format';
+import { date, dateTimeFull, daysUntil, money, num } from '@/shared/lib/format';
 import { Button, Chip, DataTable, InfoTip, Modal, type Column } from '@/shared/ui';
 import { useRawMaterialLots, useUnitLabel } from '../hooks';
 import type { RawMaterial, RawMaterialLot } from '../types';
@@ -49,6 +49,16 @@ export function RawMaterialLotsModal({ material, onClose }: { material: LotsModa
         return <div><div className="num">{l.lotCode}</div>{from ? <div className="text-micro text-ink-faint">Trả lại · {from}</div> : l.receiptCode && <div className="text-micro text-ink-faint">{l.receiptCode}</div>}</div>;
       },
     },
+    {
+      key: 'received',
+      header: 'Ngày nhập',
+      cell: (l) =>
+        l.receivedAt ? (
+          <span className="whitespace-nowrap tabular-nums">{dateTimeFull(l.receivedAt)}</span>
+        ) : (
+          <span className="text-ink-faint">—</span>
+        ),
+    },
     { key: 'mfg', header: 'Ngày sản xuất', cell: (l) => date(l.mfgDate) },
     {
       key: 'exp', header: 'Hạn sử dụng',
@@ -89,7 +99,7 @@ export function RawMaterialLotsModal({ material, onClose }: { material: LotsModa
               Tổng còn <span className="font-semibold tabular-nums text-ink">{num(material.qtyOnHand)} {unit}</span>
               {expiredQty > 0 && <> · dùng được <span className="font-semibold tabular-nums text-ink">{num(material.qtyOnHand - expiredQty)} {unit}</span> · {num(expiredQty)} {unit} đã hết hạn</>}
               <InfoTip label="Ghi chú lô NVL">
-                <span className="block">Giá nhập = đơn giá lúc nhận lô (lưu trên phiếu/lô) — góp vào ĐG vốn bình quân ở Giá vốn tồn kho.</span>
+                <span className="block">Ngày nhập = lúc xác nhận phiếu vào kho; giá nhập = đơn giá trên phiếu/lô — góp vào ĐG vốn bình quân (Giá vốn tồn kho).</span>
                 <span className="block">Mặc định sắp theo hạn dùng (FEFO) — đúng thứ tự xuất sản xuất.</span>
                 <span className="block">Bấm «Nhập gần nhất» để xem lô vừa nhập lên đầu (chỉ xem; xuất SX vẫn theo FEFO).</span>
                 <span className="block">Lô đã quá hạn không được xuất cho sản xuất. Nếu đã vứt thì bấm Bỏ lô để trừ khỏi tồn.</span>
