@@ -1,22 +1,39 @@
 import { useEffect, useState } from 'react';
-import { CalendarClock, Truck, UserRound } from 'lucide-react';
+import { CalendarClock, Plus, Truck, UserRound, X } from 'lucide-react';
 import { useAction } from '@/shared/api/useAction';
 import { date, dateTimeFull, formatThousands, money, num, parseThousands, todayISO } from '@/shared/lib/format';
 import { isPieceUnit } from '@/shared/lib/units';
-import { Button, Chip, DateInput, Field, InfoTip, Input, Modal } from '@/shared/ui';
+import { Button, Chip, DateInput, Field, IconButton, InfoTip, Input, Modal } from '@/shared/ui';
 import { receiptsApi } from '../api';
 import { judgeDelivery } from './DeliveryInfo';
 import { useUnitLabel } from '../hooks';
 import type { ReceiptListItem } from '../types';
 
+interface LotRow {
+  key: number;
+  qty: string;
+  /** Số lượng do người dùng gõ; false = máy tự điền phần còn lại. */
+  typed: boolean;
+  mfgDate: string;
+  expDate: string;
+}
 interface Row {
   lineId: number;
   qtyReceived: string;
   mfgDate: string;
   expDate: string;
   unitPrice: string;
+  /** Rỗng = cả dòng là một lô (dùng mfgDate / expDate của dòng); tách lô thì có từ 2 lô trở lên. */
+  lots: LotRow[];
 }
-type RowErrors = Partial<Record<'qtyReceived' | 'unitPrice' | 'mfgDate' | 'expDate', string>>;
+type DateErrors = Partial<Record<'mfgDate' | 'expDate', string>>;
+type RowErrors = DateErrors & Partial<Record<'qtyReceived' | 'unitPrice' | 'lots', string>>;
+
+let lotSeq = 1;
+const newLot = (lot: Partial<LotRow> = {}): LotRow => ({ key: lotSeq++, qty: '', typed: false, mfgDate: '', expDate: '', ...lot });
+/** Cộng số lượng các lô, làm tròn 3 số lẻ để 0,1 + 0,2 không lệch 0,3. */
+const round3 = (n: number) => Math.round(n * 1000) / 1000;
+const lotSum = (lots: LotRow[]) => round3(lots.reduce((sum, l) => sum + (Number(l.qty) || 0), 0));
 
 const priceOf = (r: Row) => Number(parseThousands(r.unitPrice));
 /** Ngày (yyyy-mm-dd) theo giờ Việt Nam của một mốc thời gian. */
@@ -26,6 +43,30 @@ const cleanQty = (raw: string, piece: boolean) =>
   piece
     ? raw.replace(/[.,].*$/, '').replace(/\D/g, '')
     : raw.replace(/,/g, '.').replace(/[^\d.]/g, '').replace(/(\..*)\./g, '$1');
+
+/**
+ * Tự điền phần còn lại (thực nhận trừ các lô khác) vào một lô: chỉ có 2 lô thì là lô kia, từ 3 lô thì là lô cuối
+ * chưa gõ tay. editedKey: lô đang gõ, giữ nguyên. Chưa có gì để trừ hoặc không còn dư thì để trống.
+ */
+function balanceLots(lots: LotRow[], qtyReceived: string, editedKey?: number): LotRow[] {
+  const others = lots.filter((l) => l.key !== editedKey);
+  const target = others.filter((l) => !l.typed).at(-1) ?? (lots.length === 2 ? others.at(-1) : undefined);
+  if (!target) return lots;
+  const rest = lots.filter((l) => l.key !== target.key);
+  const left = round3(Number(qtyReceived) - lotSum(rest));
+  const ready = rest.every((l) => Number(l.qty) > 0) && left > 0;
+  return lots.map((l) => (l.key === target.key ? { ...l, qty: ready ? String(left) : '', typed: false } : l));
+}
+/** Số lượng từng lô: như ô số lượng, tối đa 3 số lẻ. */
+const cleanLotQty = (raw: string, piece: boolean) => cleanQty(raw, piece).replace(/(\.\d{3}).+$/, '$1');
+
+function dateErrorsOf(r: Pick<LotRow, 'mfgDate' | 'expDate'>, today: string, deliveredOn: string): DateErrors {
+  const errors: DateErrors = {};
+  if (r.mfgDate && deliveredOn && r.mfgDate > deliveredOn) errors.mfgDate = `Ngày sản xuất sau ngày hàng về (${date(deliveredOn)})`;
+  if (r.mfgDate && r.expDate && r.expDate < r.mfgDate) errors.expDate = 'Hạn sử dụng trước ngày sản xuất';
+  else if (r.expDate && r.expDate < today) errors.expDate = 'Đã quá hạn sử dụng';
+  return errors;
+}
 
 /** deliveredOn: ngày hàng về; NSX phải bằng hoặc trước ngày này (hàng chưa sản xuất thì không thể về kho). */
 function errorsOf(r: Row, today: string, unit: string, deliveredOn: string): RowErrors {
@@ -37,15 +78,17 @@ function errorsOf(r: Row, today: string, unit: string, deliveredOn: string): Row
     errors.qtyReceived = 'Đơn vị đếm cái — nhập số nguyên (không thập phân)';
   }
   if (!(priceOf(r) > 0)) errors.unitPrice = 'Nhập đơn giá > 0';
-  if (r.mfgDate && deliveredOn && r.mfgDate > deliveredOn) errors.mfgDate = `Ngày sản xuất sau ngày hàng về (${date(deliveredOn)})`;
-  if (r.mfgDate && r.expDate && r.expDate < r.mfgDate) errors.expDate = 'Hạn sử dụng trước ngày sản xuất';
-  else if (r.expDate && r.expDate < today) errors.expDate = 'Đã quá hạn sử dụng';
+  if (r.lots.length === 0) return { ...errors, ...dateErrorsOf(r, today, deliveredOn) };
+  if (r.lots.some((l) => !(Number(l.qty) > 0) || Object.keys(dateErrorsOf(l, today, deliveredOn)).length > 0) || lotSum(r.lots) !== qty) {
+    errors.lots = 'Các lô chưa hợp lệ';
+  }
   return errors;
 }
 
 /**
  * Xác nhận nhập kho phiếu NVL đang chờ (Inter 1 dòng 47): mỗi dòng nhập SL thực nhận (có thể khác dự kiến,
  * 0 = không về), mã lô (trống = tự sinh), NSX / HSD (nếu có), đơn giá nhập → cộng tồn theo lô.
+ * Hàng về gồm nhiều bao khác NSX / HSD thì tách dòng thành nhiều lô; tổng các lô phải bằng số thực nhận.
  */
 export function RawReceiptCompleteModal({ receipt, onClose }: { receipt: ReceiptListItem | null; onClose: () => void }) {
   const [rows, setRows] = useState<Row[]>([]);
@@ -68,6 +111,7 @@ export function RawReceiptCompleteModal({ receipt, onClose }: { receipt: Receipt
         mfgDate: '',
         expDate: '',
         unitPrice: '',
+        lots: [],
       })),
     );
     setNote('');
@@ -107,9 +151,13 @@ export function RawReceiptCompleteModal({ receipt, onClose }: { receipt: Receipt
           lineId: r.lineId,
           qtyReceived: Number(r.qtyReceived),
           lotCode: null,
-          mfgDate: r.mfgDate || null,
-          expDate: r.expDate || null,
+          mfgDate: r.lots.length ? null : r.mfgDate || null,
+          expDate: r.lots.length ? null : r.expDate || null,
           unitPrice: Number(r.qtyReceived) > 0 ? priceOf(r) : null,
+          lots:
+            r.lots.length && Number(r.qtyReceived) > 0
+              ? r.lots.map((l) => ({ qty: Number(l.qty), mfgDate: l.mfgDate || null, expDate: l.expDate || null }))
+              : undefined,
         })),
         note: note.trim() || null,
         deliveredOn,
@@ -188,6 +236,7 @@ export function RawReceiptCompleteModal({ receipt, onClose }: { receipt: Receipt
               <span className="block">• Món nào không về thì ghi số 0.</span>
               <span className="block">• Có hàng thì phải ghi giá mua của 1 đơn vị.</span>
               <span className="block">• Hạn sử dụng phải sau ngày sản xuất và chưa hết hạn.</span>
+              <span className="block">• Một món có nhiều bao khác ngày sản xuất hoặc hạn sử dụng thì bấm <b>Tách lô</b>.</span>
             </InfoTip>
           </div>
 
@@ -204,8 +253,17 @@ export function RawReceiptCompleteModal({ receipt, onClose }: { receipt: Receipt
                 mfgDate: r.mfgDate ? allErrors.mfgDate : undefined,
                 expDate: showErr(`exp-${r.lineId}`) || showErr(`mfg-${r.lineId}`) ? allErrors.expDate : undefined,
               };
-              const hasError = Object.values(errors).some(Boolean);
               const qty = Number(r.qtyReceived);
+              const split = r.lots.length > 0 && qty > 0;
+              const patchLot = (key: number, p: Partial<LotRow>) => patch({ lots: r.lots.map((l) => (l.key === key ? { ...l, ...p } : l)) });
+              const left = round3(qty - lotSum(r.lots));
+              // Chưa gõ xong số lượng các lô thì chưa báo; gõ đủ (hoặc đã bấm xác nhận) mà lệch mới báo đỏ.
+              const sumError = split && left !== 0 && (touched || left < 0 || r.lots.every((l) => l.qty.trim() !== ''));
+              const lotQtyError = (l: LotRow) => (showErr(`lot-${l.key}`) && !(Number(l.qty) > 0) ? 'Nhập số > 0' : undefined);
+              const hasError =
+                Object.values(errors).some(Boolean) ||
+                sumError ||
+                (split && r.lots.some((l) => !!lotQtyError(l) || Object.keys(dateErrorsOf(l, today, deliveredOn)).length > 0));
               const skipped = r.qtyReceived.trim() !== '' && qty === 0;
               const piece = isPieceUnit(line.unit);
               const diff = qty - line.qtyExpected;
@@ -225,14 +283,15 @@ export function RawReceiptCompleteModal({ receipt, onClose }: { receipt: Receipt
                       Thành tiền <span className="ml-1 text-body font-semibold tabular-nums text-ink">{lineTotal > 0 ? money(lineTotal) : '-'}</span>
                     </span>
                   </div>
-                  <div className="grid gap-3 p-3 sm:grid-cols-2 lg:grid-cols-5">
+                  <div className={`grid gap-3 px-3 pt-3 sm:grid-cols-2 lg:grid-cols-5 ${skipped ? 'pb-3' : 'pb-2'}`}>
                     <Field label={`Thực nhận (${unitLabel(line.unit)})`} required error={errors.qtyReceived} hint={`Dự kiến ${num(line.qtyExpected)} ${unitLabel(line.unit)}`}>
                       <Input
                         inputMode={piece ? 'numeric' : 'decimal'}
                         className="text-right"
                         value={r.qtyReceived}
                         onChange={(e) => {
-                          patch({ qtyReceived: cleanQty(e.target.value, piece) });
+                          const next = cleanQty(e.target.value, piece);
+                          patch({ qtyReceived: next, lots: balanceLots(r.lots, next) });
                           see(`qty-${r.lineId}`);
                         }}
                         onBlur={() => see(`qty-${r.lineId}`)}
@@ -252,47 +311,126 @@ export function RawReceiptCompleteModal({ receipt, onClose }: { receipt: Receipt
                         onBlur={() => see(`price-${r.lineId}`)}
                       />
                     </Field>
-                    {/* Mã lô nguyên liệu luôn do máy tự đặt khi lưu, không nhập tay. */}
-                    <Field
-                      label="Mã lô"
-                      tip={<><span className="block">Máy tự đặt khi xác nhận nhập kho.</span><span className="block">Ví dụ: <b>NVL-261123-01</b> = lô thứ 1 của ngày 23/11/2026.</span></>}
-                    >
-                      <div aria-readonly className="field-control flex cursor-not-allowed select-none items-center bg-rowalt text-ink-faint">Tự sinh khi lưu</div>
-                    </Field>
-                    <Field
-                      label="Ngày sản xuất"
-                      error={errors.mfgDate}
-                      tip={
-                        <>
-                          <span className="block">Ngày sản xuất do nhà cung cấp ghi trên lô hàng giao cho cửa hàng.</span>
-                          <span className="block">• Hải sản: ngày đánh bắt.</span>
-                          <span className="block">• Hàng khô (khay, túi, gia vị): ngày in trên bao bì.</span>
-                          <span className="block">Không được sau ngày hàng về.</span>
-                        </>
-                      }
-                    >
-                      <DateInput
-                        max={deliveredOn && deliveredOn < today ? deliveredOn : today}
-                        disabled={skipped}
-                        value={r.mfgDate}
-                        onChange={(v) => {
-                          patch({ mfgDate: v });
-                          see(`mfg-${r.lineId}`);
-                        }}
-                      />
-                    </Field>
-                    <Field label="Hạn sử dụng" error={errors.expDate}>
-                      <DateInput
-                        min={today}
-                        disabled={skipped}
-                        value={r.expDate}
-                        onChange={(v) => {
-                          patch({ expDate: v });
-                          see(`exp-${r.lineId}`);
-                        }}
-                      />
-                    </Field>
+                    {!split && (
+                      <>
+                        {/* Mã lô nguyên liệu luôn do máy tự đặt khi lưu, không nhập tay. */}
+                        <Field
+                          label="Mã lô"
+                          tip={<><span className="block">Máy tự đặt khi xác nhận nhập kho.</span><span className="block">Ví dụ: <b>NVL-261123-01</b> = lô thứ 1 của ngày 23/11/2026.</span></>}
+                        >
+                          <div aria-readonly className="field-control flex cursor-not-allowed select-none items-center bg-rowalt text-ink-faint">Tự sinh khi lưu</div>
+                        </Field>
+                        <Field
+                          label="Ngày sản xuất"
+                          error={errors.mfgDate}
+                          tip={
+                          <>
+                              <span className="block">Ngày sản xuất do nhà cung cấp ghi trên lô hàng giao cho cửa hàng.</span>
+                              <span className="block">• Hải sản: ngày đánh bắt.</span>
+                              <span className="block">• Hàng khô (khay, túi, gia vị): ngày in trên bao bì.</span>
+                              <span className="block">Không được sau ngày hàng về.</span>
+                          </>
+                          }
+                        >
+                          <DateInput
+                            max={deliveredOn && deliveredOn < today ? deliveredOn : today}
+                            disabled={skipped}
+                            value={r.mfgDate}
+                            onChange={(v) => {
+                              patch({ mfgDate: v });
+                              see(`mfg-${r.lineId}`);
+                            }}
+                          />
+                        </Field>
+                        <Field label="Hạn sử dụng" error={errors.expDate}>
+                          <DateInput
+                            min={today}
+                            disabled={skipped}
+                            value={r.expDate}
+                            onChange={(v) => {
+                              patch({ expDate: v });
+                              see(`exp-${r.lineId}`);
+                            }}
+                          />
+                        </Field>
+                      </>
+                    )}
                   </div>
+                  {split && (
+                    <ul className="mx-3 space-y-2 border-t border-line pt-2.5">
+                      {r.lots.map((l, li) => {
+                        const lotErr = dateErrorsOf(l, today, deliveredOn);
+                        // Từ lô 2 trở đi ẩn nhãn trên màn rộng (vẫn đọc được bằng trình đọc màn hình) cho gọn.
+                        const hideLabel = li > 0 ? 'lg:[&>label]:sr-only' : '';
+                        return (
+                          <li key={l.key} className="grid gap-3 sm:grid-cols-2 lg:grid-cols-[minmax(0,1.2fr)_minmax(0,1fr)_minmax(0,1.2fr)_minmax(0,1.2fr)_2rem]">
+                            <Field label="Mã lô" className={hideLabel}>
+                              <div aria-readonly className="field-control flex cursor-not-allowed select-none items-center bg-rowalt text-ink-faint">Lô {li + 1} - tự sinh khi lưu</div>
+                            </Field>
+                            <Field label={`Số lượng (${unitLabel(line.unit)})`} required className={hideLabel} error={lotQtyError(l)}>
+                              <Input
+                                inputMode={piece ? 'numeric' : 'decimal'}
+                                className="text-right"
+                                value={l.qty}
+                                onChange={(e) => {
+                                  const next = cleanLotQty(e.target.value, piece);
+                                  const lots = r.lots.map((x) => (x.key === l.key ? { ...x, qty: next, typed: next !== '' } : x));
+                                  patch({ lots: balanceLots(lots, r.qtyReceived, l.key) });
+                                  see(`lot-${l.key}`);
+                                }}
+                                onBlur={() => see(`lot-${l.key}`)}
+                              />
+                            </Field>
+                            <Field label="Ngày sản xuất" className={hideLabel} error={lotErr.mfgDate}>
+                              <DateInput
+                                max={deliveredOn && deliveredOn < today ? deliveredOn : today}
+                                value={l.mfgDate}
+                                onChange={(v) => patchLot(l.key, { mfgDate: v })}
+                              />
+                            </Field>
+                            <Field label="Hạn sử dụng" className={hideLabel} error={lotErr.expDate}>
+                              <DateInput min={today} value={l.expDate} onChange={(v) => patchLot(l.key, { expDate: v })} />
+                            </Field>
+                            <span className={`flex items-start justify-end ${li === 0 ? 'lg:pt-[26px]' : ''}`}>
+                              <IconButton
+                                label={`Xóa lô ${li + 1} của ${line.rawMaterialName}`}
+                                onClick={() => {
+                                  const rest = r.lots.filter((x) => x.key !== l.key);
+                                  // Còn một lô = không tách nữa: trả ngày của lô đó về dòng.
+                                  patch(rest.length > 1 ? { lots: balanceLots(rest, r.qtyReceived) } : { lots: [], mfgDate: rest[0].mfgDate, expDate: rest[0].expDate });
+                                }}
+                              >
+                                <X size={14} />
+                              </IconButton>
+                            </span>
+                          </li>
+                        );
+                      })}
+                    </ul>
+                  )}
+                  {!skipped && (
+                    <div className="flex flex-wrap items-center gap-x-3 gap-y-1 px-3 pb-2.5 pt-1.5 text-small">
+                      <button
+                        type="button"
+                        disabled={!(qty > 0)}
+                        className="-ml-1 inline-flex items-center gap-1 rounded px-1 py-0.5 font-medium text-primary transition-colors hover:bg-primary-soft hover:text-primary-hover disabled:cursor-not-allowed disabled:opacity-50"
+                        onClick={() =>
+                          patch({
+                            lots: split
+                              ? [...r.lots, newLot({ qty: left > 0 && left < qty ? String(left) : '' })]
+                              : [newLot({ mfgDate: r.mfgDate, expDate: r.expDate }), newLot()],
+                          })
+                        }
+                      >
+                        <Plus size={13} aria-hidden /> {split ? 'Thêm lô' : 'Tách lô'}
+                      </button>
+                      {sumError && (
+                        <span className="ml-auto tabular-nums text-red-fg" aria-live="polite">
+                          Tổng các lô {left > 0 ? 'còn thiếu' : 'đang thừa'} {num(Math.abs(left))} {unitLabel(line.unit)} so với thực nhận
+                        </span>
+                      )}
+                    </div>
+                  )}
                 </li>
               );
             })}

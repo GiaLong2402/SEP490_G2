@@ -19,7 +19,8 @@ import lombok.Setter;
 
 /**
  * Dòng phiếu nhập. RAW: gắn {@link RawMaterial}; FINISHED pending từ SX: gắn {@link ProductVariant}.
- * Khi xác nhận nhập NVL điền SL thực nhận, lô, NSX/HSD, đơn giá.
+ * Khi xác nhận nhập NVL điền SL thực nhận, lô, NSX/HSD, đơn giá. Dòng tách nhiều lô: lô / NSX / HSD ở đây là lô hết
+ * hạn sớm nhất; đủ các lô nằm ở {@link RawMaterialLot} theo phiếu + nguyên liệu (mỗi nguyên liệu một dòng / phiếu).
  */
 @Entity
 @Table(name = "goods_receipt_line", indexes = @Index(name = "idx_grl_receipt", columnList = "goods_receipt_id"))

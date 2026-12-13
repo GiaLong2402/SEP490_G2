@@ -106,6 +106,13 @@ export interface ReceiptInput {
   expectedDate?: ISODate | null;
 }
 
+/** Một lô khi tách dòng (hàng về gồm nhiều bao khác NSX / HSD); mã lô tự sinh, đơn giá theo dòng. */
+export interface RawReceiptLotInput {
+  qty: number;
+  mfgDate: ISODate | null;
+  expDate: ISODate | null;
+}
+
 export interface RawReceiptCompleteLineInput {
   lineId: ID;
   qtyReceived: number;
@@ -113,6 +120,8 @@ export interface RawReceiptCompleteLineInput {
   mfgDate: ISODate | null;
   expDate: ISODate | null;
   unitPrice: number | null;
+  /** Có tách lô: tổng số lượng phải bằng qtyReceived; không gửi = cả dòng là một lô. */
+  lots?: RawReceiptLotInput[];
 }
 
 export interface RawReceiptCompleteInput {
