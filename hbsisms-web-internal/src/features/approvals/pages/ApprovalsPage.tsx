@@ -4,6 +4,7 @@ import { Check, X } from 'lucide-react';
 import { Link } from 'react-router-dom';
 import { isOwnerOrAdmin, useAuth } from '@/features/auth';
 import { awaitingApprovalCells, awaitingSince, useAwaitingApproval, type ProductionOrder } from '@/features/production';
+import { AcceptShortDialog, ReceiptExcessModal, RejectExcessDialog, pendingVarianceCells, usePendingVariance, useUnitLabel, varianceSince, type PendingVariance, type ReceiptListItem } from '@/features/receipts';
 import { fetchAllPages } from '@/shared/api/fetchAllPages';
 import { useAction } from '@/shared/api/useAction';
 import { approvalStatusMeta, approvalTypeLabels } from '@/shared/domain/enums';
@@ -14,25 +15,34 @@ import { formatApprovalNote } from '../formatNote';
 import type { ApprovalListItem } from '../types';
 
 type Tab = 'pending' | 'history';
-/** Danh sách Chờ duyệt gộp hai nguồn: yêu cầu phê duyệt và lệnh sản xuất. */
-type PendingRow = { task: ApprovalListItem; order?: undefined } | { order: ProductionOrder; task?: undefined };
+/** Danh sách Chờ duyệt gộp ba nguồn: yêu cầu phê duyệt, lệnh sản xuất và phiếu nhập còn phần giao thiếu / giao dư. */
+type PendingRow =
+  | { task: ApprovalListItem; order?: undefined; variance?: undefined }
+  | { order: ProductionOrder; task?: undefined; variance?: undefined }
+  | { variance: PendingVariance; task?: undefined; order?: undefined };
 /** Giá trị bộ lọc Loại dành cho lệnh sản xuất (không phải loại yêu cầu phê duyệt). */
 const PRODUCTION = 'production';
+/** Giá trị bộ lọc Loại dành cho phần giao thiếu / giao dư của phiếu nhập. */
+const SHORT = 'receipt_short';
+const EXCESS = 'receipt_excess';
 const PAGE_SIZE = 15;
 type DecideKind = 'approved' | 'recount' | 'cancel' | 'rejected';
 
-const sentAt = (row: PendingRow) => new Date(row.task ? row.task.createdAt : awaitingSince(row.order)).toISOString();
+const sentAt = (row: PendingRow) => new Date(row.task ? row.task.createdAt : row.order ? awaitingSince(row.order) : varianceSince(row.variance)).toISOString();
 
 export default function ApprovalsPage() {
   const { user } = useAuth();
-  const canProduction = isOwnerOrAdmin(user?.roleCode);
+  const isOwner = isOwnerOrAdmin(user?.roleCode);
+  const unitLabel = useUnitLabel();
   const list = useListParams(['approvalType', 'tab'] as const);
   const tab: Tab = list.filters.tab === 'history' ? 'history' : 'pending';
   const type = list.filters.approvalType;
   const query = { q: list.q, page: list.page, approvalType: type };
   const history = useQuery({ queryKey: ['approvals', query], queryFn: ({ signal }) => approvalsApi.list(query, signal), placeholderData: keepPreviousData, enabled: tab === 'history' });
-  const wantsTasks = tab === 'pending' && type !== PRODUCTION;
-  const wantsOrders = tab === 'pending' && canProduction && (!type || type === PRODUCTION);
+  const wantsTasks = tab === 'pending' && ![PRODUCTION, SHORT, EXCESS].includes(type);
+  const wantsOrders = tab === 'pending' && isOwner && (!type || type === PRODUCTION);
+  const wantsShort = tab === 'pending' && isOwner && (!type || type === SHORT);
+  const wantsExcess = tab === 'pending' && isOwner && (!type || type === EXCESS);
   const tasks = useQuery({
     queryKey: ['approvals', 'pending', list.q, type],
     queryFn: ({ signal }) =>
@@ -41,14 +51,22 @@ export default function ApprovalsPage() {
     enabled: wantsTasks,
   });
   const orders = useAwaitingApproval(list.q, wantsOrders);
+  const shorts = usePendingVariance('short_pending', list.q, wantsShort);
+  const excesses = usePendingVariance('excess_pending', list.q, wantsExcess);
   const pendingRows: PendingRow[] = [
     ...(wantsTasks ? (tasks.data ?? []).map((task) => ({ task })) : []),
     ...(wantsOrders ? (orders.data ?? []).map((order) => ({ order })) : []),
+    ...(wantsShort ? (shorts.data ?? []).map((receipt) => ({ variance: { kind: 'short' as const, receipt } })) : []),
+    ...(wantsExcess ? (excesses.data ?? []).map((receipt) => ({ variance: { kind: 'excess' as const, receipt } })) : []),
   ].sort((a, b) => sentAt(b).localeCompare(sentAt(a)));
   // Duyệt bớt làm danh sách ngắn lại thì lùi về trang cuối còn dữ liệu.
   const pendingPage = Math.min(list.page, Math.max(1, Math.ceil(pendingRows.length / PAGE_SIZE)));
 
   const [deciding, setDeciding] = useState<{ task: ApprovalListItem; kind: DecideKind } | null>(null);
+
+  const [varianceDialog, setVarianceDialog] = useState<{ kind: 'accept' | 'take' | 'reject'; receipt: ReceiptListItem } | null>(null);
+  const varianceCells = pendingVarianceCells(unitLabel, (kind, receipt) => setVarianceDialog({ kind, receipt }));
+  const varianceOpened = (kind: 'accept' | 'take' | 'reject') => (varianceDialog?.kind === kind ? varianceDialog.receipt : null);
 
   const decide = useAction(
     (note: string) => {
@@ -156,7 +174,7 @@ export default function ApprovalsPage() {
     key: c.key,
     header: c.header,
     align: c.align,
-    cell: (row) => (row.task ? c.cell(row.task) : awaitingApprovalCells[c.key]?.(row.order)),
+    cell: (row) => (row.task ? c.cell(row.task) : row.order ? awaitingApprovalCells[c.key]?.(row.order) : varianceCells[c.key]?.(row.variance)),
   }));
 
   const dialogTitle =
@@ -197,7 +215,7 @@ export default function ApprovalsPage() {
 
   return (
     <>
-      <PageHeader title="Phê duyệt" subtitle="Đơn vượt hạn mức, báo hỏng, giá riêng, chênh lệch kiểm kê và lệnh sản xuất" />
+      <PageHeader title="Phê duyệt" subtitle="Đơn vượt hạn mức, báo hỏng, giá riêng, chênh lệch kiểm kê, lệnh sản xuất và phiếu nhập giao thiếu, giao dư" />
       <Card flush>
         <Tabs label="Phê duyệt" value={tab} onChange={(next) => list.setFilters({ tab: next === 'pending' ? '' : next, approvalType: '' })} tabs={[
           { key: 'pending', label: 'Chờ duyệt' },
@@ -207,7 +225,9 @@ export default function ApprovalsPage() {
           <SearchBox value={list.q} onChange={list.setQ} placeholder="Tìm nội dung..." />
           <FilterSelect label="Loại" value={type} onChange={(v) => list.setFilter('approvalType', v)}>
             {enumOptions(approvalTypeLabels)}
-            {tab === 'pending' && canProduction && <option value={PRODUCTION}>Lệnh sản xuất</option>}
+            {tab === 'pending' && isOwner && <option value={PRODUCTION}>Lệnh sản xuất</option>}
+            {tab === 'pending' && isOwner && <option value={SHORT}>Phần giao thiếu</option>}
+            {tab === 'pending' && isOwner && <option value={EXCESS}>Phần giao dư</option>}
           </FilterSelect>
         </FilterBar>
         {tab === 'pending' ? (
@@ -215,12 +235,14 @@ export default function ApprovalsPage() {
             <DataTable
               columns={pendingColumns}
               rows={pendingRows.slice((pendingPage - 1) * PAGE_SIZE, pendingPage * PAGE_SIZE)}
-              rowKey={(row) => (row.task ? `task-${row.task.id}` : `order-${row.order.id}`)}
-              loading={(wantsTasks && tasks.isLoading) || (wantsOrders && orders.isLoading)}
-              error={(wantsTasks && tasks.error) || (wantsOrders && orders.error) || null}
+              rowKey={(row) => (row.task ? `task-${row.task.id}` : row.order ? `order-${row.order.id}` : `${row.variance.kind}-${row.variance.receipt.id}`)}
+              loading={(wantsTasks && tasks.isLoading) || (wantsOrders && orders.isLoading) || (wantsShort && shorts.isLoading) || (wantsExcess && excesses.isLoading)}
+              error={(wantsTasks && tasks.error) || (wantsOrders && orders.error) || (wantsShort && shorts.error) || (wantsExcess && excesses.error) || null}
               onRetry={() => {
                 if (wantsTasks) void tasks.refetch();
                 if (wantsOrders) void orders.refetch();
+                if (wantsShort) void shorts.refetch();
+                if (wantsExcess) void excesses.refetch();
               }}
               emptyText="Không còn việc nào chờ duyệt"
             />
@@ -254,6 +276,9 @@ export default function ApprovalsPage() {
         onConfirm={(note) => decide.mutate(note)}
         onClose={() => setDeciding(null)}
       />
+      <AcceptShortDialog receipt={varianceOpened('accept')} onClose={() => setVarianceDialog(null)} />
+      <ReceiptExcessModal receipt={varianceOpened('take')} onClose={() => setVarianceDialog(null)} />
+      <RejectExcessDialog receipt={varianceOpened('reject')} onClose={() => setVarianceDialog(null)} />
     </>
   );
 }

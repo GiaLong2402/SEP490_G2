@@ -13,9 +13,9 @@ import java.util.Locale;
  * {@code WAITING} / {@code OVERDUE} không lưu — tính theo ngày hôm nay khi phiếu còn chờ nhập.
  */
 public enum DeliveryStatus {
-    /** Còn chờ, chưa tới (hoặc đúng) ngày hẹn. */
+    /** Còn chờ: chưa tới ngày hẹn, hoặc trễ trong số ngày cho phép (chỉnh ở màn Cấu hình). */
     WAITING,
-    /** Còn chờ, đã qua ngày hẹn mà hàng chưa về. */
+    /** Còn chờ, đã trễ quá số ngày cho phép: cần hủy phiếu và đặt nơi khác. */
     OVERDUE,
     EARLY,
     ON_TIME,

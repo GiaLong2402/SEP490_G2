@@ -58,6 +58,22 @@ public class GoodsReceiptLine {
     @Column(precision = 12, scale = 3)
     private BigDecimal qtyReceived;
 
+    /** Số nhà cung cấp thật sự giao, chỉ ghi khi giao dư quá mức cho phép; trống = đúng bằng {@link #qtyReceived}. */
+    @Column(precision = 12, scale = 3)
+    private BigDecimal qtyDelivered;
+
+    /** Phần giao dư chưa vào tồn, chờ Chủ nhập thêm hoặc không lấy; trống = không còn gì chờ. */
+    @Column(precision = 12, scale = 3)
+    private BigDecimal qtyExcessPending;
+
+    /** Đơn giá phần dư Chủ nhập thêm, chỉ ghi khi khác {@link #unitPrice}. */
+    @Column(precision = 14, scale = 2)
+    private BigDecimal excessUnitPrice;
+
+    /** Mức lệch số lượng cho phép (%) lúc nhập kho, để đổi Cấu hình không đổi kết quả phiếu đã nhập; trống = phiếu cũ. */
+    @Column(precision = 5, scale = 2)
+    private BigDecimal qtyTolerancePercent;
+
     @Column(length = 40)
     private String lotCode;
 
@@ -71,4 +87,24 @@ public class GoodsReceiptLine {
     @ManyToOne(fetch = FetchType.LAZY)
     @JoinColumn(name = "raw_lot_id")
     private RawMaterialLot rawLot;
+
+    /** Số nhà cung cấp đã giao: nhiều hơn số vào tồn khi giao dư mà Chủ chưa lấy hoặc không lấy. */
+    public BigDecimal getDeliveredOrReceived() {
+        return qtyDelivered == null ? qtyReceived : qtyDelivered;
+    }
+
+    /** Tiền của dòng = thực nhận × đơn giá, phần dư nhập thêm giá khác thì tính theo giá đó; null = chưa đủ số liệu. */
+    public BigDecimal getAmount() {
+        if (qtyReceived == null || unitPrice == null) {
+            return null;
+        }
+        BigDecimal amount = qtyReceived.multiply(unitPrice);
+        return excessUnitPrice == null
+                ? amount
+                : amount.add(qtyReceived.subtract(qtyExpected).multiply(excessUnitPrice.subtract(unitPrice)));
+    }
+
+    public boolean hasPendingExcess() {
+        return qtyExcessPending != null && qtyExcessPending.signum() > 0;
+    }
 }

@@ -46,6 +46,9 @@ class RawMaterialStockServiceTest {
     @Mock
     private com.hbsisms.feature.costing.CostRunningWacService runningWacService;
 
+    @Mock
+    private RawLowStockNotifier rawLowStockNotifier;
+
     private RawMaterialStockService service;
     private RawMaterial ice;
 
@@ -58,6 +61,7 @@ class RawMaterialStockServiceTest {
                 costingMovementService,
                 costingService,
                 runningWacService,
+                rawLowStockNotifier,
                 Clock.fixed(NOW, ZoneOffset.UTC));
         org.mockito.Mockito.lenient()
                 .when(costingService.resolveRawIssueUnitCost(org.mockito.ArgumentMatchers.any(), org.mockito.ArgumentMatchers.any()))
@@ -71,6 +75,14 @@ class RawMaterialStockServiceTest {
         ice.setName("Đá lạnh");
         ice.setUnit("kg");
         ice.setQtyOnHand(new BigDecimal("5"));
+    }
+
+    @Test
+    void nextLotCodes_skipsUsedNumbers_ofToday() {
+        when(rawMaterialLotRepository.findLotCodesStartingWith(3L, "NVL-261123-"))
+                .thenReturn(List.of("NVL-261123-01", "NVL-261123-03", "NVL-261123-02-TL"));
+
+        assertThat(service.nextLotCodes(3L, 3)).containsExactly("NVL-261123-02", "NVL-261123-04", "NVL-261123-05");
     }
 
     @Test
@@ -201,6 +213,8 @@ class RawMaterialStockServiceTest {
         assertThat(second.getQtyRemaining()).isEqualByComparingTo("5");
         assertThat(ice.getQtyOnHand()).isEqualByComparingTo("5");
         verify(rawMaterialLedgerRepository, org.mockito.Mockito.times(2)).save(any(RawMaterialLedger.class));
+        // Xuất từ 2 lô nhưng chỉ xét tồn thấp một lần, với tồn trước khi xuất.
+        verify(rawLowStockNotifier).stockDecreased(ice, new BigDecimal("10"), null);
     }
 
     @Test
@@ -271,6 +285,7 @@ class RawMaterialStockServiceTest {
 
         service.discard(31L, "expired", null, null);
 
+        verify(rawLowStockNotifier).stockDecreased(ice, new BigDecimal("5"), null);
         assertThat(lot.getQtyRemaining()).isEqualByComparingTo("0");
         assertThat(ice.getQtyOnHand()).isEqualByComparingTo("4.5");
         ArgumentCaptor<RawMaterialLedger> ledger = ArgumentCaptor.forClass(RawMaterialLedger.class);

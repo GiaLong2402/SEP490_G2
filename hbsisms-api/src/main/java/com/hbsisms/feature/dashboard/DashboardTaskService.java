@@ -249,7 +249,7 @@ public class DashboardTaskService {
                         r.getReceivedAt(),
                         r.getExpectedDate(),
                         r.getExpectedDate() != null && r.getExpectedDate().isBefore(today),
-                        "/receipts?q=" + r.getCode()));
+                        "/receipts/" + r.getId()));
     }
 
     private TaskGroup pendingFinishedReceipts(Instant now) {
@@ -267,7 +267,7 @@ public class DashboardTaskService {
                         isStale(r.getReceivedAt(), now),
                         r.getProductionOrderId() != null
                                 ? "/production-orders/" + r.getProductionOrderId()
-                                : "/receipts?q=" + r.getCode()));
+                                : "/receipts/" + r.getId()));
     }
 
     private List<GoodsReceipt> pendingReceipts(ReceiptType type) {

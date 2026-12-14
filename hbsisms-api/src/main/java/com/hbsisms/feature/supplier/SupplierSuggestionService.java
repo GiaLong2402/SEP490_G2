@@ -67,7 +67,7 @@ public class SupplierSuggestionService {
             LocalDate last = null;
             for (GoodsReceiptLine line : entry.getValue()) {
                 qty = qty.add(line.getQtyReceived());
-                amount = amount.add(line.getQtyReceived().multiply(line.getUnitPrice()));
+                amount = amount.add(line.getAmount());
                 receipts.add(line.getReceipt().getId());
                 LocalDate day = purchasedOn(line.getReceipt());
                 last = last == null || (day != null && day.isAfter(last)) ? day : last;

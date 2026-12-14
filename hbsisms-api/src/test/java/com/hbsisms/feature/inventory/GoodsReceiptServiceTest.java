@@ -1,5 +1,13 @@
 package com.hbsisms.feature.inventory;
 
+import com.hbsisms.feature.role.AppRole;
+import com.hbsisms.feature.system.AuditLog;
+import com.hbsisms.feature.inventory.dto.ReceiptDetailResponse;
+import com.hbsisms.feature.inventory.dto.ReceiptLineResponse;
+import com.hbsisms.feature.inventory.dto.ReceiptVarianceNoteRequest;
+import com.hbsisms.feature.inventory.dto.ReceiptExcessRequest;
+import org.junit.jupiter.params.provider.CsvSource;
+import org.junit.jupiter.params.ParameterizedTest;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
@@ -121,6 +129,9 @@ class GoodsReceiptServiceTest {
         supplier.setGoodsGroups(java.util.EnumSet.allOf(com.hbsisms.feature.supplier.GoodsGroup.class));
         lenient().when(supplierService.requireActive(2L)).thenReturn(supplier);
         lenient().when(appConfigService.sellPriceMarkupPercent()).thenReturn(30);
+        lenient().when(appConfigService.rawReceiptTolerance()).thenReturn(QtyTolerance.DEFAULT);
+        lenient().when(appConfigService.rawReceiptMaxLateDays()).thenReturn(2);
+        lenient().when(appConfigService.rawReceiptMinShelfLife()).thenReturn("1/3");
         Product product = new Product();
         product.setName("Tôm");
         variant = new ProductVariant();
@@ -389,7 +400,7 @@ class GoodsReceiptServiceTest {
                         new RawReceiptCompleteLineRequest(200L, new BigDecimal("9.5"), "DA-01",
                                 LocalDate.of(2026, 11, 22), LocalDate.of(2026, 12, 5), new BigDecimal("4000")),
                         new RawReceiptCompleteLineRequest(201L, new BigDecimal("5"), null, null, null, new BigDecimal("15000"))),
-                "Thiếu 0.5kg đá"), 1L);
+                "Thiếu 0.5kg đá", null), 1L);
 
         assertThat(done.status()).isEqualTo(ReceiptStatus.COMPLETED);
         assertThat(done.completerName()).isEqualTo("Thủ kho");
@@ -453,7 +464,7 @@ class GoodsReceiptServiceTest {
 
         assertStatus(() -> service.complete(27L, complete(split(270L, "10", BigDecimal.TEN, six,
                         new RawReceiptLotRequest(new BigDecimal("3.5"), null, null))), null),
-                HttpStatus.BAD_REQUEST, "(9,5) phải bằng số thực nhận (10)");
+                HttpStatus.BAD_REQUEST, "(9,5) phải bằng số vào kho (10)");
         assertStatus(() -> service.complete(27L, complete(split(270L, "6", BigDecimal.TEN, six,
                         new RawReceiptLotRequest(BigDecimal.ZERO, null, null))), null),
                 HttpStatus.BAD_REQUEST, "phải lớn hơn 0");
@@ -488,7 +499,8 @@ class GoodsReceiptServiceTest {
 
         GoodsReceiptResponse done = service.complete(21L, new RawReceiptCompleteRequest(List.of(
                 new RawReceiptCompleteLineRequest(210L, BigDecimal.TEN, null, null, null, new BigDecimal("4000")),
-                new RawReceiptCompleteLineRequest(211L, BigDecimal.ZERO, null, null, null, null)), null), null);
+                new RawReceiptCompleteLineRequest(211L, BigDecimal.ZERO, null, null, null, null)),
+                "Muối không về", null), null);
 
         assertThat(done.status()).isEqualTo(ReceiptStatus.COMPLETED);
         assertThat(saltLine.getQtyReceived()).isEqualByComparingTo("0");
@@ -573,12 +585,13 @@ class GoodsReceiptServiceTest {
     @Test
     void cancel_pendingReceipt_marksCancelled_withReason_noStockChange() {
         GoodsReceipt receipt = pendingReceipt(30L);
+        receipt.setReceivedBy(actor);
         receipt.setNote("Giao sáng");
         when(goodsReceiptRepository.findByIdForUpdate(30L)).thenReturn(Optional.of(receipt));
         when(goodsReceiptLineRepository.findByReceipt_IdOrderByLineNoAsc(30L)).thenReturn(List.of());
         when(userRepository.findById(1L)).thenReturn(Optional.of(actor));
 
-        GoodsReceiptResponse cancelled = service.cancel(30L, "  Nhà cung cấp hết hàng ", 1L);
+        GoodsReceiptResponse cancelled = service.cancel(30L, "  Nhà cung cấp hết hàng ", false, 1L);
 
         assertThat(cancelled.status()).isEqualTo(ReceiptStatus.CANCELLED);
         assertThat(cancelled.note()).isEqualTo("Giao sáng - Hủy: Nhà cung cấp hết hàng");
@@ -592,12 +605,29 @@ class GoodsReceiptServiceTest {
         receipt.setStatus(ReceiptStatus.COMPLETED);
         when(goodsReceiptRepository.findByIdForUpdate(31L)).thenReturn(Optional.of(receipt));
 
-        assertStatus(() -> service.cancel(31L, "Đặt nhầm", null), HttpStatus.CONFLICT, "đã nhập kho");
+        assertStatus(() -> service.cancel(31L, "Đặt nhầm", false, null), HttpStatus.CONFLICT, "đã nhập kho");
+    }
+
+    @Test
+    void cancel_rawReceiptOfSomeoneElse_onlyOwnerAllowed() {
+        AppUser creator = new AppUser();
+        setId(creator, 9L);
+        GoodsReceipt receipt = pendingReceipt(33L);
+        receipt.setReceivedBy(creator);
+        when(goodsReceiptRepository.findByIdForUpdate(33L)).thenReturn(Optional.of(receipt));
+        when(userRepository.findById(1L)).thenReturn(Optional.of(actor));
+
+        actor.setRole(role("warehouse"));
+        assertStatus(() -> service.cancel(33L, "Đặt nhầm", false, 1L), HttpStatus.FORBIDDEN, "do chính mình tạo");
+        assertThat(receipt.getStatus()).isEqualTo(ReceiptStatus.PENDING);
+
+        actor.setRole(role("owner"));
+        assertThat(service.cancel(33L, "Đặt nhầm", false, 1L).status()).isEqualTo(ReceiptStatus.CANCELLED);
     }
 
     @Test
     void cancel_withoutReason_returns400() {
-        assertStatus(() -> service.cancel(32L, "   ", null), HttpStatus.BAD_REQUEST, "lý do hủy");
+        assertStatus(() -> service.cancel(32L, "   ", false, null), HttpStatus.BAD_REQUEST, "lý do hủy");
         verify(goodsReceiptRepository, never()).save(any());
     }
 
@@ -611,6 +641,9 @@ class GoodsReceiptServiceTest {
         GoodsReceiptResponse done = completeDelivered(receipt, null, "10");
 
         assertThat(receipt.getDeliveredOn()).isEqualTo(LocalDate.of(2026, 11, 23));
+        // Giờ lập phiếu giữ nguyên, giờ nhập kho ghi riêng.
+        assertThat(receipt.getReceivedAt()).isEqualTo(Instant.parse("2026-11-22T01:00:00Z"));
+        assertThat(receipt.getCompletedAt()).isEqualTo(NOW);
         assertThat(receipt.getDeliveryStatus()).isEqualTo(DeliveryStatus.LATE);
         assertThat(receipt.getDeliveryDays()).isEqualTo(3);
         assertThat(done.delivery().status()).isEqualTo(DeliveryStatus.LATE);
@@ -642,8 +675,7 @@ class GoodsReceiptServiceTest {
         service.complete(44L, new RawReceiptCompleteRequest(List.of(new RawReceiptCompleteLineRequest(
                 440L, BigDecimal.TEN, null, delivered, null, new BigDecimal("4000"))), "Về hôm qua, nay mới kiểm", delivered), null);
         assertThat(receipt.getStatus()).isEqualTo(ReceiptStatus.COMPLETED);
-        // Hàng về trước hôm nay → ghi chú được đánh dấu là lý do nhập muộn.
-        assertThat(receipt.getNote()).endsWith("Lý do nhập muộn: Về hôm qua, nay mới kiểm");
+        assertThat(receipt.getNote()).endsWith("Về hôm qua, nay mới kiểm");
     }
 
     @Test
@@ -695,7 +727,21 @@ class GoodsReceiptServiceTest {
     }
 
     @Test
-    void complete_deliveredBeforeToday_requiresNote() {
+    void complete_deliveredBeforeReceiptCreated_allowedWhenTestSwitchOn() {
+        service.setRawReceiptProperties(new RawReceiptProperties(false, true));
+        GoodsReceipt receipt = pendingReceipt(65L);
+        stubSingleLine(receipt, material(3L, "Mực", "kg"));
+        List<RawReceiptCompleteLineRequest> lines = singleLine(650L, "10").lines();
+
+        assertStatus(() -> service.complete(65L, new RawReceiptCompleteRequest(lines, "Test", LocalDate.of(2026, 11, 24)), null),
+                HttpStatus.BAD_REQUEST, "sau hôm nay");
+        // Phiếu lập 22/11, hàng về 21/11.
+        service.complete(65L, new RawReceiptCompleteRequest(lines, "Test", LocalDate.of(2026, 11, 21)), null);
+        assertThat(receipt.getDeliveredOn()).isEqualTo(LocalDate.of(2026, 11, 21));
+    }
+
+    @Test
+    void complete_deliveredBeforeToday_requiresReason() {
         GoodsReceipt receipt = pendingReceipt(44L);
         receipt.setExpectedDate(LocalDate.of(2026, 11, 22));
         RawMaterial ice = material(3L, "Đá lạnh", "kg");
@@ -719,6 +765,9 @@ class GoodsReceiptServiceTest {
         dueToday.setExpectedDate(LocalDate.of(2026, 11, 23));
         GoodsReceipt overdue = pendingReceipt(46L);
         overdue.setExpectedDate(LocalDate.of(2026, 11, 20));
+        GoodsReceipt withinGrace = pendingReceipt(48L);
+        withinGrace.setExpectedDate(LocalDate.of(2026, 11, 21));
+        when(goodsReceiptRepository.findById(48L)).thenReturn(Optional.of(withinGrace));
         GoodsReceipt noDate = pendingReceipt(47L);
         when(goodsReceiptRepository.findById(45L)).thenReturn(Optional.of(dueToday));
         when(goodsReceiptRepository.findById(46L)).thenReturn(Optional.of(overdue));
@@ -726,23 +775,452 @@ class GoodsReceiptServiceTest {
 
         assertThat(service.get(45L).delivery().status()).isEqualTo(DeliveryStatus.WAITING);
         assertThat(service.get(45L).delivery().days()).isZero();
+        // Trễ 2 ngày vẫn trong hạn cho phép: chưa tính quá hẹn, days âm = đã trễ.
+        assertThat(service.get(48L).delivery().status()).isEqualTo(DeliveryStatus.WAITING);
+        assertThat(service.get(48L).delivery().days()).isEqualTo(-2);
         assertThat(service.get(46L).delivery().status()).isEqualTo(DeliveryStatus.OVERDUE);
         assertThat(service.get(46L).delivery().days()).isEqualTo(3);
         assertThat(service.get(47L).delivery().status()).isNull();
     }
 
     @Test
+    void get_pendingReceipt_overdueFollowsConfiguredLateDays() {
+        GoodsReceipt receipt = pendingReceipt(46L);
+        receipt.setExpectedDate(LocalDate.of(2026, 11, 20));
+        when(goodsReceiptRepository.findById(46L)).thenReturn(Optional.of(receipt));
+        when(appConfigService.rawReceiptMaxLateDays()).thenReturn(30);
+        when(appConfigService.rawReceiptMinShelfLife()).thenReturn("1/2");
+
+        assertThat(service.get(46L).delivery().status()).isEqualTo(DeliveryStatus.WAITING);
+        assertThat(service.get(46L).delivery().minShelfLife()).isEqualTo("1/2");
+    }
+
+    @Test
     void cancel_overdueReceipt_notCountedAsDeliveryResult() {
         GoodsReceipt overdue = pendingReceipt(52L);
         overdue.setExpectedDate(LocalDate.of(2026, 11, 21));
+        overdue.setReceivedBy(actor);
         when(goodsReceiptRepository.findByIdForUpdate(52L)).thenReturn(Optional.of(overdue));
+        when(userRepository.findById(1L)).thenReturn(Optional.of(actor));
 
-        GoodsReceiptResponse res = service.cancel(52L, "Không cần hàng nữa", null);
+        GoodsReceiptResponse res = service.cancel(52L, "Không cần hàng nữa", false, 1L);
 
-        // Hủy là quyết định của cửa hàng → không ghi kết quả giao hàng, kể cả khi đã quá hẹn.
+        // Hủy vì lý do của cửa hàng → không ghi kết quả giao hàng, kể cả khi đã quá hẹn.
         assertThat(overdue.getDeliveryStatus()).isNull();
         assertThat(res.delivery().status()).isNull();
         assertThat(res.note()).isEqualTo("Hủy: Không cần hàng nữa");
+    }
+
+    @Test
+    void cancel_becauseSupplierLate_countsAsLate_withDaysUntilCancel() {
+        GoodsReceipt late = pendingReceipt(53L);
+        late.setExpectedDate(LocalDate.of(2026, 11, 20));
+        late.setReceivedBy(actor);
+        when(goodsReceiptRepository.findByIdForUpdate(53L)).thenReturn(Optional.of(late));
+        when(userRepository.findById(1L)).thenReturn(Optional.of(actor));
+
+        GoodsReceiptResponse res = service.cancel(53L, "Nhà cung cấp trễ", true, 1L);
+
+        // Hẹn 20/11, hủy 23/11 → trễ 3 ngày; hàng không về nên không có ngày hàng về.
+        assertThat(late.getStatus()).isEqualTo(ReceiptStatus.CANCELLED);
+        assertThat(res.delivery().status()).isEqualTo(DeliveryStatus.LATE);
+        assertThat(res.delivery().days()).isEqualTo(3);
+        assertThat(res.delivery().deliveredOn()).isNull();
+    }
+
+    @Test
+    void cancel_becauseSupplierLate_beforeDueDatePassed_rejected() {
+        GoodsReceipt dueToday = pendingReceipt(55L);
+        dueToday.setExpectedDate(LocalDate.of(2026, 11, 23));
+        dueToday.setReceivedBy(actor);
+        when(goodsReceiptRepository.findByIdForUpdate(55L)).thenReturn(Optional.of(dueToday));
+        when(userRepository.findById(1L)).thenReturn(Optional.of(actor));
+
+        assertStatus(() -> service.cancel(55L, "Nhà cung cấp trễ", true, 1L),
+                HttpStatus.BAD_REQUEST, "chưa quá ngày hẹn giao");
+        assertThat(dueToday.getStatus()).isEqualTo(ReceiptStatus.PENDING);
+        assertThat(dueToday.getDeliveryStatus()).isNull();
+    }
+
+    // ---- Lệch số lượng so với số đặt: mức cho phép theo nhóm hàng ----
+
+    @Test
+    void tolerance_followsGoodsGroup() {
+        RawReceiptProperties rules = new RawReceiptProperties(false, false);
+        QtyTolerance tolerance = QtyTolerance.DEFAULT;
+        assertThat(tolerance.percentFor(material(1L, "Cá thu", "kg"))).isEqualByComparingTo("2");
+        assertThat(tolerance.percentFor(material(2L, "Muối", "kg"))).isEqualByComparingTo("1");
+        assertThat(tolerance.percentFor(material(3L, "Khay xốp", "cai"))).isEqualByComparingTo("0");
+        assertThat(tolerance.percentFor(material(4L, "Túi hút chân không", "cai"))).isEqualByComparingTo("0");
+        // Không đoán được nhóm: đồ đếm cái như khay / túi, đồ cân đong như gia vị.
+        assertThat(tolerance.percentFor(material(5L, "Màng bọc", "cuon"))).isEqualByComparingTo("0");
+        assertThat(tolerance.percentFor(material(6L, "Bột mì", "kg"))).isEqualByComparingTo("1");
+        assertThat(rules.checksShelfLife(material(1L, "Cá thu", "kg"))).isTrue();
+        assertThat(rules.checksShelfLife(material(3L, "Khay xốp", "cai"))).isFalse();
+    }
+
+    @ParameterizedTest
+    @CsvSource({
+        // Mực (hải sản) đặt 10 kg, lệch 2%: 9,8 - 10,2.
+        "Mực,       kg,  9.8,  false, true",
+        "Mực,       kg,  9.79, true,  true",
+        "Mực,       kg,  10.2, false, true",
+        "Mực,       kg,  10.21, false, false",
+        "Muối,      kg,  10.1, false, true",
+        "Muối,      kg,  10.11, false, false",
+        "Khay xốp,  cai, 9,    true,  true",
+        "Khay xốp,  cai, 11,   false, false"})
+    void complete_shortIsClosed_excessWaitsForOwner(
+            String name, String unit, String received, boolean shortDelivered, boolean withinMax) {
+        GoodsReceipt receipt = pendingReceipt(60L);
+        stubSingleLine(receipt, material(3L, name, unit));
+        RawReceiptCompleteRequest request = singleLine(600L, received);
+
+        GoodsReceiptResponse done = service.complete(60L, request, null);
+        assertThat(done.status()).isEqualTo(ReceiptStatus.COMPLETED);
+        assertThat(done.delivery().shortDelivered()).isEqualTo(shortDelivered);
+        assertThat(done.delivery().shortPending()).isEqualTo(shortDelivered);
+        assertThat(done.delivery().overDelivered()).isEqualTo(!withinMax);
+        ReceiptLineResponse line = done.lines().get(0);
+        if (withinMax) {
+            assertThat(line.qtyReceived()).isEqualByComparingTo(received);
+            assertThat(line.qtyDelivered()).isNull();
+            assertThat(line.qtyExcessPending()).isNull();
+        } else {
+            // Chỉ đúng số đặt vào tồn, phần dư chờ Chủ.
+            assertThat(line.qtyReceived()).isEqualByComparingTo("10");
+            assertThat(line.qtyDelivered()).isEqualByComparingTo(received);
+            assertThat(line.qtyExcessPending()).isEqualByComparingTo(new BigDecimal(received).subtract(BigDecimal.TEN));
+            assertThat(done.totalAmount()).isEqualByComparingTo("40000");
+            verify(rawMaterialStockService).receive(any(), isNull(), isNull(), isNull(), eq(new BigDecimal("4000")),
+                    eq(new BigDecimal("10")), eq(receipt), any(), anyString());
+        }
+    }
+
+    @Test
+    void complete_overDelivered_splitLotsMustMatchStockQty() {
+        GoodsReceipt receipt = pendingReceipt(61L);
+        stubSingleLine(receipt, material(3L, "Mực", "kg"));
+
+        assertStatus(() -> service.complete(61L, splitLine("7", "5"), null), HttpStatus.BAD_REQUEST, "phải bằng số vào kho (10)");
+        GoodsReceiptResponse done = service.complete(61L, splitLine("7", "3"), null);
+        assertThat(done.lines().get(0).qtyExcessPending()).isEqualByComparingTo("2");
+    }
+
+    /** Đặt 10, giao 11, mức cho phép 10%: vào kho hết. Sau đó siết mức về 2% thì phiếu đã nhập vẫn không thành giao dư. */
+    @Test
+    void complete_usesConfiguredTolerance_andKeepsItAfterConfigChanges() {
+        when(appConfigService.rawReceiptTolerance()).thenReturn(new QtyTolerance(10, 1, 0, 0));
+        GoodsReceipt receipt = pendingReceipt(61L);
+        GoodsReceiptLine line = stubSingleLine(receipt, material(3L, "Mực", "kg"));
+
+        service.complete(61L, new RawReceiptCompleteRequest(List.of(new RawReceiptCompleteLineRequest(
+                610L, new BigDecimal("11"), null, null, null, new BigDecimal("4000"), null)), null), null);
+        assertThat(line.getQtyReceived()).isEqualByComparingTo("11");
+        assertThat(line.getQtyExcessPending()).isNull();
+
+        lenient().when(appConfigService.rawReceiptTolerance()).thenReturn(QtyTolerance.DEFAULT);
+        when(goodsReceiptRepository.findById(61L)).thenReturn(Optional.of(receipt));
+        GoodsReceiptResponse later = service.get(61L);
+        assertThat(later.delivery().overDelivered()).isFalse();
+        assertThat(later.lines().get(0).qtyTolerancePercent()).isEqualByComparingTo("10");
+    }
+
+    /** Giao 12, đặt 10, tách hai lô. */
+    private static RawReceiptCompleteRequest splitLine(String first, String second) {
+        return new RawReceiptCompleteRequest(List.of(new RawReceiptCompleteLineRequest(
+                610L, new BigDecimal("12"), null, null, null, new BigDecimal("4000"),
+                List.of(new RawReceiptLotRequest(new BigDecimal(first), null, null),
+                        new RawReceiptLotRequest(new BigDecimal(second), null, null)))), null);
+    }
+
+    /** Đặt 10, giao 15: 10 đã vào tồn, 5 chờ Chủ. */
+    private GoodsReceiptLine overDeliveredLine(GoodsReceipt receipt, RawMaterial material) {
+        GoodsReceiptLine line = stubSingleLine(receipt, material);
+        line.setQtyReceived(new BigDecimal("10"));
+        line.setQtyDelivered(new BigDecimal("15"));
+        line.setQtyExcessPending(new BigDecimal("5"));
+        line.setUnitPrice(new BigDecimal("4000"));
+        return line;
+    }
+
+    @Test
+    void receiveExcess_addsLot_restIsNotTaken() {
+        GoodsReceipt receipt = completedReceipt(62L);
+        RawMaterial squid = material(3L, "Mực", "kg");
+        GoodsReceiptLine line = overDeliveredLine(receipt, squid);
+        asOwner();
+
+        GoodsReceiptResponse done = service.receiveExcess(62L, excess(620L, "2.5", null, null), 1L);
+
+        assertThat(line.getQtyReceived()).isEqualByComparingTo("12.5");
+        assertThat(line.getQtyExcessPending()).isNull();
+        assertThat(line.getExcessUnitPrice()).isNull();
+        assertThat(done.totalAmount()).isEqualByComparingTo("50000");
+        assertThat(done.delivery().overDelivered()).isTrue();
+        verify(rawMaterialStockService).receive(eq(squid), isNull(), isNull(), isNull(), eq(new BigDecimal("4000")),
+                eq(new BigDecimal("2.5")), eq(receipt), eq(actor), anyString());
+        ArgumentCaptor<java.util.Map<String, Object>> detail = ArgumentCaptor.captor();
+        verify(auditLogService).record(eq(1L), eq("receive_excess"), eq("goods_receipt"), eq(62L), detail.capture());
+        assertThat(detail.getValue()).containsEntry("items", "Mực 2,5 kg. Không lấy Mực 2,5 kg, trả nhà cung cấp")
+                .containsEntry("note", "Giá như cũ");
+        assertStatus(() -> service.receiveExcess(62L, excess(620L, "1", null, null), 1L),
+                HttpStatus.BAD_REQUEST, "không còn phần dư");
+    }
+
+    @Test
+    void receiveExcess_atOtherPrice_onlyExcessUsesIt() {
+        GoodsReceipt receipt = completedReceipt(67L);
+        GoodsReceiptLine line = overDeliveredLine(receipt, material(3L, "Mực", "kg"));
+        asOwner();
+
+        GoodsReceiptResponse done = service.receiveExcess(67L, new ReceiptExcessRequest(List.of(
+                new ReceiptExcessRequest.Line(670L, new BigDecimal("5"), new BigDecimal("3000"), null, null)), null), 1L);
+
+        // 10 kg giá 4.000 + 5 kg giá 3.000.
+        assertThat(done.totalAmount()).isEqualByComparingTo("55000");
+        assertThat(line.getUnitPrice()).isEqualByComparingTo("4000");
+        verify(rawMaterialStockService).receive(any(), isNull(), isNull(), isNull(), eq(new BigDecimal("3000")),
+                eq(new BigDecimal("5")), eq(receipt), eq(actor), anyString());
+    }
+
+    @Test
+    void receiveExcess_onlyOwner_onlyCompleted_onlyUpToPending() {
+        GoodsReceipt receipt = completedReceipt(63L);
+        overDeliveredLine(receipt, material(3L, "Mực", "kg"));
+
+        assertStatus(() -> service.receiveExcess(63L, excess(630L, "1", null, null), null),
+                HttpStatus.FORBIDDEN, "Chỉ Chủ cửa hàng");
+        asOwner();
+        assertStatus(() -> service.receiveExcess(63L, excess(630L, "5.5", null, null), 1L),
+                HttpStatus.BAD_REQUEST, "chỉ dư 5");
+        assertStatus(() -> service.receiveExcess(63L, excess(630L, "1", null, LocalDate.of(2026, 11, 22)), 1L),
+                HttpStatus.BAD_REQUEST, "đã qua");
+        receipt.setStatus(ReceiptStatus.PENDING);
+        assertStatus(() -> service.receiveExcess(63L, excess(630L, "1", null, null), 1L),
+                HttpStatus.CONFLICT, "đã nhập kho");
+        verify(rawMaterialStockService, never()).receive(any(), any(), any(), any(), any(), any(), any(), any(), any());
+    }
+
+    @Test
+    void rejectExcess_closesPending_keepsStockAndOverTag() {
+        GoodsReceipt receipt = completedReceipt(66L);
+        GoodsReceiptLine line = overDeliveredLine(receipt, material(3L, "Mực", "kg"));
+
+        assertStatus(() -> service.rejectExcess(66L, new ReceiptVarianceNoteRequest(null), null),
+                HttpStatus.FORBIDDEN, "Chỉ Chủ cửa hàng");
+        asOwner();
+        GoodsReceiptResponse done = service.rejectExcess(66L, new ReceiptVarianceNoteRequest(" Đủ dùng "), 1L);
+
+        assertThat(line.getQtyReceived()).isEqualByComparingTo("10");
+        assertThat(line.getQtyExcessPending()).isNull();
+        assertThat(done.delivery().overDelivered()).isTrue();
+        verify(rawMaterialStockService, never()).receive(any(), any(), any(), any(), any(), any(), any(), any(), any());
+        ArgumentCaptor<java.util.Map<String, Object>> detail = ArgumentCaptor.captor();
+        verify(auditLogService).record(eq(1L), eq("reject_excess"), eq("goods_receipt"), eq(66L), detail.capture());
+        assertThat(detail.getValue()).containsEntry("items", "Mực 5 kg").containsEntry("note", "Đủ dùng");
+        assertStatus(() -> service.rejectExcess(66L, new ReceiptVarianceNoteRequest(null), 1L),
+                HttpStatus.CONFLICT, "không còn phần dư");
+    }
+
+    @Test
+    void nextLotCodes_onePerMaterial_forRawReceipt() {
+        GoodsReceipt receipt = pendingReceipt(65L);
+        RawMaterial squid = material(3L, "Mực", "kg");
+        when(goodsReceiptRepository.findById(65L)).thenReturn(Optional.of(receipt));
+        when(goodsReceiptLineRepository.findByReceipt_IdOrderByLineNoAsc(65L))
+                .thenReturn(List.of(line(650L, receipt, squid, 1, "10"), line(651L, receipt, squid, 2, "5")));
+        when(rawMaterialStockService.nextLotCodes(3L, 50)).thenReturn(List.of("NVL-261123-02", "NVL-261123-03"));
+
+        assertThat(service.nextLotCodes(65L)).singleElement().satisfies(m -> {
+            assertThat(m.rawMaterialId()).isEqualTo(3L);
+            assertThat(m.lotCodes()).containsExactly("NVL-261123-02", "NVL-261123-03");
+        });
+    }
+
+    @Test
+    void detail_returnsLots_andHistoryWithNotePerStep() {
+        GoodsReceipt receipt = completedReceipt(64L);
+        receipt.setReceivedBy(actor);
+        receipt.setCompletedBy(actor);
+        receipt.setNote("Giao buổi sáng - Về tối qua");
+        RawMaterial squid = material(3L, "Mực", "kg");
+        when(goodsReceiptRepository.findById(64L)).thenReturn(Optional.of(receipt));
+        when(goodsReceiptLineRepository.findByReceipt_IdOrderByLineNoAsc(64L))
+                .thenReturn(List.of(line(640L, receipt, squid, 1, "10")));
+        when(rawMaterialStockService.lotsOfReceipt(64L)).thenReturn(List.of(lot(6400L, squid, "NVL-64")));
+        // Nhật ký trả về mới nhất trước.
+        when(auditLogService.historyOf("goods_receipt", 64L)).thenReturn(List.of(
+                auditLog("receive_excess", java.util.Map.of("items", "Mực 2 kg")),
+                auditLog("complete", java.util.Map.of("note", "Về tối qua")),
+                auditLog("create", java.util.Map.of())));
+
+        ReceiptDetailResponse detail = service.detail(64L);
+
+        assertThat(detail.lots()).singleElement().satisfies(l -> {
+            assertThat(l.rawMaterialId()).isEqualTo(3L);
+            assertThat(l.lotCode()).isEqualTo("NVL-64");
+        });
+        assertThat(detail.history()).extracting(e -> e.type()).containsExactly("created", "completed", "excess");
+        assertThat(detail.history()).extracting(e -> e.note()).containsExactly("Giao buổi sáng", "Về tối qua", null);
+        assertThat(detail.history().get(2).items()).isEqualTo("Mực 2 kg");
+    }
+
+    @Test
+    void createCompensation_onlyOwner_onlyShortReceipt_linksBothWays() {
+        GoodsReceipt original = completedReceipt(70L);
+        RawMaterial squid = material(3L, "Mực", "kg");
+        GoodsReceiptLine received = line(700L, original, squid, 1, "10");
+        received.setQtyReceived(new BigDecimal("5"));
+        when(goodsReceiptRepository.findById(70L)).thenReturn(Optional.of(original));
+        when(goodsReceiptLineRepository.findByReceipt_IdOrderByLineNoAsc(70L)).thenReturn(List.of(received));
+        when(userRepository.findById(1L)).thenReturn(Optional.of(actor));
+        lenient().when(rawMaterialRepository.findById(3L)).thenReturn(Optional.of(squid));
+        lenient().when(goodsReceiptLineRepository.saveAll(any())).thenAnswer(inv -> inv.getArgument(0));
+        stubSaveAndFlush(71L);
+        GoodsReceiptRequest request = new GoodsReceiptRequest(
+                ReceiptType.RAW, null, null, null,
+                List.of(new RawReceiptLineRequest(3L, new BigDecimal("5"))), LocalDate.of(2026, 11, 25), 2L, null, 70L);
+
+        assertStatus(() -> service.create(request, 1L), HttpStatus.FORBIDDEN, "Chỉ Chủ");
+        verify(goodsReceiptRepository, never()).saveAndFlush(any());
+
+        asOwner();
+        service.create(request, 1L);
+
+        @SuppressWarnings("unchecked")
+        ArgumentCaptor<java.util.Map<String, Object>> detail = ArgumentCaptor.forClass(java.util.Map.class);
+        verify(auditLogService).record(eq(1L), eq("create"), eq("goods_receipt"), eq(71L), detail.capture());
+        assertThat(detail.getValue()).containsEntry("compensatesReceiptId", 70L);
+        verify(auditLogService).record(eq(1L), eq("compensate"), eq("goods_receipt"), eq(70L), detail.capture());
+        assertThat(detail.getValue()).containsEntry("receiptId", 71L);
+        assertThat(original.getShortPending()).isFalse();
+
+        received.setQtyReceived(new BigDecimal("10"));
+        assertStatus(() -> service.create(request, 1L), HttpStatus.CONFLICT, "không giao thiếu");
+    }
+
+    @Test
+    void acceptShort_onlyOwner_onlyOnce() {
+        GoodsReceipt receipt = completedReceipt(72L);
+        stubSingleLine(receipt, material(3L, "Mực", "kg")).setQtyReceived(new BigDecimal("7"));
+        receipt.setShortPending(true);
+
+        assertStatus(() -> service.acceptShort(72L, null, null), HttpStatus.FORBIDDEN, "Chỉ Chủ cửa hàng");
+        asOwner();
+        GoodsReceiptResponse done = service.acceptShort(72L, new ReceiptVarianceNoteRequest(" Kho còn đủ "), 1L);
+
+        assertThat(done.delivery().shortPending()).isFalse();
+        assertThat(done.delivery().shortDelivered()).isTrue();
+        verify(auditLogService).record(1L, "accept_short", "goods_receipt", 72L,
+                java.util.Map.of("code", receipt.getCode(), "items", "Mực 3 kg", "note", "Kho còn đủ"));
+        assertStatus(() -> service.acceptShort(72L, new ReceiptVarianceNoteRequest(" Kho còn đủ "), 1L), HttpStatus.CONFLICT, "đã được quyết định");
+    }
+
+    @Test
+    void acceptShort_blockedWhenCompensated_orNotShort() {
+        GoodsReceipt receipt = completedReceipt(70L);
+        GoodsReceiptLine line = stubSingleLine(receipt, material(3L, "Mực", "kg"));
+        line.setQtyReceived(new BigDecimal("7"));
+        when(auditLogService.historyOf("goods_receipt", 70L)).thenReturn(List.of(
+                auditLog("compensate", java.util.Map.of("receiptId", 71, "receiptCode", "PN-0071"))));
+        when(goodsReceiptRepository.findAllById(List.of(71L))).thenReturn(List.of(pendingReceipt(71L)));
+        asOwner();
+        // Phiếu nhập trước khi có bước này (shortPending trống) mà đã lập phiếu bù.
+        assertStatus(() -> service.acceptShort(70L, null, 1L), HttpStatus.CONFLICT, "đã được quyết định");
+        line.setQtyReceived(new BigDecimal("10"));
+        assertStatus(() -> service.acceptShort(70L, null, 1L), HttpStatus.CONFLICT, "không giao thiếu");
+    }
+
+    @Test
+    void compensation_completed_isLoggedOnOriginal_cancelled_reopensOriginal() {
+        GoodsReceipt original = completedReceipt(70L);
+        original.setShortPending(false);
+        GoodsReceipt extra = pendingReceipt(71L);
+        stubSingleLine(extra, material(3L, "Mực", "kg"));
+        when(goodsReceiptRepository.findById(70L)).thenReturn(Optional.of(original));
+        when(auditLogService.historyOf("goods_receipt", 71L)).thenReturn(List.of(
+                auditLog("create", java.util.Map.of("compensatesReceiptId", 70))));
+
+        service.complete(71L, singleLine(710L, "8"), null);
+        verify(auditLogService).record(null, "compensation_completed", "goods_receipt", 70L,
+                java.util.Map.of("code", original.getCode(), "items", extra.getCode() + ", còn thiếu Mực 2 kg"));
+        assertThat(extra.getShortPending()).isTrue();
+        assertThat(original.getShortPending()).isFalse();
+
+        extra.setStatus(ReceiptStatus.PENDING);
+        when(auditLogService.historyOf("goods_receipt", 70L)).thenReturn(List.of(
+                auditLog("compensate", java.util.Map.of("receiptId", 71, "receiptCode", "PN-0071"))));
+        when(goodsReceiptRepository.findAllById(List.of(71L))).thenReturn(List.of(extra));
+        asOwner();
+        service.cancel(71L, "Đặt nhầm", false, 1L);
+        assertThat(original.getShortPending()).isTrue();
+    }
+
+    @Test
+    void detail_showsCompensationLinks_bothWays() {
+        GoodsReceipt original = completedReceipt(70L);
+        GoodsReceipt extra = pendingReceipt(71L);
+        when(goodsReceiptRepository.findById(70L)).thenReturn(Optional.of(original));
+        when(goodsReceiptRepository.findById(71L)).thenReturn(Optional.of(extra));
+        when(goodsReceiptRepository.findAllById(List.of(71L))).thenReturn(List.of(extra));
+        when(goodsReceiptRepository.findAllById(List.of(70L))).thenReturn(List.of(original));
+        // JSON đọc từ DB ra số nhỏ là Integer.
+        when(auditLogService.historyOf("goods_receipt", 70L)).thenReturn(List.of(
+                auditLog("compensate", java.util.Map.of("receiptId", 71, "receiptCode", "PN-0071"))));
+        when(auditLogService.historyOf("goods_receipt", 71L)).thenReturn(List.of(
+                auditLog("create", java.util.Map.of("compensatesReceiptId", 70))));
+
+        ReceiptDetailResponse first = service.detail(70L);
+        assertThat(first.compensations()).extracting(l -> l.id()).containsExactly(71L);
+        assertThat(first.compensates()).isNull();
+        assertThat(first.history()).extracting(e -> e.type()).contains("compensated");
+        ReceiptDetailResponse second = service.detail(71L);
+        assertThat(second.compensates().id()).isEqualTo(70L);
+        assertThat(second.compensations()).isEmpty();
+    }
+
+    private GoodsReceipt completedReceipt(long id) {
+        GoodsReceipt receipt = pendingReceipt(id);
+        receipt.setStatus(ReceiptStatus.COMPLETED);
+        receipt.setCompletedAt(NOW);
+        receipt.setDeliveredOn(LocalDate.of(2026, 11, 23));
+        return receipt;
+    }
+
+    private GoodsReceiptLine stubSingleLine(GoodsReceipt receipt, RawMaterial material) {
+        long id = receipt.getId();
+        GoodsReceiptLine line = line(id * 10, receipt, material, 1, "10");
+        lenient().when(goodsReceiptRepository.findByIdForUpdate(id)).thenReturn(Optional.of(receipt));
+        lenient().when(goodsReceiptLineRepository.findByReceipt_IdOrderByLineNoAsc(id)).thenReturn(List.of(line));
+        lenient().when(rawMaterialRepository.findByIdForUpdate(material.getId())).thenReturn(Optional.of(material));
+        lenient().when(rawMaterialStockService.receive(any(), any(), any(), any(), any(), any(), any(), any(), anyString()))
+                .thenReturn(lot(id * 100, material, "NVL-" + id));
+        return line;
+    }
+
+    private static RawReceiptCompleteRequest singleLine(long lineId, String received) {
+        return new RawReceiptCompleteRequest(List.of(new RawReceiptCompleteLineRequest(
+                lineId, new BigDecimal(received), null, null, null, new BigDecimal("4000"))), null);
+    }
+
+    private static ReceiptExcessRequest excess(long lineId, String qty, LocalDate mfg, LocalDate exp) {
+        return new ReceiptExcessRequest(
+                List.of(new ReceiptExcessRequest.Line(lineId, new BigDecimal(qty), null, mfg, exp)), "Giá như cũ");
+    }
+
+    private static AuditLog auditLog(String action, java.util.Map<String, Object> detail) {
+        AuditLog entry = new AuditLog();
+        entry.setAction(action);
+        entry.setDetail(detail);
+        return entry;
+    }
+
+    private void asOwner() {
+        AppRole role = new AppRole();
+        org.springframework.test.util.ReflectionTestUtils.setField(role, "code", "owner");
+        actor.setRole(role);
+        when(userRepository.findById(1L)).thenReturn(Optional.of(actor));
     }
 
     @Test
@@ -767,7 +1245,7 @@ class GoodsReceiptServiceTest {
                 .thenReturn(lot(id * 100, ice, "NVL-" + id));
         return service.complete(id, new RawReceiptCompleteRequest(List.of(new RawReceiptCompleteLineRequest(
                 id * 10, new BigDecimal(received), null, null, null, new BigDecimal("4000"))),
-                deliveredOn == null ? null : "Hàng về ngày " + deliveredOn, deliveredOn), null);
+                "Hàng về ngày " + deliveredOn, deliveredOn), null);
     }
 
     // ---- Danh sách ----
@@ -1023,6 +1501,12 @@ class GoodsReceiptServiceTest {
         m.setActive(true);
         m.setQtyOnHand(BigDecimal.ZERO);
         return m;
+    }
+
+    private static com.hbsisms.feature.role.AppRole role(String code) {
+        com.hbsisms.feature.role.AppRole role = new com.hbsisms.feature.role.AppRole();
+        org.springframework.test.util.ReflectionTestUtils.setField(role, "code", code);
+        return role;
     }
 
     private static GoodsReceipt pendingReceipt(long id) {

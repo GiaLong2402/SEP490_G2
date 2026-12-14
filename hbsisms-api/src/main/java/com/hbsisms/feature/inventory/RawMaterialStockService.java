@@ -15,10 +15,13 @@ import java.time.LocalDate;
 import java.time.ZoneId;
 import java.time.format.DateTimeFormatter;
 import java.util.ArrayList;
+import java.util.HashSet;
 import java.util.List;
 import java.util.Locale;
 import java.util.Objects;
+import java.util.Set;
 import java.util.regex.Pattern;
+import java.util.stream.IntStream;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.stereotype.Service;
@@ -61,6 +64,7 @@ public class RawMaterialStockService {
 
     private static final ZoneId VN = ZoneId.of("Asia/Ho_Chi_Minh");
     private static final DateTimeFormatter LOT_DAY = DateTimeFormatter.ofPattern("yyMMdd");
+    private static final int MAX_LOTS_PER_DAY = 999;
 
     private final RawMaterialRepository rawMaterialRepository;
     private final RawMaterialLotRepository rawMaterialLotRepository;
@@ -68,6 +72,7 @@ public class RawMaterialStockService {
     private final CostingMovementService costingMovementService;
     private final CostingService costingService;
     private final CostRunningWacService runningWacService;
+    private final RawLowStockNotifier rawLowStockNotifier;
     private final Clock clock;
 
     public RawMaterialStockService(
@@ -77,6 +82,7 @@ public class RawMaterialStockService {
             CostingMovementService costingMovementService,
             CostingService costingService,
             CostRunningWacService runningWacService,
+            RawLowStockNotifier rawLowStockNotifier,
             Clock clock) {
         this.rawMaterialRepository = rawMaterialRepository;
         this.rawMaterialLotRepository = rawMaterialLotRepository;
@@ -84,6 +90,7 @@ public class RawMaterialStockService {
         this.costingMovementService = costingMovementService;
         this.costingService = costingService;
         this.runningWacService = runningWacService;
+        this.rawLowStockNotifier = rawLowStockNotifier;
         this.clock = clock;
     }
 
@@ -251,7 +258,8 @@ public class RawMaterialStockService {
         lot.setQtyRemaining(BigDecimal.ZERO);
         rawMaterialLotRepository.save(lot);
 
-        BigDecimal balance = material.getQtyOnHand().subtract(qty).max(BigDecimal.ZERO);
+        BigDecimal before = material.getQtyOnHand();
+        BigDecimal balance = before.subtract(qty).max(BigDecimal.ZERO);
         material.setQtyOnHand(balance);
         rawMaterialRepository.save(material);
 
@@ -264,6 +272,7 @@ public class RawMaterialStockService {
                     CostItemType.RAW_MATERIAL, material.getId(), qty, REF_LOT_DISCARD, lot.getId());
         }
         runningWacService.resyncRawMaterialFromLots(material.getId());
+        rawLowStockNotifier.stockDecreased(material, before, actor);
         log.info("Discarded raw lot {} qty={} reason={}", lot.getLotCode(), qty, reason);
         // open-in-view=false: hydrate LAZY receipt trước khi controller map RawMaterialLotResponse.
         GoodsReceipt receipt = lot.getReceipt();
@@ -306,6 +315,11 @@ public class RawMaterialStockService {
             throw ApiException.notFound("Không tìm thấy nguyên liệu");
         }
         return rawMaterialLotRepository.findFefo(rawMaterialId, availableOnly);
+    }
+
+    /** Các lô sinh ra từ một phiếu nhập. */
+    public List<RawMaterialLot> lotsOfReceipt(Long receiptId) {
+        return rawMaterialLotRepository.findByReceipt_IdOrderByIdAsc(receiptId);
     }
 
     /**
@@ -401,6 +415,7 @@ public class RawMaterialStockService {
                     "Không đủ tồn nguyên liệu dùng được " + material.getName()
                             + " (còn " + usable + ", chưa tính lô hết hạn)");
         }
+        BigDecimal before = material.getQtyOnHand();
         BigDecimal remaining = qty;
         List<IssueSlice> slices = new ArrayList<>();
         boolean piece = RawQuantityRules.isPieceUnit(material.getUnit());
@@ -424,6 +439,8 @@ public class RawMaterialStockService {
                     "Không đủ tồn theo lô cho " + material.getName()
                             + " — còn thiếu " + remaining.setScale(3, RoundingMode.HALF_UP));
         }
+        // Báo sau khi xuất xong mọi lô để số còn lại trong thông báo là số cuối.
+        rawLowStockNotifier.stockDecreased(material, before, actor);
         return slices;
     }
 
@@ -446,6 +463,7 @@ public class RawMaterialStockService {
             if (material == null) {
                 continue;
             }
+            BigDecimal before = material.getQtyOnHand();
             boolean touched = false;
             for (RawMaterialLot listedLot : rawMaterialLotRepository.findFefo(material.getId(), true)) {
                 BigDecimal remaining = listedLot.getQtyRemaining();
@@ -493,6 +511,7 @@ public class RawMaterialStockService {
                 BigDecimal inLots = rawMaterialLotRepository.sumRemaining(material.getId());
                 material.setQtyOnHand(inLots == null ? BigDecimal.ZERO : inLots);
                 rawMaterialRepository.save(material);
+                rawLowStockNotifier.stockDecreased(material, before, null);
             }
         }
         return fixed;
@@ -573,10 +592,29 @@ public class RawMaterialStockService {
         throw ApiException.conflict("Không sinh được mã lô trả lại cho " + material.getName());
     }
 
+    /** Xem trước {@code count} mã lô kế tiếp trong hôm nay, cùng cách đánh số với lúc nhập kho thật. */
+    public List<String> nextLotCodes(Long rawMaterialId, int count) {
+        String prefix = autoLotPrefix();
+        Set<String> used = new HashSet<>(rawMaterialLotRepository.findLotCodesStartingWith(rawMaterialId, prefix));
+        return IntStream.rangeClosed(1, MAX_LOTS_PER_DAY)
+                .mapToObj(i -> autoLotCode(prefix, i))
+                .filter(code -> !used.contains(code))
+                .limit(count)
+                .toList();
+    }
+
+    private String autoLotPrefix() {
+        return "NVL-" + LocalDate.now(clock.withZone(VN)).format(LOT_DAY) + "-";
+    }
+
+    private static String autoLotCode(String prefix, int number) {
+        return prefix + String.format(Locale.ROOT, "%02d", number);
+    }
+
     private String autoLotCode(RawMaterial material) {
-        String day = LocalDate.now(clock.withZone(VN)).format(LOT_DAY);
-        for (int i = 1; i <= 999; i++) {
-            String candidate = "NVL-" + day + "-" + String.format(Locale.ROOT, "%02d", i);
+        String prefix = autoLotPrefix();
+        for (int i = 1; i <= MAX_LOTS_PER_DAY; i++) {
+            String candidate = autoLotCode(prefix, i);
             if (!rawMaterialLotRepository.existsByRawMaterial_IdAndLotCodeIgnoreCase(material.getId(), candidate)) {
                 return candidate;
             }

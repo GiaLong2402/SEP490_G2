@@ -445,6 +445,12 @@ function seed(): MockDb {
   const cfg = (key: string, value: string, valueType: T.AppConfig['valueType'], description: string): T.AppConfig => ({ key, value, valueType, description, updatedBy: null, updatedAt: isoTime(-30) });
   const config = [
     cfg('low_stock_threshold', '50', 'int', 'Cảnh báo tồn thấp'),
+    cfg('raw_receipt_tolerance_cold_percent', '2', 'int', 'Lệch số lượng cho phép khi nhập kho: hải sản (%)'),
+    cfg('raw_receipt_tolerance_spice_percent', '1', 'int', 'Lệch số lượng cho phép khi nhập kho: gia vị (%)'),
+    cfg('raw_receipt_tolerance_tray_percent', '0', 'int', 'Lệch số lượng cho phép khi nhập kho: khay (%)'),
+    cfg('raw_receipt_tolerance_bag_percent', '0', 'int', 'Lệch số lượng cho phép khi nhập kho: túi (%)'),
+    cfg('raw_receipt_max_late_days', '2', 'int', 'Số ngày nhà cung cấp được giao trễ'),
+    cfg('raw_receipt_min_shelf_life', '1/3', 'string', 'Hạn dùng tối thiểu khi hàng về'),
     cfg('expiry_warning_days', '5', 'int', 'Cảnh báo sắp hết hạn'), cfg('delivery_radius_km', '8', 'int', 'Bán kính shop tự giao'),
     cfg('always_free_ship_max_km', '3', 'int', 'Miễn phí ship luôn trong bán kính (km)'),
     cfg('free_ship_max_km', '8', 'int', 'Miễn phí ship trong bán kính (km)'),

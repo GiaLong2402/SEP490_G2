@@ -33,9 +33,14 @@ interface DataTableProps<T> {
   onRowClick?: (row: T) => void;
   /** Lớp thêm cho từng dòng — vd. tô màu nhấp nháy các dòng vừa được chỉ tới. */
   rowClassName?: (row: T) => string;
+  /**
+   * Bảng cố định chiều rộng khung: padding hẹp hơn, tiêu đề được xuống dòng.
+   * Dùng trong modal hẹp để hiện đủ cột mà không cần cuộn ngang.
+   */
+  fit?: boolean;
 }
 
-export function DataTable<T>({ columns, rows, rowKey, loading, error, onRetry, emptyText = 'Chưa có dữ liệu', emptyAction, expandable, expandOnRowClick, footer, onRowClick, rowClassName }: DataTableProps<T>) {
+export function DataTable<T>({ columns, rows, rowKey, loading, error, onRetry, emptyText = 'Chưa có dữ liệu', emptyAction, expandable, expandOnRowClick, footer, onRowClick, rowClassName, fit }: DataTableProps<T>) {
   const [expanded, setExpanded] = useState<Set<string | number>>(new Set());
   const colCount = columns.length + (expandable ? 1 : 0);
   const alignClass = (align?: Column<T>['align']) => (align === 'right' ? 'text-right' : align === 'center' ? 'text-center' : 'text-left');
@@ -60,14 +65,17 @@ export function DataTable<T>({ columns, rows, rowKey, loading, error, onRetry, e
       return next;
     });
 
+  const cellPad = fit ? 'px-2' : 'px-3';
+  const headWrap = fit ? 'whitespace-normal leading-tight' : 'whitespace-nowrap';
+
   return (
-    <div className="overflow-x-auto" aria-busy={loading}>
-      <table className="w-full border-collapse text-small">
+    <div className={fit ? 'overflow-x-hidden' : 'overflow-x-auto'} aria-busy={loading}>
+      <table className={`w-full border-collapse text-small ${fit ? 'table-fixed' : ''}`}>
         <thead>
           <tr className="bg-thead text-ink-muted">
             {expandable && <th className="w-9" aria-label="Mở rộng" />}
             {columns.map((c) => (
-              <th key={c.key} scope="col" style={c.width ? { width: c.width, minWidth: c.width } : undefined} className={`h-[34px] whitespace-nowrap px-3 text-micro font-semibold uppercase tracking-wide ${alignClass(c.align)} ${hiddenClass(c)} ${sticky(c, 'head')}`}>
+              <th key={c.key} scope="col" style={c.width ? { width: c.width, minWidth: fit ? undefined : c.width } : undefined} className={`h-[34px] ${cellPad} text-micro font-semibold uppercase tracking-wide ${headWrap} ${alignClass(c.align)} ${hiddenClass(c)} ${sticky(c, 'head')}`}>
                 {c.header}
               </th>
             ))}
@@ -77,7 +85,7 @@ export function DataTable<T>({ columns, rows, rowKey, loading, error, onRetry, e
           {loading &&
             Array.from({ length: 6 }).map((_, i) => (
               <tr key={i} className="border-t border-line">
-                <td colSpan={colCount} className="h-[38px] px-3">
+                <td colSpan={colCount} className={`h-[38px] ${cellPad}`}>
                   <div className="h-3 animate-pulse rounded bg-rowalt" style={{ width: `${88 - i * 7}%` }} />
                 </td>
               </tr>
@@ -91,7 +99,7 @@ export function DataTable<T>({ columns, rows, rowKey, loading, error, onRetry, e
           )}
           {!loading && !error && rows?.length === 0 && (
             <tr>
-              <td colSpan={colCount} className="px-3 py-10 text-center text-ink-muted">
+              <td colSpan={colCount} className={`${cellPad} py-10 text-center text-ink-muted`}>
                 <Inbox size={22} className="mx-auto mb-2 text-ink-faint" aria-hidden />
                 {emptyText}
                 {emptyAction && <div className="mt-3">{emptyAction}</div>}
@@ -125,7 +133,7 @@ export function DataTable<T>({ columns, rows, rowKey, loading, error, onRetry, e
                       </td>
                     )}
                     {columns.map((c) => (
-                      <td key={c.key} className={`h-[38px] px-3 py-1.5 ${alignClass(c.align)} ${hiddenClass(c)} ${sticky(c, 'body')}`}>
+                      <td key={c.key} className={`h-[38px] ${cellPad} py-1.5 ${alignClass(c.align)} ${hiddenClass(c)} ${sticky(c, 'body')}`}>
                         {c.cell(row)}
                       </td>
                     ))}

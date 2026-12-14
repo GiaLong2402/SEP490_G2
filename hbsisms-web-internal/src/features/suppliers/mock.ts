@@ -116,7 +116,7 @@ mock('GET', '/suppliers/:id/summary', ({ params }) => {
   if (!s) fail(404, 'Không tìm thấy nhà cung cấp');
   const rows = receiptsOfSupplier(s.id);
   const live = rows.filter((r) => r.status !== 'cancelled');
-  const times = live.map((r) => r.receivedAt).sort();
+  const times = live.map((r) => r.completedAt ?? r.receivedAt).sort();
   const count = (status: string) => rows.filter((r) => r.delivery?.status === status).length;
   const early = count('early');
   const onTime = count('on_time');
@@ -136,6 +136,7 @@ mock('GET', '/suppliers/:id/summary', ({ params }) => {
     delivery: {
       judged, early, onTime, late,
       shortDelivered: rows.filter((r) => r.delivery?.shortDelivered).length,
+      overDelivered: rows.filter((r) => r.delivery?.overDelivered).length,
       onTimeRate: judged ? (early + onTime) / judged : null,
       avgLateDays: late ? lateDays / late : null,
       fillRate: fillRateOf(s.id),

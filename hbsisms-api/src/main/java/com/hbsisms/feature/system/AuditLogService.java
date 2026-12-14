@@ -155,6 +155,12 @@ public class AuditLogService {
         }
     }
 
+    /** Các lần thao tác trên một bản ghi, mới nhất trước. */
+    @Transactional(readOnly = true)
+    public List<AuditLog> historyOf(String entityType, Long entityId) {
+        return auditLogRepository.findByEntityTypeAndEntityIdOrderByCreatedAtDesc(entityType, entityId);
+    }
+
     @Transactional
     public void record(Long userId, String action, String entityType, Long entityId, Map<String, Object> detail) {
         AuditLog log = new AuditLog();

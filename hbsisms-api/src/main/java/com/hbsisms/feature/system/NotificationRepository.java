@@ -18,5 +18,8 @@ public interface NotificationRepository extends JpaRepository<Notification, Long
     @Query("update Notification n set n.read = true where n.user.id = :userId and n.read = false")
     int markAllRead(@Param("userId") Long userId);
 
+    /** Đã từng báo việc này chưa (cho thông báo chỉ gửi một lần, vd. phiếu quá hẹn). */
+    boolean existsByTypeAndLink(String type, String link);
+
     void deleteByUser_Id(Long userId);
 }

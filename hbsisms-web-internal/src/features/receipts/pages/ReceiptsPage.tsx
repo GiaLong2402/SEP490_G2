@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { ArrowDown, ArrowUp, Lightbulb, ChevronDown, ChevronUp, Layers, Lock, PackageCheck, Pencil, Plus, Trash2, X, XCircle } from 'lucide-react';
-import { useNavigate, useSearchParams } from 'react-router-dom';
-import { EXPECTED_DATE_LEAD_DAYS, SupplierFormModal, useCanManageSuppliers, SupplierPicker, buildPickerSuggestions, goodsGroupLabel, materialGoodsGroup, suppliersApi, useSupplierOptions, useSupplierSuggestionsFor, type SupplierSuggestionList } from '@/features/suppliers';
+import { Link, useNavigate, useSearchParams } from 'react-router-dom';
+import { ALLOW_PAST_DUE_DATE, EXPECTED_DATE_LEAD_DAYS, SupplierFormModal, useCanManageSuppliers, SupplierPicker, buildPickerSuggestions, goodsGroupLabel, materialGoodsGroup, suppliersApi, useSupplierOptions, useSupplierSuggestionsFor, type SupplierSuggestionList } from '@/features/suppliers';
 import { useQueryClient } from '@tanstack/react-query';
 import { useRawZones } from '@/features/warehouses';
 import { useAction } from '@/shared/api/useAction';
@@ -17,7 +17,8 @@ import { RawMaterialFormModal } from '../components/RawMaterialFormModal';
 import { RawMaterialLotsModal } from '../components/RawMaterialLotsModal';
 import { FinishedReceiptCompleteModal } from '../components/FinishedReceiptCompleteModal';
 import { RawReceiptCompleteModal } from '../components/RawReceiptCompleteModal';
-import { useRawMaterials, useReceipts, useUnitLabel } from '../hooks';
+import { useRawMaterials, useReceipts, useReceivingRules, useUnitLabel } from '../hooks';
+import { useCanCancelReceipt } from '../permissions';
 import type { RawMaterial, ReceiptListItem } from '../types';
 
 /** Một dòng nguyên liệu trong khung nguồn hàng. */
@@ -91,6 +92,7 @@ export default function ReceiptsPage() {
   /** Full active catalog for receipt lines (not affected by raw-tab filters). */
   const rawCatalog = useRawMaterials({ activeOnly: true });
   const unitLabel = useUnitLabel();
+  const maxLateDays = useReceivingRules().data?.maxLateDays;
 
   const [open, setOpen] = useState(false);
   const [groups, setGroups] = useState<SourceGroup[]>([sourceGroup()]);
@@ -109,10 +111,13 @@ export default function ReceiptsPage() {
   const suggestionsByMaterial = useSupplierSuggestionsFor(open ? materialIds : []);
   /** Chỉ có khi mở form từ màn Lệnh sản xuất (thiếu nguyên liệu): phiếu gắn cố định với lệnh đó, không sửa. */
   const [forOrder, setForOrder] = useState<{ id: number; code: string } | null>(null);
+  /** Chỉ có khi Chủ bấm "Lập phiếu bù" ở chi tiết phiếu: phiếu mới ghi là bù cho phiếu đó. */
+  const [compensates, setCompensates] = useState<{ id: number; code: string } | null>(null);
   /** Khung đang bấm "Thêm nhà cung cấp mới" (tạo xong tự điền vào khung đó) + tên vừa gõ để điền sẵn. */
   const [supplierFormFor, setSupplierFormFor] = useState<{ key: number; name?: string } | null>(null);
   // Nhân viên kho chỉ chọn nhà cung cấp có sẵn; thêm mới là việc của Chủ cửa hàng / Quản trị viên.
   const canManageSuppliers = useCanManageSuppliers();
+  const canCancel = useCanCancelReceipt();
   const [touched, setTouched] = useState(false);
   /** Khung đang mở "Chi tiết" của dòng gợi ý nhà cung cấp. */
   const [tipOpen, setTipOpen] = useState<Set<number>>(() => new Set());
@@ -131,6 +136,7 @@ export default function ReceiptsPage() {
   const openForm = () => {
     setReturnTo(null);
     setForOrder(null);
+    setCompensates(null);
     setGroups([sourceGroup()]);
     setTouched(false);
     setSeen(new Set());
@@ -140,6 +146,9 @@ export default function ReceiptsPage() {
     if (params.get('tab') === 'raw' && !params.get('new')) {
       setTab('raw');
       setRawZone(params.get('zone') ?? '');
+      // Từ chuông nguyên liệu sắp hết: /receipts?tab=raw&q=<mã nguyên liệu>.
+      setRawQ(params.get('q') ?? '');
+      setRawStatus('');
       setParams({}, { replace: true });
       return;
     }
@@ -171,6 +180,9 @@ export default function ReceiptsPage() {
         const orderId = Number(params.get('forOrderId'));
         const orderCode = params.get('forOrder')?.trim();
         setForOrder(orderId > 0 && orderCode ? { id: orderId, code: orderCode } : null);
+        const originalId = Number(params.get('compensatesId'));
+        const originalCode = params.get('compensates')?.trim();
+        setCompensates(originalId > 0 && originalCode ? { id: originalId, code: originalCode } : null);
         const back = params.get('returnTo');
         setReturnTo(back && back.startsWith('/') ? back : null);
       }
@@ -246,7 +258,7 @@ export default function ReceiptsPage() {
     (g, gi) =>
       !!g.supplierId &&
       !!g.expectedDate &&
-      g.expectedDate >= todayISO() &&
+      (ALLOW_PAST_DUE_DATE || g.expectedDate >= todayISO()) &&
       !duplicateSource(g, gi) &&
       offGroupOf(g).length === 0 &&
       new Set(g.lines.map((l) => l.rawMaterialId)).size === g.lines.length &&
@@ -264,6 +276,7 @@ export default function ReceiptsPage() {
       receiptType: 'raw',
       supplierId: Number(g.supplierId),
       forProductionOrderId: forOrder?.id ?? null,
+      compensatesReceiptId: compensates?.id ?? null,
       note: null,
       finishedLines: undefined,
       rawLines: g.lines.map((l) => ({ rawMaterialId: Number(l.rawMaterialId), qty: Number(l.qty) })),
@@ -325,13 +338,14 @@ export default function ReceiptsPage() {
       ),
       // Không in đậm; nổi bằng màu chủ đạo + phông số.
       cell: (r) => (
-        <span
-          className={`num text-body text-primary ${
+        <Link
+          to={`/receipts/${r.id}`}
+          className={`num text-body text-primary hover:underline ${
             focusCode && r.code === focusCode ? 'rounded bg-primary-soft px-1.5 py-0.5 ring-1 ring-primary/30' : ''
           }`}
         >
           {r.code}
-        </span>
+        </Link>
       ),
     },
     { key: 'type', header: 'Loại', cell: (r) => <Chip tone={r.receiptType === 'raw' ? 'amber' : 'blue'}>{receiptTypeLabels[r.receiptType]}</Chip> },
@@ -411,12 +425,24 @@ export default function ReceiptsPage() {
     {
       key: 'at', header: 'Cập nhật',
       cell: (r) => {
-        const who = (r.status === 'pending' ? r.receiverName : r.completerName ?? r.receiverName) ?? '-';
-        const verb = r.status === 'pending' ? 'Tạo bởi' : r.status === 'cancelled' ? 'Hủy bởi' : 'Nhập bởi';
+        const closed = r.status !== 'pending';
+        const steps: { verb: string; who: string | null; at: string | null }[] = [];
+        // Phiếu thành phẩm do lệnh sản xuất sinh ra: nhập xong chỉ hiện người nhập.
+        if (!closed || r.receiptType === 'raw') {
+          // Phiếu nhập trước 14/12/2026 bị ghi đè giờ tạo bằng giờ nhập kho → không hiện giờ tạo sai.
+          steps.push({ verb: 'Tạo bởi', who: r.receiverName, at: closed && r.receivedAt === r.completedAt ? null : r.receivedAt });
+        }
+        if (closed) {
+          steps.push({ verb: r.status === 'cancelled' ? 'Hủy bởi' : 'Nhập bởi', who: r.completerName ?? (r.receiptType === 'raw' ? null : r.receiverName), at: r.completedAt ?? (r.receiptType === 'raw' ? null : r.receivedAt) });
+        }
         return (
-          <div className="whitespace-nowrap">
-            <div className="leading-5 text-ink"><span className="text-ink-muted">{verb}</span> {who}</div>
-            <div className="text-small leading-5 tabular-nums text-ink-faint">{dateTimeFull(r.completedAt ?? r.receivedAt)}</div>
+          <div className="space-y-1 whitespace-nowrap">
+            {steps.map((s) => (
+              <div key={s.verb}>
+                <div className="leading-5 text-ink"><span className="text-ink-muted">{s.verb}</span> {s.who ?? '-'}</div>
+                {s.at && <div className="text-small leading-5 tabular-nums text-ink-faint">{dateTimeFull(s.at)}</div>}
+              </div>
+            ))}
           </div>
         );
       },
@@ -429,9 +455,11 @@ export default function ReceiptsPage() {
             <RowAction primary label="Nhập kho" aria-label={`Nhập kho phiếu ${r.code}`} onClick={() => (r.receiptType === 'raw' ? setCompleting(r) : setCompletingFinished(r))}>
               <PackageCheck size={15} aria-hidden />
             </RowAction>
-            <RowAction danger label="Hủy phiếu" aria-label={`Hủy phiếu ${r.code}`} onClick={() => setCancelling(r)}>
-              <XCircle size={15} aria-hidden />
-            </RowAction>
+            {canCancel(r) && (
+              <RowAction danger label="Hủy phiếu" aria-label={`Hủy phiếu ${r.code}`} onClick={() => setCancelling(r)}>
+                <XCircle size={15} aria-hidden />
+              </RowAction>
+            )}
           </div>
         ) : null,
     },
@@ -489,7 +517,7 @@ export default function ReceiptsPage() {
               </FilterSelect>
               <FilterSelect label="Giao hàng" value={list.filters.delivery} onChange={(v) => list.setFilter('delivery', v)}>{enumOptions(deliveryFilterLabels)}</FilterSelect>
             </FilterBar>
-            <DataTable columns={columns} rows={data?.items} rowKey={(r) => r.id} loading={isLoading} error={error} onRetry={refetch} emptyText="Chưa có phiếu nhập" />
+            <DataTable columns={columns} rows={data?.items} rowKey={(r) => r.id} onRowClick={(r) => navigate(`/receipts/${r.id}`)} loading={isLoading} error={error} onRetry={refetch} emptyText="Chưa có phiếu nhập" />
             {data && <Pagination page={data.page} pageSize={data.pageSize} total={data.total} onChange={list.setPage} />}
           </>
         ) : (
@@ -521,6 +549,12 @@ export default function ReceiptsPage() {
         }}
         footer={<><Button onClick={() => setOpen(false)} disabled={saving}>Hủy bỏ</Button><Button type="submit" variant="primary" loading={saving}>{groups.length > 1 ? `Lưu ${groups.length} phiếu chờ nhập` : 'Lưu phiếu chờ nhập'}</Button></>}
       >
+        {compensates && (
+          <div className="mb-3 flex flex-wrap items-center gap-2 rounded-md border border-line bg-rowalt px-3 py-2 text-small text-ink-muted">
+            <Lock size={13} aria-hidden className="shrink-0 text-ink-faint" />
+            Bù phần thiếu của phiếu <span className="num font-medium text-ink">{compensates.code}</span>
+          </div>
+        )}
         {forOrder ? (
           <div className="mb-3 flex flex-wrap items-center gap-2 rounded-md border border-line bg-rowalt px-3 py-2 text-small text-ink-muted">
             <Lock size={13} aria-hidden className="shrink-0 text-ink-faint" />
@@ -547,7 +581,7 @@ export default function ReceiptsPage() {
               ? undefined
               : !g.expectedDate
                 ? 'Chọn ngày nhà cung cấp hẹn giao'
-                : g.expectedDate < todayISO()
+                : !ALLOW_PAST_DUE_DATE && g.expectedDate < todayISO()
                   ? 'Ngày hẹn giao không được trước hôm nay'
                   : undefined;
             const accent = GROUP_ACCENTS[gi % GROUP_ACCENTS.length];
@@ -741,13 +775,13 @@ export default function ReceiptsPage() {
                         <>
                           <span className="block">• Ngày nhà cung cấp này hứa giao hàng.</span>
                           <span className="block">• Hệ thống dựa vào ngày này để biết họ giao sớm, đúng hẹn hay trễ.</span>
-                          <span className="block">• Nên hẹn trước ngày cần hàng ít nhất {EXPECTED_DATE_LEAD_DAYS} ngày, vì nhà cung cấp phải giao đúng ngày hẹn và có thể trễ tối đa 2 ngày.</span>
+                          <span className="block">• Nên hẹn trước ngày cần hàng ít nhất {EXPECTED_DATE_LEAD_DAYS} ngày, vì nhà cung cấp phải giao đúng ngày hẹn{maxLateDays ? ` và có thể trễ tối đa ${maxLateDays} ngày` : ''}.</span>
                           <span className="block">• Phiếu chưa cộng vào kho cho tới khi bấm “Nhập kho”.</span>
                         </>
                       }
                     >
                       <DateInput
-                        min={todayISO()}
+                        min={ALLOW_PAST_DUE_DATE ? undefined : todayISO()}
                         value={g.expectedDate}
                         onChange={(v) => {
                           patchGroup({ expectedDate: v });

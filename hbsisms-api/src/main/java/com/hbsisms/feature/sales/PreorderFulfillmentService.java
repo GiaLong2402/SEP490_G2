@@ -13,10 +13,12 @@ import com.hbsisms.feature.production.ProductionOrderPlannedPack;
 import com.hbsisms.feature.production.ProductionOrderRepository;
 import com.hbsisms.feature.production.ProductionOrderStatus;
 import com.hbsisms.feature.realtime.RealtimeEventService;
+import com.hbsisms.feature.role.DefaultRoles;
 import com.hbsisms.feature.system.BusinessCodeService;
 import com.hbsisms.feature.system.CustomerOrderNotifier;
 import com.hbsisms.feature.system.NotificationService;
 import com.hbsisms.feature.system.OwnerNotifier;
+import com.hbsisms.feature.system.StaffNotifier;
 import com.hbsisms.feature.user.AppUser;
 import java.math.BigDecimal;
 import java.math.RoundingMode;
@@ -64,6 +66,7 @@ public class PreorderFulfillmentService {
     private RealtimeEventService realtimeEvents;
     private CustomerOrderNotifier customerOrderNotifier;
     private OwnerNotifier ownerNotifier;
+    private StaffNotifier staffNotifier;
 
     @Autowired
     void setRealtimeEventService(RealtimeEventService realtimeEvents) {
@@ -78,6 +81,11 @@ public class PreorderFulfillmentService {
     @Autowired
     void setOwnerNotifier(OwnerNotifier ownerNotifier) {
         this.ownerNotifier = ownerNotifier;
+    }
+
+    @Autowired
+    void setStaffNotifier(StaffNotifier staffNotifier) {
+        this.staffNotifier = staffNotifier;
     }
 
     private void emitOrder(SalesOrder order) {
@@ -410,6 +418,32 @@ public class PreorderFulfillmentService {
             // Không rollback chuyển trạng thái vì lỗi chuông portal.
             log.warn("notify settlement-ready for {} failed: {}", order.getCode(), ex.getMessage());
         }
+        try {
+            notifySalesSettlementReady(order);
+        } catch (RuntimeException ex) {
+            log.warn("notify sales goods-ready for {} failed: {}", order.getCode(), ex.getMessage());
+        }
+    }
+
+    /** Chuông nhân viên bán hàng: thành phẩm đã nhập kho và giữ đủ cho đơn, chờ khách trả phần còn lại. */
+    private void notifySalesSettlementReady(SalesOrder order) {
+        if (staffNotifier == null) {
+            return;
+        }
+        staffNotifier.notifyRoles(
+                List.of(DefaultRoles.SALES),
+                "order-goods-ready",
+                "Đơn hàng đã đủ hàng",
+                "Đơn " + order.getCode() + " đã đủ hàng trong kho. Khách cần thanh toán phần còn lại "
+                        + remainingText(order) + " đồng.",
+                "/orders/" + order.getId());
+    }
+
+    private static String remainingText(SalesOrder order) {
+        BigDecimal paid = order.getPaidAmount() == null ? BigDecimal.ZERO : order.getPaidAmount();
+        BigDecimal total = order.getTotal() == null ? BigDecimal.ZERO : order.getTotal();
+        return NumberFormat.getInstance(Locale.forLanguageTag("vi-VN"))
+                .format(total.subtract(paid).max(BigDecimal.ZERO).setScale(0, RoundingMode.HALF_UP));
     }
 
     /** Chuông portal: đủ hàng → khách PayOS tất toán phần còn lại. */
@@ -418,14 +452,7 @@ public class PreorderFulfillmentService {
         if (customer == null || customer.getAccountUser() == null) {
             return;
         }
-        BigDecimal paid = order.getPaidAmount() == null ? BigDecimal.ZERO : order.getPaidAmount();
-        BigDecimal total = order.getTotal() == null ? BigDecimal.ZERO : order.getTotal();
-        BigDecimal remaining = total.subtract(paid);
-        if (remaining.signum() < 0) {
-            remaining = BigDecimal.ZERO;
-        }
-        String amountText = NumberFormat.getInstance(Locale.forLanguageTag("vi-VN"))
-                .format(remaining.setScale(0, RoundingMode.HALF_UP));
+        String amountText = remainingText(order);
         String code = order.getCode() == null ? "" : order.getCode();
         notificationService.notifyUser(
                 customer.getAccountUser(),

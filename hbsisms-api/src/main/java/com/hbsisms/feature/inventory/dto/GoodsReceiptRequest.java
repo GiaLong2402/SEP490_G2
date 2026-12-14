@@ -24,7 +24,9 @@ public record GoodsReceiptRequest(
         /** Phiếu NVL: nhà cung cấp (bắt buộc, đang hợp tác). */
         Long supplierId,
         /** Phiếu NVL: mua để phục vụ lệnh sản xuất nào (không bắt buộc). */
-        Long forProductionOrderId) {
+        Long forProductionOrderId,
+        /** Phiếu NVL: lập bù phần thiếu của phiếu nào (không bắt buộc, chỉ Chủ / Admin). */
+        Long compensatesReceiptId) {
 
     /** Dạng cũ (chưa có nhà cung cấp / lệnh sản xuất). */
     public GoodsReceiptRequest(
@@ -34,6 +36,19 @@ public record GoodsReceiptRequest(
             List<FinishedReceiptLineRequest> finishedLines,
             List<RawReceiptLineRequest> rawLines,
             LocalDate expectedDate) {
-        this(receiptType, source, note, finishedLines, rawLines, expectedDate, null, null);
+        this(receiptType, source, note, finishedLines, rawLines, expectedDate, null, null, null);
+    }
+
+    /** Phiếu thường, không phải phiếu bù. */
+    public GoodsReceiptRequest(
+            ReceiptType receiptType,
+            String source,
+            String note,
+            List<FinishedReceiptLineRequest> finishedLines,
+            List<RawReceiptLineRequest> rawLines,
+            LocalDate expectedDate,
+            Long supplierId,
+            Long forProductionOrderId) {
+        this(receiptType, source, note, finishedLines, rawLines, expectedDate, supplierId, forProductionOrderId, null);
     }
 }

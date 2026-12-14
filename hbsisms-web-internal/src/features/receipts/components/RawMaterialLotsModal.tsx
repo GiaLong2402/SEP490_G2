@@ -43,34 +43,59 @@ export function RawMaterialLotsModal({ material, onClose }: { material: LotsModa
 
   const columns: Column<RawMaterialLot>[] = [
     {
-      key: 'lot', header: 'Mã lô',
+      key: 'lot',
+      header: 'Mã lô',
+      width: '16%',
       cell: (l) => {
         const from = returnedFrom(l);
-        return <div><div className="num">{l.lotCode}</div>{from ? <div className="text-micro text-ink-faint">Trả lại · {from}</div> : l.receiptCode && <div className="text-micro text-ink-faint">{l.receiptCode}</div>}</div>;
+        return (
+          <div className="min-w-0">
+            <div className="num break-all">{l.lotCode}</div>
+            {from ? <div className="text-micro text-ink-faint">Trả lại · {from}</div> : l.receiptCode && <div className="text-micro text-ink-faint">{l.receiptCode}</div>}
+          </div>
+        );
       },
     },
     {
       key: 'received',
       header: 'Ngày nhập',
-      cell: (l) =>
-        l.receivedAt ? (
-          <span className="whitespace-nowrap tabular-nums">{dateTimeFull(l.receivedAt)}</span>
-        ) : (
-          <span className="text-ink-faint">—</span>
-        ),
+      width: '14%',
+      cell: (l) => {
+        if (!l.receivedAt) return <span className="text-ink-faint">—</span>;
+        const full = dateTimeFull(l.receivedAt);
+        const [dayPart, timePart] = full.split(' - ');
+        return (
+          <div className="tabular-nums leading-tight">
+            <div>{dayPart}</div>
+            {timePart && <div className="text-micro text-ink-faint">{timePart}</div>}
+          </div>
+        );
+      },
     },
-    { key: 'mfg', header: 'Ngày sản xuất', cell: (l) => date(l.mfgDate) },
+    { key: 'mfg', header: 'Ngày sản xuất', width: '11%', cell: (l) => <span className="tabular-nums">{date(l.mfgDate)}</span> },
     {
-      key: 'exp', header: 'Hạn sử dụng',
+      key: 'exp',
+      header: 'Hạn sử dụng',
+      width: '15%',
       cell: (l) => {
         if (!l.expDate) return <span className="text-ink-faint">Không có</span>;
         const left = daysUntil(l.expDate) ?? 0;
-        return <div className="whitespace-nowrap">{date(l.expDate)}{l.qtyRemaining > 0 && left <= 3 && <span className="ml-1"><Chip tone={left < 0 ? 'red' : 'amber'}>{left < 0 ? 'Hết hạn' : `Còn ${left} ngày`}</Chip></span>}</div>;
+        return (
+          <div className="leading-tight">
+            <div className="tabular-nums">{date(l.expDate)}</div>
+            {l.qtyRemaining > 0 && left <= 3 && (
+              <div className="mt-0.5">
+                <Chip tone={left < 0 ? 'red' : 'amber'}>{left < 0 ? 'Hết hạn' : `Còn ${left} ngày`}</Chip>
+              </div>
+            )}
+          </div>
+        );
       },
     },
     {
       key: 'price',
       header: 'Giá nhập',
+      width: '12%',
       align: 'right',
       cell: (l) =>
         l.unitPrice === null ? (
@@ -79,19 +104,24 @@ export function RawMaterialLotsModal({ material, onClose }: { material: LotsModa
           <span className="num">{money(l.unitPrice)}</span>
         ),
     },
-    { key: 'in', header: 'Đã nhập', align: 'right', cell: (l) => <span className="num">{num(l.qtyReceived)} {unit}</span> },
-    { key: 'left', header: 'Còn', align: 'right', cell: (l) => <span className={`num ${l.qtyRemaining > 0 ? 'font-medium' : 'text-ink-faint'}`}>{num(l.qtyRemaining)} {unit}</span> },
+    { key: 'in', header: 'Đã nhập', width: '10%', align: 'right', cell: (l) => <span className="num">{num(l.qtyReceived)} {unit}</span> },
+    { key: 'left', header: 'Còn', width: '10%', align: 'right', cell: (l) => <span className={`num ${l.qtyRemaining > 0 ? 'font-medium' : 'text-ink-faint'}`}>{num(l.qtyRemaining)} {unit}</span> },
     {
-      key: 'discard', header: '', align: 'right',
+      key: 'discard',
+      header: '',
+      width: '12%',
+      align: 'right',
       cell: (l) =>
         canDiscard && l.qtyRemaining > 0 ? (
-          <Button variant={isLotExpired(l) ? 'danger' : 'secondary'} className="!h-7 !px-2.5 text-small" onClick={() => setDiscarding(l)}>Bỏ lô</Button>
+          <Button variant={isLotExpired(l) ? 'danger' : 'secondary'} className="!h-7 !px-2.5 text-small" onClick={() => setDiscarding(l)}>
+            Bỏ lô
+          </Button>
         ) : null,
     },
   ];
 
   return (
-    <Modal open={!!material} title={material ? `Lô nguyên liệu · ${material.name}` : ''} width="xl" onClose={onClose} footer={<Button onClick={onClose}>Đóng</Button>}>
+    <Modal open={!!material} title={material ? `Lô nguyên liệu · ${material.name}` : ''} width="2xl" onClose={onClose} footer={<Button onClick={onClose}>Đóng</Button>}>
       {material && (
         <>
           <div className="mb-3 flex flex-wrap items-center gap-2">
@@ -124,7 +154,7 @@ export function RawMaterialLotsModal({ material, onClose }: { material: LotsModa
               </Button>
             </div>
           </div>
-          <DataTable columns={columns} rows={rows} rowKey={(l) => l.id} loading={lots.isLoading} error={lots.error} onRetry={lots.refetch} emptyText="Chưa có lô nào" />
+          <DataTable fit columns={columns} rows={rows} rowKey={(l) => l.id} loading={lots.isLoading} error={lots.error} onRetry={lots.refetch} emptyText="Chưa có lô nào" />
         </>
       )}
       <DiscardLotDialog lot={discarding} materialName={material?.name ?? ''} unit={unit} qtyOnHand={material?.qtyOnHand} onClose={() => setDiscarding(null)} />

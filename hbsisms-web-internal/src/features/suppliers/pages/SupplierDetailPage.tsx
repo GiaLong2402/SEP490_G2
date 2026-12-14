@@ -1,13 +1,13 @@
 import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { ArrowDown, ArrowUp, ExternalLink, FileText, Mail, MapPin, Pencil, Phone, StickyNote, UserRound, type LucideIcon } from 'lucide-react';
 import { Link, useParams } from 'react-router-dom';
-import { DeliveryInfo, deliveryFilterLabels, useReceiptTotal, useReceipts, useUnitLabel, type ReceiptListItem } from '@/features/receipts';
+import { DeliveryInfo, deliveryFilterLabels, useReceiptTotal, useReceipts, useReceivingRules, useUnitLabel, type ReceiptListItem } from '@/features/receipts';
 import { receiptStatusMeta, supplierTypeMeta } from '@/shared/domain/enums';
 import { date, money, num } from '@/shared/lib/format';
 import { Button, Card, Chip, DataTable, DateInput, ErrorState, FilterBar, FilterSelect, InfoList, InfoTip, LinkButton, PageHeader, PageLoading, Pagination, StatCard, StatGrid, StatusChip, Tabs, enumOptions, type Column } from '@/shared/ui';
 import { SupplierFormModal } from '../components/SupplierFormModal';
 import { useCanManageSuppliers } from '../permissions';
-import { SUPPLIER_DELIVERY_POLICY } from '../policy';
+import { supplierDeliveryPolicy } from '../policy';
 import { useSupplierPrices, useSupplierSummary } from '../hooks';
 import type { SupplierDeliveryStats, SupplierPrice } from '../types';
 
@@ -160,6 +160,7 @@ function reliability(rate: number) {
 
 /** Độ tin cậy giao hàng: % không trễ, thanh tỷ lệ sớm / đúng hẹn / trễ, trễ trung bình, giao thiếu. */
 function DeliveryCard({ d, overdue, onShowOverdue }: { d: SupplierDeliveryStats; overdue: number; onShowOverdue: () => void }) {
+  const rules = useReceivingRules();
   const parts = [
     { key: 'early', label: 'Giao sớm', count: d.early, dot: 'bg-blue-fg', stroke: 'stroke-blue-fg' },
     { key: 'on_time', label: 'Đúng hẹn', count: d.onTime, dot: 'bg-green-fg', stroke: 'stroke-green-fg' },
@@ -167,9 +168,12 @@ function DeliveryCard({ d, overdue, onShowOverdue }: { d: SupplierDeliveryStats;
   ];
   return (
     <Card title="Giao hàng">
-      <p className="mb-3 rounded-md bg-rowalt px-3 py-2 text-small text-ink-muted">
-        <span className="font-medium text-ink">Quy định:</span> {SUPPLIER_DELIVERY_POLICY}
-      </p>
+      <div className="mb-3 rounded-md bg-rowalt px-3 py-2 text-small text-ink-muted">
+        <span className="font-medium text-ink">Quy định:</span>
+        <ul className="list-disc pl-4">
+          {(rules.data ? supplierDeliveryPolicy(rules.data) : []).map((rule) => <li key={rule}>{rule}</li>)}
+        </ul>
+      </div>
       {d.judged === 0 || d.onTimeRate === null ? (
         <p className="text-ink-muted">
           {d.noDueDate > 0
@@ -183,8 +187,9 @@ function DeliveryCard({ d, overdue, onShowOverdue }: { d: SupplierDeliveryStats;
               <div className="flex items-center gap-1 text-small text-ink-muted">
                 Giao không trễ
                 <InfoTip label="Cách tính tỷ lệ giao hàng">
-                  <span className="block">Tỷ lệ phiếu giao sớm hoặc đúng hẹn trên tổng số phiếu đã giao.</span>
-                  <span className="block">• Phiếu đã hủy (do cửa hàng: đặt nhầm, tạo trùng, không cần nữa...) không tính.</span>
+                  <span className="block">Tỷ lệ phiếu giao sớm hoặc đúng hẹn trên tổng số phiếu có kết quả giao hàng.</span>
+                  <span className="block">• Phiếu hủy vì nhà cung cấp trễ tính là một lần giao trễ.</span>
+                  <span className="block">• Phiếu hủy vì lý do của cửa hàng (đặt nhầm, tạo trùng, không cần nữa...) không tính.</span>
                   <span className="block">• Phiếu không hẹn ngày giao thì không biết sớm hay trễ nên không tính.</span>
                 </InfoTip>
               </div>
@@ -220,10 +225,11 @@ function DeliveryCard({ d, overdue, onShowOverdue }: { d: SupplierDeliveryStats;
             ['Trễ trung bình', d.avgLateDays === null ? 'Chưa trễ lần nào' : `${num(Math.round(d.avgLateDays * 10) / 10)} ngày`],
             ['Giao đủ số lượng', d.fillRate === null ? 'Chưa nhập phiếu nào' : `${Math.round(d.fillRate * 100)}%`],
             ['Giao thiếu', `${num(d.shortDelivered)} phiếu`],
+            ['Số lần giao dư', `${num(d.overDelivered)} phiếu`],
             [
               'Đang quá hẹn',
               overdue > 0 ? (
-                <button type="button" onClick={onShowOverdue} className="font-medium text-amber-fg hover:underline">{num(overdue)} phiếu</button>
+                <button type="button" onClick={onShowOverdue} className="font-medium text-red-fg hover:underline">{num(overdue)} phiếu</button>
               ) : (
                 'Không có'
               ),
@@ -295,7 +301,7 @@ export default function SupplierDetailPage() {
   const allReceipts = summary.receiptCount + summary.cancelledCount;
 
   const historyColumns: Column<ReceiptListItem>[] = [
-    { key: 'code', header: 'Mã phiếu', cell: (r) => <Link to={`/receipts?q=${encodeURIComponent(r.code)}`} className="num text-primary hover:underline">{r.code}</Link> },
+    { key: 'code', header: 'Mã phiếu', cell: (r) => <Link to={`/receipts/${r.id}`} className="num text-primary hover:underline">{r.code}</Link> },
     {
       key: 'day', header: 'Ngày',
       cell: (r) => (
@@ -412,7 +418,7 @@ export default function SupplierDetailPage() {
           {p.history.map((h, i) => (
             <tr key={`${h.receiptId}-${i}`} className="border-t border-line/70">
               <td className="py-1.5 pr-3 tabular-nums text-ink">{date(h.purchasedOn)}</td>
-              <td className="py-1.5 pr-3"><Link to={`/receipts?q=${encodeURIComponent(h.receiptCode)}`} className="num text-primary hover:underline">{h.receiptCode}</Link></td>
+              <td className="py-1.5 pr-3"><Link to={`/receipts/${h.receiptId}`} className="num text-primary hover:underline">{h.receiptCode}</Link></td>
               <td className="whitespace-nowrap py-1.5 pr-3 text-right tabular-nums text-ink">{num(h.qty)} {unitLabel(p.unit)}</td>
               <td className="whitespace-nowrap py-1.5 pr-3 text-right">
                 <div className="flex items-center justify-end gap-2">
@@ -489,13 +495,13 @@ num(allReceipts)
           value={num(summary.overdueCount)}
           tone={summary.overdueCount > 0 ? 'warning' : undefined}
           hint={`${num(summary.pendingCount)} phiếu đang chờ giao`}
-          onClick={() => show('history', summary.overdueCount > 0 ? 'overdue' : 'pending')}
+          onClick={() => (summary.overdueCount > 0 ? show('history', 'overdue', { delivery: 'overdue' }) : show('history', 'pending'))}
         />
       </StatGrid>
 
       <div className="grid items-start gap-4 lg:grid-cols-[340px_1fr]">
         <div className="space-y-4">
-          <DeliveryCard d={summary.delivery} overdue={summary.overdueCount} onShowOverdue={() => show('history', 'overdue')} />
+          <DeliveryCard d={summary.delivery} overdue={summary.overdueCount} onShowOverdue={() => show('history', 'overdue', { delivery: 'overdue' })} />
           <Card title="Liên hệ">
             {/* Chỉ hiện mục đã có; mục trống gom vào một dòng nhạt ở cuối để thẻ gọn. */}
             {contactRows.length > 0 ? (
@@ -561,7 +567,7 @@ num(allReceipts)
                 rowClassName={(r) => {
                   const hit =
                     flash?.kind === 'all' ||
-                    (flash?.kind === 'latest' && r.status !== 'cancelled' && r.receivedAt === summary.lastReceiptAt) ||
+                    (flash?.kind === 'latest' && r.status !== 'cancelled' && (r.completedAt ?? r.receivedAt) === summary.lastReceiptAt) ||
                     (flash?.kind === 'overdue' && r.delivery?.status === 'overdue') ||
                     (flash?.kind === 'pending' && r.status === 'pending') ||
                     (flash?.kind === 'completed' && r.status === 'completed');

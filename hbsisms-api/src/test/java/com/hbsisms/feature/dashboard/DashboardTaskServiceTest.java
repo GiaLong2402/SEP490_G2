@@ -112,7 +112,7 @@ class DashboardTaskServiceTest {
         assertThat(rawGroup.link()).isEqualTo("/receipts?receiptType=raw&status=pending");
         assertThat(rawGroup.items().get(0).urgent()).as("quá ngày dự kiến").isTrue();
         assertThat(rawGroup.items().get(0).title()).isEqualTo("Chợ Long Biên");
-        assertThat(rawGroup.items().get(0).link()).isEqualTo("/receipts?q=PN-0001");
+        assertThat(rawGroup.items().get(0).link()).isEqualTo("/receipts/1");
 
         TaskGroup issueGroup = res.pending().groups().get(1);
         assertThat(issueGroup.items().get(0).urgent()).as("hạn lệnh còn ngày mai").isFalse();

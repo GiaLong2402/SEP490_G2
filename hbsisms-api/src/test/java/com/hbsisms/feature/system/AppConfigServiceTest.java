@@ -10,6 +10,7 @@ import static org.mockito.Mockito.when;
 
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.hbsisms.common.exception.ApiException;
+import com.hbsisms.feature.inventory.QtyTolerance;
 import com.hbsisms.feature.user.UserRepository;
 import java.util.List;
 import java.util.Optional;
@@ -61,6 +62,59 @@ class AppConfigServiceTest {
         when(appConfigRepository.findById(AppConfigService.EXPIRY_WARNING_DAYS)).thenReturn(Optional.of(row));
 
         assertThat(service.expiryWarningDays()).isEqualTo(7);
+    }
+
+    @Test
+    void rawReceiptTolerance_readsConfigAndFallsBackToDefault() {
+        when(appConfigRepository.findById(any())).thenReturn(Optional.empty());
+        when(appConfigRepository.findById(AppConfigService.RAW_RECEIPT_TOLERANCE_COLD))
+                .thenReturn(Optional.of(intRow(AppConfigService.RAW_RECEIPT_TOLERANCE_COLD, "5")));
+
+        assertThat(service.rawReceiptTolerance()).isEqualTo(new QtyTolerance(5, 1, 0, 0));
+    }
+
+    @Test
+    void rawReceiptTolerance_mustBeBetween0And10() {
+        AppConfig row = intRow(AppConfigService.RAW_RECEIPT_TOLERANCE_TRAY, "0");
+        when(appConfigRepository.findById(row.getKey())).thenReturn(Optional.of(row));
+
+        assertThatThrownBy(() -> service.update(row.getKey(), "11", null)).hasMessageContaining("từ 0 đến 10%");
+        assertThat(row.getValue()).isEqualTo("0");
+        service.update(row.getKey(), "10", null);
+        assertThat(row.getValue()).isEqualTo("10");
+    }
+
+    @Test
+    void rawReceiptMaxLateDays_mustBeBetween0And30() {
+        AppConfig row = intRow(AppConfigService.RAW_RECEIPT_MAX_LATE_DAYS, "2");
+        when(appConfigRepository.findById(row.getKey())).thenReturn(Optional.of(row));
+
+        assertThatThrownBy(() -> service.update(row.getKey(), "31", null)).hasMessageContaining("từ 0 đến 30");
+        service.update(row.getKey(), "0", null);
+        assertThat(service.rawReceiptMaxLateDays()).isZero();
+    }
+
+    @Test
+    void rawReceiptMinShelfLife_mustBeFractionBelowOne() {
+        AppConfig row = intRow(AppConfigService.RAW_RECEIPT_MIN_SHELF_LIFE, "1/3");
+        row.setValueType("string");
+        when(appConfigRepository.findById(row.getKey())).thenReturn(Optional.of(row));
+
+        for (String bad : new String[] {"", "0/3", "3/3", "4/3", "33%", "abc"}) {
+            assertThatThrownBy(() -> service.update(row.getKey(), bad, null)).hasMessageContaining("phân số");
+        }
+        service.update(row.getKey(), " 1 / 2 ", null);
+        assertThat(service.rawReceiptMinShelfLife()).isEqualTo("1/2");
+        row.setValue("hỏng");
+        assertThat(service.rawReceiptMinShelfLife()).isEqualTo("1/3");
+    }
+
+    private static AppConfig intRow(String key, String value) {
+        AppConfig row = new AppConfig();
+        row.setKey(key);
+        row.setValue(value);
+        row.setValueType("int");
+        return row;
     }
 
     @Test

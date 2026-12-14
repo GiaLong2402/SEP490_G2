@@ -2,6 +2,8 @@ package com.hbsisms.feature.system;
 
 import com.hbsisms.common.exception.ApiException;
 import com.hbsisms.common.text.Strings;
+import com.hbsisms.feature.inventory.QtyTolerance;
+import com.hbsisms.feature.inventory.RawReceiptRules;
 import com.hbsisms.feature.system.dto.AppConfigResponse;
 import com.hbsisms.feature.user.AppUser;
 import com.hbsisms.feature.user.UserRepository;
@@ -13,6 +15,7 @@ import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
+import java.util.Set;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -85,6 +88,25 @@ public class AppConfigService {
     public static final int DEFAULT_DELIVERY_FAIL_REFUND_PERCENT = 70;
     public static final String DEFAULT_DELIVERY_FAIL_REFUND_PERCENT_OPTIONS = "50,70,100";
 
+    /** Mức lệch số lượng cho phép (%) khi nhập kho nguyên liệu, theo nhóm hàng; mức ban đầu ở {@link QtyTolerance#DEFAULT}. */
+    public static final String RAW_RECEIPT_TOLERANCE_COLD = "raw_receipt_tolerance_cold_percent";
+    public static final String RAW_RECEIPT_TOLERANCE_SPICE = "raw_receipt_tolerance_spice_percent";
+    public static final String RAW_RECEIPT_TOLERANCE_TRAY = "raw_receipt_tolerance_tray_percent";
+    public static final String RAW_RECEIPT_TOLERANCE_BAG = "raw_receipt_tolerance_bag_percent";
+    private static final int MAX_RAW_RECEIPT_TOLERANCE = 10;
+    /** Số ngày nhà cung cấp được giao trễ so với ngày hẹn; trễ hơn thì cần hủy phiếu. */
+    public static final String RAW_RECEIPT_MAX_LATE_DAYS = "raw_receipt_max_late_days";
+    public static final int DEFAULT_RAW_RECEIPT_MAX_LATE_DAYS = 2;
+    private static final int LIMIT_RAW_RECEIPT_MAX_LATE_DAYS = 30;
+    /** Phần hạn sử dụng tối thiểu nên còn lúc hàng về (phân số nhỏ hơn 1); còn ít hơn thì chỉ nhắc, không chặn. */
+    public static final String RAW_RECEIPT_MIN_SHELF_LIFE = "raw_receipt_min_shelf_life";
+    public static final String DEFAULT_RAW_RECEIPT_MIN_SHELF_LIFE = "1/3";
+    private static final Set<String> RAW_RECEIPT_TOLERANCE_KEYS = Set.of(
+            RAW_RECEIPT_TOLERANCE_COLD,
+            RAW_RECEIPT_TOLERANCE_SPICE,
+            RAW_RECEIPT_TOLERANCE_TRAY,
+            RAW_RECEIPT_TOLERANCE_BAG);
+
     private final AppConfigRepository appConfigRepository;
     private final UserRepository userRepository;
     private final AuditLogService auditLogService;
@@ -104,6 +126,40 @@ public class AppConfigService {
         this.appConfigInventorySeeder = appConfigInventorySeeder;
     }
 
+    /** Mức lệch số lượng cho phép đang cấu hình. */
+    public QtyTolerance rawReceiptTolerance() {
+        return new QtyTolerance(
+                getInt(RAW_RECEIPT_TOLERANCE_COLD, QtyTolerance.DEFAULT.cold()),
+                getInt(RAW_RECEIPT_TOLERANCE_SPICE, QtyTolerance.DEFAULT.spice()),
+                getInt(RAW_RECEIPT_TOLERANCE_TRAY, QtyTolerance.DEFAULT.tray()),
+                getInt(RAW_RECEIPT_TOLERANCE_BAG, QtyTolerance.DEFAULT.bag()));
+    }
+
+    public int rawReceiptMaxLateDays() {
+        return Math.max(0, getInt(RAW_RECEIPT_MAX_LATE_DAYS, DEFAULT_RAW_RECEIPT_MAX_LATE_DAYS));
+    }
+
+    public String rawReceiptMinShelfLife() {
+        return appConfigRepository
+                .findById(RAW_RECEIPT_MIN_SHELF_LIFE)
+                .map(AppConfig::getValue)
+                .filter(AppConfigService::isFractionBelowOne)
+                .orElse(DEFAULT_RAW_RECEIPT_MIN_SHELF_LIFE);
+    }
+
+    public RawReceiptRules rawReceiptRules() {
+        return new RawReceiptRules(rawReceiptTolerance(), rawReceiptMaxLateDays(), rawReceiptMinShelfLife());
+    }
+
+    /** Dạng {@code "1/3"}: hai số từ 1 đến 99, tử nhỏ hơn mẫu. */
+    private static boolean isFractionBelowOne(String value) {
+        if (value == null || !value.matches("[1-9]\\d?/[1-9]\\d?")) {
+            return false;
+        }
+        String[] parts = value.split("/");
+        return Integer.parseInt(parts[0]) < Integer.parseInt(parts[1]);
+    }
+
     /** Danh sách cấu hình cho màn Admin — seed key thiếu trước khi trả về. */
     public List<AppConfigResponse> listAll() {
         appConfigInventorySeeder.ensureAll();
@@ -121,6 +177,20 @@ public class AppConfigService {
                 .findById(configKey)
                 .orElseThrow(() -> ApiException.notFound("Không tìm thấy cấu hình"));
         String normalized = normalizeValue(row.getValueType(), rawValue);
+        if (RAW_RECEIPT_TOLERANCE_KEYS.contains(configKey)
+                && new BigDecimal(normalized).compareTo(BigDecimal.valueOf(MAX_RAW_RECEIPT_TOLERANCE)) > 0) {
+            throw ApiException.badRequest("Mức lệch cho phép phải từ 0 đến " + MAX_RAW_RECEIPT_TOLERANCE + "%");
+        }
+        if (RAW_RECEIPT_MAX_LATE_DAYS.equals(configKey)
+                && new BigDecimal(normalized).compareTo(BigDecimal.valueOf(LIMIT_RAW_RECEIPT_MAX_LATE_DAYS)) > 0) {
+            throw ApiException.badRequest("Số ngày được trễ phải từ 0 đến " + LIMIT_RAW_RECEIPT_MAX_LATE_DAYS);
+        }
+        if (RAW_RECEIPT_MIN_SHELF_LIFE.equals(configKey)) {
+            normalized = normalized.replace(" ", "");
+            if (!isFractionBelowOne(normalized)) {
+                throw ApiException.badRequest("Hạn dùng tối thiểu phải là phân số nhỏ hơn 1, ví dụ 1/3");
+            }
+        }
         row.setValue(normalized);
         if (actorId != null) {
             AppUser actor = userRepository.findById(actorId).orElse(null);

@@ -104,6 +104,19 @@ app:
       enabled: ${EXPIRE_JOB_ENABLED:true}
       cron: ${EXPIRE_JOB_CRON:0 5 0 * * *}
       zone: ${EXPIRE_JOB_ZONE:Asia/Ho_Chi_Minh}
+    receipt-due-alert:
+      # Giờ nhắc phiếu nhập nguyên liệu tới hẹn / trễ hẹn mỗi ngày (giây phút giờ ...): 7:00 sáng.
+      enabled: ${RECEIPT_DUE_ALERT_ENABLED:true}
+      cron: ${RECEIPT_DUE_ALERT_CRON:0 0 7 * * *}
+      zone: ${RECEIPT_DUE_ALERT_ZONE:Asia/Ho_Chi_Minh}
+    raw-receipt:
+      # Mức lệch số lượng, số ngày được giao trễ, hạn dùng tối thiểu không ở đây: chỉnh trên web, màn Cấu hình.
+      # Chỉ bật khi test: cho lập phiếu với ngày hẹn giao đã qua. Bật thì bật cả
+      # ALLOW_PAST_DUE_DATE ở web-internal: features/suppliers/policy.ts.
+      allow-past-due-date: ${RAW_RECEIPT_ALLOW_PAST_DUE_DATE:false}
+      # Chỉ bật khi test: cho chọn ngày hàng về trước ngày lập phiếu (thử nhập muộn). Bật thì bật cả
+      # ALLOW_DELIVERED_BEFORE_CREATED ở web-internal: features/suppliers/policy.ts.
+      allow-delivered-before-created: ${RAW_RECEIPT_ALLOW_DELIVERED_BEFORE_CREATED:false}
   supplier-suggestion:
     # Gợi ý nhà cung cấp khi lập phiếu nhập: xếp theo tỷ lệ giao không trễ, bằng nhau thì giá bình quân rẻ hơn trước.
     # Dưới số phiếu này với món đó = "Chưa đủ dữ liệu" (xếp cuối).

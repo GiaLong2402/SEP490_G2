@@ -10,7 +10,12 @@ import com.hbsisms.feature.inventory.dto.GoodsReceiptRequest;
 import com.hbsisms.feature.inventory.dto.GoodsReceiptResponse;
 import com.hbsisms.feature.inventory.dto.RawReceiptCompleteRequest;
 import com.hbsisms.feature.inventory.dto.ReceiptCancelRequest;
+import com.hbsisms.feature.inventory.dto.NextLotCodesResponse;
+import com.hbsisms.feature.inventory.dto.ReceiptDetailResponse;
+import com.hbsisms.feature.inventory.dto.ReceiptVarianceNoteRequest;
+import com.hbsisms.feature.inventory.dto.ReceiptExcessRequest;
 import com.hbsisms.feature.inventory.dto.ReceiptTotalResponse;
+import com.hbsisms.feature.system.AppConfigService;
 import com.hbsisms.security.AuthUser;
 import jakarta.validation.ConstraintViolation;
 import jakarta.validation.Valid;
@@ -18,6 +23,7 @@ import jakarta.validation.Validator;
 import java.time.LocalDate;
 import java.util.Set;
 import java.util.stream.Collectors;
+import java.util.List;
 import org.springframework.format.annotation.DateTimeFormat;
 import org.springframework.http.HttpStatus;
 import org.springframework.security.access.prepost.PreAuthorize;
@@ -37,12 +43,17 @@ import org.springframework.web.bind.annotation.RestController;
 public class GoodsReceiptController {
 
     private final GoodsReceiptService goodsReceiptService;
+    private final AppConfigService appConfigService;
     private final ObjectMapper objectMapper;
     private final Validator validator;
 
     public GoodsReceiptController(
-            GoodsReceiptService goodsReceiptService, ObjectMapper objectMapper, Validator validator) {
+            GoodsReceiptService goodsReceiptService,
+            AppConfigService appConfigService,
+            ObjectMapper objectMapper,
+            Validator validator) {
         this.goodsReceiptService = goodsReceiptService;
+        this.appConfigService = appConfigService;
         this.objectMapper = objectMapper;
         this.validator = validator;
     }
@@ -75,6 +86,12 @@ public class GoodsReceiptController {
         return goodsReceiptService.total(q, receiptType, status, supplierId, delivery, from, to);
     }
 
+    /** Quy định nhập kho đang cấu hình, để hiện cho cả kho và Chủ (màn Cấu hình chỉ Admin vào được). */
+    @GetMapping("/rules")
+    public RawReceiptRules rules() {
+        return appConfigService.rawReceiptRules();
+    }
+
     @PostMapping
     @ResponseStatus(HttpStatus.CREATED)
     public GoodsReceiptResponse create(
@@ -85,6 +102,45 @@ public class GoodsReceiptController {
     @GetMapping("/{id}")
     public GoodsReceiptResponse get(@PathVariable Long id) {
         return goodsReceiptService.get(id);
+    }
+
+    /** Trang chi tiết phiếu: kèm các lô đã nhập và lịch sử. */
+    @GetMapping("/{id}/detail")
+    public ReceiptDetailResponse detail(@PathVariable Long id) {
+        return goodsReceiptService.detail(id);
+    }
+
+    /** Xem trước mã lô sẽ được cấp khi xác nhận nhập kho phiếu nguyên liệu. */
+    @GetMapping("/{id}/lot-codes")
+    public List<NextLotCodesResponse> nextLotCodes(@PathVariable Long id) {
+        return goodsReceiptService.nextLotCodes(id);
+    }
+
+    /** Chủ cửa hàng / Admin nhận thêm phần giao dư của phiếu nguyên liệu đã nhập kho. */
+    @PostMapping("/{id}/excess")
+    public GoodsReceiptResponse receiveExcess(
+            @PathVariable Long id,
+            @Valid @RequestBody ReceiptExcessRequest request,
+            @AuthenticationPrincipal AuthUser actor) {
+        return goodsReceiptService.receiveExcess(id, request, actor == null ? null : actor.id());
+    }
+
+    /** Chủ cửa hàng / Admin chấp nhận phần giao thiếu, không nhập bù. */
+    @PostMapping("/{id}/short/accept")
+    public GoodsReceiptResponse acceptShort(
+            @PathVariable Long id,
+            @Valid @RequestBody ReceiptVarianceNoteRequest request,
+            @AuthenticationPrincipal AuthUser actor) {
+        return goodsReceiptService.acceptShort(id, request, actor == null ? null : actor.id());
+    }
+
+    /** Chủ cửa hàng / Admin không lấy phần giao dư còn chờ, kho trả lại nhà cung cấp. */
+    @PostMapping("/{id}/excess/reject")
+    public GoodsReceiptResponse rejectExcess(
+            @PathVariable Long id,
+            @Valid @RequestBody ReceiptVarianceNoteRequest request,
+            @AuthenticationPrincipal AuthUser actor) {
+        return goodsReceiptService.rejectExcess(id, request, actor == null ? null : actor.id());
     }
 
     /**
@@ -114,7 +170,8 @@ public class GoodsReceiptController {
             @PathVariable Long id,
             @Valid @RequestBody ReceiptCancelRequest request,
             @AuthenticationPrincipal AuthUser actor) {
-        return goodsReceiptService.cancel(id, request.reason(), actor == null ? null : actor.id());
+        return goodsReceiptService.cancel(
+                id, request.reason(), Boolean.TRUE.equals(request.supplierLate()), actor == null ? null : actor.id());
     }
 
     private <T> T read(JsonNode body, Class<T> type) {
