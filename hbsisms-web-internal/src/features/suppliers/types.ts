@@ -39,8 +39,10 @@ export interface SupplierDeliveryStats {
   early: number;
   onTime: number;
   late: number;
-  /** Số phiếu đã nhập có món nhận ít hơn số đặt. */
+  /** Số phiếu đã nhập có món nhận thiếu quá mức cho phép (2%). */
   shortDelivered: number;
+  /** Số phiếu đã nhập có món nhận dư quá mức cho phép (2%); không ảnh hưởng tỷ lệ. */
+  overDelivered: number;
   /** (sớm + đúng hẹn) / judged, 0..1; null khi chưa có phiếu nào có kết quả. */
   onTimeRate: number | null;
   /** Trung bình số ngày trễ của các lần trễ; null khi chưa trễ lần nào. */

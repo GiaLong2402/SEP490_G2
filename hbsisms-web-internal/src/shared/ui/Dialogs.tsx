@@ -73,7 +73,7 @@ interface ModalProps {
   onClose: () => void;
   children: ReactNode;
   footer?: ReactNode;
-  width?: 'md' | 'lg' | 'xl';
+  width?: 'md' | 'lg' | 'xl' | '2xl';
   /** Khi có, toàn bộ modal là một form và Enter sẽ gửi form. */
   onSubmit?: () => void;
 }
@@ -82,7 +82,7 @@ interface ModalProps {
 export function Modal({ open, title, onClose, children, footer, width = 'md', onSubmit }: ModalProps) {
   const ref = useNativeDialog(open);
   const ignoreFilePickerCancel = useIgnoreFilePickerCancel(ref, open);
-  const w = { md: 'max-w-[480px]', lg: 'max-w-[680px]', xl: 'max-w-[920px]' }[width];
+  const w = { md: 'max-w-[480px]', lg: 'max-w-[680px]', xl: 'max-w-[920px]', '2xl': 'max-w-[1120px]' }[width];
   // Header + footer cố định, chỉ phần thân cuộn → luôn đúng 1 thanh cuộn dù form dài (vd. phiếu nhập nhiều mặt hàng).
   const frame = 'flex max-h-[calc(100dvh-32px)] flex-col';
   const body = (

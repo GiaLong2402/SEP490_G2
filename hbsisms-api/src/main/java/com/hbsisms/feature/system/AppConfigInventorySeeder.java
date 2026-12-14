@@ -1,5 +1,6 @@
 package com.hbsisms.feature.system;
 
+import com.hbsisms.feature.inventory.QtyTolerance;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.boot.ApplicationArguments;
 import org.springframework.boot.ApplicationRunner;
@@ -120,6 +121,30 @@ public class AppConfigInventorySeeder implements ApplicationRunner {
                 AppConfigService.DELIVERY_FAIL_REFUND_PERCENT_OPTIONS,
                 AppConfigService.DEFAULT_DELIVERY_FAIL_REFUND_PERCENT_OPTIONS,
                 "Các mức % hoàn (phẩy) khi nhận về sau giao thất bại");
+        ensure(
+                AppConfigService.RAW_RECEIPT_TOLERANCE_COLD,
+                String.valueOf(QtyTolerance.DEFAULT.cold()),
+                "Lệch số lượng cho phép khi nhập kho: hải sản (%)");
+        ensure(
+                AppConfigService.RAW_RECEIPT_TOLERANCE_SPICE,
+                String.valueOf(QtyTolerance.DEFAULT.spice()),
+                "Lệch số lượng cho phép khi nhập kho: gia vị (%)");
+        ensure(
+                AppConfigService.RAW_RECEIPT_TOLERANCE_TRAY,
+                String.valueOf(QtyTolerance.DEFAULT.tray()),
+                "Lệch số lượng cho phép khi nhập kho: khay (%)");
+        ensure(
+                AppConfigService.RAW_RECEIPT_TOLERANCE_BAG,
+                String.valueOf(QtyTolerance.DEFAULT.bag()),
+                "Lệch số lượng cho phép khi nhập kho: túi (%)");
+        ensure(
+                AppConfigService.RAW_RECEIPT_MAX_LATE_DAYS,
+                String.valueOf(AppConfigService.DEFAULT_RAW_RECEIPT_MAX_LATE_DAYS),
+                "Số ngày nhà cung cấp được giao trễ");
+        ensureString(
+                AppConfigService.RAW_RECEIPT_MIN_SHELF_LIFE,
+                AppConfigService.DEFAULT_RAW_RECEIPT_MIN_SHELF_LIFE,
+                "Hạn dùng tối thiểu khi hàng về (phần hạn sử dụng còn lại)");
     }
 
     private void ensure(String key, String value, String description) {

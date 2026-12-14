@@ -1,4 +1,5 @@
 import { keepPreviousData, useQuery } from '@tanstack/react-query';
+import { fetchAllPages } from '@/shared/api/fetchAllPages';
 import { useUnits } from '@/features/products';
 import { receiptsApi, type RawMaterialQuery, type ReceiptQuery } from './api';
 
@@ -16,6 +17,22 @@ export function useUnitLabel() {
 
 export const useReceipts = (query: ReceiptQuery) =>
   useQuery({ queryKey: ['receipts', query], queryFn: ({ signal }) => receiptsApi.list(query, signal), placeholderData: keepPreviousData });
+export const useReceiptDetail = (id: number) =>
+  useQuery({ queryKey: ['receipts', 'detail', id], queryFn: ({ signal }) => receiptsApi.detail(id, signal), enabled: id > 0 });
+/** Các phiếu còn phần giao thiếu / giao dư chờ Chủ quyết, cho danh sách Chờ duyệt. */
+export const usePendingVariance = (kind: 'short_pending' | 'excess_pending', q: string, enabled: boolean) =>
+  useQuery({
+    queryKey: ['receipts', kind, q],
+    queryFn: ({ signal }) => fetchAllPages((page, pageSize) => receiptsApi.list({ q, receiptType: 'raw', delivery: kind, page, pageSize }, signal)),
+    placeholderData: keepPreviousData,
+    enabled,
+  });
+/** Quy định nhập kho đang cấu hình (chỉ để hiện; từng dòng phiếu có mức lệch riêng). */
+export const useReceivingRules = () =>
+  useQuery({ queryKey: ['receipts', 'rules'], queryFn: ({ signal }) => receiptsApi.rules(signal) });
+/** Mã lô sắp cấp: luôn hỏi lại khi mở form, vì người khác có thể vừa nhập cùng nguyên liệu. */
+export const useNextLotCodes = (id: number) =>
+  useQuery({ queryKey: ['receipts', 'lot-codes', id], queryFn: ({ signal }) => receiptsApi.nextLotCodes(id, signal), enabled: id > 0, staleTime: 0, gcTime: 0 });
 /** Dòng cộng tiền cuối bảng phiếu nhập (cùng bộ lọc, không theo trang). */
 export const useReceiptTotal = (query: Omit<ReceiptQuery, 'page' | 'pageSize' | 'sort'>, enabled = true) =>
   useQuery({ queryKey: ['receipts', 'total', query], queryFn: ({ signal }) => receiptsApi.total(query, signal), placeholderData: keepPreviousData, enabled });

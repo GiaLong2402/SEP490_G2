@@ -16,6 +16,16 @@ public interface GoodsReceiptLineRepository extends JpaRepository<GoodsReceiptLi
     @EntityGraph(attributePaths = {"receipt", "rawMaterial", "productVariant"})
     List<GoodsReceiptLine> findByReceipt_IdInOrderByLineNoAsc(Collection<Long> receiptIds);
 
+    /** Nguyên liệu này đang nằm trên những phiếu còn chờ nhập nào, phiếu hẹn giao sớm đứng trước. */
+    @Query("""
+            select l from GoodsReceiptLine l join fetch l.receipt r
+            where l.rawMaterial.id = :rawMaterialId
+              and r.receiptType = com.hbsisms.feature.inventory.ReceiptType.RAW
+              and r.status = com.hbsisms.feature.inventory.ReceiptStatus.PENDING
+            order by r.expectedDate, r.id
+            """)
+    List<GoodsReceiptLine> findPendingByRawMaterial(@Param("rawMaterialId") Long rawMaterialId);
+
     /** Giá vốn lô TP (đơn giá ghi lúc nhập) — lấy dòng mới nhất theo id nếu trùng mã lô. */
     @Query("""
             select l from GoodsReceiptLine l

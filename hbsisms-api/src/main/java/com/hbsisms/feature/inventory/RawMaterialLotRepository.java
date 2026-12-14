@@ -15,6 +15,10 @@ public interface RawMaterialLotRepository extends JpaRepository<RawMaterialLot, 
 
     boolean existsByRawMaterial_IdAndLotCodeIgnoreCase(Long rawMaterialId, String lotCode);
 
+    /** Các mã lô đã dùng của một nguyên liệu có cùng phần đầu, ví dụ {@code NVL-261214-}. */
+    @Query("select upper(l.lotCode) from RawMaterialLot l where l.rawMaterial.id = :rawMaterialId and upper(l.lotCode) like concat(:prefix, '%')")
+    List<String> findLotCodesStartingWith(@Param("rawMaterialId") Long rawMaterialId, @Param("prefix") String prefix);
+
     @Lock(LockModeType.PESSIMISTIC_WRITE)
     @Query("select l from RawMaterialLot l where l.id = :id")
     Optional<RawMaterialLot> findByIdForUpdate(@Param("id") Long id);
@@ -47,6 +51,9 @@ public interface RawMaterialLotRepository extends JpaRepository<RawMaterialLot, 
             """)
     List<RawMaterialLot> findFefoUsable(
             @Param("rawMaterialId") Long rawMaterialId, @Param("today") LocalDate today);
+
+    /** Các lô sinh ra từ một phiếu nhập, theo thứ tự nhập. */
+    List<RawMaterialLot> findByReceipt_IdOrderByIdAsc(Long receiptId);
 
     @Query("select coalesce(sum(l.qtyRemaining), 0) from RawMaterialLot l where l.rawMaterial.id = :rawMaterialId")
     BigDecimal sumRemaining(@Param("rawMaterialId") Long rawMaterialId);

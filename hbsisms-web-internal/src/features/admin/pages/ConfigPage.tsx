@@ -7,9 +7,22 @@ import { resetMockData } from '../resetMockData';
 import { dateTime } from '@/shared/lib/format';
 import { Button, Card, Chip, ConfirmDialog, ErrorState, Input, PageHeader, PageLoading } from '@/shared/ui';
 import { adminApi } from '../api';
+import { isFractionBelowOne } from '../fraction';
 import type { AppConfig } from '../types';
 
-type GroupId = 'inventory' | 'sales' | 'payment' | 'other';
+/** Mức lệch số lượng cho phép khi nhập kho, theo nhóm hàng. */
+const TOLERANCE_TITLE: Record<string, string> = {
+  raw_receipt_tolerance_cold_percent: 'Hải sản',
+  raw_receipt_tolerance_spice_percent: 'Gia vị',
+  raw_receipt_tolerance_tray_percent: 'Khay',
+  raw_receipt_tolerance_bag_percent: 'Túi',
+};
+const MAX_TOLERANCE = 10;
+const LATE_DAYS_KEY = 'raw_receipt_max_late_days';
+const MAX_LATE_DAYS = 30;
+const MIN_SHELF_LIFE_KEY = 'raw_receipt_min_shelf_life';
+
+type GroupId = 'inventory' | 'receipt' | 'supplier' | 'sales' | 'payment' | 'other';
 
 const GROUPS: { id: GroupId; title: string; blurb: string; keys: string[] }[] = [
   {
@@ -17,6 +30,18 @@ const GROUPS: { id: GroupId; title: string; blurb: string; keys: string[] }[] = 
     title: 'Kho & cảnh báo',
     blurb: 'Tồn thấp và hạn sử dụng — ảnh hưởng Dashboard / Kho.',
     keys: ['low_stock_threshold', 'expiry_warning_days'],
+  },
+  {
+    id: 'receipt',
+    title: 'Lệch số lượng cho phép khi nhập kho',
+    blurb: 'So với số lượng đặt. Đổi thì chỉ tính cho phiếu nhập kho từ lúc đó.',
+    keys: Object.keys(TOLERANCE_TITLE),
+  },
+  {
+    id: 'supplier',
+    title: 'Quy định giao hàng của nhà cung cấp',
+    blurb: 'Đổi thì áp dụng ngay, cả với phiếu đang chờ nhập kho.',
+    keys: [LATE_DAYS_KEY, MIN_SHELF_LIFE_KEY],
   },
   {
     id: 'sales',
@@ -66,6 +91,14 @@ const COPY: Record<string, { title: string; hint: string }> = {
   expiry_warning_days: {
     title: 'Cảnh báo sắp hết hạn',
     hint: 'Lô còn hạn trong số ngày này → hiện “sắp hết hạn”.',
+  },
+  [LATE_DAYS_KEY]: {
+    title: 'Số ngày nhà cung cấp được trễ',
+    hint: 'Trễ quá số ngày này so với ngày hẹn thì báo cần hủy phiếu.',
+  },
+  [MIN_SHELF_LIFE_KEY]: {
+    title: 'Hạn dùng tối thiểu khi hàng về',
+    hint: 'Phần hạn sử dụng còn lại. Ít hơn thì nhắc, vẫn nhập kho được.',
   },
   sales_unpaid_hold_hours: {
     title: 'Thời gian giữ hàng (Sales)',
@@ -174,11 +207,13 @@ function ConfigRow({ row }: { row: AppConfig }) {
   const [value, setValue] = useState(row.value ?? '');
   useEffect(() => setValue(row.value ?? ''), [row.value]);
   const save = useAction(() => adminApi.updateConfig(row.key, value), { success: 'Đã lưu cấu hình' });
-  const invalid = row.valueType === 'int' && !/^\d+$/.test(value);
+  const max = row.key in TOLERANCE_TITLE ? MAX_TOLERANCE : row.key === LATE_DAYS_KEY ? MAX_LATE_DAYS : undefined;
+  const badFraction = row.key === MIN_SHELF_LIFE_KEY && !isFractionBelowOne(value);
+  const invalid = badFraction || (row.valueType === 'int' && (!/^\d+$/.test(value) || (max !== undefined && Number(value) > max)));
   const dirty = value !== (row.value ?? '');
   const unit = unitFor(row.key);
   const copy = COPY[row.key];
-  const title = copy?.title ?? row.description ?? row.key;
+  const title = copy?.title ?? TOLERANCE_TITLE[row.key] ?? row.description ?? row.key;
   const hint = copy?.hint;
 
   return (
@@ -199,6 +234,7 @@ function ConfigRow({ row }: { row: AppConfig }) {
             id={`cfg-${row.key}`}
             type={row.valueType === 'int' ? 'number' : 'text'}
             min={0}
+            max={max}
             value={value}
             onChange={(e) => setValue(e.target.value)}
             className={unit ? 'pr-12' : undefined}
@@ -213,7 +249,7 @@ function ConfigRow({ row }: { row: AppConfig }) {
         </Button>
       </div>
       {invalid ? (
-        <p className="mt-1.5 text-micro text-red-fg">Phải là số nguyên không âm</p>
+        <p className="mt-1.5 text-micro text-red-fg">{badFraction ? 'Phải là phân số nhỏ hơn 1, ví dụ 1/3' : max === undefined ? 'Phải là số nguyên không âm' : `Phải là số nguyên từ 0 đến ${max}`}</p>
       ) : (
         <p className="mt-1.5 text-micro text-ink-faint">Cập nhật {dateTime(row.updatedAt)}</p>
       )}

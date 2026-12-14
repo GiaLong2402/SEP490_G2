@@ -1,6 +1,8 @@
 import { Chip, InfoTip } from '@/shared/ui';
 import type { Tone } from '@/shared/domain/enums';
 import { date, dateTimeFull } from '@/shared/lib/format';
+import { overLabel } from '../variance';
+import { useUnitLabel } from '../hooks';
 import type { DeliveryStatus, ReceiptListItem } from '../types';
 
 /** Ô lọc "Giao hàng" (thêm "Giao thiếu" — không phải một tình trạng riêng). */
@@ -18,9 +20,10 @@ export function deliveryBadge(status: DeliveryStatus, days: number | null): { la
   const n = days ?? 0;
   switch (status) {
     case 'waiting':
+      if (n < 0) return { label: `Trễ ${-n} ngày`, tone: 'amber' };
       return n === 0 ? { label: 'Hẹn hôm nay', tone: 'blue' } : { label: `Còn ${n} ngày`, tone: 'neutral' };
     case 'overdue':
-      return { label: `Quá hẹn ${n} ngày`, tone: 'amber' };
+      return { label: `Quá hẹn ${n} ngày`, tone: 'red' };
     case 'early':
       return { label: `Sớm ${n} ngày`, tone: 'blue' };
     case 'on_time':
@@ -45,10 +48,11 @@ export function isLateEntry(r: ReceiptListItem): boolean {
 }
 
 /**
- * Dòng phụ dưới chip trạng thái ở danh sách phiếu nhập: ngày hẹn, sớm / đúng hẹn / trễ / quá hẹn, giao thiếu.
+ * Dòng phụ dưới chip trạng thái ở danh sách phiếu nhập: ngày hẹn, sớm / đúng hẹn / trễ / quá hẹn, giao thiếu / giao dư.
  * Bấm (i) xem chi tiết ngày hẹn, ngày hàng về.
  */
 export function DeliveryInfo({ receipt: r }: { receipt: ReceiptListItem }) {
+  const unitLabel = useUnitLabel();
   const d = r.delivery;
   if (!d) {
     // Phiếu thành phẩm chờ nhập (từ lệnh sản xuất).
@@ -64,13 +68,15 @@ export function DeliveryInfo({ receipt: r }: { receipt: ReceiptListItem }) {
   const pending = r.status === 'pending';
   const late = isLateEntry(r);
   const hasDetail = pending || d.deliveredOn || d.dueDate;
-  if (!pending && !badge && !d.shortDelivered && !late) return null;
+  const offQty = d.shortDelivered || d.overDelivered;
+  if (!pending && !badge && !offQty && !late) return null;
   return (
     <div className="mt-1 space-y-1 text-small text-ink-muted">
       {pending && <div className="leading-5">{d.dueDate ? `Hẹn giao ${date(d.dueDate)}` : 'Chưa hẹn ngày giao'}</div>}
       <div className="flex flex-wrap items-center gap-1">
-        {badge && <Chip tone={badge.tone}>{badge.label}</Chip>}
+        {badge && (d.status === 'overdue' ? <span className="font-medium text-red-fg">{badge.label}</span> : <Chip tone={badge.tone}>{badge.label}</Chip>)}
         {d.shortDelivered && <Chip tone="amber">Giao thiếu</Chip>}
+        {d.overDelivered && <Chip tone="amber">{overLabel(r, unitLabel)}</Chip>}
         {late && <Chip tone="amber">Nhập muộn</Chip>}
         {hasDetail && (
           <InfoTip label={`Giao hàng phiếu ${r.code}`}>
@@ -81,8 +87,7 @@ export function DeliveryInfo({ receipt: r }: { receipt: ReceiptListItem }) {
                 Nhập kho: {dateTimeFull(r.completedAt)}{r.completerName ? ` bởi ${r.completerName}` : ''}
               </span>
             )}
-            {late && r.note && <span className="block">{r.note}</span>}
-            {d.shortDelivered && <span className="block">Có món nhận ít hơn số đã đặt.</span>}
+            {(late || offQty) && r.note && <span className="block">{r.note}</span>}
             {pending && <span className="block">Đây mới là số dự kiến, chưa cộng vào kho. Khi hàng về, bấm “Nhập kho” để ghi số hàng thật.</span>}
           </InfoTip>
         )}

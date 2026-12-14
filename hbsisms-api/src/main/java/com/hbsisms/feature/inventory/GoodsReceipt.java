@@ -55,7 +55,7 @@ public class GoodsReceipt {
     @JoinColumn(name = "received_by")
     private AppUser receivedBy;
 
-    /** Defaults to insert time; can be back-dated. */
+    /** Lúc lập phiếu. Phiếu thành phẩm (và phiếu NVL nhập trước 14/12/2026) bị ghi lại bằng giờ nhập kho. */
     @Column(nullable = false)
     private Instant receivedAt;
 
@@ -99,7 +99,10 @@ public class GoodsReceipt {
     @Column(name = "delivered_on")
     private LocalDate deliveredOn;
 
-    /** Kết quả giao hàng chốt lúc nhập kho / hủy: sớm, đúng hẹn, trễ, không giao. Trống = chưa chốt. */
+    /**
+     * Kết quả giao hàng chốt lúc nhập kho: sớm, đúng hẹn, trễ. Phiếu hủy vì nhà cung cấp trễ cũng ghi là trễ.
+     * Trống = chưa chốt, hoặc hủy vì lý do của cửa hàng.
+     */
     @Enumerated(EnumType.STRING)
     @Column(name = "delivery_status", length = 20)
     private DeliveryStatus deliveryStatus;
@@ -107,6 +110,13 @@ public class GoodsReceipt {
     /** Số ngày sớm / trễ so với ngày hẹn ban đầu (0 khi đúng hẹn). */
     @Column(name = "delivery_days")
     private Integer deliveryDays;
+
+    /**
+     * Giao thiếu quá mức cho phép: true = chờ Chủ chọn lập phiếu bù hoặc chấp nhận thiếu, false = đã chọn. Trống = không
+     * giao thiếu, hoặc phiếu nhập trước khi có bước này.
+     */
+    @Column(name = "short_pending")
+    private Boolean shortPending;
 
     /** Ngày hẹn dùng để tính sớm / trễ: ngày hẹn ban đầu, phiếu cũ thì lấy ngày hẹn hiện tại. */
     public LocalDate getDueDate() {

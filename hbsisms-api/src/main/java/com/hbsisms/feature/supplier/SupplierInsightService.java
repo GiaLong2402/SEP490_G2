@@ -5,10 +5,12 @@ import com.hbsisms.feature.inventory.GoodsReceipt;
 import com.hbsisms.feature.inventory.GoodsReceiptLine;
 import com.hbsisms.feature.inventory.ReceiptStatus;
 import com.hbsisms.feature.inventory.RawMaterial;
+import com.hbsisms.feature.inventory.RawReceiptProperties;
 import com.hbsisms.feature.supplier.dto.SupplierPriceResponse;
 import com.hbsisms.feature.supplier.dto.SupplierResponse;
 import com.hbsisms.feature.supplier.dto.SupplierSummaryResponse;
 import com.hbsisms.feature.supplier.dto.SupplierSummaryResponse.DeliveryStats;
+import com.hbsisms.feature.system.AppConfigService;
 import java.math.BigDecimal;
 import java.time.Clock;
 import java.time.Instant;
@@ -20,6 +22,7 @@ import java.util.EnumMap;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.function.Predicate;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -35,11 +38,20 @@ public class SupplierInsightService {
 
     private final SupplierRepository supplierRepository;
     private final SupplierService supplierService;
+    private final RawReceiptProperties rawReceiptProperties;
+    private final AppConfigService appConfigService;
     private final Clock clock;
 
-    public SupplierInsightService(SupplierRepository supplierRepository, SupplierService supplierService, Clock clock) {
+    public SupplierInsightService(
+            SupplierRepository supplierRepository,
+            SupplierService supplierService,
+            RawReceiptProperties rawReceiptProperties,
+            AppConfigService appConfigService,
+            Clock clock) {
         this.supplierRepository = supplierRepository;
         this.supplierService = supplierService;
+        this.rawReceiptProperties = rawReceiptProperties;
+        this.appConfigService = appConfigService;
         this.clock = clock;
     }
 
@@ -66,7 +78,8 @@ public class SupplierInsightService {
             first = min != null && (first == null || min.isBefore(first)) ? min : first;
             last = max != null && (last == null || max.isAfter(last)) ? max : last;
         }
-        long overdue = supplierRepository.countOverdue(id, LocalDate.now(clock.withZone(VN)));
+        long overdue = supplierRepository.countOverdue(
+                id, LocalDate.now(clock.withZone(VN)).minusDays(appConfigService.rawReceiptMaxLateDays()));
         return new SupplierSummaryResponse(
                 supplier,
                 completed + pending,
@@ -102,7 +115,7 @@ public class SupplierInsightService {
             BigDecimal max = null;
             for (GoodsReceiptLine line : lines) {
                 totalQty = totalQty.add(line.getQtyReceived());
-                totalAmount = totalAmount.add(line.getQtyReceived().multiply(line.getUnitPrice()));
+                totalAmount = totalAmount.add(line.getAmount());
                 min = min == null || line.getUnitPrice().compareTo(min) < 0 ? line.getUnitPrice() : min;
                 max = max == null || line.getUnitPrice().compareTo(max) > 0 ? line.getUnitPrice() : max;
             }
@@ -129,7 +142,7 @@ public class SupplierInsightService {
                                     purchasedOn(line.getReceipt()),
                                     line.getQtyReceived(),
                                     line.getUnitPrice(),
-                                    line.getQtyReceived().multiply(line.getUnitPrice())))
+                                    line.getAmount()))
                             .toList()));
         }
         result.sort(Comparator.comparing(SupplierPriceResponse::lastPurchasedOn, Comparator.nullsLast(Comparator.reverseOrder())));
@@ -145,18 +158,20 @@ public class SupplierInsightService {
         long early = count(counts, DeliveryStatus.EARLY);
         long onTime = count(counts, DeliveryStatus.ON_TIME);
         long late = count(counts, DeliveryStatus.LATE);
-        // Nhà cung cấp luôn giao (sớm / đúng hẹn / trễ); phiếu hủy là do cửa hàng nên không tính.
+        // Phiếu hủy vì lý do của cửa hàng không có kết quả giao hàng; hủy vì nhà cung cấp trễ đã ghi là LATE.
         long judged = early + onTime + late;
         long lateDays = counts.containsKey(DeliveryStatus.LATE) ? counts.get(DeliveryStatus.LATE)[1] : 0;
+        List<GoodsReceiptLine> lines = supplierRepository.completedRawLines(id);
         return new DeliveryStats(
                 judged,
                 early,
                 onTime,
                 late,
-                supplierRepository.countShortDelivered(id),
+                countReceipts(lines, rawReceiptProperties::isShort),
+                countReceipts(lines, rawReceiptProperties::isOver),
                 judged == 0 ? null : (double) (early + onTime) / judged,
                 late == 0 ? null : (double) lateDays / late,
-                fillRate(id),
+                fillRate(lines),
                 supplierRepository.countCompletedWithoutDueDate(id));
     }
 
@@ -164,9 +179,9 @@ public class SupplierInsightService {
      * Tỷ lệ giao đủ số lượng: mỗi phiếu đã nhập = trung bình (thực nhận / số đặt, tối đa 100%) các món trên phiếu
      * (tính theo từng món để không cộng lẫn kg với con), rồi lấy trung bình các phiếu. Trống khi chưa nhập phiếu nào.
      */
-    Double fillRate(Long id) {
+    private static Double fillRate(List<GoodsReceiptLine> completedLines) {
         Map<Long, List<GoodsReceiptLine>> byReceipt = new LinkedHashMap<>();
-        for (GoodsReceiptLine line : supplierRepository.completedRawLines(id)) {
+        for (GoodsReceiptLine line : completedLines) {
             byReceipt.computeIfAbsent(line.getReceipt().getId(), k -> new ArrayList<>()).add(line);
         }
         if (byReceipt.isEmpty()) {
@@ -182,6 +197,11 @@ public class SupplierInsightService {
             sum += receipt / lines.size();
         }
         return sum / byReceipt.size();
+    }
+
+    /** Số phiếu có ít nhất một món thỏa điều kiện. */
+    private static long countReceipts(List<GoodsReceiptLine> lines, Predicate<GoodsReceiptLine> condition) {
+        return lines.stream().filter(condition).map(line -> line.getReceipt().getId()).distinct().count();
     }
 
     private static long count(Map<DeliveryStatus, long[]> counts, DeliveryStatus status) {

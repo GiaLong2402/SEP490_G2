@@ -12,6 +12,7 @@ import com.hbsisms.feature.inventory.DeliveryStatus;
 import com.hbsisms.feature.inventory.GoodsReceipt;
 import com.hbsisms.feature.inventory.GoodsReceiptLine;
 import com.hbsisms.feature.inventory.RawMaterial;
+import com.hbsisms.feature.inventory.RawReceiptProperties;
 import com.hbsisms.feature.inventory.ReceiptStatus;
 import com.hbsisms.feature.supplier.dto.SupplierPriceResponse;
 import com.hbsisms.feature.supplier.dto.SupplierResponse;
@@ -39,13 +40,16 @@ class SupplierInsightServiceTest {
     private SupplierRepository supplierRepository;
     @Mock
     private SupplierService supplierService;
+    @Mock
+    private com.hbsisms.feature.system.AppConfigService appConfigService;
 
     private SupplierInsightService service;
     private SupplierResponse supplier;
 
     @BeforeEach
     void setUp() {
-        service = new SupplierInsightService(supplierRepository, supplierService, Clock.fixed(NOW, ZoneOffset.UTC));
+        service = new SupplierInsightService(supplierRepository, supplierService, new RawReceiptProperties(false, false), appConfigService, Clock.fixed(NOW, ZoneOffset.UTC));
+        org.mockito.Mockito.lenient().when(appConfigService.rawReceiptMaxLateDays()).thenReturn(2);
         supplier = new SupplierResponse(2L, "NCC-002", "Vựa hải sản Hải Phòng", SupplierType.MARKET, null, null, null,
                 null, null, null, true, 0, null, null, null, List.of(), true);
     }
@@ -62,13 +66,23 @@ class SupplierInsightServiceTest {
                 new Object[] {ReceiptStatus.PENDING, 2L, lastPending, lastPending},
                 // Phiếu hủy không tính vào lần nhập đầu / gần nhất.
                 new Object[] {ReceiptStatus.CANCELLED, 1L, cancelledAt, cancelledAt}));
-        when(supplierRepository.countOverdue(2L, LocalDate.of(2026, 11, 23))).thenReturn(1L);
+        // Hôm nay 23/11, được trễ 2 ngày → chỉ tính phiếu hẹn trước 21/11.
+        when(supplierRepository.countOverdue(2L, LocalDate.of(2026, 11, 21))).thenReturn(1L);
         when(supplierRepository.totalPurchased(2L)).thenReturn(new BigDecimal("4560000"));
         when(supplierRepository.deliveryStats(2L)).thenReturn(List.of(
                 new Object[] {DeliveryStatus.EARLY, 1L, 2L},
                 new Object[] {DeliveryStatus.ON_TIME, 5L, 0L},
                 new Object[] {DeliveryStatus.LATE, 2L, 3L}));
-        when(supplierRepository.countShortDelivered(2L)).thenReturn(2L);
+        GoodsReceipt a = receipt(1L, "PN-0001", null, null);
+        GoodsReceipt b = receipt(2L, "PN-0002", null, null);
+        GoodsReceipt c = receipt(3L, "PN-0003", null, null);
+        when(supplierRepository.completedRawLines(2L)).thenReturn(List.of(
+                // Phiếu a: hai món thiếu quá 2% vẫn là một phiếu giao thiếu.
+                qtyLine(a, "10", "9"), qtyLine(a, "10", "9.7"),
+                // Phiếu b: một món dư quá 2%, một món thiếu đúng 2% (bình thường).
+                qtyLine(b, "10", "10.3"), qtyLine(b, "10", "9.8"),
+                // Phiếu c: không về món nào trong hai món → thiếu.
+                qtyLine(c, "5", "0"), qtyLine(c, "5", "5")));
         when(supplierRepository.countCompletedWithoutDueDate(2L)).thenReturn(1L);
 
         SupplierSummaryResponse res = service.summary(2L);
@@ -88,6 +102,7 @@ class SupplierInsightServiceTest {
         assertThat(d.onTime()).isEqualTo(5);
         assertThat(d.late()).isEqualTo(2);
         assertThat(d.shortDelivered()).isEqualTo(2);
+        assertThat(d.overDelivered()).isEqualTo(1);
         // Không trễ = sớm + đúng hẹn = 6 / 8 phiếu đã giao (phiếu hủy không tính).
         assertThat(d.onTimeRate()).isEqualTo(6.0 / 8);
         // 2 lần trễ, tổng 3 ngày.
@@ -103,7 +118,6 @@ class SupplierInsightServiceTest {
         when(supplierRepository.countOverdue(anyLong(), org.mockito.ArgumentMatchers.any())).thenReturn(0L);
         when(supplierRepository.totalPurchased(2L)).thenReturn(BigDecimal.ZERO);
         when(supplierRepository.deliveryStats(2L)).thenReturn(List.of());
-        when(supplierRepository.countShortDelivered(2L)).thenReturn(0L);
 
         SupplierSummaryResponse res = service.summary(2L);
 
@@ -174,6 +188,12 @@ class SupplierInsightServiceTest {
         r.setDeliveredOn(deliveredOn);
         r.setReceivedAt(receivedAt);
         return r;
+    }
+
+    private static GoodsReceiptLine qtyLine(GoodsReceipt receipt, String expected, String received) {
+        GoodsReceiptLine l = line(receipt, material(3L, "NVL-003", "Mực ống", "kg"), received, "1000");
+        l.setQtyExpected(new BigDecimal(expected));
+        return l;
     }
 
     private static GoodsReceiptLine line(GoodsReceipt receipt, RawMaterial material, String qty, String price) {

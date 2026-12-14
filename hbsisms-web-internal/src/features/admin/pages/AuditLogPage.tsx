@@ -48,6 +48,11 @@ const ACTION_LABEL: Record<string, string> = {
   open: 'Mở kỳ',
   close: 'Khóa sổ',
   reschedule: 'Dời hẹn giao',
+  receive_excess: 'Nhập thêm phần dư',
+  reject_excess: 'Không lấy phần dư',
+  compensate: 'Lập phiếu bù',
+  compensation_completed: 'Phiếu bù đã nhập kho',
+  accept_short: 'Chấp nhận giao thiếu',
 };
 
 /** Chỉ các hành động nghiệp vụ thường gặp — dùng cho dropdown lọc. */
@@ -83,6 +88,11 @@ const ACTION_VERB: Record<string, string> = {
   approve_defect: 'đã duyệt hàng hỏng',
   reject_defect: 'đã từ chối hàng hỏng',
   cancel: 'đã hủy',
+  receive_excess: 'đã nhập thêm phần dư của',
+  reject_excess: 'không lấy phần dư của',
+  compensate: 'đã lập phiếu bù cho',
+  compensation_completed: 'đã nhập kho phiếu bù của',
+  accept_short: 'đã chấp nhận phần thiếu của',
   refund: 'đã hoàn tiền',
   reconcile: 'đã đối soát',
   print_receipt: 'đã in phiếu',
@@ -148,6 +158,11 @@ const ACTION_TONE: Record<string, 'green' | 'amber' | 'red' | 'blue' | 'neutral'
   approve_defect: 'green',
   reject_defect: 'red',
   cancel: 'red',
+  receive_excess: 'green',
+  reject_excess: 'amber',
+  compensate: 'green',
+  compensation_completed: 'green',
+  accept_short: 'amber',
   reschedule: 'amber',
   refund: 'amber',
   reconcile: 'blue',
@@ -162,6 +177,12 @@ const ACTION_TONE: Record<string, 'green' | 'amber' | 'red' | 'blue' | 'neutral'
 const FIELD_LABEL: Record<string, string> = {
   sell_price_markup_percent: '% lời giá bán',
   low_stock_threshold: 'Ngưỡng tồn thấp',
+  raw_receipt_tolerance_cold_percent: 'Lệch số lượng cho phép: hải sản',
+  raw_receipt_tolerance_spice_percent: 'Lệch số lượng cho phép: gia vị',
+  raw_receipt_tolerance_tray_percent: 'Lệch số lượng cho phép: khay',
+  raw_receipt_tolerance_bag_percent: 'Lệch số lượng cho phép: túi',
+  raw_receipt_max_late_days: 'Số ngày nhà cung cấp được trễ',
+  raw_receipt_min_shelf_life: 'Hạn dùng tối thiểu khi hàng về',
   order_discount_approve_pct: '% giảm giá cần duyệt',
   oldListPrice: 'Giá cũ',
   newListPrice: 'Giá mới',
@@ -263,8 +284,7 @@ function entityHref(row: AuditRow): string | null {
     case 'stocktake':
       return id != null ? `/stocktakes/${id}` : '/stocktakes';
     case 'goods_receipt':
-      if (code) return `/receipts?q=${encodeURIComponent(code)}`;
-      return id != null ? `/receipts?id=${id}` : '/receipts';
+      return id != null ? `/receipts/${id}` : '/receipts';
     case 'supplier':
       return code ? `/suppliers?q=${encodeURIComponent(code)}` : '/suppliers';
     case 'payment':

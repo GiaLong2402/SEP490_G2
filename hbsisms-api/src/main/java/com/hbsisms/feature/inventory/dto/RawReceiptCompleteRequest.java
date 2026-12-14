@@ -9,6 +9,7 @@ import java.util.List;
 /**
  * Body {@code POST /goods-receipts/{id}/complete} — thủ kho xác nhận nhập kho phiếu NVL (Inter 1 dòng 47).
  *
+ * @param note bắt buộc khi hàng về trước hôm nay (nhập muộn)
  * @param deliveredOn ngày hàng thực tế về; trống = hôm nay
  */
 public record RawReceiptCompleteRequest(

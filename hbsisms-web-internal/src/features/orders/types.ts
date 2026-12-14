@@ -188,5 +188,6 @@ export interface OrderQuery {
   deliveryTo?: string;
   timeWindow?: string;
   group?: OrderListGroup | string;
-  [key: string]: string | number | undefined;
+  excludeRefunded?: boolean;
+  [key: string]: string | number | boolean | undefined;
 }

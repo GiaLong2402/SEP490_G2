@@ -24,7 +24,7 @@ public interface SupplierRepository extends JpaRepository<Supplier, Long>, JpaSp
 
     /** [supplierId, số phiếu chưa hủy, lần nhập gần nhất] cho các nhà cung cấp trong trang. */
     @Query("""
-            select r.supplier.id, count(r), max(r.receivedAt)
+            select r.supplier.id, count(r), max(coalesce(r.completedAt, r.receivedAt))
             from GoodsReceipt r
             where r.supplier.id in :ids
               and (r.status is null or r.status <> com.hbsisms.feature.inventory.ReceiptStatus.CANCELLED)
@@ -36,21 +36,21 @@ public interface SupplierRepository extends JpaRepository<Supplier, Long>, JpaSp
 
     /** [trạng thái phiếu, số phiếu, lần nhập đầu, lần nhập gần nhất] theo trạng thái. */
     @Query("""
-            select r.status, count(r), min(r.receivedAt), max(r.receivedAt)
+            select r.status, count(r), min(coalesce(r.completedAt, r.receivedAt)), max(coalesce(r.completedAt, r.receivedAt))
             from GoodsReceipt r
             where r.supplier.id = :id
             group by r.status
             """)
     List<Object[]> receiptStatusStats(@Param("id") Long id);
 
-    /** Phiếu còn chờ mà đã qua ngày hẹn. */
+    /** Phiếu còn chờ mà ngày hẹn giao trước {@code before}. */
     @Query("""
             select count(r) from GoodsReceipt r
             where r.supplier.id = :id
               and r.status = com.hbsisms.feature.inventory.ReceiptStatus.PENDING
-              and r.expectedDate < :today
+              and r.expectedDate < :before
             """)
-    long countOverdue(@Param("id") Long id, @Param("today") LocalDate today);
+    long countOverdue(@Param("id") Long id, @Param("before") LocalDate before);
 
     /** [kết quả giao hàng, số phiếu, tổng số ngày sớm / trễ]. */
     @Query("""
@@ -63,15 +63,6 @@ public interface SupplierRepository extends JpaRepository<Supplier, Long>, JpaSp
             """)
     List<Object[]> deliveryStats(@Param("id") Long id);
 
-    /** Số phiếu đã nhập có món nhận ít hơn số đặt. */
-    @Query("""
-            select count(distinct r.id) from GoodsReceiptLine l join l.receipt r
-            where r.supplier.id = :id
-              and r.status = com.hbsisms.feature.inventory.ReceiptStatus.COMPLETED
-              and l.qtyReceived is not null and l.qtyReceived < l.qtyExpected
-            """)
-    long countShortDelivered(@Param("id") Long id);
-
     /** Phiếu đã nhập kho nhưng không có ngày hẹn giao, nên không tính được sớm / trễ. */
     @Query("""
             select count(r) from GoodsReceipt r
@@ -81,9 +72,10 @@ public interface SupplierRepository extends JpaRepository<Supplier, Long>, JpaSp
             """)
     long countCompletedWithoutDueDate(@Param("id") Long id);
 
-    /** Tổng tiền đã mua: thực nhận × đơn giá của các phiếu đã nhập kho. */
+    /** Tổng tiền đã mua: thực nhận × đơn giá của các phiếu đã nhập kho, phần dư nhập thêm theo giá riêng nếu có. */
     @Query("""
-            select coalesce(sum(l.qtyReceived * l.unitPrice), 0) from GoodsReceiptLine l join l.receipt r
+            select coalesce(sum(l.qtyReceived * l.unitPrice
+                + coalesce((l.qtyReceived - l.qtyExpected) * (l.excessUnitPrice - l.unitPrice), 0)), 0) from GoodsReceiptLine l join l.receipt r
             where r.supplier.id = :id
               and r.status = com.hbsisms.feature.inventory.ReceiptStatus.COMPLETED
               and l.qtyReceived is not null and l.unitPrice is not null
@@ -96,7 +88,7 @@ public interface SupplierRepository extends JpaRepository<Supplier, Long>, JpaSp
             where r.supplier.id = :id
               and r.status = com.hbsisms.feature.inventory.ReceiptStatus.COMPLETED
               and l.qtyReceived > 0 and l.unitPrice is not null
-            order by r.receivedAt desc, r.id desc
+            order by coalesce(r.completedAt, r.receivedAt) desc, r.id desc
             """)
     List<GoodsReceiptLine> purchasedLines(@Param("id") Long id);
 
@@ -110,7 +102,7 @@ public interface SupplierRepository extends JpaRepository<Supplier, Long>, JpaSp
             """)
     List<GoodsReceiptLine> purchasedLinesOfMaterial(@Param("rawMaterialId") Long rawMaterialId);
 
-    /** Dòng nguyên liệu của các phiếu đã nhập kho — tính tỷ lệ giao đủ số lượng. */
+    /** Dòng nguyên liệu của các phiếu đã nhập kho — tính tỷ lệ giao đủ số lượng, số lần giao thiếu / giao dư. */
     @Query("""
             select l from GoodsReceiptLine l join fetch l.receipt r
             where r.supplier.id = :id

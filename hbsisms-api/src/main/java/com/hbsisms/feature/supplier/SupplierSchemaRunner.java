@@ -69,6 +69,22 @@ public class SupplierSchemaRunner implements ApplicationRunner {
                 "goods_receipt.delivery_days",
                 "alter table " + T + "goods_receipt add column if not exists delivery_days integer");
         exec(
+                "goods_receipt.short_pending",
+                "alter table " + T + "goods_receipt add column if not exists short_pending boolean");
+        // Giao dư quá mức: số nhà cung cấp giao và phần dư chờ Chủ quyết.
+        exec(
+                "goods_receipt_line.qty_delivered",
+                "alter table " + T + "goods_receipt_line add column if not exists qty_delivered numeric(12,3)");
+        exec(
+                "goods_receipt_line.qty_excess_pending",
+                "alter table " + T + "goods_receipt_line add column if not exists qty_excess_pending numeric(12,3)");
+        exec(
+                "goods_receipt_line.excess_unit_price",
+                "alter table " + T + "goods_receipt_line add column if not exists excess_unit_price numeric(14,2)");
+        exec(
+                "goods_receipt_line.qty_tolerance_percent",
+                "alter table " + T + "goods_receipt_line add column if not exists qty_tolerance_percent numeric(5,2)");
+        exec(
                 "idx_goods_receipt_supplier",
                 "create index if not exists idx_goods_receipt_supplier on " + T + "goods_receipt (supplier_id)");
     }

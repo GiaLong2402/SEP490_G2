@@ -217,6 +217,30 @@ class PreorderFulfillmentServiceTest {
         verify(orderEventRepository).save(any(OrderEvent.class));
     }
 
+    @Test
+    void advanceToSettlement_notifiesSalesOnlyWhenOrderFullyHeld() {
+        com.hbsisms.feature.system.StaffNotifier staff = org.mockito.Mockito.mock(com.hbsisms.feature.system.StaffNotifier.class);
+        service.setStaffNotifier(staff);
+        SalesOrder order = preorder(line(halfKg, 2));
+        order.setState(OrderState.IN_PRODUCTION);
+        order.setTotal(new BigDecimal("2000000"));
+        order.setPaidAmount(new BigDecimal("500000"));
+        order.getLines().get(0).setOutstandingQty(1);
+        stubOrder(order);
+
+        ReflectionTestUtils.invokeMethod(service, "advanceToSettlement", 1L, (Object) null);
+        org.mockito.Mockito.verifyNoInteractions(staff);
+
+        order.getLines().get(0).setOutstandingQty(0);
+        when(productionOrderRepository.findBySalesOrder_Id(1L)).thenReturn(List.of());
+        ReflectionTestUtils.invokeMethod(service, "advanceToSettlement", 1L, (Object) null);
+
+        assertThat(order.getState()).isEqualTo(OrderState.AWAITING_SETTLEMENT);
+        verify(staff).notifyRoles(eq(List.of("sales")), eq("order-goods-ready"), any(),
+                eq("Đơn SO-2026-0001 đã đủ hàng trong kho. Khách cần thanh toán phần còn lại 1.500.000 đồng."),
+                eq("/orders/1"));
+    }
+
     private SalesOrder retailPendingPaid() {
         SalesOrder order = new SalesOrder();
         ReflectionTestUtils.setField(order, "id", 1L);
