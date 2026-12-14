@@ -195,8 +195,12 @@ export function AppLayout() {
       )}
 
       <div className="flex min-h-0 min-w-0 flex-1 flex-col">
-        <header className="z-20 flex h-[52px] shrink-0 items-center gap-2 border-b border-line bg-card px-3">
-          <IconButton label="Mở menu" className="md:hidden" onClick={() => setMobileOpen(true)}>
+        <header className="z-20 flex h-[52px] shrink-0 items-center gap-2 border-b border-line bg-card px-3 pt-[env(safe-area-inset-top)]">
+          <IconButton
+            label="Mở menu"
+            className="h-10 w-10 md:hidden md:h-8 md:w-8"
+            onClick={() => setMobileOpen(true)}
+          >
             <Menu size={18} />
           </IconButton>
           {isMockMode && (
@@ -217,13 +221,13 @@ export function AppLayout() {
                 <div className="text-small font-semibold">{user?.fullName}</div>
                 <div className="text-micro font-normal text-ink-muted">{user?.position ?? user?.roleName}</div>
               </div>
-              <IconButton label="Đăng xuất" onClick={handleLogout}>
+              <IconButton label="Đăng xuất" className="h-10 w-10 md:h-8 md:w-8" onClick={handleLogout}>
                 <LogOut size={16} />
               </IconButton>
             </div>
           </div>
         </header>
-        <main className="min-h-0 min-w-0 flex-1 overflow-y-auto p-4">
+        <main className="min-h-0 min-w-0 flex-1 overflow-y-auto p-3 pb-[max(0.75rem,env(safe-area-inset-bottom))] sm:p-4">
           <div className="mx-auto max-w-[1440px]">
             <Suspense fallback={<PageLoading />}>
               <Outlet />

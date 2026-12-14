@@ -1,5 +1,6 @@
 package com.hbsisms.feature.sales;
 
+import com.hbsisms.feature.payment.PaymentStatus;
 import java.math.BigDecimal;
 import java.math.RoundingMode;
 import java.util.Collection;
@@ -46,4 +47,38 @@ public final class OrderGrossMath {
     }
 
     public record Totals(BigDecimal cogs, BigDecimal grossProfit) {}
+
+    /**
+     * Doanh thu nhận diện — khớp {@code SalesOrderRepository#aggregateCompletedRevenue}:
+     * {@code total − hoàn SUCCESS}; đơn {@code REFUNDED} = IN − REFUND (cọc giữ lại).
+     */
+    public static BigDecimal recognizedRevenue(
+            BigDecimal total,
+            PaymentStatus paymentStatus,
+            BigDecimal paidIn,
+            BigDecimal refunded,
+            BigDecimal storedPaidAmount) {
+        BigDecimal t = nz(total);
+        BigDecimal refund = nz(refunded);
+        BigDecimal in = nz(paidIn);
+        if (paymentStatus == PaymentStatus.REFUNDED) {
+            if (refund.signum() > 0) {
+                return in.subtract(refund).max(ZERO);
+            }
+            return nz(storedPaidAmount);
+        }
+        return t.subtract(refund).max(ZERO);
+    }
+
+    public static BigDecimal scaleToRevenue(BigDecimal amount, BigDecimal total, BigDecimal revenue) {
+        BigDecimal t = nz(total);
+        if (t.signum() <= 0) {
+            return ZERO;
+        }
+        return nz(amount).multiply(nz(revenue)).divide(t, 2, RoundingMode.HALF_UP);
+    }
+
+    private static BigDecimal nz(BigDecimal v) {
+        return v == null ? ZERO : v.setScale(2, RoundingMode.HALF_UP);
+    }
 }

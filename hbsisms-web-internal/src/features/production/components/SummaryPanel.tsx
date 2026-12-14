@@ -185,14 +185,20 @@ export function SummaryPanel({ order }: { order: ProductionOrder }) {
         ]),
   ];
 
+  const allDefect = (order.actualQty ?? 0) <= 0 && (order.defectQty ?? 0) > 0;
   const history = orderHistory(order, issue.data, [
     ...(order.completedAt
       ? [{
-          what: 'Nhập kho · lệnh hoàn thành',
-          details: [
-            `Phiếu ${order.finishedReceiptCode ?? ''} · ${num(received)} khay${putAway?.locationCode ? ` vào ${putAway.locationCode}` : ''}`,
-            'Lệnh tự chuyển "Hoàn thành"',
-          ],
+          what: allDefect ? 'Báo làm xong · toàn hỏng' : 'Nhập kho · lệnh hoàn thành',
+          details: allDefect
+            ? [
+                `Đạt 0 · hỏng ${num(defectDisp)} khay — không tạo phiếu nhập TP`,
+                'Lệnh chuyển "Hoàn thành"',
+              ]
+            : [
+                `Phiếu ${order.finishedReceiptCode ?? ''} · ${num(received)} khay${putAway?.locationCode ? ` vào ${putAway.locationCode}` : ''}`,
+                'Lệnh tự chuyển "Hoàn thành"',
+              ],
           who: 'Hệ thống',
           at: order.completedAt,
         }]
@@ -481,7 +487,9 @@ export function SummaryPanel({ order }: { order: ProductionOrder }) {
         }
       >
         <span className="text-body">
-          Lệnh <b className="text-ink">tự chuyển &quot;Hoàn thành&quot;</b> khi nhập kho {order.finishedReceiptCode ?? ''} xong — chỉ xem, không sửa.
+          {allDefect
+            ? <>Lệnh <b className="text-ink">hoàn thành</b> với toàn bộ hỏng (không nhập TP) — chỉ xem, không sửa.</>
+            : <>Lệnh <b className="text-ink">tự chuyển &quot;Hoàn thành&quot;</b> khi nhập kho {order.finishedReceiptCode ?? ''} xong — chỉ xem, không sửa.</>}
         </span>
       </ActionBar>
     </StepLayout>

@@ -84,7 +84,8 @@ public class OrderExportService {
             String deliveryFrom,
             String deliveryTo,
             String timeWindow,
-            String group) {
+            String group,
+            boolean excludeRefunded) {
         Specification<SalesOrder> spec = OrderSpecifications.search(
                 q,
                 parseState(state),
@@ -101,7 +102,8 @@ public class OrderExportService {
                 parseDate(deliveryFrom),
                 parseDate(deliveryTo),
                 timeWindow,
-                parseGroup(group));
+                parseGroup(group),
+                excludeRefunded);
 
         long total = salesOrderRepository.count(spec);
         if (total > MAX_ROWS) {

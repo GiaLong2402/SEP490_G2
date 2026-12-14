@@ -1,17 +1,15 @@
 import { useEffect, useRef, useState } from 'react';
 import { useQueryClient } from '@tanstack/react-query';
-import { Check, CircleAlert, PackagePlus, Send } from 'lucide-react';
+import { Check, CircleAlert, PackagePlus } from 'lucide-react';
 import { useNavigate } from 'react-router-dom';
-import { canWarehouseOps, isOwnerOrAdmin, useAuth } from '@/features/auth';
+import { canWarehouseOps, useAuth } from '@/features/auth';
 import { useAction } from '@/shared/api/useAction';
 import { date, dateTimeFull, money, num, todayISO } from '@/shared/lib/format';
 import { uploadImageToCloudinary } from '@/shared/media/cloudinaryUpload';
 import { Alert, Button, Chip, DateInput, ErrorState, Field, Input, PageLoading, useToast } from '@/shared/ui';
 import { productionApi } from '../api';
-import { REJECT_REASONS, REJECT_REPACK, isRejectedFor, resubmitBlock } from '../defectReject';
 import { useMaterialIssue, usePackagingPreview, useProductVariants } from '../hooks';
 import { packLabelOf, plannedPhysicalQty, plannedQtyParts } from '../qtyDisplay';
-import { reasonParts } from '../quickReasons';
 import type { ProductionOrder } from '../types';
 import { ActionBar, HistoryCard, OverviewCard, Section, Stacked, StepLayout, SuffixInput, orderHistory } from './OrderShell';
 
@@ -34,16 +32,13 @@ function isHalfKgPack(label: string | null | undefined, weightG: number | null |
   return /0[,.]5|500g|1\/2/.test((label ?? '').toLowerCase());
 }
 
-/** Bước 03: báo làm xong — khay đạt/hỏng, đóng gói, chi phí SX. Hao hụt NVL đã nằm trong BOM lúc lập KH/xuất. */
+/** Bước 03: báo làm xong — khay đạt/hỏng (+ ảnh), đóng gói. Có hỏng vẫn hoàn tất ngay (không chờ Chủ). */
 export function CompletePanel({ order }: { order: ProductionOrder }) {
   const toast = useToast();
   const navigate = useNavigate();
   const queryClient = useQueryClient();
   const { user } = useAuth();
   const canComplete = canWarehouseOps(user?.roleCode);
-  /** Bị Chủ từ chối: điền lại đúng số liệu và ảnh đã gửi để kho sửa. */
-  const rejected = order.defectReview?.status === 'rejected' ? order.defectReview : null;
-  const rejectParts = rejected && reasonParts(rejected.rejectReason ?? '', REJECT_REASONS);
   const plannedPacks = order.plannedPacks ?? [];
   const planPackLocked = plannedPacks.length > 0;
   /**
@@ -146,8 +141,7 @@ export function CompletePanel({ order }: { order: ProductionOrder }) {
     Number.isInteger(nOne)
     && nOne >= 0
     && Number.isInteger(nHalf)
-    && nHalf >= 0
-    && nOne + nHalf > 0;
+    && nHalf >= 0;
   const splitDefectNumsOk =
     Number.isInteger(dOne)
     && dOne >= 0
@@ -155,16 +149,20 @@ export function CompletePanel({ order }: { order: ProductionOrder }) {
     && dHalf >= 0;
   const splitWeight = splitNumsOk ? nOne + nHalf * 0.5 : NaN;
   const splitDefectWeight = splitDefectNumsOk ? dOne + dHalf * 0.5 : NaN;
-  const ok = splitPrimary ? (splitNumsOk ? splitWeight : NaN) : Number(okQty);
+  const ok = splitPrimary
+    ? (splitNumsOk ? splitWeight : NaN)
+    : okQty.trim() === ''
+      ? NaN
+      : Number(okQty);
   const bad = splitPrimary
     ? (splitDefectNumsOk ? splitDefectWeight : NaN)
     : defectQty.trim() === ''
       ? 0
       : Number(defectQty);
-  /** Đạt/hỏng theo kg quy đổi (mix) cho phép bội 0,5; khay vật lý một quy cách vẫn nguyên. */
+  /** Đạt/hỏng theo kg quy đổi (mix) cho phép bội 0,5; khay vật lý một quy cách vẫn nguyên. Đạt = 0 khi toàn hỏng. */
   const okValid = splitPrimary
-    ? Number.isFinite(ok) && ok > 0 && ok <= plan
-    : Number.isInteger(ok) && ok > 0 && ok <= plan;
+    ? Number.isFinite(ok) && ok >= 0 && ok <= plan
+    : Number.isInteger(ok) && ok >= 0 && ok <= plan;
   const badValid = splitPrimary
     ? Number.isFinite(bad) && bad >= 0 && bad <= plan
     : Number.isInteger(bad) && bad >= 0 && bad <= plan;
@@ -176,8 +174,8 @@ export function CompletePanel({ order }: { order: ProductionOrder }) {
     ? undefined
     : !okQty.trim()
       ? undefined
-      : !Number.isInteger(ok) || ok <= 0
-        ? 'Nhập số khay nguyên > 0'
+      : !Number.isInteger(ok) || ok < 0
+        ? 'Nhập số khay nguyên ≥ 0'
         : ok > plan
           ? `Không vượt kế hoạch ${num(plan)} khay`
           : badValid && ok + bad !== plan
@@ -201,39 +199,41 @@ export function CompletePanel({ order }: { order: ProductionOrder }) {
             ? `Đạt + hỏng phải = kế hoạch ${num(plan)} (hiện ${num(ok + bad)})`
             : undefined;
   const splitValid = !splitPrimary || (splitNumsOk && splitDefectNumsOk && okValid && sumOk);
-  const packError = mixPlanMode || (packUiLocked && !splitPrimary)
-    ? splitPrimary && splitTyped
-      ? !splitNumsOk
-        ? 'Nhập số khay 1 kg và/hoặc 0,5 kg đạt (số nguyên ≥ 0)'
-        : !splitDefectNumsOk
-          ? 'Nhập số khay hỏng 1 kg / 0,5 kg (số nguyên ≥ 0)'
-          : ok > plan
-            ? `Đạt ${num(ok)} kg quy đổi vượt kế hoạch ${num(plan)}`
-            : !sumOk
-              ? `Đạt ${num(ok)} + hỏng ${num(bad)} phải = kế hoạch ${num(plan)} kg quy đổi`
-              : undefined
-      : physicalPlanMode && !(order.finishedVariantId ?? plannedPacks[0]?.variantId)
-        ? 'Lệnh thiếu quy cách đã khóa lúc kế hoạch'
-        : undefined
-    : packMode === 'SPLIT' && (touched || splitTyped) && !splitValid
-      ? !splitNumsOk
-        ? 'Nhập số khay 1 kg và/hoặc 0,5 kg đạt (số nguyên ≥ 0)'
-        : !splitDefectNumsOk
-          ? 'Nhập số khay hỏng 1 kg / 0,5 kg (số nguyên ≥ 0)'
-          : ok > plan
-            ? `Đạt ${num(ok)} kg quy đổi vượt kế hoạch ${num(plan)}`
-            : `Đạt ${num(ok)} + hỏng ${num(bad)} phải = kế hoạch ${num(plan)} kg quy đổi`
-      : !okValid
-        ? undefined
-        : packMode === 'ONE_KG' && !oneKgVariant && !halfKgVariant
-          ? 'Sản phẩm chưa có quy cách đang bán'
-          : packMode === 'ONE_KG' && !oneKgVariant
-            ? 'Chưa có quy cách khay 1 kg'
-            : packMode === 'HALF_KG' && !halfKgVariant
-              ? 'Chưa có quy cách khay 0,5 kg'
-              : packMode === 'SPLIT' && !canSplit
-                ? 'Cần cả quy cách 1 kg và 0,5 kg để chia'
-                : undefined;
+  const packError = okValid && ok === 0
+    ? undefined // toàn hỏng: không đóng gói / không cần quy cách TP
+    : mixPlanMode || (packUiLocked && !splitPrimary)
+      ? splitPrimary && splitTyped
+        ? !splitNumsOk
+          ? 'Nhập số khay 1 kg và/hoặc 0,5 kg đạt (số nguyên ≥ 0)'
+          : !splitDefectNumsOk
+            ? 'Nhập số khay hỏng 1 kg / 0,5 kg (số nguyên ≥ 0)'
+            : ok > plan
+              ? `Đạt ${num(ok)} kg quy đổi vượt kế hoạch ${num(plan)}`
+              : !sumOk
+                ? `Đạt ${num(ok)} + hỏng ${num(bad)} phải = kế hoạch ${num(plan)} kg quy đổi`
+                : undefined
+        : physicalPlanMode && !(order.finishedVariantId ?? plannedPacks[0]?.variantId)
+          ? 'Lệnh thiếu quy cách đã khóa lúc kế hoạch'
+          : undefined
+      : packMode === 'SPLIT' && (touched || splitTyped) && !splitValid
+        ? !splitNumsOk
+          ? 'Nhập số khay 1 kg và/hoặc 0,5 kg đạt (số nguyên ≥ 0)'
+          : !splitDefectNumsOk
+            ? 'Nhập số khay hỏng 1 kg / 0,5 kg (số nguyên ≥ 0)'
+            : ok > plan
+              ? `Đạt ${num(ok)} kg quy đổi vượt kế hoạch ${num(plan)}`
+              : `Đạt ${num(ok)} + hỏng ${num(bad)} phải = kế hoạch ${num(plan)} kg quy đổi`
+        : !okValid
+          ? undefined
+          : packMode === 'ONE_KG' && !oneKgVariant && !halfKgVariant
+            ? 'Sản phẩm chưa có quy cách đang bán'
+            : packMode === 'ONE_KG' && !oneKgVariant
+              ? 'Chưa có quy cách khay 1 kg'
+              : packMode === 'HALF_KG' && !halfKgVariant
+                ? 'Chưa có quy cách khay 0,5 kg'
+                : packMode === 'SPLIT' && !canSplit
+                  ? 'Cần cả quy cách 1 kg và 0,5 kg để chia'
+                  : undefined;
 
   /** Kg còn lại → khay; đủ cả kế hoạch thì trả đúng mix KH (không ưu tiên dồn 1 kg). */
   const traysForKg = (kgLeft: number) => {
@@ -275,8 +275,8 @@ export function CompletePanel({ order }: { order: ProductionOrder }) {
     let o = Math.max(0, one);
     let h = Math.max(0, half);
     let badKg = Math.round((o + h * 0.5) * 2) / 2;
-    // Hỏng tối đa plan − 0,5 (còn tối thiểu 0,5 kg đạt).
-    const maxBad = Math.max(0, Math.round((plan - 0.5) * 2) / 2);
+    // Hỏng tối đa = kế hoạch (toàn hỏng → đạt 0).
+    const maxBad = Math.max(0, Math.round(plan * 2) / 2);
     if (badKg > maxBad) {
       const dist = traysForKg(maxBad);
       o = dist.one;
@@ -361,33 +361,7 @@ export function CompletePanel({ order }: { order: ProductionOrder }) {
     if (order.packLocked || !issueDateISO) return;
     setDoneDate((prev) => (prev && prev < issueDateISO ? issueDateISO : prev || todayISO()));
   }, [issueDateISO, order.packLocked]);
-  useEffect(() => {
-    if (!rejected) return;
-    const known = (DEFECT_REASONS as readonly string[]).includes(rejected.defectReason);
-    setReason(known ? rejected.defectReason : 'Khác');
-    setOtherReason(known ? '' : rejected.defectReason);
-    setDefectProofUrls(rejected.defectProofImageUrls);
-    if (!order.packLocked) setDoneDate(rejected.finishedDate);
-    if (physicalPlanMode) {
-      setOkQty(String(Math.round(rejected.actualQty / lockedTrayKg)));
-      setDefectQty(String(Math.round(rejected.defectQty / lockedTrayKg)));
-      return;
-    }
-    setOkQty(String(rejected.actualQty));
-    setDefectQty(String(rejected.defectQty));
-    const one = rejected.packs.find((p) => p.variantId === oneKgVariant?.id)?.qty ?? 0;
-    const half = rejected.packs.find((p) => p.variantId === halfKgVariant?.id)?.qty ?? 0;
-    if (!mixPlanMode) setPackMode(one && half ? 'SPLIT' : half ? 'HALF_KG' : 'ONE_KG');
-    const exact = mixPlanMode && planOneKg >= one && planHalfKg >= half;
-    const badTrays = exact ? { one: planOneKg - one, half: planHalfKg - half } : distributeKgToTrays(rejected.defectQty);
-    setQtyOneKg(String(one));
-    setQtyHalfKg(String(half));
-    setDefectOneKg(String(badTrays.one));
-    setDefectHalfKg(String(badTrays.half));
-  }, [order.id, rejected?.reviewedAt, oneKgVariant?.id, halfKgVariant?.id]); // eslint-disable-line react-hooks/exhaustive-deps
   const hasDefect = badValid && bad > 0;
-  /** Kho báo có hàng hỏng → cả lệnh chờ Chủ duyệt. Chủ / Admin tự báo thì xong luôn. */
-  const needsReview = hasDefect && !isOwnerOrAdmin(user?.roleCode);
   const defectReason = hasDefect ? (reason === 'Khác' ? otherReason.trim() || null : reason || null) : null;
   const reasonError = hasDefect && !defectReason ? (reason === 'Khác' ? 'Ghi lý do khác' : 'Chọn lý do hỏng') : undefined;
   const proofError = hasDefect && defectProofUrls.length === 0
@@ -485,8 +459,8 @@ export function CompletePanel({ order }: { order: ProductionOrder }) {
       setOkQty(raw);
       return;
     }
-    // Tối thiểu 1 khay đạt để còn báo làm xong; tối đa = kế hoạch.
-    const capped = Math.max(1, Math.min(Math.floor(v), plan));
+    // Đạt 0…kế hoạch; hỏng = kế hoạch − đạt (cho phép toàn hỏng).
+    const capped = Math.max(0, Math.min(Math.floor(v), plan));
     setOkQty(String(capped));
     setDefectQty(String(Math.max(0, plan - capped)));
   };
@@ -500,10 +474,10 @@ export function CompletePanel({ order }: { order: ProductionOrder }) {
       setDefectQty(raw);
       return;
     }
-    // Hỏng tối đa plan − 1 (còn ít nhất 1 khay đạt).
-    const capped = Math.max(0, Math.min(Math.floor(v), Math.max(0, plan - 1)));
+    // Hỏng tối đa = kế hoạch (toàn hỏng → đạt 0).
+    const capped = Math.max(0, Math.min(Math.floor(v), plan));
     setDefectQty(String(capped));
-    setOkQty(String(Math.max(1, plan - capped)));
+    setOkQty(String(Math.max(0, plan - capped)));
   };
   const made = (okValid ? ok : 0) + (badValid ? bad : 0);
   /** Thanh luôn theo kế hoạch (= 100%); không để đoạn đỏ tràn khỏi track. */
@@ -518,6 +492,7 @@ export function CompletePanel({ order }: { order: ProductionOrder }) {
     : null;
 
   const buildPacks = () => {
+    if (okValid && ok === 0) return [];
     if (physicalPlanMode) {
       const variantId = order.finishedVariantId ?? plannedPacks[0]?.variantId;
       if (!variantId) return null;
@@ -545,9 +520,11 @@ export function CompletePanel({ order }: { order: ProductionOrder }) {
     (body: Parameters<typeof productionApi.complete>[1]) => productionApi.complete(order.id, body),
     {
       success: (r) =>
-        r.defectReview?.status === 'pending'
-          ? 'Đã gửi Chủ duyệt, lệnh chờ đến khi Chủ trả lời'
-          : `Đã báo làm xong - tạo phiếu nhập ${r.finishedReceiptCode ?? ''} chờ nhập kho`,
+        r.finishedReceiptCode
+          ? `Đã báo làm xong - tạo phiếu nhập ${r.finishedReceiptCode} chờ nhập kho`
+          : r.status === 'completed'
+            ? 'Đã báo làm xong — toàn bộ hỏng, lệnh hoàn thành (không nhập TP)'
+            : 'Đã báo làm xong',
       onDone: (r) => {
         // Ghi cache ngay → UI đổi panel không chờ poll/SSE.
         queryClient.setQueryData(['production-order', order.id], r);
@@ -560,23 +537,6 @@ export function CompletePanel({ order }: { order: ProductionOrder }) {
 
   /** Một quy cách khóa: UI khay vật lý → quy đổi 1 kg. Mix/SPLIT: đã là kg quy đổi. */
   const toKg = (trays: number) => (physicalPlanMode ? Number((trays * lockedTrayKg).toFixed(4)) : trays);
-  /** Bị từ chối mà chưa sửa đúng lý do thì chưa gửi lại được. */
-  const resubmitError =
-    rejected && needsReview
-      ? resubmitBlock(rejected, {
-          actualQty: toKg(ok),
-          defectQty: toKg(bad),
-          defectReason,
-          proofUrls: defectProofUrls,
-          packs: buildPacks() ?? rejected.packs,
-        })
-      : null;
-  const moveAllToOk = () => {
-    if (splitPrimary) {
-      const all = traysForKg(plan);
-      applySplitOk(all.one, all.half, 'one');
-    } else setOkCapped(String(plan));
-  };
 
   const submitComplete = () => {
     if (complete.isPending) return;
@@ -630,21 +590,6 @@ export function CompletePanel({ order }: { order: ProductionOrder }) {
 
   return (
     <StepLayout aside={aside}>
-      {rejected && rejectParts && (
-        <Alert tone="danger">
-          <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-2">
-            <div className="min-w-0">
-              <div>
-                Chủ cửa hàng từ chối hàng hỏng với lý do: <b>{rejectParts.reason}</b>
-              </div>
-              {rejectParts.note && <div className="whitespace-pre-line">Ghi chú: {rejectParts.note}</div>}
-            </div>
-            {hasDefect && canComplete && isRejectedFor(rejected, REJECT_REPACK) && (
-              <Button onClick={moveAllToOk}>Chuyển hết sang đạt</Button>
-            )}
-          </div>
-        </Alert>
-      )}
       <Section
         flush
         title="Báo sản lượng"
@@ -780,7 +725,7 @@ export function CompletePanel({ order }: { order: ProductionOrder }) {
                 <SuffixInput
                   suffix="khay"
                   type="number"
-                  min={1}
+                  min={0}
                   max={plan}
                   step={1}
                   steppable
@@ -792,13 +737,13 @@ export function CompletePanel({ order }: { order: ProductionOrder }) {
               <Field
                 label="Số khay hỏng (không bắt buộc)"
                 error={touched && badError ? badError : undefined}
-                tip={`Đạt + hỏng = kế hoạch ${num(plan)}.`}
+                tip={`Đạt + hỏng = kế hoạch ${num(plan)}. Toàn hỏng (đạt 0) vẫn báo làm xong.`}
               >
                 <SuffixInput
                   suffix="khay"
                   type="number"
                   min={0}
-                  max={okValid ? Math.max(0, plan - ok) : plan}
+                  max={plan}
                   step={1}
                   steppable
                   className="text-right"
@@ -880,6 +825,9 @@ export function CompletePanel({ order }: { order: ProductionOrder }) {
               required
               tip={`Tải lên Cloudinary — tối đa ${MAX_DEFECT_PROOF_IMAGES} ảnh (giống bằng chứng giao hàng).`}
               error={touched && proofError ? proofError : undefined}
+              hint={
+                <p className="text-micro text-ink-faint md:hidden">Trên điện thoại: mở camera hoặc chọn ảnh có sẵn.</p>
+              }
             >
               <input
                 ref={defectProofInputRef}
@@ -887,7 +835,7 @@ export function CompletePanel({ order }: { order: ProductionOrder }) {
                 accept="image/*"
                 multiple
                 capture="environment"
-                className="block w-full text-small file:mr-3 file:rounded-md file:border-0 file:bg-surface-2 file:px-3 file:py-1.5 file:text-small file:font-medium"
+                className="block w-full text-small file:mr-3 file:min-h-11 file:rounded-md file:border-0 file:bg-surface-2 file:px-3 file:py-2.5 file:text-small file:font-medium md:file:min-h-0 md:file:py-1.5"
                 disabled={uploadingDefectProof || complete.isPending || defectProofUrls.length >= MAX_DEFECT_PROOF_IMAGES}
                 onChange={(e) => void handleDefectProofFiles(e.target.files)}
               />
@@ -900,7 +848,7 @@ export function CompletePanel({ order }: { order: ProductionOrder }) {
                     <img src={url} alt="Minh chứng hỏng" className="max-h-36 w-full object-contain bg-surface-2" />
                     <button
                       type="button"
-                      className="absolute right-1 top-1 rounded bg-ink/70 px-1.5 py-0.5 text-micro text-card"
+                      className="absolute right-1 top-1 min-h-9 min-w-9 rounded bg-ink/70 px-2 text-small text-card"
                       onClick={() => setDefectProofUrls((prev) => prev.filter((u) => u !== url))}
                     >
                       Xóa
@@ -1091,8 +1039,8 @@ export function CompletePanel({ order }: { order: ProductionOrder }) {
           canComplete ? (
             <Button
               variant="primary"
-              icon={needsReview ? <Send size={15} /> : <Check size={15} strokeWidth={2.6} />}
-              disabled={!!packStockError || !!resubmitError || complete.isPending || uploadingDefectProof}
+              icon={<Check size={15} strokeWidth={2.6} />}
+              disabled={!!packStockError || complete.isPending || uploadingDefectProof}
               loading={complete.isPending}
               onClick={() => {
                 if (complete.isPending || uploadingDefectProof) return;
@@ -1142,15 +1090,13 @@ export function CompletePanel({ order }: { order: ProductionOrder }) {
                 toast.error('Kiểm tra lại số khay đạt / hỏng trước khi báo làm xong.');
               }}
             >
-              {needsReview ? 'Gửi chủ duyệt' : 'Báo làm xong'}
+              Báo làm xong
             </Button>
           ) : undefined
         }
       >
         {packStockError ? (
           <span>Nhập đủ vật tư đóng gói rồi F5 / quay lại lệnh mới báo làm xong.</span>
-        ) : resubmitError ? (
-          <span>{resubmitError}</span>
         ) : touched && Number.isFinite(ok) && ok > plan ? (
           <span className="text-red-fg">
             Đạt vượt kế hoạch — không báo làm xong được. Làm thêm thì tạo lệnh mới.
@@ -1162,8 +1108,10 @@ export function CompletePanel({ order }: { order: ProductionOrder }) {
           </span>
         ) : !canComplete ? (
           <span>Chỉ nhân viên kho / Chủ / Admin được báo làm xong.</span>
-        ) : needsReview ? (
-          <span>Có hàng hỏng nên cả lệnh chờ Chủ duyệt. Gửi rồi thì không sửa được số khay và ảnh.</span>
+        ) : hasDefect && okValid && ok === 0 ? (
+          <span>Toàn bộ hỏng: báo làm xong sẽ đóng lệnh ngay (không nhập TP). Cần lý do + ảnh minh chứng.</span>
+        ) : hasDefect ? (
+          <span>Có khay hỏng: vẫn báo làm xong và nhập kho phần đạt. Lý do + ảnh được lưu để truy vết.</span>
         ) : null}
       </ActionBar>
     </StepLayout>

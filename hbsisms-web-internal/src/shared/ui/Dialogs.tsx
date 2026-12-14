@@ -87,14 +87,18 @@ export function Modal({ open, title, onClose, children, footer, width = 'md', on
   const frame = 'flex max-h-[calc(100dvh-32px)] flex-col';
   const body = (
     <>
-      <header className="flex shrink-0 items-center justify-between border-b border-line px-4 py-3">
-        <h2 className="text-h1 text-ink">{title}</h2>
+      <header className="flex shrink-0 items-start justify-between gap-2 border-b border-line px-4 py-3">
+        <h2 className="min-w-0 text-h1 text-ink">{title}</h2>
         <IconButton label="Đóng" onClick={onClose}>
           <X size={16} />
         </IconButton>
       </header>
       <div className="max-h-[70vh] min-h-0 flex-1 overflow-y-auto p-4">{open && children}</div>
-      {footer && <footer className="flex shrink-0 justify-end gap-2 border-t border-line px-4 py-3">{footer}</footer>}
+      {footer && (
+        <footer className="flex shrink-0 flex-wrap justify-end gap-2 border-t border-line px-4 py-3 max-md:[&>button]:min-h-11 max-md:[&>button]:flex-1">
+          {footer}
+        </footer>
+      )}
     </>
   );
   return (
@@ -132,11 +136,11 @@ export function Drawer({ open, title, onClose, children, width = 560 }: { open: 
       ref={ref}
       onCancel={closeOnEsc(onClose)}
       style={{ width: `min(${width}px, 100vw)` }}
-      className="m-0 ml-auto h-full max-h-none max-w-none bg-card p-0 text-ink shadow-pop"
+      className="m-0 ml-auto h-full max-h-none max-w-none bg-card p-0 text-ink shadow-pop max-md:w-full"
     >
       <div className="flex h-full flex-col">
-        <header className="flex items-center justify-between border-b border-line px-4 py-3">
-          <h2 className="text-h1 text-ink">{title}</h2>
+        <header className="flex items-start justify-between gap-2 border-b border-line px-4 py-3">
+          <h2 className="min-w-0 text-h1 text-ink">{title}</h2>
           <IconButton label="Đóng" onClick={onClose}>
             <X size={16} />
           </IconButton>

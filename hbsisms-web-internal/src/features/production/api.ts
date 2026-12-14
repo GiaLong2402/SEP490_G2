@@ -13,7 +13,7 @@ import type {
 
 export interface ProductionOrderQuery extends ListQuery {
   status?: string;
-  /** Chỉ lệnh đang chờ Chủ duyệt: bản nháp và báo làm xong có hàng hỏng. */
+  /** Chỉ lệnh nháp đang chờ Chủ duyệt. */
   awaitingApproval?: boolean;
 }
 

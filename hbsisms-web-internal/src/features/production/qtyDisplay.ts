@@ -139,13 +139,34 @@ export function plannedQtyParts(o: ProductionOrder): { primary: string; secondar
  * — Đã có actualQty (chờ nhập / hoàn thành): khay đạt + dòng phụ KH / hỏng / quy cách.
  */
 export function listQtyParts(o: ProductionOrder): { primary: string; secondary: string | null } {
-  const reported =
+  const closed =
     o.actualQty != null
-    && Number(o.actualQty) > 0
     && (o.status === 'awaiting_receipt' || o.status === 'completed');
+  const allDefect =
+    closed
+    && Number(o.actualQty) === 0
+    && o.defectQty != null
+    && Number(o.defectQty) > 0;
+  const reported = closed && (Number(o.actualQty) > 0 || allDefect);
 
   if (!reported) {
     return plannedQtyParts(o);
+  }
+
+  if (allDefect) {
+    const label = packLabelOf(o);
+    const planTrays = plannedTrayCount(o);
+    const defectKg = Number(o.defectQty);
+    const defectTrays =
+      (o.plannedPacks?.length ?? 0) >= 2
+        ? kgToTrayCount(defectKg)
+        : (actualPhysicalQty(o, defectKg) ?? defectKg);
+    const bits = [`KH ${num(planTrays)}`, `hỏng ${num(defectTrays)}`];
+    if (label) bits.push(label);
+    return {
+      primary: '0 khay đạt',
+      secondary: bits.join(' · '),
+    };
   }
 
   const label = packLabelOf(o);

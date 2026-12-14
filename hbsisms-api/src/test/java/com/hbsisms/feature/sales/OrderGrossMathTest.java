@@ -2,6 +2,7 @@ package com.hbsisms.feature.sales;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 
+import com.hbsisms.feature.payment.PaymentStatus;
 import java.math.BigDecimal;
 import java.util.List;
 import org.junit.jupiter.api.Test;
@@ -24,6 +25,33 @@ class OrderGrossMathTest {
         OrderGrossMath.Totals totals = OrderGrossMath.totals(List.of(provisional, finalized, noCost));
         assertEquals(0, new BigDecimal("125000").compareTo(totals.cogs()));
         assertEquals(0, new BigDecimal("255000").compareTo(totals.grossProfit()));
+    }
+
+    @Test
+    void recognizedRevenueMatchesSalesReportSql() {
+        BigDecimal total = new BigDecimal("288000");
+        BigDecimal paidIn = new BigDecimal("139000");
+        BigDecimal refund = new BigDecimal("139000");
+        assertEquals(
+                0,
+                BigDecimal.ZERO.compareTo(OrderGrossMath.recognizedRevenue(
+                        total, PaymentStatus.REFUNDED, paidIn, refund, BigDecimal.ZERO)));
+        assertEquals(
+                0,
+                new BigDecimal("210000").compareTo(OrderGrossMath.recognizedRevenue(
+                        total,
+                        PaymentStatus.PARTIAL,
+                        new BigDecimal("288000"),
+                        new BigDecimal("78000"),
+                        new BigDecimal("210000"))));
+        assertEquals(
+                0,
+                total.compareTo(OrderGrossMath.recognizedRevenue(
+                        total, PaymentStatus.PAID, total, BigDecimal.ZERO, total)));
+        assertEquals(
+                0,
+                BigDecimal.ZERO.compareTo(OrderGrossMath.scaleToRevenue(
+                        new BigDecimal("227000"), total, BigDecimal.ZERO)));
     }
 
     private static SalesOrderLine line(

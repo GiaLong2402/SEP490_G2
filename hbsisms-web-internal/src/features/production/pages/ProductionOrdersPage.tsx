@@ -91,12 +91,6 @@ export default function ProductionOrdersPage() {
           {o.status === 'draft' && !o.allMaterialsSufficient && (
             <span className="text-small text-red-fg">Thiếu nguyên liệu</span>
           )}
-          {o.status === 'in_progress' && o.defectReview?.status === 'pending' && (
-            <span className="text-small text-amber-fg">Chờ duyệt hàng hỏng</span>
-          )}
-          {o.status === 'in_progress' && o.defectReview?.status === 'rejected' && (
-            <span className="text-small text-red-fg">Hàng hỏng bị từ chối</span>
-          )}
         </div>
       ),
     },
@@ -124,11 +118,20 @@ export default function ProductionOrdersPage() {
         subtitle="Lập, duyệt và theo dõi sản xuất từ nguyên liệu ra thành phẩm"
         actions={<LinkButton to="/production-orders/new" variant="primary" icon={<Plus size={15} />}>Tạo lệnh sản xuất</LinkButton>}
       />
-      <div className="mb-4 grid grid-cols-2 gap-3 lg:grid-cols-5">
+      <div className="mb-4 grid grid-cols-2 gap-2 sm:gap-3 lg:grid-cols-5">
         {STAT_STATUSES.map((st, i) => (
-          <Link key={st.status} to={`/production-orders?status=${st.status}`} className="block rounded-lg border border-line bg-card p-4 shadow-card transition hover:border-primary/40 hover:bg-rowalt">
-            <div className="flex items-center gap-1.5 text-small text-ink-muted"><span className={`h-2 w-2 rounded-full ${st.dot}`} aria-hidden />{st.label}</div>
-            <div className="mt-1.5 text-display tabular-nums text-ink">{counts[i].data ? num(counts[i].data.total) : '—'}</div>
+          <Link
+            key={st.status}
+            to={`/production-orders?status=${st.status}`}
+            className="block rounded-lg border border-line bg-card p-3 shadow-card transition hover:border-primary/40 hover:bg-rowalt sm:p-4"
+          >
+            <div className="flex items-center gap-1.5 text-small text-ink-muted">
+              <span className={`h-2 w-2 shrink-0 rounded-full ${st.dot}`} aria-hidden />
+              <span className="min-w-0 leading-snug">{st.label}</span>
+            </div>
+            <div className="mt-1.5 text-display tabular-nums text-ink">
+              {counts[i].data ? num(counts[i].data.total) : '—'}
+            </div>
           </Link>
         ))}
       </div>

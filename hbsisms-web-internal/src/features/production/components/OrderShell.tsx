@@ -16,10 +16,7 @@ const TITLE_STATUS: Record<ProductionOrderStatus, { label: string; tone: Tone }>
   completed: { label: 'Hoàn thành', tone: 'green' },
   cancelled: { label: 'Đã hủy', tone: 'red' },
 };
-/** Đang sản xuất nhưng vướng duyệt hàng hỏng thì tiêu đề nói rõ. */
-function titleStatus(order: ProductionOrder | null, status: ProductionOrderStatus): { label: string; tone: Tone } {
-  if (status === 'in_progress' && order?.defectReview?.status === 'pending') return { label: 'Chờ duyệt hàng hỏng', tone: 'amber' };
-  if (status === 'in_progress' && order?.defectReview?.status === 'rejected') return { label: 'Hàng hỏng bị từ chối', tone: 'red' };
+function titleStatus(status: ProductionOrderStatus): { label: string; tone: Tone } {
   return TITLE_STATUS[status];
 }
 const toneClass: Record<Tone, string> = {
@@ -46,12 +43,18 @@ export function Section({ title, subtitle, right, children, flush }: { title: Re
   );
 }
 
-/** Thanh cuối khối chính: mô tả bên trái, nút bên phải (hoặc xếp dưới khi `stacked`). */
+/** Thanh cuối khối chính: mô tả bên trái, nút bên phải (hoặc xếp dưới khi `stacked`). Mobile: dính đáy để luôn thấy CTA. */
 export function ActionBar({ children, actions, stacked }: { children: ReactNode; actions: ReactNode; stacked?: boolean }) {
   return (
-    <section className={`flex gap-3 rounded-lg border border-line bg-card px-4 py-3 shadow-card ${stacked ? 'flex-col' : 'flex-wrap items-center justify-between'}`}>
+    <section
+      className={`flex gap-3 rounded-lg border border-line bg-card px-4 py-3 shadow-card max-md:sticky max-md:bottom-0 max-md:z-20 max-md:-mx-3 max-md:rounded-none max-md:border-x-0 max-md:pb-[max(0.75rem,env(safe-area-inset-bottom))] max-md:shadow-[0_-4px_16px_rgba(18,48,61,0.08)] md:mx-0 ${
+        stacked ? 'flex-col' : 'flex-wrap items-center justify-between'
+      }`}
+    >
       <div className="flex min-w-0 flex-col gap-0.5 text-small text-ink-muted">{children}</div>
-      <div className="flex flex-wrap items-center gap-2">{actions}</div>
+      <div className="flex w-full flex-col gap-2 max-md:[&>a]:min-h-11 max-md:[&>a]:w-full max-md:[&>button]:min-h-11 max-md:[&>button]:w-full sm:w-auto sm:flex-row sm:flex-wrap sm:[&>a]:min-h-0 sm:[&>a]:w-auto sm:[&>button]:min-h-0 sm:[&>button]:w-auto">
+        {actions}
+      </div>
     </section>
   );
 }
@@ -96,7 +99,7 @@ export function SuffixInput({
 
   return (
     <div
-      className={`flex h-[34px] w-full overflow-hidden rounded-sm border border-field bg-card focus-within:border-primary focus-within:outline-none focus-within:ring-2 focus-within:ring-primary/20 ${
+      className={`flex h-10 w-full overflow-hidden rounded-sm border border-field bg-card focus-within:border-primary focus-within:outline-none focus-within:ring-2 focus-within:ring-primary/20 md:h-[34px] ${
         disabled ? 'bg-rowalt' : ''
       }`}
     >
@@ -226,27 +229,35 @@ export function HistoryCard({ events }: { events: HistoryEvent[] }) {
   );
 }
 
-/** Bố cục một bước: nội dung bên trái, cột phải (Tổng quan / Lịch sử). */
+/** Bố cục một bước: nội dung chính trước; Tổng quan / Lịch sử xếp dưới trên mobile. */
 export function StepLayout({ children, aside }: { children: ReactNode; aside: ReactNode }) {
   return (
     <div className="grid items-start gap-4 lg:grid-cols-[minmax(0,1fr)_340px]">
       <div className="min-w-0 space-y-4">{children}</div>
-      <aside className="space-y-4">{aside}</aside>
+      <aside className="order-last space-y-4 lg:order-none">{aside}</aside>
     </div>
   );
 }
 
 /** Khung chung: "Lệnh LSX-… [trạng thái]" + "← Về danh sách", thanh 5 bước, rồi nội dung bước. */
 export function OrderShell({ order, status, children }: { order: ProductionOrder | null; status: ProductionOrderStatus; children: ReactNode }) {
-  const st = titleStatus(order, status);
+  const st = titleStatus(status);
   return (
     <>
-      <div className="mb-4 flex flex-wrap items-center justify-between gap-3">
-        <h1 className="flex flex-wrap items-center gap-2.5 text-display text-ink">
-          Lệnh <span className="font-mono text-primary">{order?.code ?? 'mới'}</span>
-          <span className={`inline-flex h-6 items-center rounded-full px-2.5 text-small font-semibold ${toneClass[st.tone]}`}>{st.label}</span>
+      <div className="mb-4 flex flex-col gap-2 sm:flex-row sm:flex-wrap sm:items-center sm:justify-between sm:gap-3">
+        <h1 className="flex min-w-0 flex-wrap items-center gap-2 text-h1 text-ink sm:gap-2.5 sm:text-display">
+          <span className="shrink-0">Lệnh</span>
+          <span className="font-mono text-primary break-all">{order?.code ?? 'mới'}</span>
+          <span className={`inline-flex min-h-6 items-center rounded-full px-2.5 text-small font-semibold ${toneClass[st.tone]}`}>
+            {st.label}
+          </span>
         </h1>
-        <Link to="/production-orders" className="text-small text-primary hover:underline">← Về danh sách</Link>
+        <Link
+          to="/production-orders"
+          className="inline-flex min-h-10 items-center text-small text-primary hover:underline sm:min-h-0"
+        >
+          ← Về danh sách
+        </Link>
       </div>
       <StepTracker status={status} />
       {children}

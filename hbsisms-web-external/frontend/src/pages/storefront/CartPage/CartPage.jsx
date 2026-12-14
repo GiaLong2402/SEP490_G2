@@ -11,6 +11,7 @@ import {
 import { ROUTES, productDetailPath } from '@/constants/routes'
 import { useCart } from '@/context/CartContext'
 import { useToast } from '@/context/ToastContext'
+import MobilePayBar from '@/components/storefront/MobilePayBar/MobilePayBar'
 import { formatPrice, formatTrayLabel } from '@/utils/formatPrice'
 import './CartPage.css'
 
@@ -178,8 +179,10 @@ export default function CartPage() {
     }
   }
 
+  const showMobilePay = !loading && items.length > 0
+
   return (
-    <div className="cart-page">
+    <div className={`cart-page${showMobilePay ? ' page--mobile-pay' : ''}`}>
       <PageBanner
         title="Giỏ hàng của bạn"
         breadcrumbs={[{ label: 'Trang chủ', to: ROUTES.HOME }, { label: 'Giỏ hàng' }]}
@@ -324,7 +327,11 @@ export default function CartPage() {
               </div>
               <p className="cart-summary__hint">Chưa bao gồm phí giao hàng.</p>
 
-              <button type="button" className="cart-summary__pay" onClick={handleCheckout}>
+              <button
+                type="button"
+                className="cart-summary__pay cart-summary__pay--in-aside"
+                onClick={handleCheckout}
+              >
                 Thanh toán
                 <ArrowRightIcon size={22} />
               </button>
@@ -332,6 +339,17 @@ export default function CartPage() {
           </div>
         )}
       </div>
+
+      {showMobilePay && (
+        <MobilePayBar
+          totalLabel="Tổng tạm tính"
+          totalAmount={formatPrice(totalAmount)}
+          buttonLabel="Thanh toán"
+          onClick={handleCheckout}
+          disabled={busy}
+          loading={busy}
+        />
+      )}
     </div>
   )
 }

@@ -82,7 +82,7 @@ public interface ProductionOrderRepository extends JpaRepository<ProductionOrder
     Page<ProductionOrder> search(
             @Param("q") String q, @Param("status") ProductionOrderStatus status, Pageable pageable);
 
-    /** Lệnh chờ Chủ duyệt: bản nháp, hoặc báo làm xong có hàng hỏng. */
+    /** Lệnh chờ Chủ duyệt: bản nháp (duyệt LSX). Hỏng không còn vào hàng chờ. */
     @EntityGraph(attributePaths = {
         "product",
         "createdBy",
@@ -94,9 +94,7 @@ public interface ProductionOrderRepository extends JpaRepository<ProductionOrder
     })
     @Query("""
             select o from ProductionOrder o
-            where (o.status = com.hbsisms.feature.production.ProductionOrderStatus.DRAFT
-                or (o.status = com.hbsisms.feature.production.ProductionOrderStatus.IN_PROGRESS
-                    and o.defectReviewStatus = com.hbsisms.feature.production.DefectReviewStatus.PENDING))
+            where o.status = com.hbsisms.feature.production.ProductionOrderStatus.DRAFT
               and (
                 :q is null or :q = ''
                 or lower(o.code) like lower(concat('%', cast(:q as string), '%'))
@@ -107,6 +105,11 @@ public interface ProductionOrderRepository extends JpaRepository<ProductionOrder
     Page<ProductionOrder> searchAwaitingApproval(@Param("q") String q, Pageable pageable);
 
     List<ProductionOrder> findBySalesOrder_Id(Long salesOrderId);
+
+    /** Inbox giá bán: LSX hoàn tất gần nhất trước. */
+    @EntityGraph(attributePaths = {"product", "finishedVariant"})
+    org.springframework.data.domain.Page<ProductionOrder> findByStatusOrderByIdDesc(
+            ProductionOrderStatus status, Pageable pageable);
 
     @Query("select o.id from ProductionOrder o where o.salesOrder.id = :salesOrderId order by o.id")
     List<Long> findIdsBySalesOrderId(@Param("salesOrderId") Long salesOrderId);

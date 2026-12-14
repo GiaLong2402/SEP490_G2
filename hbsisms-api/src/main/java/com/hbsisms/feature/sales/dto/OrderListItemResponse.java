@@ -7,6 +7,7 @@ import com.hbsisms.feature.payment.PaymentStatus;
 import com.hbsisms.feature.sales.AllocationStatus;
 import com.hbsisms.feature.sales.FulfillmentMethod;
 import com.hbsisms.feature.sales.OrderState;
+import com.hbsisms.feature.sales.OrderGrossMath;
 import com.hbsisms.feature.sales.OrderType;
 import com.hbsisms.feature.sales.SaleChannel;
 import com.hbsisms.feature.sales.SalesOrder;
@@ -51,15 +52,38 @@ public record OrderListItemResponse(
         CustomerType customerType,
         /** Σ coalesce(final, unit, 0) × qty_khay. */
         BigDecimal cogs,
-        /** Σ line_total − cogs dòng. */
-        BigDecimal grossProfit) {
+        /** Σ line_total − cogs dòng (giá gốc, chưa scale theo hoàn). */
+        BigDecimal grossProfit,
+        /** Σ hoàn SUCCESS. */
+        BigDecimal refundedAmount,
+        /** Doanh thu nhận diện — cùng công thức báo cáo bán hàng. */
+        BigDecimal recognizedRevenue) {
 
     public static OrderListItemResponse from(SalesOrder order) {
-        return from(order, BigDecimal.ZERO, BigDecimal.ZERO);
+        return from(order, BigDecimal.ZERO, BigDecimal.ZERO, null, null);
     }
 
     public static OrderListItemResponse from(SalesOrder order, BigDecimal cogs, BigDecimal grossProfit) {
+        return from(order, cogs, grossProfit, null, null);
+    }
+
+    public static OrderListItemResponse from(
+            SalesOrder order,
+            BigDecimal cogs,
+            BigDecimal grossProfit,
+            BigDecimal paidIn,
+            BigDecimal refunded) {
         var customer = order.getCustomer();
+        BigDecimal refundedAmount = refunded == null ? BigDecimal.ZERO : refunded;
+        BigDecimal in = paidIn != null
+                ? paidIn
+                : (order.getPaidAmount() == null ? BigDecimal.ZERO : order.getPaidAmount());
+        BigDecimal recognized = OrderGrossMath.recognizedRevenue(
+                order.getTotal(),
+                order.getPaymentStatus(),
+                in,
+                refundedAmount,
+                order.getPaidAmount());
         return new OrderListItemResponse(
                 order.getId(),
                 order.getCode(),
@@ -96,7 +120,9 @@ public record OrderListItemResponse(
                 customerNameOf(order),
                 customer == null ? null : customer.getCustomerType(),
                 cogs == null ? BigDecimal.ZERO : cogs,
-                grossProfit == null ? BigDecimal.ZERO : grossProfit);
+                grossProfit == null ? BigDecimal.ZERO : grossProfit,
+                refundedAmount,
+                recognized);
     }
 
     private static String customerNameOf(SalesOrder order) {

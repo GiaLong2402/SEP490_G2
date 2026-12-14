@@ -98,6 +98,7 @@ public class OrderController {
             @RequestParam(required = false) String deliveryTo,
             @RequestParam(required = false) String timeWindow,
             @RequestParam(required = false) String group,
+            @RequestParam(defaultValue = "false") boolean excludeRefunded,
             @RequestParam(defaultValue = "1") int page,
             @RequestParam(defaultValue = "" + PageRequests.DEFAULT_PAGE_SIZE) int pageSize) {
         return salesOrderService.search(
@@ -117,6 +118,7 @@ public class OrderController {
                 deliveryTo,
                 timeWindow,
                 group,
+                excludeRefunded,
                 page,
                 pageSize);
     }
@@ -137,7 +139,8 @@ public class OrderController {
             @RequestParam(required = false) String placedTo,
             @RequestParam(required = false) String deliveryFrom,
             @RequestParam(required = false) String deliveryTo,
-            @RequestParam(required = false) String timeWindow) {
+            @RequestParam(required = false) String timeWindow,
+            @RequestParam(defaultValue = "false") boolean excludeRefunded) {
         return salesOrderService.countGroups(
                 q,
                 orderType,
@@ -152,7 +155,8 @@ public class OrderController {
                 placedTo,
                 deliveryFrom,
                 deliveryTo,
-                timeWindow);
+                timeWindow,
+                excludeRefunded);
     }
 
     /** Việc cần Chủ — phải khai báo trước /{id} (Inter 3 dòng 11). */
@@ -190,7 +194,8 @@ public class OrderController {
             @RequestParam(required = false) String deliveryFrom,
             @RequestParam(required = false) String deliveryTo,
             @RequestParam(required = false) String timeWindow,
-            @RequestParam(required = false) String group) {
+            @RequestParam(required = false) String group,
+            @RequestParam(defaultValue = "false") boolean excludeRefunded) {
         byte[] body = orderExportService.export(
                 q,
                 state,
@@ -207,7 +212,8 @@ public class OrderController {
                 deliveryFrom,
                 deliveryTo,
                 timeWindow,
-                group);
+                group,
+                excludeRefunded);
         String filename = "don-hang-" + LocalDateTime.now().format(EXPORT_FILE_TS) + ".xlsx";
         return ResponseEntity.ok()
                 .header(HttpHeaders.CONTENT_DISPOSITION, "attachment; filename=\"" + filename + "\"")

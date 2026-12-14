@@ -130,6 +130,7 @@ export default function WacRunningPage() {
     {
       key: 'type',
       header: 'Loại',
+      hideOnMobile: true,
       cell: (r) => (
         <Chip tone={r.itemType === 'RAW_MATERIAL' ? 'amber' : 'green'}>{itemTypeLabel[r.itemType]}</Chip>
       ),
@@ -177,6 +178,7 @@ export default function WacRunningPage() {
     {
       key: 'updated',
       header: 'Cập nhật',
+      hideOnMobile: true,
       cell: (r) => <span className="text-small text-ink-faint">{dateTime(r.updatedAt)}</span>,
     },
   ];
@@ -204,6 +206,7 @@ export default function WacRunningPage() {
     {
       key: 'qty',
       header: 'SL',
+      hideOnMobile: true,
       align: 'right',
       cell: (m) => (
         <span className="num">
@@ -228,6 +231,7 @@ export default function WacRunningPage() {
     {
       key: 'val',
       header: 'Thành tiền',
+      hideOnMobile: true,
       align: 'right',
       cell: (m) => <span className="num text-ink-muted">{money(m.value)}</span>,
     },

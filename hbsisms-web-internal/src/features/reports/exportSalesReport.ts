@@ -10,23 +10,35 @@ function escXml(value: string | number | null | undefined) {
 
 type Style =
   | 'title'
+  | 'subtitle'
   | 'section'
   | 'header'
   | 'label'
   | 'text'
   | 'money'
   | 'moneyBold'
+  | 'moneyAlt'
   | 'int'
-  | 'pct'
-  | 'muted';
+  | 'intAlt'
+  | 'textAlt'
+  | 'totalLabel'
+  | 'totalMoney'
+  | 'muted'
+  | 'note';
 
-function cell(value: string | number | null | undefined, style?: Style, type: 'String' | 'Number' = 'String') {
+function cell(
+  value: string | number | null | undefined,
+  style?: Style,
+  type: 'String' | 'Number' = 'String',
+  mergeAcross?: number,
+) {
   const styleAttr = style ? ` ss:StyleID="${style}"` : '';
+  const mergeAttr = mergeAcross != null && mergeAcross > 0 ? ` ss:MergeAcross="${mergeAcross}"` : '';
   if (type === 'Number') {
-    const n = value == null || value === '' || Number.isNaN(Number(value)) ? 0 : Number(value);
-    return `<Cell${styleAttr}><Data ss:Type="Number">${n}</Data></Cell>`;
+    const n = value == null || value === '' || Number.isNaN(Number(value)) ? 0 : Math.round(Number(value));
+    return `<Cell${styleAttr}${mergeAttr}><Data ss:Type="Number">${n}</Data></Cell>`;
   }
-  return `<Cell${styleAttr}><Data ss:Type="String">${escXml(value ?? '')}</Data></Cell>`;
+  return `<Cell${styleAttr}${mergeAttr}><Data ss:Type="String">${escXml(value ?? '')}</Data></Cell>`;
 }
 
 function emptyCell(style?: Style) {
@@ -39,8 +51,8 @@ function row(cells: string, height?: number) {
   return `<Row${h}>${cells}</Row>`;
 }
 
-function blankRow() {
-  return row(emptyCell() + emptyCell() + emptyCell());
+function blankRow(cols = 2) {
+  return row(Array.from({ length: cols }, () => emptyCell()).join(''));
 }
 
 function col(width: number) {
@@ -48,7 +60,23 @@ function col(width: number) {
 }
 
 function sheet(name: string, columns: string, rowsXml: string) {
-  return `<Worksheet ss:Name="${escXml(name)}"><Table>${columns}${rowsXml}</Table></Worksheet>`;
+  return `<Worksheet ss:Name="${escXml(name)}"><Table>${columns}${rowsXml}</Table>
+  <WorksheetOptions xmlns="urn:schemas-microsoft-com:office:excel">
+   <PageSetup>
+    <Layout x:Orientation="Portrait"/>
+    <Header x:Margin="0.3"/>
+    <Footer x:Margin="0.3"/>
+    <PageMargins x:Bottom="0.5" x:Left="0.5" x:Right="0.5" x:Top="0.5"/>
+   </PageSetup>
+   <FitToPage/>
+   <Print>
+    <ValidPrinterInfo/>
+    <PaperSizeIndex>9</PaperSizeIndex>
+    <FitWidth>1</FitWidth>
+    <FitHeight>0</FitHeight>
+   </Print>
+  </WorksheetOptions>
+</Worksheet>`;
 }
 
 function fmtDate(iso: string | null | undefined) {
@@ -65,18 +93,28 @@ function fmtPeriod(period: string, groupBy: 'day' | 'month') {
   return fmtDate(period);
 }
 
+const BORDER = `
+    <Border ss:Position="Left" ss:LineStyle="Continuous" ss:Weight="1" ss:Color="#CBD5E1"/>
+    <Border ss:Position="Right" ss:LineStyle="Continuous" ss:Weight="1" ss:Color="#CBD5E1"/>
+    <Border ss:Position="Top" ss:LineStyle="Continuous" ss:Weight="1" ss:Color="#CBD5E1"/>
+    <Border ss:Position="Bottom" ss:LineStyle="Continuous" ss:Weight="1" ss:Color="#CBD5E1"/>`;
+
 const STYLES = `
  <Styles>
   <Style ss:ID="Default" ss:Name="Normal">
    <Alignment ss:Vertical="Center"/>
-   <Font ss:FontName="Calibri" ss:Size="11"/>
+   <Font ss:FontName="Calibri" ss:Size="11" ss:Color="#0F172A"/>
   </Style>
   <Style ss:ID="title">
-   <Font ss:FontName="Calibri" ss:Size="16" ss:Bold="1" ss:Color="#0F766E"/>
+   <Font ss:FontName="Calibri" ss:Size="18" ss:Bold="1" ss:Color="#0F766E"/>
+   <Alignment ss:Horizontal="Left" ss:Vertical="Center"/>
+  </Style>
+  <Style ss:ID="subtitle">
+   <Font ss:FontName="Calibri" ss:Size="11" ss:Color="#475569"/>
    <Alignment ss:Vertical="Center"/>
   </Style>
   <Style ss:ID="section">
-   <Font ss:FontName="Calibri" ss:Size="12" ss:Bold="1" ss:Color="#134E4A"/>
+   <Font ss:FontName="Calibri" ss:Size="11" ss:Bold="1" ss:Color="#134E4A"/>
    <Interior ss:Color="#CCFBF1" ss:Pattern="Solid"/>
    <Alignment ss:Vertical="Center"/>
   </Style>
@@ -84,155 +122,199 @@ const STYLES = `
    <Font ss:FontName="Calibri" ss:Size="11" ss:Bold="1" ss:Color="#FFFFFF"/>
    <Interior ss:Color="#0F766E" ss:Pattern="Solid"/>
    <Alignment ss:Horizontal="Center" ss:Vertical="Center" ss:WrapText="1"/>
-   <Borders>
-    <Border ss:Position="Bottom" ss:LineStyle="Continuous" ss:Weight="1" ss:Color="#0D9488"/>
-   </Borders>
+   <Borders>${BORDER}</Borders>
   </Style>
   <Style ss:ID="label">
-   <Font ss:FontName="Calibri" ss:Size="11" ss:Bold="1"/>
+   <Font ss:FontName="Calibri" ss:Size="11"/>
    <Alignment ss:Vertical="Center"/>
+   <Borders>${BORDER}</Borders>
   </Style>
   <Style ss:ID="text">
    <Font ss:FontName="Calibri" ss:Size="11"/>
    <Alignment ss:Vertical="Center"/>
+   <Borders>${BORDER}</Borders>
+  </Style>
+  <Style ss:ID="textAlt">
+   <Font ss:FontName="Calibri" ss:Size="11"/>
+   <Interior ss:Color="#F8FAFC" ss:Pattern="Solid"/>
+   <Alignment ss:Vertical="Center"/>
+   <Borders>${BORDER}</Borders>
   </Style>
   <Style ss:ID="muted">
    <Font ss:FontName="Calibri" ss:Size="10" ss:Color="#64748B"/>
+   <Alignment ss:Vertical="Center"/>
+  </Style>
+  <Style ss:ID="note">
+   <Font ss:FontName="Calibri" ss:Size="9" ss:Color="#64748B" ss:Italic="1"/>
    <Alignment ss:Vertical="Center" ss:WrapText="1"/>
   </Style>
   <Style ss:ID="money">
    <Font ss:FontName="Calibri" ss:Size="11"/>
    <NumberFormat ss:Format="#,##0"/>
    <Alignment ss:Horizontal="Right" ss:Vertical="Center"/>
+   <Borders>${BORDER}</Borders>
+  </Style>
+  <Style ss:ID="moneyAlt">
+   <Font ss:FontName="Calibri" ss:Size="11"/>
+   <NumberFormat ss:Format="#,##0"/>
+   <Interior ss:Color="#F8FAFC" ss:Pattern="Solid"/>
+   <Alignment ss:Horizontal="Right" ss:Vertical="Center"/>
+   <Borders>${BORDER}</Borders>
   </Style>
   <Style ss:ID="moneyBold">
    <Font ss:FontName="Calibri" ss:Size="11" ss:Bold="1"/>
    <NumberFormat ss:Format="#,##0"/>
    <Alignment ss:Horizontal="Right" ss:Vertical="Center"/>
+   <Borders>${BORDER}</Borders>
   </Style>
   <Style ss:ID="int">
    <Font ss:FontName="Calibri" ss:Size="11"/>
    <NumberFormat ss:Format="#,##0"/>
    <Alignment ss:Horizontal="Right" ss:Vertical="Center"/>
+   <Borders>${BORDER}</Borders>
+  </Style>
+  <Style ss:ID="intAlt">
+   <Font ss:FontName="Calibri" ss:Size="11"/>
+   <NumberFormat ss:Format="#,##0"/>
+   <Interior ss:Color="#F8FAFC" ss:Pattern="Solid"/>
+   <Alignment ss:Horizontal="Right" ss:Vertical="Center"/>
+   <Borders>${BORDER}</Borders>
+  </Style>
+  <Style ss:ID="totalLabel">
+   <Font ss:FontName="Calibri" ss:Size="11" ss:Bold="1"/>
+   <Interior ss:Color="#ECFDF5" ss:Pattern="Solid"/>
+   <Alignment ss:Vertical="Center"/>
+   <Borders>${BORDER}</Borders>
+  </Style>
+  <Style ss:ID="totalMoney">
+   <Font ss:FontName="Calibri" ss:Size="11" ss:Bold="1"/>
+   <NumberFormat ss:Format="#,##0"/>
+   <Interior ss:Color="#ECFDF5" ss:Pattern="Solid"/>
+   <Alignment ss:Horizontal="Right" ss:Vertical="Center"/>
+   <Borders>${BORDER}</Borders>
   </Style>
  </Styles>`;
 
-function kpiRow(label: string, value: number) {
-  return row(cell(label, 'label') + cell(value, 'moneyBold', 'Number'));
+function kpiRow(label: string, value: number, emphasize = false) {
+  return row(cell(label, 'label') + cell(value, emphasize ? 'moneyBold' : 'money', 'Number'), 20);
+}
+
+function alt(i: number) {
+  return i % 2 === 1;
 }
 
 /** Xuất báo cáo SpreadsheetML (.xls) — mở Excel, có style/header/định dạng tiền. */
 export function downloadSalesReportExcel(report: SalesReport) {
   const seriesTitle = report.groupBy === 'month' ? 'Theo tháng' : 'Theo ngày';
   const periodCol = report.groupBy === 'month' ? 'Tháng' : 'Ngày';
+  const range = `${fmtDate(report.fromDate)} → ${fmtDate(report.toDate)}`;
 
   const overview = [
-    row(cell('BÁO CÁO BÁN HÀNG', 'title') + emptyCell(), 24),
-    row(cell('Hải sản Hòa Bình', 'muted') + emptyCell()),
+    row(cell('BÁO CÁO BÁN HÀNG', 'title', 'String', 1), 28),
+    row(cell('Hải sản Hòa Bình', 'subtitle', 'String', 1), 18),
     blankRow(),
-    row(cell('Thông tin kỳ', 'section') + emptyCell(), 20),
-    row(cell('Kỳ báo cáo', 'label') + cell(report.label, 'text')),
-    row(cell('Từ ngày', 'label') + cell(fmtDate(report.fromDate), 'text')),
-    row(cell('Đến ngày', 'label') + cell(fmtDate(report.toDate), 'text')),
-    row(
-      cell('Phạm vi', 'label') +
-        cell('Đơn COMPLETED − trừ hoàn (giữ cọc vẫn tính)', 'text'),
-    ),
+    row(cell('Thông tin kỳ', 'section', 'String', 1), 22),
+    row(cell('Kỳ báo cáo', 'label') + cell(report.label, 'text'), 20),
+    row(cell('Từ ngày', 'label') + cell(fmtDate(report.fromDate), 'text'), 20),
+    row(cell('Đến ngày', 'label') + cell(fmtDate(report.toDate), 'text'), 20),
     blankRow(),
-    row(cell('Chỉ tiêu kỳ này', 'section') + emptyCell(), 20),
-    row(cell('Chỉ tiêu', 'header') + cell('Giá trị (₫)', 'header'), 22),
-    kpiRow('Doanh thu', report.revenue),
+    row(cell('Chỉ tiêu kỳ này', 'section', 'String', 1), 22),
+    row(cell('Chỉ tiêu', 'header') + cell('Giá trị (₫)', 'header'), 24),
+    kpiRow('Doanh thu', report.revenue, true),
     kpiRow('Vốn hàng', report.cogs),
-    kpiRow('Lợi nhuận gộp', report.profit),
+    kpiRow('Lợi nhuận gộp', report.profit, true),
     kpiRow('Chi phí sản xuất', report.overhead),
-    kpiRow('Lợi nhuận ròng', report.netProfit),
+    kpiRow('Lợi nhuận ròng', report.netProfit, true),
     kpiRow('Số đơn', report.orderCount),
     kpiRow('Giá trị đơn trung bình', report.avgOrder),
     blankRow(),
     row(
       cell(
-        'Ghi chú: Lãi ròng = lãi gộp − chi phí SX kỳ (điện/nước/gas, chu kỳ 25→24) − phí giao thực tế. OH không chia vào lệnh/vốn đơn. Top SP/khách theo lãi gộp đã trừ hoàn.',
-        'muted',
-      ) + emptyCell(),
-      36,
+        'Lãi ròng = lãi gộp − chi phí SX kỳ (điện/nước/gas). Số tiền làm tròn đến đồng.',
+        'note',
+        'String',
+        1,
+      ),
+      32,
     ),
   ].join('');
 
   const seriesRows = [
-    row(cell(`Doanh thu ${seriesTitle.toLowerCase()}`, 'title') + emptyCell() + emptyCell() + emptyCell(), 22),
-    row(
-      cell(`Kỳ: ${report.label} (${fmtDate(report.fromDate)} → ${fmtDate(report.toDate)})`, 'muted') +
-        emptyCell() +
-        emptyCell() +
-        emptyCell(),
-    ),
-    blankRow(),
+    row(cell(`Doanh thu ${seriesTitle.toLowerCase()}`, 'title', 'String', 3), 26),
+    row(cell(`Kỳ: ${report.label} · ${range}`, 'subtitle', 'String', 3), 18),
+    blankRow(4),
     row(
       cell(periodCol, 'header') +
         cell('Doanh thu (₫)', 'header') +
         cell('Số đơn', 'header') +
         cell('Lãi gộp (₫)', 'header'),
-      22,
+      24,
     ),
-    ...report.series.map((p) =>
-      row(
-        cell(fmtPeriod(p.date, report.groupBy), 'text') +
-          cell(p.revenue, 'money', 'Number') +
-          cell(p.orders, 'int', 'Number') +
-          cell(p.profit ?? 0, 'money', 'Number'),
-      ),
-    ),
-    blankRow(),
+    ...report.series.map((p, i) => {
+      const odd = alt(i);
+      return row(
+        cell(fmtPeriod(p.date, report.groupBy), odd ? 'textAlt' : 'text') +
+          cell(p.revenue, odd ? 'moneyAlt' : 'money', 'Number') +
+          cell(p.orders, odd ? 'intAlt' : 'int', 'Number') +
+          cell(p.profit ?? 0, odd ? 'moneyAlt' : 'money', 'Number'),
+        20,
+      );
+    }),
     row(
-      cell('Tổng', 'label') +
+      cell('Tổng', 'totalLabel') +
         cell(
           report.series.reduce((s, p) => s + p.revenue, 0),
-          'moneyBold',
+          'totalMoney',
           'Number',
         ) +
         cell(
           report.series.reduce((s, p) => s + p.orders, 0),
-          'int',
+          'totalMoney',
           'Number',
         ) +
         cell(
           report.series.reduce((s, p) => s + (p.profit ?? 0), 0),
-          'moneyBold',
+          'totalMoney',
           'Number',
         ),
+      22,
     ),
   ].join('');
 
   const productRows = [
-    row(cell('Top sản phẩm theo doanh thu', 'title') + emptyCell() + emptyCell(), 22),
-    row(cell(`Kỳ: ${fmtDate(report.fromDate)} → ${fmtDate(report.toDate)}`, 'muted') + emptyCell() + emptyCell()),
-    blankRow(),
-    row(cell('#', 'header') + cell('Sản phẩm', 'header') + cell('Doanh thu (₫)', 'header'), 22),
+    row(cell('Top sản phẩm theo doanh thu', 'title', 'String', 2), 26),
+    row(cell(`Kỳ: ${range}`, 'subtitle', 'String', 2), 18),
+    blankRow(3),
+    row(cell('#', 'header') + cell('Sản phẩm', 'header') + cell('Doanh thu (₫)', 'header'), 24),
     ...(report.topProducts.length
-      ? report.topProducts.map((r, i) =>
-          row(
-            cell(i + 1, 'int', 'Number') +
-              cell(r.label, 'text') +
-              cell(r.value, 'money', 'Number'),
-          ),
-        )
-      : [row(cell('—', 'muted') + cell('Không có dữ liệu', 'muted') + emptyCell('muted'))]),
+      ? report.topProducts.map((r, i) => {
+          const odd = alt(i);
+          return row(
+            cell(i + 1, odd ? 'intAlt' : 'int', 'Number') +
+              cell(r.label, odd ? 'textAlt' : 'text') +
+              cell(r.value, odd ? 'moneyAlt' : 'money', 'Number'),
+            20,
+          );
+        })
+      : [row(cell('', 'muted') + cell('Không có dữ liệu trong kỳ', 'muted') + emptyCell('muted'))]),
   ].join('');
 
   const customerRows = [
-    row(cell('Top khách hàng theo doanh thu', 'title') + emptyCell() + emptyCell(), 22),
-    row(cell(`Kỳ: ${fmtDate(report.fromDate)} → ${fmtDate(report.toDate)}`, 'muted') + emptyCell() + emptyCell()),
-    blankRow(),
-    row(cell('#', 'header') + cell('Khách hàng', 'header') + cell('Doanh thu (₫)', 'header'), 22),
+    row(cell('Top khách hàng theo doanh thu', 'title', 'String', 2), 26),
+    row(cell(`Kỳ: ${range}`, 'subtitle', 'String', 2), 18),
+    blankRow(3),
+    row(cell('#', 'header') + cell('Khách hàng', 'header') + cell('Doanh thu (₫)', 'header'), 24),
     ...(report.topCustomers.length
-      ? report.topCustomers.map((r, i) =>
-          row(
-            cell(i + 1, 'int', 'Number') +
-              cell(r.label, 'text') +
-              cell(r.value, 'money', 'Number'),
-          ),
-        )
-      : [row(cell('—', 'muted') + cell('Không có dữ liệu', 'muted') + emptyCell('muted'))]),
+      ? report.topCustomers.map((r, i) => {
+          const odd = alt(i);
+          return row(
+            cell(i + 1, odd ? 'intAlt' : 'int', 'Number') +
+              cell(r.label, odd ? 'textAlt' : 'text') +
+              cell(r.value, odd ? 'moneyAlt' : 'money', 'Number'),
+            20,
+          );
+        })
+      : [row(cell('', 'muted') + cell('Không có dữ liệu trong kỳ', 'muted') + emptyCell('muted'))]),
   ].join('');
 
   const xml = `<?xml version="1.0" encoding="UTF-8"?>
@@ -244,17 +326,17 @@ export function downloadSalesReportExcel(report: SalesReport) {
  xmlns:html="http://www.w3.org/TR/REC-html40">
  <DocumentProperties xmlns="urn:schemas-microsoft-com:office:office">
   <Title>Bao cao ban hang - ${escXml(report.label)}</Title>
-  <Author>HBSISMS</Author>
+  <Author>Hai san Hoa Binh</Author>
  </DocumentProperties>
 ${STYLES}
-${sheet('1. Tong quan', col(220) + col(160), overview)}
+${sheet('Tong quan', col(200) + col(180), overview)}
 ${sheet(
-  report.groupBy === 'month' ? '2. Theo thang' : '2. Theo ngay',
-  col(120) + col(140) + col(90) + col(140),
+  report.groupBy === 'month' ? 'Theo thang' : 'Theo ngay',
+  col(110) + col(130) + col(80) + col(130),
   seriesRows,
 )}
-${sheet('3. Theo san pham', col(40) + col(280) + col(140), productRows)}
-${sheet('4. Theo khach hang', col(40) + col(280) + col(140), customerRows)}
+${sheet('Theo san pham', col(36) + col(300) + col(130), productRows)}
+${sheet('Theo khach hang', col(36) + col(300) + col(130), customerRows)}
 </Workbook>`;
 
   const blob = new Blob([`\uFEFF${xml}`], { type: 'application/vnd.ms-excel;charset=utf-8' });

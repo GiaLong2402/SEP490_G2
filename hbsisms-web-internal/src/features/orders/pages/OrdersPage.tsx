@@ -37,7 +37,14 @@ import { OrderGroupTabsMenu } from '../components/OrderGroupTabsMenu';
 import { OrderSearchField } from '../components/OrderSearchField';
 import { OwnerInboxPanel } from '../components/OwnerInboxPanel';
 import { useOrderCounts, useOrders } from '../hooks';
-import type { OrderCounts, OrderListGroup, OrderListItem } from '../types';
+import {
+  listRecognizedCogs,
+  listRecognizedGross,
+  listRecognizedRevenue,
+  type OrderCounts,
+  type OrderListGroup,
+  type OrderListItem,
+} from '../types';
 
 type TabKey = 'all' | OrderListGroup;
 
@@ -87,6 +94,8 @@ export default function OrdersPage() {
     'variantId',
     'placedFrom',
     'placedTo',
+    'fromReport',
+    'excludeRefunded',
   ] as const;
   const list = useListParams(filterKeys);
   const [searchKey, setSearchKey] = useState(0);
@@ -123,6 +132,8 @@ export default function OrdersPage() {
     }
   }, [list.filters.placedFrom, list.filters.placedTo]);
 
+  const fromReport = list.filters.fromReport === '1' || list.filters.excludeRefunded === 'true';
+
   const sharedQuery = useMemo(
     () => ({
       q: list.q || undefined,
@@ -135,8 +146,9 @@ export default function OrdersPage() {
       variantId: list.filters.variantId || undefined,
       placedFrom: list.filters.placedFrom || undefined,
       placedTo: list.filters.placedTo || undefined,
+      excludeRefunded: fromReport && !list.filters.paymentStatus ? true : undefined,
     }),
-    [list.q, list.filters],
+    [list.q, list.filters, fromReport],
   );
 
   const listQuery = {
@@ -198,16 +210,64 @@ export default function OrdersPage() {
     { key: 'type', header: 'Loại', cell: (o) => orderTypeLabels[o.orderType] },
     { key: 'channel', header: 'Kênh', cell: (o) => (o.channel ? saleChannelLabels[o.channel] : '—') },
     { key: 'placed', header: 'Ngày đặt', cell: (o) => <span className="whitespace-nowrap">{dateTime(o.placedAt)}</span> },
-    { key: 'total', header: 'Tổng tiền', align: 'right', cell: (o) => <span className="num whitespace-nowrap">{money(o.total)}</span> },
+    {
+      key: 'total',
+      header: fromReport ? 'Doanh thu' : 'Tổng tiền',
+      align: 'right',
+      cell: (o) => {
+        const revenue = listRecognizedRevenue(o);
+        const refunded = o.refundedAmount ?? 0;
+        const showRefund = refunded > 0.5 || revenue + 0.5 < o.total;
+        const main = fromReport || showRefund ? revenue : o.total;
+        return (
+          <div className="text-right">
+            <div className="num whitespace-nowrap">{money(main)}</div>
+            {showRefund ? (
+              <div className="text-micro text-ink-muted">
+                {revenue <= 0
+                  ? 'Đã hoàn — 0 DT'
+                  : fromReport
+                    ? `Gốc ${money(o.total)}`
+                    : `DT ${money(revenue)}`}
+              </div>
+            ) : null}
+          </div>
+        );
+      },
+    },
+    ...(fromReport
+      ? [{
+          key: 'cogs',
+          header: 'Vốn hàng',
+          align: 'right' as const,
+          cell: (o: OrderListItem) => (
+            <span className="num whitespace-nowrap" title="Vốn thành phẩm đã bán (scale theo DT sau hoàn)">
+              {money(listRecognizedCogs(o))}
+            </span>
+          ),
+        }]
+      : []),
     {
       key: 'grossProfit',
       header: 'Lãi gộp',
       align: 'right',
-      cell: (o) => (
-        <span className="num whitespace-nowrap" title="Thành tiền dòng − vốn (chốt ưu tiên, không thì tạm)">
-          {money(o.grossProfit ?? 0)}
-        </span>
-      ),
+      cell: (o) => {
+        const scaled = listRecognizedGross(o);
+        const raw = o.grossProfit ?? 0;
+        const refunded = o.refundedAmount ?? 0;
+        return (
+          <span
+            className="num whitespace-nowrap"
+            title={
+              refunded > 0.5
+                ? 'Lãi gộp đã nhân theo doanh thu sau hoàn (cùng báo cáo)'
+                : 'Thành tiền dòng − vốn (chốt ưu tiên, không thì tạm)'
+            }
+          >
+            {money(fromReport || refunded > 0.5 ? scaled : raw)}
+          </span>
+        );
+      },
     },
     { key: 'payment', header: 'Thanh toán', cell: (o) => <StatusChip meta={paymentStatusMeta} value={o.paymentStatus} /> },
     { key: 'alloc', header: 'Giữ hàng', cell: (o) => <StatusChip meta={allocationStatusMeta} value={o.allocationStatus} /> },
@@ -244,7 +304,11 @@ export default function OrdersPage() {
     <>
       <PageHeader
         title="Đơn hàng"
-        subtitle="Đơn bán lẻ, B2B và online"
+        subtitle={
+          fromReport
+            ? 'Đơn hoàn tất trong kỳ báo cáo'
+            : 'Đơn bán lẻ, B2B và online'
+        }
         actions={
           <>
             {can('approve') && <OwnerInboxPanel />}
@@ -350,7 +414,11 @@ export default function OrdersPage() {
         </FilterBar>
         <DataTable
           columns={columns}
-          rows={data?.items}
+          rows={
+            fromReport && !list.filters.paymentStatus
+              ? data?.items.filter((o) => o.paymentStatus !== 'refunded')
+              : data?.items
+          }
           rowKey={(o) => o.id}
           loading={isLoading || isFetching}
           error={error}

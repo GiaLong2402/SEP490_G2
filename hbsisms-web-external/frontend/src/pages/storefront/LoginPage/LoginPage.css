@@ -786,4 +786,20 @@ select.auth-profile__input:disabled {
   .auth-submit {
     font-size: 16px;
   }
+
+  .auth-phone input {
+    min-height: 48px;
+    font-size: 17px;
+  }
+
+  .auth-otp-inputs {
+    gap: 8px;
+    max-width: 100%;
+  }
+
+  .auth-otp-inputs__box {
+    width: min(44px, 13vw);
+    height: 52px;
+    font-size: 20px;
+  }
 }

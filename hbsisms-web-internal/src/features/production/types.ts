@@ -106,7 +106,7 @@ export interface ProductionOrder {
   cancelBlocked?: boolean;
 }
 
-/** Báo làm xong có hàng hỏng: cả lệnh chờ Chủ duyệt, số liệu giữ nguyên như lúc kho gửi. */
+/** Legacy: lệnh cũ từng chờ duyệt hỏng. Luồng mới ghi hỏng + ảnh rồi hoàn tất luôn. */
 export interface DefectReview {
   status: 'pending' | 'rejected' | 'approved';
   /** Quy đổi khay 1 kg, cùng đơn vị với plannedQty. */

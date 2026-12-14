@@ -1,7 +1,11 @@
-const moneyFmt = new Intl.NumberFormat('vi-VN');
+/** Hiển thị tiền VNĐ làm tròn đến đồng (không hiện phần thập phân). */
+const moneyFmt = new Intl.NumberFormat('vi-VN', { maximumFractionDigits: 0 });
+const numFmt = new Intl.NumberFormat('vi-VN', { maximumFractionDigits: 2 });
 
-export const money = (value: number | null | undefined) => (value === null || value === undefined ? '—' : `${moneyFmt.format(value)} ₫`);
-export const num = (value: number | null | undefined) => (value === null || value === undefined ? '—' : moneyFmt.format(value));
+export const money = (value: number | null | undefined) =>
+  value === null || value === undefined ? '—' : `${moneyFmt.format(Math.round(value))} ₫`;
+export const num = (value: number | null | undefined) =>
+  value === null || value === undefined ? '—' : numFmt.format(value);
 
 /** Chỉ giữ chữ số từ ô nhập (bỏ dấu nghìn / khoảng trắng). */
 export function parseThousands(display: string) {

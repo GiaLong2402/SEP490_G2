@@ -16,7 +16,7 @@ export const useProductionOrders = (query: ProductionOrderQuery) =>
     refetchOnMount: 'always',
   });
 
-/** Mọi lệnh đang chờ Chủ duyệt (nháp + hàng hỏng) — gộp vào danh sách Chờ duyệt của màn Phê duyệt. */
+/** Lệnh nháp chờ Chủ duyệt — gộp vào danh sách Chờ duyệt của màn Phê duyệt. */
 export const useAwaitingApproval = (q: string, enabled: boolean) =>
   useQuery({
     queryKey: ['production-orders', 'awaiting-approval', q],

@@ -75,9 +75,11 @@ export function FilterSelect({ label, value, onChange, children }: { label: stri
 
 export function FilterBar({ children, actions }: { children: ReactNode; actions?: ReactNode }) {
   return (
-    <div className="flex flex-wrap items-center gap-2 border-b border-line p-3">
-      {children}
-      {actions && <div className="ml-auto flex items-center gap-2">{actions}</div>}
+    <div className="flex flex-col gap-2 border-b border-line p-3 sm:flex-row sm:flex-wrap sm:items-center">
+      <div className="flex min-w-0 flex-1 flex-col gap-2 sm:flex-row sm:flex-wrap sm:items-center [&>*]:min-w-0 [&>*]:w-full sm:[&>*]:w-auto">
+        {children}
+      </div>
+      {actions && <div className="flex items-center gap-2 sm:ml-auto">{actions}</div>}
     </div>
   );
 }

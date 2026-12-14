@@ -48,7 +48,7 @@ public class ProductionOrderController {
     public PageResponse<ProductionOrderResponse> list(
             @RequestParam(required = false) String q,
             @RequestParam(required = false) String status,
-            /** true = chỉ lệnh đang chờ Chủ duyệt (nháp + hàng hỏng), bỏ qua status. */
+            /** true = chỉ lệnh nháp chờ Chủ duyệt, bỏ qua status. */
             @RequestParam(defaultValue = "false") boolean awaitingApproval,
             @RequestParam(defaultValue = "1") int page,
             @RequestParam(defaultValue = "" + PageRequests.DEFAULT_PAGE_SIZE) int pageSize) {
@@ -117,7 +117,7 @@ public class ProductionOrderController {
         return productionOrderService.cancel(id, request.reason(), actor == null ? null : actor.id());
     }
 
-    /** Sơ đồ Inter: báo hoàn thành — nhân viên kho (owner/admin cũng được). */
+    /** Báo hoàn thành (đạt/hỏng + ảnh nếu có) → phiếu nhập TP; không chờ duyệt hỏng. */
     @PostMapping("/{id}/complete")
     @PreAuthorize("hasAuthority('inventory') and @roles.warehouseOps()")
     public ProductionOrderResponse complete(
@@ -127,7 +127,7 @@ public class ProductionOrderController {
         return productionOrderService.complete(id, request, actor == null ? null : actor.id());
     }
 
-    /** Chủ duyệt / từ chối hàng hỏng kho đã gửi. */
+    /** Legacy: duyệt / từ chối hàng hỏng còn PENDING (lệnh cũ). Luồng mới không tạo PENDING. */
     @PostMapping("/{id}/defect-review")
     @PreAuthorize("hasAuthority('inventory') and @roles.ownerOrAdmin()")
     public ProductionOrderResponse reviewDefect(

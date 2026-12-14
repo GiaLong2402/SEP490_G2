@@ -3,6 +3,7 @@ package com.hbsisms.feature.sales;
 import com.hbsisms.feature.approval.ApprovalStatus;
 import com.hbsisms.feature.approval.ApprovalTask;
 import com.hbsisms.feature.approval.ApprovalTaskRepository;
+import com.hbsisms.feature.catalog.SellPriceReviewService;
 import com.hbsisms.feature.payment.Payment;
 import com.hbsisms.feature.payment.PaymentReconcileFlag;
 import com.hbsisms.feature.payment.PaymentRepository;
@@ -33,24 +34,28 @@ public class OrderOwnerInboxService {
     public static final String TYPE_LATE_PAYOS_REFUND = "late_payos_refund";
     public static final String TYPE_DELIVERY_FAILED = "delivery_failed_open";
     public static final String TYPE_RETURN_PENDING = "return_pending_inspect";
+    public static final String TYPE_SELL_PRICE_REVIEW = SellPriceReviewService.INBOX_TYPE;
 
     private final ApprovalTaskRepository approvalTaskRepository;
     private final SalesOrderRepository salesOrderRepository;
     private final PaymentRepository paymentRepository;
     private final DeliveryRepository deliveryRepository;
     private final SalesReturnRepository salesReturnRepository;
+    private final SellPriceReviewService sellPriceReviewService;
 
     public OrderOwnerInboxService(
             ApprovalTaskRepository approvalTaskRepository,
             SalesOrderRepository salesOrderRepository,
             PaymentRepository paymentRepository,
             DeliveryRepository deliveryRepository,
-            SalesReturnRepository salesReturnRepository) {
+            SalesReturnRepository salesReturnRepository,
+            SellPriceReviewService sellPriceReviewService) {
         this.approvalTaskRepository = approvalTaskRepository;
         this.salesOrderRepository = salesOrderRepository;
         this.paymentRepository = paymentRepository;
         this.deliveryRepository = deliveryRepository;
         this.salesReturnRepository = salesReturnRepository;
+        this.sellPriceReviewService = sellPriceReviewService;
     }
 
     @Transactional(readOnly = true)
@@ -64,6 +69,7 @@ public class OrderOwnerInboxService {
         addPaymentMismatchItems(items);
         addDeliveryFailedItems(items);
         addReturnPendingItems(items);
+        items.addAll(sellPriceReviewService.inboxItems());
 
         items.sort(Comparator.comparing(
                 OwnerInboxItemResponse::createdAt, Comparator.nullsLast(Comparator.reverseOrder())));

@@ -27,9 +27,9 @@ export function Card({ title, actions, children, className = '', flush }: { titl
   return (
     <section className={`rounded-md border border-line bg-card shadow-card ${className}`}>
       {(title || actions) && (
-        <header className="flex min-h-[46px] items-center justify-between gap-3 border-b border-line px-4 py-2">
-          <h2 className="text-h2 text-ink">{title}</h2>
-          {actions && <div className="flex items-center gap-2">{actions}</div>}
+        <header className="flex min-h-[46px] flex-wrap items-center justify-between gap-2 border-b border-line px-4 py-2">
+          <h2 className="min-w-0 text-h2 text-ink">{title}</h2>
+          {actions && <div className="flex min-w-0 flex-wrap items-center gap-2">{actions}</div>}
         </header>
       )}
       <div className={flush ? '' : 'p-4'}>{children}</div>
@@ -43,10 +43,14 @@ export function PageHeader({ title, subtitle, actions, breadcrumb }: { title: Re
       {breadcrumb && <div className="mb-1 text-small text-ink-faint">{breadcrumb}</div>}
       <div className="flex flex-wrap items-start justify-between gap-3">
         <div className="min-w-0">
-          <h1 className="text-display text-ink">{title}</h1>
+          <h1 className="text-h1 text-ink sm:text-display">{title}</h1>
           {subtitle && <p className="mt-0.5 text-body text-ink-muted">{subtitle}</p>}
         </div>
-        {actions && <div className="flex flex-wrap items-center gap-2">{actions}</div>}
+        {actions && (
+          <div className="flex w-full flex-wrap items-center gap-2 sm:w-auto sm:justify-end [&_a]:min-h-11 [&_button]:min-h-11 sm:[&_a]:min-h-0 sm:[&_button]:min-h-0">
+            {actions}
+          </div>
+        )}
       </div>
     </div>
   );

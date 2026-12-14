@@ -256,13 +256,13 @@ export default function DashboardPage() {
           <ul>
             {sales.recentOrders.map((o) => (
               <li key={o.id} className="border-t border-line first:border-t-0">
-                <Link to={`/orders/${o.id}`} className="flex items-center gap-3 px-4 py-2.5 hover:bg-rowalt">
+                <Link to={`/orders/${o.id}`} className="flex items-center gap-2 px-4 py-2.5 hover:bg-rowalt sm:gap-3">
                   <span className="min-w-0 flex-1">
                     <span className="block truncate font-medium">{o.customerName}</span>
                     <span className="num block truncate text-micro leading-4 text-primary">{o.code}</span>
                   </span>
                   <span className="shrink-0 text-right tabular-nums">{money(o.total)}</span>
-                  <span className="flex w-[112px] shrink-0 justify-start">
+                  <span className="hidden w-[112px] shrink-0 justify-start sm:flex">
                     <StatusChip meta={orderStateMeta} value={o.state} />
                   </span>
                 </Link>
@@ -282,7 +282,7 @@ export default function DashboardPage() {
       />
 
       {kpis.length > 0 && (
-        <div className={`mb-3 grid grid-cols-2 gap-3 ${kpiCols[Math.min(4, kpis.length)]}`}>{kpis}</div>
+        <div className={`mb-3 grid grid-cols-1 gap-3 min-[420px]:grid-cols-2 ${kpiCols[Math.min(4, kpis.length)]}`}>{kpis}</div>
       )}
 
       {(pending || side.length > 0) && (

@@ -7,6 +7,8 @@ import com.hbsisms.common.web.PageResponse;
 import com.hbsisms.feature.catalog.PackSizes;
 import com.hbsisms.feature.catalog.ProductVariant;
 import com.hbsisms.feature.catalog.ProductVariantRepository;
+import com.hbsisms.feature.catalog.SellPriceReviewService;
+import com.hbsisms.feature.system.OwnerNotifier;
 import com.hbsisms.feature.inventory.dto.FinishedPutAwayResponse;
 import com.hbsisms.feature.inventory.dto.FinishedReceiptCompleteRequest;
 import com.hbsisms.feature.inventory.dto.FinishedReceiptLineRequest;
@@ -114,10 +116,22 @@ public class GoodsReceiptService {
     private final SupplierService supplierService;
     private final Clock clock;
     private RealtimeEventService realtimeEvents;
+    private OwnerNotifier ownerNotifier;
+    private SellPriceReviewService sellPriceReviewService;
 
     @Autowired
     void setRealtimeEventService(RealtimeEventService realtimeEvents) {
         this.realtimeEvents = realtimeEvents;
+    }
+
+    @Autowired(required = false)
+    void setOwnerNotifier(OwnerNotifier ownerNotifier) {
+        this.ownerNotifier = ownerNotifier;
+    }
+
+    @Autowired(required = false)
+    void setSellPriceReviewService(SellPriceReviewService sellPriceReviewService) {
+        this.sellPriceReviewService = sellPriceReviewService;
     }
 
     public GoodsReceiptService(
@@ -903,6 +917,7 @@ public class GoodsReceiptService {
         AppUser actor = actorId == null ? null : userRepository.findById(actorId).orElse(null);
         String baseLot = Strings.trimToNull(request.lotCode());
         List<ReceiptItemResponse> items = new ArrayList<>();
+        List<BigDecimal> trayUnitCosts = new ArrayList<>();
         BigDecimal totalAmount = BigDecimal.ZERO;
         int totalQty = 0;
 
@@ -913,6 +928,7 @@ public class GoodsReceiptService {
             BigDecimal unitCost = costPerKg
                     .multiply(PackSizes.trayWeightKg(variant))
                     .setScale(2, RoundingMode.HALF_UP);
+            trayUnitCosts.add(unitCost);
             String lotCode = baseLot;
             if (lotCode != null && fgLines.size() > 1) {
                 lotCode = lotCode + "-" + (i + 1);
@@ -956,6 +972,14 @@ public class GoodsReceiptService {
         }
         goodsReceiptRepository.save(receipt);
 
+        // Snapshot trước markCompleted (clearAutomatically) — tránh lazy fail.
+        final String receiptCode = receipt.getCode();
+        final Long preferSalesOrderId =
+                order.getSalesOrder() == null ? null : order.getSalesOrder().getId();
+        Long productId = order.getProduct() == null ? null : order.getProduct().getId();
+        String productName = order.getProduct() == null ? null : order.getProduct().getName();
+        String productionCode = order.getCode();
+
         int closed = productionOrderRepository.markCompletedAfterFinishedReceipt(orderId);
         if (closed == 0) {
             throw ApiException.conflict("Lệnh sản xuất không còn ở trạng thái chờ nhập kho");
@@ -965,9 +989,6 @@ public class GoodsReceiptService {
         }
 
         // Sau commit: ưu tiên đơn gắn lệnh SX này, hold/reclaim TP + chuyển Chờ tất toán.
-        final String receiptCode = receipt.getCode();
-        final Long preferSalesOrderId =
-                order.getSalesOrder() == null ? null : order.getSalesOrder().getId();
         if (TransactionSynchronizationManager.isSynchronizationActive()) {
             TransactionSynchronizationManager.registerSynchronization(new TransactionSynchronization() {
                 @Override
@@ -1003,6 +1024,15 @@ public class GoodsReceiptService {
         detail.put("locationId", request.locationId());
         detail.put("packLines", fgLines.size());
         auditLogService.record(actorId, "complete", REF_TYPE, receipt.getId(), detail);
+
+        if (sellPriceReviewService != null) {
+            try {
+                sellPriceReviewService.notifyAfterFinishedReceipt(
+                        productId, productName, productionCode, variants, trayUnitCosts, priceOneKg);
+            } catch (RuntimeException ex) {
+                log.warn("sell-price review notify after {} failed: {}", receiptCode, ex.getMessage());
+            }
+        }
 
         // Không gọi GoodsReceiptResponse.from(receipt) — tránh lazy receivedBy/completedBy
         // (Hibernate entityEntry null khi phiếu/lệnh OneToOne vừa flush).

@@ -5,6 +5,36 @@ import type { PricingLineInput } from '@/features/pricing';
 export interface OrderListItem extends SalesOrder {
   customerName: string | null;
   customerType: Customer['customerType'] | null;
+  paidAmount?: number;
+  /** Σ hoàn SUCCESS — cùng nguồn với báo cáo. */
+  refundedAmount?: number;
+  /** total − hoàn; đơn refunded = IN − REFUND. */
+  recognizedRevenue?: number;
+}
+
+export function listRecognizedRevenue(o: OrderListItem): number {
+  if (typeof o.recognizedRevenue === 'number') return o.recognizedRevenue;
+  if (o.paymentStatus === 'refunded') return Math.max(0, o.paidAmount ?? 0);
+  return o.total;
+}
+
+export function listRecognizedGross(o: OrderListItem): number {
+  const total = o.total ?? 0;
+  const revenue = listRecognizedRevenue(o);
+  const gross = o.grossProfit ?? 0;
+  if (total <= 0) return 0;
+  if (revenue >= total - 0.5) return gross;
+  return Math.round((gross * revenue) / total);
+}
+
+/** Vốn đã scale theo doanh thu nhận diện (cùng báo cáo). */
+export function listRecognizedCogs(o: OrderListItem): number {
+  const total = o.total ?? 0;
+  const revenue = listRecognizedRevenue(o);
+  const cogs = o.cogs ?? 0;
+  if (total <= 0) return 0;
+  if (revenue >= total - 0.5) return Math.round(cogs);
+  return Math.round((cogs * revenue) / total);
 }
 
 export interface OrderLineView extends SalesOrderLine {
@@ -122,7 +152,8 @@ export type OwnerInboxType =
   | 'payment_mismatch'
   | 'late_payos_refund'
   | 'delivery_failed_open'
-  | 'return_pending_inspect';
+  | 'return_pending_inspect'
+  | 'sell_price_review';
 
 export interface OwnerInboxItem {
   type: OwnerInboxType | string;

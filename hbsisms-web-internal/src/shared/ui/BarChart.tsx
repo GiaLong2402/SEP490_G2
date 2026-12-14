@@ -11,6 +11,25 @@ export interface BarDatum {
   href?: string;
 }
 
+/** Chỉ số cột được ghi nhãn trục X — đầu + đều + cuối, bỏ tick sát ngày cuối. */
+function labeledIndexes(n: number): Set<number> {
+  const out = new Set<number>();
+  if (n <= 0) return out;
+  if (n <= 6) {
+    for (let i = 0; i < n; i += 1) out.add(i);
+    return out;
+  }
+  const step = Math.max(2, Math.ceil(n / 6));
+  const last = n - 1;
+  const ticks: number[] = [0];
+  for (let i = step; i < last; i += step) ticks.push(i);
+  const prev = ticks[ticks.length - 1] ?? 0;
+  if (last - prev >= step) ticks.push(last);
+  else ticks[ticks.length - 1] = last;
+  ticks.forEach((i) => out.add(i));
+  return out;
+}
+
 function niceMax(value: number) {
   if (value <= 0) return 1;
   const mag = 10 ** Math.floor(Math.log10(value));
@@ -37,10 +56,9 @@ export function BarChart({
   const [active, setActive] = useState<number | null>(null);
   const max = niceMax(Math.max(...data.map((d) => d.value), 0));
   const ticks = [0, 0.5, 1].map((t) => t * max);
-  // ~8–10 nhãn trên trục; luôn hiện điểm đầu/cuối để dễ đọc theo lịch.
-  const labelEvery = Math.max(1, Math.ceil(data.length / 10));
-  const showLabel = (i: number) =>
-    i === 0 || i === data.length - 1 || i % labelEvery === 0;
+  /** Ít nhãn hơn (~6) và không kẹp ngày cuối sát tick trước (tránh 22/11 đè 24/11). */
+  const labeled = labeledIndexes(data.length);
+  const showLabel = (i: number) => labeled.has(i);
   const clickable = !!onBarClick || data.some((d) => d.href);
 
   const activate = (d: BarDatum, i: number) => {
@@ -48,17 +66,24 @@ export function BarChart({
     else if (d.href) window.location.assign(d.href);
   };
 
+  const chartHeight = height;
   return (
-    <figure className="m-0">
-      <div className="relative flex" style={{ height }} onMouseLeave={() => setActive(null)}>
-        <div className="relative w-12 shrink-0 text-right text-micro font-normal text-ink-faint" aria-hidden>
+    <figure className="m-0 min-w-0">
+      <div className="-mx-1 overflow-x-auto px-1">
+      <div className="min-w-[280px]">
+      <div
+        className="relative flex"
+        style={{ height: chartHeight }}
+        onMouseLeave={() => setActive(null)}
+      >
+        <div className="relative w-10 shrink-0 text-right text-micro font-normal text-ink-faint sm:w-12" aria-hidden>
           {ticks.map((t) => (
-            <span key={t} className="absolute right-2 -translate-y-1/2" style={{ bottom: `calc(${(t / max) * 100}% - 7px + ${t === 0 ? 7 : 0}px)` }}>
+            <span key={t} className="absolute right-1 -translate-y-1/2 sm:right-2" style={{ bottom: `calc(${(t / max) * 100}% - 7px + ${t === 0 ? 7 : 0}px)` }}>
               {moneyShort(t)}
             </span>
           ))}
         </div>
-        <div className="relative flex flex-1 items-end gap-[2px] border-b border-field">
+        <div className="relative flex min-w-0 flex-1 items-end gap-[2px] border-b border-field">
           {ticks.slice(1).map((t) => (
             <div key={t} className="absolute inset-x-0 border-t border-line" style={{ bottom: `${(t / max) * 100}%` }} aria-hidden />
           ))}
@@ -89,12 +114,14 @@ export function BarChart({
           )}
         </div>
       </div>
-      <div className="ml-12 mt-1 flex gap-[2px] text-micro font-normal text-ink-faint" aria-hidden>
+      <div className="ml-10 mt-1 flex gap-[2px] text-micro font-normal text-ink-faint sm:ml-12" aria-hidden>
         {data.map((d, i) => (
           <span key={`${d.label}-${i}`} className="flex w-0 flex-1 justify-center whitespace-nowrap">
             {showLabel(i) ? d.label : ''}
           </span>
         ))}
+      </div>
+      </div>
       </div>
       <details className="mt-2 text-small text-ink-muted">
         <summary className="cursor-pointer select-none">Xem bảng số liệu</summary>

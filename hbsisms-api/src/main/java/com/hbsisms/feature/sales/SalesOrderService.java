@@ -216,6 +216,7 @@ public class SalesOrderService {
             String deliveryTo,
             String timeWindow,
             String group,
+            boolean excludeRefunded,
             int page,
             int pageSize) {
         var result = salesOrderRepository.findAll(
@@ -235,9 +236,11 @@ public class SalesOrderService {
                         parseDate(deliveryFrom),
                         parseDate(deliveryTo),
                         timeWindow,
-                        parseGroup(group)),
+                        parseGroup(group),
+                        excludeRefunded),
                 PageRequests.of(page, pageSize, LIST_SORT));
         Map<Long, OrderGrossMath.Totals> byId = new HashMap<>();
+        Map<Long, BigDecimal[]> payById = new HashMap<>();
         List<Long> ids = result.getContent().stream().map(SalesOrder::getId).toList();
         if (!ids.isEmpty()) {
             for (Object[] row : salesOrderRepository.aggregateGrossByOrderIds(ids)) {
@@ -247,13 +250,29 @@ public class SalesOrderService {
                 Long orderId = ((Number) row[0]).longValue();
                 byId.put(orderId, new OrderGrossMath.Totals(toMoney(row[1]), toMoney(row[2])));
             }
+            for (Payment payment : paymentRepository.findByOrder_IdIn(ids)) {
+                if (payment.getStatus() != PayTxnStatus.SUCCESS || payment.getOrder() == null) {
+                    continue;
+                }
+                Long orderId = payment.getOrder().getId();
+                BigDecimal[] pair = payById.computeIfAbsent(orderId, k -> new BigDecimal[] {ZERO, ZERO});
+                BigDecimal amount = toMoney(payment.getAmount());
+                if (payment.getDirection() == PayDirection.REFUND) {
+                    pair[1] = pair[1].add(amount);
+                } else {
+                    pair[0] = pair[0].add(amount);
+                }
+            }
         }
         return PageResponse.from(result.map(order -> {
             var gross = byId.get(order.getId());
+            BigDecimal[] pay = payById.get(order.getId());
+            BigDecimal paidIn = pay == null ? null : pay[0];
+            BigDecimal refunded = pay == null ? null : pay[1];
             if (gross == null) {
-                return OrderListItemResponse.from(order);
+                return OrderListItemResponse.from(order, ZERO, ZERO, paidIn, refunded);
             }
-            return OrderListItemResponse.from(order, gross.cogs(), gross.grossProfit());
+            return OrderListItemResponse.from(order, gross.cogs(), gross.grossProfit(), paidIn, refunded);
         }));
     }
 
@@ -283,7 +302,8 @@ public class SalesOrderService {
             String placedTo,
             String deliveryFrom,
             String deliveryTo,
-            String timeWindow) {
+            String timeWindow,
+            boolean excludeRefunded) {
         var shared = OrderSpecifications.sharedFilters(
                 q,
                 parseOrderType(orderType),
@@ -298,7 +318,8 @@ public class SalesOrderService {
                 parseDate(placedTo),
                 parseDate(deliveryFrom),
                 parseDate(deliveryTo),
-                timeWindow);
+                timeWindow,
+                excludeRefunded);
         return new OrderCountsResponse(
                 countGroup(shared, OrderListGroup.AWAITING_PAYMENT),
                 countGroup(shared, OrderListGroup.AWAITING_PREPARE),
