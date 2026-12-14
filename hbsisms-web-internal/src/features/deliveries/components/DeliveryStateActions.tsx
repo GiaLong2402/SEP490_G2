@@ -410,6 +410,7 @@ function StartDeliveryModal({ open, delivery, onClose }: { open: boolean; delive
 export function DeliveryStateActions({
   delivery,
   orderState,
+  orderPaymentStatus,
   codCollect,
   receiveBackSuperseded = false,
 }: {
@@ -425,10 +426,13 @@ export function DeliveryStateActions({
     | 'shipperType'
     | 'proofImageUrls'
     | 'distanceKm'
+    | 'startedAt'
   > & {
     orderCode?: string;
   };
   orderState?: OrderState | null;
+  /** Dùng khi đơn hủy / chờ hoàn — đổi «Nhận về» thành «Hoàn tiền». */
+  orderPaymentStatus?: PaymentStatus | null;
   codCollect?: CodCollectContext | null;
   /** Đã có chuyến giao lại / không phải fail mới nhất → ẩn «Nhận về». */
   receiveBackSuperseded?: boolean;
@@ -482,13 +486,23 @@ export function DeliveryStateActions({
 
   const receiveHref = `/returns?orderId=${delivery.orderId}&deliveryId=${delivery.id}`;
   const failed = delivery.state === 'failed';
+  /** Hủy trước khi đi giao (PayOS/cọc chờ hoàn) → hoàn tiền ở Tài chính, không nhận về. */
+  const cancelBeforeShip =
+    failed
+    && !delivery.startedAt
+    && (orderState === 'cancelled'
+      || orderPaymentStatus === 'refund_pending'
+      || orderPaymentStatus === 'refunded');
+  const refundPaymentsHref = delivery.orderCode
+    ? `/payments?q=${encodeURIComponent(delivery.orderCode)}`
+    : '/payments';
   const { data: returnable, isLoading: returnableLoading } = useQuery({
     queryKey: ['returnable-delivery', delivery.id],
     queryFn: () => returnsApi.returnableOrders(undefined, delivery.id),
-    enabled: failed && !receiveBackSuperseded,
+    enabled: failed && !receiveBackSuperseded && !cancelBeforeShip,
     staleTime: 15_000,
   });
-  const canCreateReceiveBack = !receiveBackSuperseded && (returnable?.length ?? 0) > 0;
+  const canCreateReceiveBack = !receiveBackSuperseded && !cancelBeforeShip && (returnable?.length ?? 0) > 0;
 
   const orderCodeHint = delivery.orderCode ?? codCollect?.orderCode;
   const { data: existingReceive, isLoading: pendingLoading } = useQuery({
@@ -508,7 +522,7 @@ export function DeliveryStateActions({
       }
       return null;
     },
-    enabled: failed && !receiveBackSuperseded && !returnableLoading && !canCreateReceiveBack,
+    enabled: failed && !receiveBackSuperseded && !cancelBeforeShip && !returnableLoading && !canCreateReceiveBack,
     staleTime: 15_000,
   });
 
@@ -560,6 +574,32 @@ export function DeliveryStateActions({
   if (failed) {
     if (receiveBackSuperseded) {
       return <span className="whitespace-nowrap text-small text-ink-faint">Đã giao lại</span>;
+    }
+    if (cancelBeforeShip) {
+      if (orderPaymentStatus === 'refunded') {
+        return <span className="whitespace-nowrap text-small text-ink-faint">Đã hoàn tiền</span>;
+      }
+      const needsRefund =
+        orderPaymentStatus == null
+        || orderPaymentStatus === 'refund_pending'
+        || orderPaymentStatus === 'paid'
+        || orderPaymentStatus === 'partial'
+        || orderPaymentStatus === 'deposited';
+      if (needsRefund) {
+        return (
+          <div className="flex justify-end gap-1.5">
+            <LinkButton
+              className={ROW_BTN}
+              to={refundPaymentsHref}
+              variant="primary"
+              title="Hoàn tiền tại Tài chính → Thanh toán"
+            >
+              Hoàn tiền
+            </LinkButton>
+          </div>
+        );
+      }
+      return <span className="whitespace-nowrap text-small text-ink-faint">Đơn đã hủy</span>;
     }
     const loading = returnableLoading || (!canCreateReceiveBack && pendingLoading);
     if (loading) {

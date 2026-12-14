@@ -96,7 +96,7 @@ class MeOrderServiceCancelTest {
         when(deliveryRepository.findByOrder_IdOrderByIdAsc(9L)).thenReturn(List.of());
         when(orderEventRepository.findTimelineByOrderId(9L)).thenReturn(List.of());
 
-        service.cancelMine(customer, "SO-1");
+        service.cancelMine(customer, "SO-1", "Đặt nhầm / không còn nhu cầu");
 
         verify(payosClient).cancelPaymentRequest("plink-1", "Khách hủy đơn");
         assertThat(payment.getStatus()).isEqualTo(PayTxnStatus.CANCELLED);
@@ -124,7 +124,7 @@ class MeOrderServiceCancelTest {
         when(deliveryRepository.findByOrder_IdOrderByIdAsc(9L)).thenReturn(List.of());
         when(orderEventRepository.findTimelineByOrderId(9L)).thenReturn(List.of());
 
-        service.cancelMine(customer, "SO-1");
+        service.cancelMine(customer, "SO-1", "Đặt nhầm / không còn nhu cầu");
 
         assertThat(payment.getStatus()).isEqualTo(PayTxnStatus.CANCELLED);
         assertThat(order.getState()).isEqualTo(OrderState.CANCELLED);
@@ -148,7 +148,7 @@ class MeOrderServiceCancelTest {
         when(deliveryRepository.findByOrder_IdOrderByIdAsc(9L)).thenReturn(List.of());
         when(orderEventRepository.findTimelineByOrderId(9L)).thenReturn(List.of());
 
-        service.cancelMine(customer, "SO-1");
+        service.cancelMine(customer, "SO-1", "Đặt nhầm / không còn nhu cầu");
 
         verify(payosClient, never()).cancelPaymentRequest(anyString(), anyString());
         assertThat(cash.getStatus()).isEqualTo(PayTxnStatus.PENDING);
@@ -171,7 +171,7 @@ class MeOrderServiceCancelTest {
         when(deliveryRepository.findByOrder_IdOrderByIdAsc(9L)).thenReturn(List.of());
         when(orderEventRepository.findTimelineByOrderId(9L)).thenReturn(List.of());
 
-        service.cancelMine(customer, "SO-160");
+        service.cancelMine(customer, "SO-160", "Đặt nhầm / không còn nhu cầu");
 
         assertThat(order.getState()).isEqualTo(OrderState.CANCELLED);
         assertThat(order.getPaymentStatus()).isEqualTo(PaymentStatus.DEPOSITED);
@@ -199,7 +199,7 @@ class MeOrderServiceCancelTest {
         when(deliveryRepository.findByOrder_IdOrderByIdAsc(9L)).thenReturn(List.of());
         when(orderEventRepository.findTimelineByOrderId(9L)).thenReturn(List.of());
 
-        service.cancelMine(customer, "SO-DRAFT");
+        service.cancelMine(customer, "SO-DRAFT", "Đặt nhầm / không còn nhu cầu");
 
         assertThat(order.getState()).isEqualTo(OrderState.CANCELLED);
         assertThat(order.getPaymentStatus()).isEqualTo(PaymentStatus.REFUND_PENDING);
@@ -226,7 +226,7 @@ class MeOrderServiceCancelTest {
         when(deliveryRepository.findByOrder_IdOrderByIdAsc(9L)).thenReturn(List.of());
         when(orderEventRepository.findTimelineByOrderId(9L)).thenReturn(List.of());
 
-        service.cancelMine(customer, "SO-APPROVED");
+        service.cancelMine(customer, "SO-APPROVED", "Đặt nhầm / không còn nhu cầu");
 
         assertThat(order.getState()).isEqualTo(OrderState.CANCELLED);
         assertThat(order.getPaymentStatus()).isEqualTo(PaymentStatus.DEPOSITED);
@@ -258,10 +258,40 @@ class MeOrderServiceCancelTest {
         when(deliveryRepository.save(any(Delivery.class))).thenAnswer(inv -> inv.getArgument(0));
         when(orderEventRepository.findTimelineByOrderId(9L)).thenReturn(List.of());
 
-        service.cancelMine(customer, "SO-376");
+        service.cancelMine(customer, "SO-376", "Đặt nhầm / không còn nhu cầu");
 
         assertThat(delivery.getState()).isEqualTo(DeliveryState.FAILED);
         verify(deliveryRepository).save(delivery);
+    }
+
+    @Test
+    void cancelMine_preparingPaid_marksRefundPending() {
+        Customer customer = customer(3L);
+        SalesOrder order = unpaidOrder(9L, "SO-PAID", customer);
+        order.setState(OrderState.PREPARING);
+        order.setPaymentStatus(PaymentStatus.PAID);
+        Payment paid = successDeposit(order, new BigDecimal("500000"));
+        paid.setPurpose(PaymentPurpose.ORDER);
+
+        when(salesOrderRepository.findByCodeAndCustomer_Id("SO-PAID", 3L)).thenReturn(Optional.of(order));
+        when(salesOrderRepository.findWithDetailsById(9L)).thenReturn(Optional.of(order));
+        when(paymentRepository.findByOrder_IdOrderByPaidAtAscIdAsc(9L)).thenReturn(List.of(paid));
+        when(productionOrderRepository.findBySalesOrder_Id(9L)).thenReturn(List.of());
+        when(salesOrderRepository.save(any(SalesOrder.class))).thenAnswer(inv -> inv.getArgument(0));
+        when(paymentRepository.save(any(Payment.class))).thenAnswer(inv -> inv.getArgument(0));
+        when(orderEventRepository.save(any(OrderEvent.class))).thenAnswer(inv -> inv.getArgument(0));
+        when(deliveryRepository.findByOrder_IdOrderByIdAsc(9L)).thenReturn(List.of());
+        when(orderEventRepository.findTimelineByOrderId(9L)).thenReturn(List.of());
+
+        service.cancelMine(customer, "SO-PAID", "Địa chỉ / cách nhận hàng không phù hợp");
+
+        assertThat(order.getState()).isEqualTo(OrderState.CANCELLED);
+        assertThat(order.getPaymentStatus()).isEqualTo(PaymentStatus.REFUND_PENDING);
+        assertThat(paid.getRawPayload()).containsEntry("needsRefund", true);
+        verify(orderEventRepository).save(org.mockito.ArgumentMatchers.argThat(
+                (OrderEvent e) -> e.getDescription() != null
+                        && e.getDescription().contains("chờ hoàn tiền")
+                        && e.getDescription().contains("Địa chỉ / cách nhận hàng không phù hợp")));
     }
 
     @Test
@@ -300,9 +330,25 @@ class MeOrderServiceCancelTest {
     }
 
     @Test
-    void portalCanCancel_confirmedPaid_false() {
+    void portalCanCancel_confirmedPaid_true() {
         SalesOrder order = unpaidOrder(1L, "SO-x", customer(1L));
         order.setState(OrderState.CONFIRMED);
+        order.setPaymentStatus(PaymentStatus.PAID);
+        assertThat(MeOrderService.portalCanCancel(order)).isTrue();
+    }
+
+    @Test
+    void portalCanCancel_preparingPaid_true() {
+        SalesOrder order = unpaidOrder(1L, "SO-x", customer(1L));
+        order.setState(OrderState.PREPARING);
+        order.setPaymentStatus(PaymentStatus.PAID);
+        assertThat(MeOrderService.portalCanCancel(order)).isTrue();
+    }
+
+    @Test
+    void portalCanCancel_toShipPaid_false() {
+        SalesOrder order = unpaidOrder(1L, "SO-x", customer(1L));
+        order.setState(OrderState.TO_SHIP);
         order.setPaymentStatus(PaymentStatus.PAID);
         assertThat(MeOrderService.portalCanCancel(order)).isFalse();
     }

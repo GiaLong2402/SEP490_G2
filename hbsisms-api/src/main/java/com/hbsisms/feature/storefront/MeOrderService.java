@@ -56,7 +56,8 @@ import org.springframework.transaction.annotation.Transactional;
 
 /**
  * Inter 2 #29 list/detail + #30 cancel — B2C {@code /me/orders}.
- * Hủy khi chờ thanh toán; đã cọc thì hủy theo duyệt SX (chưa duyệt → hoàn cọc, đã duyệt → mất cọc).
+ * Hủy trước khi giao ({@code TO_SHIP}): chưa trả; đã cọc (SX chưa duyệt → hoàn cọc, đã duyệt → mất cọc);
+ * đã thanh toán đủ → chờ hoàn tiền.
  */
 @Service
 public class MeOrderService {
@@ -316,15 +317,25 @@ public class MeOrderService {
     }
 
     @Transactional
-    public MeOrderDetailResponse cancelMine(Customer customer, String code) {
+    public MeOrderDetailResponse cancelMine(Customer customer, String code, String reason) {
+        String why = Strings.trimToNull(reason);
+        if (why == null) {
+            throw ApiException.badRequest("Vui lòng chọn hoặc nhập lý do hủy");
+        }
+        if (why.length() > 500) {
+            throw ApiException.badRequest("Lý do hủy tối đa 500 ký tự");
+        }
+
         SalesOrder order = requireOwned(customer, code);
         if (!portalCanCancel(order)) {
             throw ApiException.conflict(
-                    "Đơn không thể hủy (chỉ hủy khi chờ thanh toán, đang sản xuất sau cọc, hoặc chờ tất toán)");
+                    "Đơn không thể hủy (chỉ hủy trước khi vận chuyển: chờ thanh toán, đã cọc đang SX/tất toán, hoặc đã trả đủ chưa giao)");
         }
 
         List<ProductionOrder> linkedPos = productionOrderRepository.findBySalesOrder_Id(order.getId());
         boolean deposited = order.getPaymentStatus() == PaymentStatus.DEPOSITED;
+        boolean hadPaid = order.getPaymentStatus() == PaymentStatus.PAID
+                || order.getPaymentStatus() == PaymentStatus.PARTIAL;
         boolean settlementCancel = isSettlementCancel(order);
         boolean forfeitDeposit = deposited && shouldForfeitDeposit(order, linkedPos);
         boolean refundDeposit = deposited && !forfeitDeposit;
@@ -337,6 +348,8 @@ public class MeOrderService {
                     : "Khách hủy sau duyệt SX — giải phóng hold (mất cọc)";
         } else if (refundDeposit) {
             releaseNote = "Khách hủy trước duyệt SX — giải phóng hold (chờ hoàn cọc)";
+        } else if (hadPaid) {
+            releaseNote = "Khách hủy đơn đã thanh toán — giải phóng hold (chờ hoàn tiền)";
         } else {
             releaseNote = "Khách hủy đơn — giải phóng hold";
         }
@@ -349,7 +362,7 @@ public class MeOrderService {
         fresh.setState(OrderState.CANCELLED);
         if (forfeitDeposit) {
             // Giữ DEPOSITED: cửa hàng giữ tiền cọc, không đánh needsRefund.
-        } else if (refundDeposit) {
+        } else if (refundDeposit || hadPaid) {
             fresh.setPaymentStatus(PaymentStatus.REFUND_PENDING);
             markPaymentsNeedRefund(fresh);
         } else {
@@ -367,6 +380,8 @@ public class MeOrderService {
                     payment.setNote("Khách hủy — đã hủy link PayOS (cọc không hoàn)");
                 } else if (refundDeposit) {
                     payment.setNote("Khách hủy trước duyệt SX — đã hủy link PayOS (chờ hoàn cọc)");
+                } else if (hadPaid) {
+                    payment.setNote("Khách hủy — đã hủy link PayOS (chờ hoàn tiền)");
                 } else {
                     payment.setNote("Khách hủy đơn — đã hủy link PayOS");
                 }
@@ -374,26 +389,29 @@ public class MeOrderService {
             }
         }
 
-        // Checkout tạo sẵn đợt giao READY — đóng khi khách hủy (giống hết hạn PayOS / sale hủy).
-        closeOpenDeliveries(orderId);
+        // Checkout tạo sẵn đợt giao READY — đóng khi khách hủy (không coi là giao thất bại thật).
+        closeOpenDeliveries(orderId, why);
 
         OrderEvent event = new OrderEvent();
         event.setOrder(fresh);
         event.setEventType("cancelled");
+        String outcome;
         if (forfeitDeposit) {
-            event.setDescription(
-                    settlementCancel
-                            ? "Khách hủy khi tất toán — mất tiền cọc, hàng trả kho"
-                            : "Khách hủy sau duyệt lệnh SX — mất tiền cọc, hàng trả kho");
+            outcome = settlementCancel
+                    ? "Khách hủy khi tất toán — mất tiền cọc, hàng trả kho"
+                    : "Khách hủy sau duyệt lệnh SX — mất tiền cọc, hàng trả kho";
         } else if (refundDeposit) {
-            event.setDescription("Khách hủy trước khi duyệt SX — chờ hoàn cọc");
+            outcome = "Khách hủy trước khi duyệt SX — chờ hoàn cọc";
+        } else if (hadPaid) {
+            outcome = "Khách hủy (chờ hoàn tiền)";
         } else {
-            event.setDescription("Khách hủy đơn chưa thanh toán");
+            outcome = "Khách hủy đơn chưa thanh toán";
         }
+        event.setDescription(outcome + ": " + why);
         event.setCreatedBy(customer.getAccountUser());
         orderEventRepository.save(event);
         if (linkedProductionCanceller != null) {
-            linkedProductionCanceller.onSalesOrderCancelled(fresh, "Khách tự hủy", customer.getAccountUser());
+            linkedProductionCanceller.onSalesOrderCancelled(fresh, "Khách tự hủy: " + why, customer.getAccountUser());
         }
         if (realtimeEvents != null) {
             realtimeEvents.orderUpdated(fresh);
@@ -402,13 +420,20 @@ public class MeOrderService {
         return toMeDetail(requireDetailed(orderId));
     }
 
-    /** Đợt giao checkout còn mở → FAILED để không còn hiện "Chờ giao". */
-    private void closeOpenDeliveries(Long orderId) {
+    /**
+     * Đợt giao checkout còn mở khi khách hủy: gắn ghi chú lý do khách, đánh FAILED để khỏi hiện «Chờ giao».
+     * Chưa bắt đầu giao ({@code startedAt == null}) → không phải giao thất bại thật (không nhận về kiểu giao fail).
+     */
+    private void closeOpenDeliveries(Long orderId, String cancelReason) {
+        String note = "Khách hủy: " + cancelReason;
         for (Delivery delivery : deliveryRepository.findByOrder_IdOrderByIdAsc(orderId)) {
-            if (delivery.getState() != DeliveryState.DELIVERED) {
-                delivery.setState(DeliveryState.FAILED);
-                deliveryRepository.save(delivery);
+            if (delivery.getState() == DeliveryState.DELIVERED) {
+                continue;
             }
+            delivery.setNote(note);
+            // Chưa đi giao: đóng đợt, không gắn lý do thất bại vận chuyển.
+            delivery.setState(DeliveryState.FAILED);
+            deliveryRepository.save(delivery);
         }
     }
 
@@ -430,14 +455,30 @@ public class MeOrderService {
     }
 
     /**
-     * Khách hủy được khi: (1) chờ thanh toán (PENDING/CONFIRMED chưa PAID),
-     * hoặc (2) đã cọc và đang {@code IN_PRODUCTION} / {@code AWAITING_SETTLEMENT}.
+     * Khách hủy được trước khi vận chuyển ({@code TO_SHIP}): chờ thanh toán;
+     * đã cọc ở {@code IN_PRODUCTION}/{@code AWAITING_SETTLEMENT}; hoặc đã trả đủ/một phần
+     * khi còn {@code PENDING}/{@code CONFIRMED}/{@code PREPARING}/… trước giao.
      */
     static boolean portalCanCancel(SalesOrder order) {
-        if (order.getPaymentStatus() == PaymentStatus.PAID) {
+        OrderState state = order.getState();
+        if (state == OrderState.TO_SHIP
+                || state == OrderState.PARTIAL
+                || state == OrderState.DELIVERED
+                || state == OrderState.COMPLETED
+                || state == OrderState.CANCELLED
+                || state == OrderState.EXPIRED) {
             return false;
         }
-        if (order.getState() == OrderState.PENDING || order.getState() == OrderState.CONFIRMED) {
+        PaymentStatus pay = order.getPaymentStatus();
+        if (pay == PaymentStatus.PAID || pay == PaymentStatus.PARTIAL) {
+            return state == OrderState.PENDING
+                    || state == OrderState.CONFIRMED
+                    || state == OrderState.PREPARING
+                    || state == OrderState.IN_PRODUCTION
+                    || state == OrderState.AWAITING_SETTLEMENT
+                    || state == OrderState.AWAITING_DEPOSIT;
+        }
+        if (state == OrderState.PENDING || state == OrderState.CONFIRMED) {
             return true;
         }
         return isDepositedCancelable(order);

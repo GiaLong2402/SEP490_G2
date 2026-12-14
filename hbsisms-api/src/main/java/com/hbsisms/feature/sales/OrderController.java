@@ -261,8 +261,10 @@ public class OrderController {
         salesOrderService.transition(id, request.state(), actor == null ? null : actor.id());
     }
 
+    /** Chỉ chủ / admin (approve) — hủy đơn và đưa tiền đã thu vào chờ hoàn (gồm cọc). */
     @PostMapping("/{id}/cancel")
     @ResponseStatus(HttpStatus.NO_CONTENT)
+    @PreAuthorize("hasAuthority('approve')")
     public void cancel(
             @PathVariable Long id,
             @Valid @RequestBody OrderCancelRequest request,

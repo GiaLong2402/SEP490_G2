@@ -78,4 +78,13 @@ public interface StockLedgerRepository extends JpaRepository<StockLedger, Long> 
             """)
     List<StockLedger> findSalesOutBetween(
             @Param("fromInclusive") Instant fromInclusive, @Param("toExclusive") Instant toExclusive);
+
+    /** Đơn đã có xuất kho OUT — dùng phân biệt hoàn đủ (hủy sớm) vs hoàn % (giao thất bại sau xuất). */
+    @Query("""
+            select case when count(e) > 0 then true else false end from StockLedger e
+            where e.refType = 'sales_order'
+              and e.refId = :orderId
+              and e.entryType = com.hbsisms.feature.inventory.LedgerEntryType.OUT
+            """)
+    boolean existsOutForSalesOrder(@Param("orderId") Long orderId);
 }

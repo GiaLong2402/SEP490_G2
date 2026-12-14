@@ -20,7 +20,6 @@ import { isCollectOnDelivery } from '../cod';
 import { OrderProgress } from '../components/OrderProgress';
 import { PaymentQrDialog, orderInfoFromDetail, pendingPayosFromOrder, type PayosQrInfo } from '../components/PaymentQrDialog';
 import { useOrder } from '../hooks';
-import { hasAnyCost, lineGross, orderGrossTotals } from '../orderGross';
 import type { OrderDeliveryView, OrderLineView } from '../types';
 
 const NEXT_LABEL: Partial<Record<OrderState, string>> = { confirmed: 'Xác nhận đơn', preparing: 'Bắt đầu chuẩn bị', to_ship: 'Sẵn sàng giao', completed: 'Hoàn tất đơn' };
@@ -162,10 +161,6 @@ export default function OrderDetailPage() {
     && order.paymentStatus !== 'paid'
     && !['cancelled', 'expired', 'completed'].includes(order.state)
     && outstanding > 0;
-  const grossTotals = orderGrossTotals(order.lines);
-  const orderCogs = order.cogs ?? grossTotals.cogs;
-  const orderGrossProfit = order.grossProfit ?? grossTotals.grossProfit;
-
   const lineColumns: Column<OrderLineView>[] = [
     {
       key: 'product',
@@ -176,9 +171,6 @@ export default function OrderDetailPage() {
           <div className="num text-ink-faint">{l.sku} · {l.packLabel}</div>
           <div className="mt-0.5 text-micro text-ink-faint xl:hidden">
             Đã giao {num(l.deliveredKhay)}
-            {l.unitCost != null || l.finalUnitCost != null
-              ? ` · Vốn ${l.finalUnitCost != null ? money(l.finalUnitCost) : money(l.unitCost!)}`
-              : ''}
           </div>
         </div>
       ),
@@ -210,20 +202,6 @@ export default function OrderDetailPage() {
       cell: (l) => <span className="num whitespace-nowrap">{money(l.unitPrice)}</span>,
     },
     {
-      key: 'cogs',
-      header: 'Vốn',
-      align: 'right',
-      width: '104px',
-      cell: (l) => (
-        <div className="text-right" title="Vốn tạm (xuất) / vốn chốt (khóa sổ)">
-          <div className="num text-ink-muted whitespace-nowrap">{l.unitCost == null ? '—' : money(l.unitCost)}</div>
-          <div className={`num text-micro whitespace-nowrap ${l.finalUnitCost != null ? 'text-ink' : 'text-ink-faint'}`}>
-            {l.finalUnitCost == null ? 'chưa chốt' : money(l.finalUnitCost)}
-          </div>
-        </div>
-      ),
-    },
-    {
       key: 'basis',
       header: 'Nguồn giá',
       width: '110px',
@@ -235,26 +213,6 @@ export default function OrderDetailPage() {
       align: 'right',
       width: '112px',
       cell: (l) => <span className="num font-medium whitespace-nowrap">{money(l.lineTotal)}</span>,
-    },
-    {
-      key: 'gross',
-      header: 'Lãi gộp',
-      align: 'right',
-      width: '112px',
-      cell: (l) => (
-        <span
-          className="num whitespace-nowrap"
-          title={
-            hasAnyCost(l)
-              ? l.finalUnitCost != null
-                ? 'Thành tiền − vốn chốt × SL khay'
-                : 'Thành tiền − vốn tạm × SL khay (chưa khóa sổ)'
-              : 'Chưa có vốn — lãi gộp ≈ thành tiền'
-          }
-        >
-          {money(lineGross(l))}
-        </span>
-      ),
     },
   ];
   const deliveryColumns: Column<OrderDeliveryView>[] = [
@@ -363,6 +321,7 @@ export default function OrderDetailPage() {
             orderCode: order.code,
           }}
           orderState={order.state}
+          orderPaymentStatus={order.paymentStatus}
           receiveBackSuperseded={
             d.state === 'failed'
             && (hasActiveDelivery || (latestFailedId != null && d.id !== latestFailedId))
@@ -432,8 +391,12 @@ export default function OrderDetailPage() {
                 In phiếu soạn
               </Button>
             )}
-            {order.canCancel && <Button variant="danger" icon={<XCircle size={14} />} onClick={() => setCancelling(true)}>Hủy đơn</Button>}
-            {canReturn && <LinkButton to={`/returns?orderId=${order.id}`} icon={<RotateCcw size={14} />}>Trả hàng</LinkButton>}
+            {can('approve') && order.canCancel && (
+              <Button variant="danger" icon={<XCircle size={14} />} onClick={() => setCancelling(true)}>
+                Hủy đơn
+              </Button>
+            )}
+            {canReturn && <LinkButton to={`/returns?orderId=${order.id}`} icon={<RotateCcw size={14} />}>Hoàn hàng</LinkButton>}
             {canPay && <Button icon={<CreditCard size={14} />} onClick={() => setPaymentOpen(true)}>Ghi nhận thanh toán</Button>}
             {canDeliver && <Button variant="primary" icon={<Truck size={14} />} onClick={() => setDeliveryOpen(true)}>Tạo giao hàng</Button>}
             {canCompleteCounter && (
@@ -518,20 +481,6 @@ export default function OrderDetailPage() {
                       : '—'
                     : money(order.shippingFee)}
                 </span>
-              </div>
-              <div
-                className="flex items-baseline justify-end gap-6 text-ink-muted"
-                title="Σ vốn chốt (hoặc tạm) × SL khay"
-              >
-                <span>Vốn (COGS)</span>
-                <span className="num min-w-[8.5rem] text-right">{money(orderCogs)}</span>
-              </div>
-              <div
-                className="flex items-baseline justify-end gap-6 text-ink-muted"
-                title="Σ (thành tiền − vốn khay); chưa trừ phí giao / chi phí kỳ"
-              >
-                <span>Lãi gộp</span>
-                <span className="num min-w-[8.5rem] text-right">{money(orderGrossProfit)}</span>
               </div>
               <div className="flex items-baseline justify-end gap-6 border-t border-line pt-2 text-h2 text-ink">
                 <span>Tổng cộng</span>
@@ -641,13 +590,17 @@ export default function OrderDetailPage() {
         danger
         title={`Hủy đơn ${order.code}?`}
         message={
-          order.paymentStatus === 'paid' || order.paymentStatus === 'partial' ? (
-            'Hàng đang giữ sẽ được nhả. Đơn đã thu tiền sẽ chuyển sang Chờ hoàn tiền.'
-          ) : order.paymentStatus === 'deposited' ? (
+          order.paymentStatus === 'paid' ||
+          order.paymentStatus === 'partial' ||
+          order.paymentStatus === 'deposited' ? (
             <div className="space-y-2">
               <p>
-                Hàng đang giữ sẽ trả kho để bán lại. Tiền cọc khách đã trả sẽ không hoàn (mất cọc).
-                {order.depositAmount != null && Number(order.depositAmount) > 0 ? (
+                Hàng đang giữ sẽ được nhả. Toàn bộ số tiền khách đã thanh toán
+                {order.paymentStatus === 'deposited' ? ' (gồm tiền cọc)' : ''} sẽ chuyển sang{' '}
+                <strong>Chờ hoàn tiền</strong>.
+                {order.paymentStatus === 'deposited' &&
+                order.depositAmount != null &&
+                Number(order.depositAmount) > 0 ? (
                   <>
                     {' '}
                     Số cọc ước tính: <strong className="tabular-nums">{money(order.depositAmount)}</strong>.
@@ -656,7 +609,8 @@ export default function OrderDetailPage() {
                 Lý do hủy là bắt buộc.
               </p>
               <p className="text-small text-ink-muted">
-                Tham chiếu chính sách cửa hàng (web khách): <code>/chinh-sach#huy-don</code>
+                Ghi nhận hoàn tiền thủ công tại Thanh toán sau khi hủy. Tham chiếu chính sách web khách:{' '}
+                <code>/chinh-sach#huy-don</code>
               </p>
             </div>
           ) : (
@@ -666,7 +620,13 @@ export default function OrderDetailPage() {
         withNote
         noteRequired
         noteLabel="Lý do hủy"
-        confirmLabel={order.paymentStatus === 'deposited' ? 'Hủy và giữ cọc' : 'Hủy đơn'}
+        confirmLabel={
+          order.paymentStatus === 'paid' ||
+          order.paymentStatus === 'partial' ||
+          order.paymentStatus === 'deposited'
+            ? 'Hủy và chờ hoàn tiền'
+            : 'Hủy đơn'
+        }
         loading={cancel.isPending}
         onConfirm={(reason) => cancel.mutate(reason)}
         onClose={() => setCancelling(false)}

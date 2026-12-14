@@ -9,7 +9,6 @@ const MANUAL_NEXT: Partial<Record<OrderState, OrderState[]>> = {
   pending: ['confirmed'],
   confirmed: ['preparing'],
   preparing: ['to_ship'],
-  delivered: ['completed'],
 };
 
 const toItem = (order: (typeof db.orders)[number]) => {
@@ -44,6 +43,7 @@ function toDetail(id: number) {
     .filter((p) => p.status === 'success')
     .reduce((sum, p) => sum + (p.direction === 'in' ? p.amount : -p.amount), 0);
   const hasDelivered = deliveries.some((d) => d.state === 'delivered');
+  const hasDeliveryGoing = deliveries.some((d) => d.state === 'going');
   const blockedByLimit = order.isOverLimit && !order.approvedBy;
   const rawNext = blockedByLimit ? [] : (MANUAL_NEXT[order.state] ?? []);
   const nextStates = rawNext.filter((state) => {
@@ -76,7 +76,10 @@ function toDetail(id: number) {
     placedByName: userName(order.placedBy),
     approvedByName: userName(order.approvedBy),
     nextStates,
-    canCancel: !hasDelivered && !['delivered', 'completed', 'cancelled', 'partial', 'to_ship'].includes(order.state),
+    canCancel:
+      !hasDelivered
+      && !hasDeliveryGoing
+      && !['delivered', 'completed', 'cancelled', 'partial'].includes(order.state),
   };
 }
 
@@ -656,28 +659,45 @@ mock('POST', '/orders/:id/complete-at-counter', ({ params, userId }) => {
 mock('POST', '/orders/:id/cancel', ({ params, body, userId }) => {
   const order = db.orders.find((o) => o.id === Number(params.id));
   if (!order) fail(404, 'Không tìm thấy đơn hàng');
-  if (['delivered', 'completed', 'cancelled', 'partial', 'to_ship'].includes(order.state)) {
-    fail(409, 'Đơn đã sẵn sàng giao, đã giao hoặc đã kết thúc — không hủy thẳng, dùng phiếu trả hàng (RET)');
+  const deliveries = db.deliveries.filter((d) => d.orderId === order.id);
+  if (deliveries.some((d) => d.state === 'delivered')) {
+    fail(409, 'Đơn đã giao hàng — không hủy thẳng, dùng phiếu trả hàng (RET)');
+  }
+  if (deliveries.some((d) => d.state === 'going')) {
+    fail(409, 'Đang giao hàng — không hủy đơn. Hoàn tất hoặc đánh dấu thất bại chuyến giao trước.');
+  }
+  if (['delivered', 'completed', 'cancelled', 'partial'].includes(order.state)) {
+    fail(409, 'Đơn đã giao hoặc đã kết thúc — không hủy thẳng, dùng phiếu trả hàng (RET)');
   }
   if (!String(body.reason ?? '').trim()) fail(400, 'Vui lòng nhập lý do hủy');
-  const hadPaid = order.paymentStatus === 'paid' || order.paymentStatus === 'partial';
-  const forfeitDeposit = order.paymentStatus === 'deposited';
+  const needsRefund =
+    order.paymentStatus === 'paid' ||
+    order.paymentStatus === 'partial' ||
+    order.paymentStatus === 'deposited';
+  const wasDeposited = order.paymentStatus === 'deposited';
   releaseOrder(order, userId);
   order.state = 'cancelled';
-  if (hadPaid) order.paymentStatus = 'refund_pending';
-  else if (!forfeitDeposit) order.paymentStatus = 'unpaid';
-  // deposited → giữ nguyên (mất cọc)
+  if (needsRefund) {
+    order.paymentStatus = 'refund_pending';
+    db.payments
+      .filter((p) => p.orderId === order.id && p.direction === 'in' && p.status === 'success')
+      .forEach((p) => {
+        p.needsRefund = true;
+      });
+  } else {
+    order.paymentStatus = 'unpaid';
+  }
   order.updatedAt = new Date().toISOString();
   db.deliveries.filter((d) => d.orderId === order.id && d.state !== 'delivered').forEach((d) => (d.state = 'failed'));
   db.approvals.filter((a) => a.refType === 'sales_order' && a.refId === order.id && a.status === 'pending').forEach((a) => { a.status = 'rejected'; a.note = 'Đơn đã hủy'; a.decidedAt = new Date().toISOString(); });
   addOrderEvent(
     order.id,
     'cancelled',
-    hadPaid
-      ? `Hủy đơn (đã thu tiền — chờ hoàn tiền): ${body.reason}`
-      : forfeitDeposit
-        ? `Hủy đơn (mất cọc — hàng trả kho): ${body.reason}`
-        : `Hủy đơn: ${body.reason}`,
+    needsRefund
+      ? wasDeposited
+        ? `Hủy đơn (đã cọc — chờ hoàn toàn bộ đã thu): ${body.reason}`
+        : `Hủy đơn (đã thu tiền — chờ hoàn tiền): ${body.reason}`
+      : `Hủy đơn: ${body.reason}`,
     userId,
   );
   audit(userId, 'cancel', 'sales_order', order.id, { reason: body.reason, paymentStatus: order.paymentStatus });

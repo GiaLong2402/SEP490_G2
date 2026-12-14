@@ -593,16 +593,18 @@ function OrderDetail({ order, onChanged }) {
                           ? 'Hủy lúc này bạn sẽ mất tiền cọc; hàng giữ sẽ trả kho để bán lại.'
                           : depositCancelOutcome === 'REFUND'
                             ? 'Bạn có thể hủy trước khi duyệt lệnh sản xuất — cửa hàng sẽ hoàn tiền cọc.'
-                            : awaitingDeposit
-                              ? 'Bạn có thể hủy đơn khi chưa thanh toán cọc.'
-                              : 'Bạn có thể hủy đơn khi chưa thanh toán.'
+                            : order.isPaid
+                              ? 'Bạn có thể hủy trước khi đơn được vận chuyển — cửa hàng sẽ hoàn tiền theo quy trình.'
+                              : awaitingDeposit
+                                ? 'Bạn có thể hủy đơn khi chưa thanh toán cọc.'
+                                : 'Bạn có thể hủy đơn khi chưa thanh toán.'
                         : uiStatus === 'cancelled' || uiStatus === 'expired'
                           ? uiStatus === 'expired'
                             ? 'Đơn hết hạn thanh toán, hàng đã trả kho. Bạn có thể đặt lại đơn mới.'
                             : order.isDeposited
                               ? 'Đơn đã hủy. Tiền cọc không được hoàn; hàng đã trả kho.'
                               : 'Đơn đã hủy. Liên hệ cửa hàng nếu bạn cần hỗ trợ thêm.'
-                          : 'Đơn đã thanh toán không tự hủy được — liên hệ cửa hàng nếu cần đổi hoặc hủy.'}
+                          : 'Đơn đang giao hoặc đã kết thúc — không hủy trên website; liên hệ cửa hàng nếu cần hỗ trợ.'}
           </span>
           {confirmError && <span className="od-muted" role="alert">{confirmError}</span>}
         </div>

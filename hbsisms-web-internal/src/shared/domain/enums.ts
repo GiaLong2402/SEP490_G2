@@ -219,7 +219,7 @@ export type LedgerEntryType = 'in' | 'out' | 'hold' | 'release' | 'move' | 'adju
 export const ledgerEntryMeta: Meta<LedgerEntryType> = {
   in: { label: 'Nhập', tone: 'green' }, out: { label: 'Xuất', tone: 'blue' }, hold: { label: 'Giữ', tone: 'amber' }, release: { label: 'Nhả', tone: 'neutral' },
   move: { label: 'Chuyển', tone: 'neutral' }, adjust: { label: 'Điều chỉnh', tone: 'amber' }, damage: { label: 'Hỏng', tone: 'red' }, expire: { label: 'Hết hạn', tone: 'red' },
-  return: { label: 'Trả hàng', tone: 'green' },
+  return: { label: 'Hoàn hàng', tone: 'green' },
 };
 
 export type SupplierType = 'vessel' | 'market' | 'company' | 'other';
