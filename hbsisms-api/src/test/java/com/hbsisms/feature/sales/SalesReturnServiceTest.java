@@ -243,6 +243,10 @@ class SalesReturnServiceTest {
         when(deliveryRepository.findById(9L)).thenReturn(Optional.of(delivery));
         when(deliveryRepository.findByOrder_IdOrderByIdAsc(100L)).thenReturn(List.of(delivery));
         when(salesReturnRepository.findByDelivery_IdAndStatusNot(9L, ReturnStatus.REJECTED)).thenReturn(List.of());
+        // Chưa OUT (khách hủy sớm / đóng READY) → hoàn đủ, không áp 70%.
+        when(stockLedgerRepository.existsOutForSalesOrder(100L)).thenReturn(false);
+        order.setSubtotal(new BigDecimal("300000.00"));
+        order.setPaymentStatus(PaymentStatus.REFUND_PENDING);
 
         when(salesReturnRepository.findWithDetailsById(50L)).thenAnswer(inv -> {
             SalesReturn row = new SalesReturn();
@@ -266,10 +270,55 @@ class SalesReturnServiceTest {
                 7L);
 
         assertThat(response.deliveryId()).isEqualTo(9L);
+        assertThat(response.refundMode()).isEqualTo("full");
+        assertThat(response.defaultRefundPercent()).isNull();
         ArgumentCaptor<SalesReturn> captor = ArgumentCaptor.forClass(SalesReturn.class);
         verify(salesReturnRepository).save(captor.capture());
         assertThat(captor.getValue().getDelivery()).isSameAs(delivery);
         assertThat(captor.getValue().getItems().get(0).qty()).isEqualTo(3);
+    }
+
+    @Test
+    void create_fromFailedDelivery_afterStockOut_usesStaffPercentRefund() {
+        Delivery delivery = new Delivery();
+        ReflectionTestUtils.setField(delivery, "id", 9L);
+        delivery.setOrder(order);
+        delivery.setShipperType(ShipperType.STAFF);
+        delivery.setState(DeliveryState.FAILED);
+        delivery.setStartedAt(NOW.minusSeconds(3600));
+        delivery.setItems(List.of(new DeliveryItem(201L, 3)));
+        when(deliveryRepository.findById(9L)).thenReturn(Optional.of(delivery));
+        when(deliveryRepository.findByOrder_IdOrderByIdAsc(100L)).thenReturn(List.of(delivery));
+        when(salesReturnRepository.findByDelivery_IdAndStatusNot(9L, ReturnStatus.REJECTED)).thenReturn(List.of());
+        when(stockLedgerRepository.existsOutForSalesOrder(100L)).thenReturn(true);
+        order.setSubtotal(new BigDecimal("300000.00"));
+        order.setPaymentStatus(PaymentStatus.REFUND_PENDING);
+        when(paymentService.netPaid(100L)).thenReturn(new BigDecimal("300000.00"));
+
+        when(salesReturnRepository.findWithDetailsById(50L)).thenAnswer(inv -> {
+            SalesReturn row = new SalesReturn();
+            ReflectionTestUtils.setField(row, "id", 50L);
+            row.setCode("TH-2026-0001");
+            row.setOrder(order);
+            row.setDelivery(delivery);
+            row.setCustomer(order.getCustomer());
+            row.setReason("Không liên lạc được");
+            row.setAmount(new BigDecimal("300000.00"));
+            row.setItems(List.of(new ReturnItem(11L, null, 3, new BigDecimal("300000.00"))));
+            row.setStatus(ReturnStatus.PENDING);
+            row.setCreatedBy(actor);
+            ReflectionTestUtils.setField(row, "createdAt", NOW);
+            return Optional.of(row);
+        });
+
+        ReturnListItemResponse response = service.create(
+                new ReturnInputRequest(
+                        100L, 9L, "Không liên lạc được", List.of(new ReturnLineInput(11L, null, 3))),
+                7L);
+
+        assertThat(response.refundMode()).isEqualTo("staff_percent");
+        assertThat(response.defaultRefundPercent()).isEqualTo(70);
+        assertThat(response.suggestedRefundAmount()).isEqualByComparingTo("210000.00");
     }
 
     @Test

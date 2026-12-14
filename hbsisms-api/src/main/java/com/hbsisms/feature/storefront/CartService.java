@@ -154,9 +154,10 @@ public class CartService {
                     .ifPresent(this::removeAllItems);
         }
         if (sessionToken != null) {
-            cartRepository
-                    .findWithItemsBySessionTokenAndStatus(sessionToken, CartStatus.ACTIVE)
-                    .ifPresent(this::removeAllItems);
+            for (Cart cart :
+                    cartRepository.findWithItemsBySessionTokenAndStatus(sessionToken, CartStatus.ACTIVE)) {
+                removeAllItems(cart);
+            }
         }
     }
 
@@ -181,39 +182,41 @@ public class CartService {
         if (sessionToken == null) {
             return toResponse(reload(target.getId()));
         }
-        Cart guest = cartRepository
-                .findWithItemsBySessionTokenAndStatus(sessionToken, CartStatus.ACTIVE)
+        List<Cart> guests = cartRepository.findWithItemsBySessionTokenAndStatus(sessionToken, CartStatus.ACTIVE)
+                .stream()
                 .filter(c -> c.getCustomer() == null && !c.getId().equals(target.getId()))
-                .orElse(null);
-        if (guest == null) {
+                .toList();
+        if (guests.isEmpty()) {
             return toResponse(reload(target.getId()));
         }
 
         LocalDate today = LocalDate.now(clock);
-        for (CartItem guestItem : new ArrayList<>(guest.getItems())) {
-            ProductVariant variant = guestItem.getVariant();
-            long available = stockRepository.sumAvailableByVariantExcludingExpired(variant.getId(), today);
-            CartItem existing = cartItemRepository
-                    .findByCart_IdAndVariant_Id(target.getId(), variant.getId())
-                    .orElse(null);
-            int current = existing == null ? 0 : existing.getQty();
-            int merged = (int) Math.min((long) current + guestItem.getQty(), Math.max(available, current));
-            if (merged <= current) {
-                continue; // hết hàng hoặc tài khoản đã đủ số còn bán
+        for (Cart guest : guests) {
+            for (CartItem guestItem : new ArrayList<>(guest.getItems())) {
+                ProductVariant variant = guestItem.getVariant();
+                long available = stockRepository.sumAvailableByVariantExcludingExpired(variant.getId(), today);
+                CartItem existing = cartItemRepository
+                        .findByCart_IdAndVariant_Id(target.getId(), variant.getId())
+                        .orElse(null);
+                int current = existing == null ? 0 : existing.getQty();
+                int merged = (int) Math.min((long) current + guestItem.getQty(), Math.max(available, current));
+                if (merged <= current) {
+                    continue; // hết hàng hoặc tài khoản đã đủ số còn bán
+                }
+                if (existing != null) {
+                    existing.setQty(merged);
+                    cartItemRepository.save(existing);
+                } else {
+                    CartItem item = new CartItem();
+                    item.setVariant(variant);
+                    item.setQty(merged);
+                    target.addItem(item);
+                }
             }
-            if (existing != null) {
-                existing.setQty(merged);
-                cartItemRepository.save(existing);
-            } else {
-                CartItem item = new CartItem();
-                item.setVariant(variant);
-                item.setQty(merged);
-                target.addItem(item);
-            }
+            guest.setStatus(CartStatus.ABANDONED);
+            cartRepository.save(guest);
         }
         cartRepository.save(target);
-        guest.setStatus(CartStatus.ABANDONED);
-        cartRepository.save(guest);
         return toResponse(reload(target.getId()));
     }
 
@@ -225,7 +228,7 @@ public class CartService {
         }
         UUID session = requireSession(sessionToken);
         return cartRepository
-                .findWithItemsBySessionTokenAndStatus(session, CartStatus.ACTIVE)
+                .findFirstWithItemsBySessionTokenAndStatusOrderByIdDesc(session, CartStatus.ACTIVE)
                 .orElseGet(() -> cartRepository.save(Cart.forSession(session)));
     }
 
@@ -236,7 +239,8 @@ public class CartService {
                     .orElseThrow(() -> ApiException.notFound("Không tìm thấy giỏ hàng"));
         }
         return cartRepository
-                .findWithItemsBySessionTokenAndStatus(requireSession(sessionToken), CartStatus.ACTIVE)
+                .findFirstWithItemsBySessionTokenAndStatusOrderByIdDesc(
+                        requireSession(sessionToken), CartStatus.ACTIVE)
                 .orElseThrow(() -> ApiException.notFound("Không tìm thấy giỏ hàng"));
     }
 

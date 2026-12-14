@@ -16,7 +16,11 @@ function toItem(r: (typeof db.returns)[number]) {
   const merchandiseBase = Math.min(slip, Number(order?.subtotal ?? slip));
   let refundMode: 'full' | 'staff_percent' | 'carrier_manual' = 'full';
   if (delivery) {
-    refundMode = delivery.shipperType === 'carrier' ? 'carrier_manual' : 'staff_percent';
+    // Chưa bắt đầu giao / chưa xuất → hoàn đủ (khách hủy sớm). % chỉ khi đã đi giao.
+    const everShipped = Boolean(delivery.startedAt);
+    if (delivery.shipperType === 'carrier') refundMode = 'carrier_manual';
+    else if (everShipped) refundMode = 'staff_percent';
+    else refundMode = 'full';
   }
   const defaultRefundPercent = 70;
   const suggestedRefundAmount =
@@ -24,7 +28,7 @@ function toItem(r: (typeof db.returns)[number]) {
       ? Math.round((merchandiseBase * defaultRefundPercent) / 100)
       : refundMode === 'carrier_manual'
         ? netPaid
-        : slip;
+        : Math.min(slip, netPaid || slip);
   return {
     ...r,
     orderCode: order?.code ?? null,

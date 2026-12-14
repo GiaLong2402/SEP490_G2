@@ -128,9 +128,12 @@ function order({
           ? depositAmount
           : 0,
     canCancel:
-      (state === 'PENDING' && paymentStatus !== 'PAID') ||
-      (state === 'CONFIRMED' && paymentStatus !== 'PAID') ||
-      depositedCancelable,
+      !['TO_SHIP', 'PARTIAL', 'DELIVERED', 'COMPLETED', 'CANCELLED', 'EXPIRED'].includes(state) &&
+      (depositedCancelable ||
+        paymentStatus === 'PAID' ||
+        paymentStatus === 'PARTIAL' ||
+        state === 'PENDING' ||
+        state === 'CONFIRMED'),
     canConfirmReceived: state === 'DELIVERED',
   }
 }

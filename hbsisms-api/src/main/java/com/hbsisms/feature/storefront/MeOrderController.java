@@ -4,13 +4,16 @@ import com.hbsisms.common.web.PageResponse;
 import com.hbsisms.feature.customer.Customer;
 import com.hbsisms.feature.customer.MeCustomerResolver;
 import com.hbsisms.feature.payment.payos.dto.PayosLinkResponse;
+import com.hbsisms.feature.storefront.dto.MeOrderCancelRequest;
 import com.hbsisms.feature.storefront.dto.MeOrderDetailResponse;
 import com.hbsisms.security.AuthUser;
+import jakarta.validation.Valid;
 import org.springframework.http.HttpStatus;
 import org.springframework.security.core.annotation.AuthenticationPrincipal;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
+import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.ResponseStatus;
@@ -43,8 +46,11 @@ public class MeOrderController {
     }
 
     @PostMapping("/{code}/cancel")
-    public MeOrderDetailResponse cancel(@AuthenticationPrincipal AuthUser user, @PathVariable String code) {
-        return meOrderService.cancelMine(customer(user), code);
+    public MeOrderDetailResponse cancel(
+            @AuthenticationPrincipal AuthUser user,
+            @PathVariable String code,
+            @Valid @RequestBody MeOrderCancelRequest request) {
+        return meOrderService.cancelMine(customer(user), code, request.reason());
     }
 
     /** Khách xác nhận đã nhận hàng (DELIVERED → COMPLETED). */

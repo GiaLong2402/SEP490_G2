@@ -15,8 +15,12 @@ export const ordersApi = {
     return fromOrderDto(await api.get(`/me/orders/${encodeURIComponent(code)}`, null, signal))
   },
 
-  async cancel(code) {
-    return fromOrderDto(await api.post(`/me/orders/${encodeURIComponent(code)}/cancel`))
+  async cancel(code, reason) {
+    return fromOrderDto(
+      await api.post(`/me/orders/${encodeURIComponent(code)}/cancel`, {
+        reason: String(reason || '').trim(),
+      }),
+    )
   },
 
   /** Khách xác nhận đã nhận hàng (DELIVERED → COMPLETED). */

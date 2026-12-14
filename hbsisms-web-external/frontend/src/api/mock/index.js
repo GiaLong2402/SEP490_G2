@@ -91,7 +91,7 @@ function addressRoutes(method, parts, body) {
 }
 
 /* ---------- /me/orders ---------- */
-function orderRoutes(method, parts) {
+function orderRoutes(method, parts, body) {
   if (parts.length === 2 && method === 'GET') return page(scenario() === 'empty' ? [] : clone(orders))
   const o = findOrder(decodeURIComponent(parts[2]))
   if (parts.length === 3 && method === 'GET') {
@@ -101,13 +101,16 @@ function orderRoutes(method, parts) {
   }
   if (parts[3] === 'cancel' && method === 'POST') {
     if (!o.canCancel) throw new ApiError(409, 'Đơn này không thể hủy nữa.')
+    const reason = String(body?.reason ?? '').trim()
+    if (!reason) throw new ApiError(400, 'Vui lòng chọn hoặc nhập lý do hủy')
     const outcome = String(o.depositCancelOutcome || 'NONE').toUpperCase()
     const forfeitDeposit = outcome === 'FORFEIT'
     const refundDeposit = outcome === 'REFUND'
+    const hadPaid = o.paymentStatus === 'PAID' || o.paymentStatus === 'PARTIAL'
     o.state = 'CANCELLED'
     if (forfeitDeposit) {
       // giữ DEPOSITED
-    } else if (refundDeposit) {
+    } else if (refundDeposit || hadPaid) {
       o.paymentStatus = 'REFUND_PENDING'
     } else {
       o.paymentStatus = 'UNPAID'
@@ -116,14 +119,17 @@ function orderRoutes(method, parts) {
     o.canConfirmReceived = false
     o.depositCancelOutcome = 'NONE'
     o.holdExpiresAt = null
+    const outcomeText = forfeitDeposit
+      ? 'Khách hủy — mất tiền cọc, hàng trả kho'
+      : refundDeposit
+        ? 'Khách hủy trước khi duyệt SX — chờ hoàn cọc'
+        : hadPaid
+          ? 'Khách hủy (chờ hoàn tiền)'
+          : 'Khách hủy đơn chưa thanh toán'
     o.events.unshift({
       id: nextId++,
       eventType: 'CANCELLED',
-      description: forfeitDeposit
-        ? 'Khách hủy — mất tiền cọc, hàng trả kho'
-        : refundDeposit
-          ? 'Khách hủy trước khi duyệt SX — chờ hoàn cọc'
-          : 'Khách hủy đơn',
+      description: `${outcomeText}: ${reason}`,
       createdAt: new Date().toISOString(),
     })
     return clone(o)
@@ -378,7 +384,7 @@ export async function mockRequest(method, path, { body, query, headers } = {}) {
       ],
     }
   } else if (root === 'me' && second === 'addresses') result = addressRoutes(method, parts, body)
-  else if (root === 'me' && second === 'orders') result = orderRoutes(method, parts)
+  else if (root === 'me' && second === 'orders') result = orderRoutes(method, parts, body)
   else if (root === 'me' && second === 'sales-requests') result = requestRoutes(method, parts, body)
   else if (root === 'checkout' && method === 'POST') result = checkout(body, headers)
   else if (root === 'payments' && parts[2] === 'return') result = paymentReturn(query || {})

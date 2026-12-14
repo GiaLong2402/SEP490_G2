@@ -28,7 +28,7 @@ export const navigation: NavGroup[] = [
       { to: '/orders', label: 'Đơn hàng', icon: ShoppingCart, permission: 'orders' },
       { to: '/picking', label: 'Soạn hàng', icon: PackageSearch, permission: ['orders', 'inventory'] },
       { to: '/deliveries', label: 'Giao hàng', icon: Truck, permission: ['orders', 'inventory'] },
-      { to: '/returns', label: 'Trả hàng', icon: RotateCcw, permission: 'orders' },
+      { to: '/returns', label: 'Hoàn hàng', icon: RotateCcw, permission: 'orders' },
     ],
   },
   {

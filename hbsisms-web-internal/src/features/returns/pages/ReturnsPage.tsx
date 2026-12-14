@@ -54,7 +54,7 @@ function statusToast(status: ReturnStatus, receiveBack?: boolean) {
     case 'refunded':
       return 'Đã ghi nhận hoàn tiền (kèm bill CK). Tồn không đổi — F5 Thanh toán.';
     default:
-      return 'Đã cập nhật phiếu trả';
+      return 'Đã cập nhật phiếu hoàn hàng';
   }
 }
 
@@ -229,9 +229,9 @@ export default function ReturnsPage() {
   );
 
   const openRefund = (r: ReturnListItem) => {
-    const mode = r.refundMode ?? (r.deliveryId ? 'staff_percent' : 'full');
+    const mode = r.refundMode ?? 'full';
     const suggested = Number(r.suggestedRefundAmount ?? r.amount ?? 0);
-    const pct = r.defaultRefundPercent ?? 70;
+    const pct = r.defaultRefundPercent ?? (mode === 'staff_percent' ? 70 : 100);
     setConfirm({
       id: r.id,
       status: 'refunded',
@@ -383,14 +383,14 @@ export default function ReturnsPage() {
 
   const confirmCopy = confirm?.status === 'rejected'
     ? {
-        title: 'Hủy phiếu trả?',
+        title: 'Hủy phiếu hoàn hàng?',
         message: `Hủy ${confirm.code ?? ''} nếu tạo nhầm hoặc khách không gửi hàng về. Tồn kho không đổi.`,
         confirmLabel: 'Hủy phiếu',
         danger: true,
       }
     : confirm?.status === 'discarded'
       ? {
-          title: 'Bỏ hàng trên phiếu trả?',
+          title: 'Bỏ hàng trên phiếu hoàn hàng?',
           message: confirm.receiveBack
             ? `Phiếu ${confirm.code ?? ''}: bỏ cả số trên phiếu — trừ hàng đang giữ, không cộng khả dụng. Không dùng Báo hỏng kho.`
             : `Phiếu ${confirm.code ?? ''}: bỏ cả số trên phiếu — không nhập lại tồn (hàng không bán lại). Không dùng Báo hỏng kho.`,
@@ -412,8 +412,8 @@ export default function ReturnsPage() {
               confirm?.refundMode === 'carrier_manual'
                 ? `Phiếu ${confirm?.code ?? ''}: nhập số đã chuyển thực tế cho khách (sau thỏa thuận nhà xe), kèm bill CK.`
                 : confirm?.refundMode === 'staff_percent'
-                  ? `Phiếu ${confirm?.code ?? ''}: hoàn theo mức % trên tiền hàng (mặc định cấu hình), kèm bill CK.`
-                  : `Phiếu ${confirm?.code ?? ''}: hoàn đủ giá trị phiếu, kèm bill CK. Không gọi PayOS.`,
+                  ? `Phiếu ${confirm?.code ?? ''}: hoàn theo mức % trên tiền hàng (mặc định cấu hình — giao thất bại sau khi đã xuất kho), kèm bill CK.`
+                  : `Phiếu ${confirm?.code ?? ''}: hoàn đủ tiền đã thu (hủy sớm / hàng chưa xuất kho), kèm bill CK.`,
             confirmLabel: 'Đã hoàn tiền',
             danger: false,
           };
@@ -442,15 +442,15 @@ export default function ReturnsPage() {
   return (
     <>
       <PageHeader
-        title="Trả hàng"
-        actions={<Button variant="primary" icon={<Plus size={15} />} onClick={() => { resetForm(); setOpen(true); }}>Tạo phiếu trả</Button>}
+        title="Hoàn hàng"
+        actions={<Button variant="primary" icon={<Plus size={15} />} onClick={() => { resetForm(); setOpen(true); }}>Tạo phiếu hoàn hàng</Button>}
       />
       <Card flush>
         <FilterBar>
           <SearchBox value={list.q} onChange={list.setQ} placeholder="Tìm mã, đơn, khách..." />
           <FilterSelect label="Trạng thái" value={list.filters.status} onChange={(v) => list.setFilter('status', v)}>{enumOptions(returnStatusMeta)}</FilterSelect>
         </FilterBar>
-        <DataTable columns={columns} rows={data?.items} rowKey={(r) => r.id} loading={isLoading} error={error} onRetry={refetch} emptyText="Chưa có phiếu trả hàng" />
+        <DataTable columns={columns} rows={data?.items} rowKey={(r) => r.id} loading={isLoading} error={error} onRetry={refetch} emptyText="Chưa có phiếu hoàn hàng" />
         {data && <Pagination page={data.page} pageSize={data.pageSize} total={data.total} onChange={list.setPage} />}
       </Card>
 
@@ -535,7 +535,7 @@ export default function ReturnsPage() {
             />
           </Field>
           {mode === 'full' && (
-            <p className="mt-1 text-small text-ink-faint">Trả hàng thường — hoàn đủ giá trị phiếu.</p>
+            <p className="mt-1 text-small text-ink-faint">Hoàn hàng thường — hoàn đủ giá trị phiếu.</p>
           )}
           {mode === 'staff_percent' && amountDiffersFromSuggest && (
             <Field
@@ -637,7 +637,7 @@ export default function ReturnsPage() {
 
       <Modal
         open={open}
-        title={receiveBack ? 'Nhận hàng về (giao thất bại)' : 'Tạo phiếu trả hàng'}
+        title={receiveBack ? 'Nhận hàng về (giao thất bại)' : 'Tạo phiếu hoàn hàng'}
         width="lg"
         onClose={() => { setOpen(false); resetForm(); }}
         onSubmit={() => {

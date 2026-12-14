@@ -12,7 +12,7 @@ const TYPE_META: Record<OwnerInboxType, { label: string; tone: 'amber' | 'red' |
   payment_mismatch: { label: 'Lệch tiền', tone: 'amber' },
   late_payos_refund: { label: 'PayOS muộn', tone: 'red' },
   delivery_failed_open: { label: 'Giao thất bại', tone: 'red' },
-  return_pending_inspect: { label: 'Trả hàng', tone: 'blue' },
+  return_pending_inspect: { label: 'Hoàn hàng', tone: 'blue' },
 };
 
 /** Nút badge + drawer việc cần Chủ — Inter 3 dòng 13 sóng B (API dòng 11). */
