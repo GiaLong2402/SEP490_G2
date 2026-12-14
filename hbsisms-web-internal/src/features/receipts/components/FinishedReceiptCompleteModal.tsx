@@ -286,18 +286,20 @@ export function FinishedReceiptFields({ form, productLabel }: { form: FinishedRe
       <Field
         label="Vị trí"
         required
-        className="lg:col-span-4"
+        className="sm:col-span-2 lg:col-span-4"
         error={touched ? errors.location : undefined}
         tip={preferredZones.length ? `Ưu tiên khu ${preferredZones.join('/')}` : undefined}
       >
-        <LocationPicker
-          warehouses={form.warehouses}
-          value={v.locationId}
-          need={qtyValid ? n : 1}
-          roomFor={(id) => form.roomOf.get(id) ?? 0}
-          onChange={set.locationId}
-          preferredZones={preferredZones}
-        />
+        <div className="w-full min-w-0">
+          <LocationPicker
+            warehouses={form.warehouses}
+            value={v.locationId}
+            need={qtyValid ? n : 1}
+            roomFor={(id) => form.roomOf.get(id) ?? 0}
+            onChange={set.locationId}
+            preferredZones={preferredZones}
+          />
+        </div>
       </Field>
       {locationOffPrefer && (
         <div className="sm:col-span-2 lg:col-span-12">

@@ -95,6 +95,7 @@ function orderMatchesSharedFilters(o: (typeof db.orders)[number], query: Record<
   }
   if (query.orderType && o.orderType !== query.orderType) return false;
   if (query.paymentStatus && o.paymentStatus !== query.paymentStatus) return false;
+  if (query.excludeRefunded && !query.paymentStatus && o.paymentStatus === 'refunded') return false;
   if (query.channel && o.channel !== query.channel) return false;
   if (query.allocationStatus && o.allocationStatus !== query.allocationStatus) return false;
   if (customerId != null && !Number.isNaN(customerId) && o.customerId !== customerId) return false;

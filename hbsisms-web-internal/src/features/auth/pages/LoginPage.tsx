@@ -181,7 +181,7 @@ export default function LoginPage() {
 
   const tabClass = (active: boolean) =>
     [
-      'flex-1 rounded-md px-3 py-2 text-small font-medium transition-colors',
+      'flex-1 min-h-11 rounded-md px-3 py-2.5 text-small font-medium transition-colors',
       active
         ? 'bg-card text-ink shadow-sm'
         : 'text-ink-muted hover:text-ink',
@@ -234,8 +234,8 @@ export default function LoginPage() {
       </section>
 
       {/* Form panel */}
-      <section className="login-form-panel relative flex flex-1 items-center justify-center px-4 py-12 md:px-12 lg:px-16">
-        <div className="login-fade-up-delay login-form-card w-full max-w-[400px] px-7 py-8 md:max-w-[428px] md:px-9 md:py-9">
+      <section className="login-form-panel relative flex flex-1 items-center justify-center px-4 py-8 sm:py-12 md:px-12 lg:px-16">
+        <div className="login-fade-up-delay login-form-card w-full max-w-[400px] px-5 py-7 sm:px-7 sm:py-8 md:max-w-[428px] md:px-9 md:py-9">
           <header className="mb-6">
             <h2 className="login-brand-title text-[1.3rem] text-ink md:text-[1.45rem]">Đăng nhập</h2>
           </header>
@@ -280,7 +280,7 @@ export default function LoginPage() {
                       autoFocus
                       inputMode="numeric"
                       autoComplete="tel"
-                      placeholder="0901234567"
+                      placeholder=""
                       value={phone}
                       onChange={(e) => {
                         setPhone(e.target.value.replace(/\D/g, '').slice(0, 10));

@@ -5,7 +5,7 @@ import com.hbsisms.feature.user.AppUser;
 import com.hbsisms.feature.user.UserRepository;
 import org.springframework.stereotype.Service;
 
-/** Ghi thông báo cho mọi tài khoản Chủ đang hoạt động. */
+/** Ghi thông báo cho Chủ + Quản trị đang hoạt động (demo thường đăng nhập admin). */
 @Service
 public class OwnerNotifier {
 
@@ -20,9 +20,11 @@ public class OwnerNotifier {
     /** @return số thông báo đã ghi */
     public int notifyOwners(String type, String title, String body, String link) {
         int count = 0;
-        for (AppUser owner : userRepository.findByRole_CodeAndActiveTrue(DefaultRoles.OWNER)) {
-            notificationService.notifyUser(owner, type, title, body, link);
-            count++;
+        for (String role : new String[] {DefaultRoles.OWNER, DefaultRoles.ADMIN}) {
+            for (AppUser user : userRepository.findByRole_CodeAndActiveTrue(role)) {
+                notificationService.notifyUser(user, type, title, body, link);
+                count++;
+            }
         }
         return count;
     }

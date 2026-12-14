@@ -8,6 +8,7 @@ import static org.mockito.Mockito.when;
 import com.hbsisms.feature.approval.ApprovalStatus;
 import com.hbsisms.feature.approval.ApprovalTask;
 import com.hbsisms.feature.approval.ApprovalTaskRepository;
+import com.hbsisms.feature.catalog.SellPriceReviewService;
 import com.hbsisms.feature.payment.PaymentRepository;
 import com.hbsisms.feature.payment.PaymentStatus;
 import com.hbsisms.feature.sales.dto.OwnerInboxItemResponse;
@@ -41,6 +42,9 @@ class OrderOwnerInboxServiceTest {
     @Mock
     private SalesReturnRepository salesReturnRepository;
 
+    @Mock
+    private SellPriceReviewService sellPriceReviewService;
+
     @InjectMocks
     private OrderOwnerInboxService service;
 
@@ -69,6 +73,7 @@ class OrderOwnerInboxServiceTest {
         when(paymentRepository.findByReconcileFlagIn(any())).thenReturn(List.of());
         when(salesOrderRepository.findAll(any(Specification.class), any(Sort.class))).thenReturn(List.of());
         when(salesReturnRepository.findByStatusOrderByCreatedAtDesc(ReturnStatus.PENDING)).thenReturn(List.of());
+        when(sellPriceReviewService.inboxItems()).thenReturn(List.of());
 
         OwnerInboxResponse response = service.list();
 
@@ -89,6 +94,7 @@ class OrderOwnerInboxServiceTest {
         when(paymentRepository.findByReconcileFlagIn(any())).thenReturn(List.of());
         when(salesOrderRepository.findAll(any(Specification.class), any(Sort.class))).thenReturn(List.of());
         when(salesReturnRepository.findByStatusOrderByCreatedAtDesc(ReturnStatus.PENDING)).thenReturn(List.of());
+        when(sellPriceReviewService.inboxItems()).thenReturn(List.of());
 
         assertThat(service.list().items()).isEmpty();
     }

@@ -243,8 +243,8 @@ export default function CostingPage() {
       header: 'Trạng thái',
       cell: (p) => <Chip tone={statusMeta[p.status].tone}>{statusMeta[p.status].label}</Chip>,
     },
-    { key: 'opened', header: 'Mở lúc', cell: (p) => dateTime(p.openedAt) },
-    { key: 'closed', header: 'Khóa lúc', cell: (p) => dateTime(p.closedAt) },
+    { key: 'opened', header: 'Mở lúc', hideOnMobile: true, cell: (p) => dateTime(p.openedAt) },
+    { key: 'closed', header: 'Khóa lúc', hideOnMobile: true, cell: (p) => dateTime(p.closedAt) },
   ];
 
   const ohColumns: Column<OverheadAllocationLine>[] = [
@@ -264,6 +264,7 @@ export default function CostingPage() {
     {
       key: 'kg',
       header: 'Kg NVL',
+      hideOnMobile: true,
       align: 'right',
       cell: (r) => (
         <span className="num text-ink-muted">
@@ -275,6 +276,7 @@ export default function CostingPage() {
     {
       key: 'share',
       header: 'Tỷ trọng',
+      hideOnMobile: true,
       align: 'right',
       cell: (r) => <span className="num text-ink-muted">{num(r.sharePercent)}%</span>,
     },
@@ -290,6 +292,7 @@ export default function CostingPage() {
     },
     {
       key: 'trays',
+      hideOnMobile: true,
       header: (
         <span title="actualQty quy đổi khay 1 kg">Kg quy đổi</span>
       ),

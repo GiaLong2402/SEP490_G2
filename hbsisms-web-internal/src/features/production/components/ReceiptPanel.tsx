@@ -19,6 +19,7 @@ export function reportedEvent(o: ProductionOrder, unitLabel: (u: string) => stri
   if (defect) details.push(`Hỏng ${num(defect)} khay${o.defectReason ? ` (${o.defectReason.toLowerCase()})` : ''}`);
   for (const l of o.leftovers ?? []) details.push(`Trả ${num(l.qty)} ${unitLabel(l.unit)} ${l.rawMaterialName.toLowerCase()} → lô ${l.lotCode}`);
   if (o.finishedReceiptCode) details.push(`Tạo phiếu nhập ${o.finishedReceiptCode}`);
+  else if ((actual ?? 0) <= 0 && defect) details.push('Không tạo phiếu nhập TP (toàn hỏng)');
   return {
     what: `Báo làm xong ${num(actual)}/${num(plan)} khay${o.packLocked ? ` · ${packLabelOf(o)}` : ''}`,
     details,

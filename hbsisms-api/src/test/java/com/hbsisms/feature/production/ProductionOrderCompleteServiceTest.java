@@ -476,35 +476,98 @@ class ProductionOrderCompleteServiceTest {
     }
 
     @Test
-    void complete_withDefect_byWarehouse_waitsForOwner() {
-        ProductionOrder order = defectReadyOrder();
-
-        ProductionOrderResponse response = service.complete(7L, defectRequest(TODAY), 2L);
-
-        assertThat(order.getStatus()).isEqualTo(ProductionOrderStatus.IN_PROGRESS);
-        assertThat(order.getActualQty()).isNull();
-        assertThat(order.getDefectQty()).isNull();
-        assertThat(response.defectReview().status()).isEqualTo(DefectReviewStatus.PENDING);
-        assertThat(response.defectReview().defectReason()).isEqualTo("Vỡ khay");
-        verify(goodsReceiptService, never()).createPendingFinishedFromProduction(any(), any(), any(), any());
-
-        assertThatThrownBy(() -> service.complete(7L, defectRequest(TODAY), 2L))
-                .isInstanceOf(ApiException.class)
-                .hasMessageContaining("chờ Chủ duyệt");
-        assertThatThrownBy(() -> service.attachDefectProof(7L, List.of(PHOTO), 2L))
-                .isInstanceOf(ApiException.class);
-    }
-
-    @Test
-    void reviewDefect_approved_finishesWithSubmittedNumbers() {
+    void complete_withDefect_byWarehouse_finishesAtOnce() {
         ProductionOrder order = defectReadyOrder();
         GoodsReceipt receipt = new GoodsReceipt();
         ReflectionTestUtils.setField(receipt, "id", 1L);
         receipt.setCode("PN-1");
         when(goodsReceiptService.createPendingFinishedFromProduction(eq(7L), eq("LSX-7"), any(), eq(2L)))
                 .thenReturn(receipt);
+        when(productionOrderRepository.save(any())).thenAnswer(inv -> inv.getArgument(0));
+        when(materialLineRepository.findByProductionOrder_IdOrderBySortOrderAscIdAsc(7L)).thenReturn(List.of());
+        when(leftoverRepository.findByProductionOrder_IdOrderByIdAsc(7L)).thenReturn(List.of());
+
+        ProductionOrderResponse response = service.complete(7L, defectRequest(TODAY), 2L);
+
+        assertThat(response.status()).isEqualTo(ProductionOrderStatus.AWAITING_RECEIPT);
+        assertThat(order.getStatus()).isEqualTo(ProductionOrderStatus.AWAITING_RECEIPT);
+        assertThat(order.getActualQty()).isEqualByComparingTo("8");
+        assertThat(order.getDefectQty()).isEqualByComparingTo("2");
+        assertThat(order.getDefectReason()).isEqualTo("Vỡ khay");
+        assertThat(order.getDefectProofImageUrls()).containsExactly(PHOTO);
+        assertThat(order.getDefectReviewStatus()).isNull();
+        verify(goodsReceiptService).createPendingFinishedFromProduction(eq(7L), eq("LSX-7"), any(), eq(2L));
+    }
+
+    @Test
+    void complete_allDefect_completesWithoutFinishedReceipt() {
+        ProductionOrder order = defectReadyOrder();
+        when(productionOrderRepository.save(any())).thenAnswer(inv -> inv.getArgument(0));
+        when(materialLineRepository.findByProductionOrder_IdOrderBySortOrderAscIdAsc(7L)).thenReturn(List.of());
+        when(leftoverRepository.findByProductionOrder_IdOrderByIdAsc(7L)).thenReturn(List.of());
+
+        ProductionOrderResponse response = service.complete(
+                7L,
+                new ProductionOrderCompleteRequest(
+                        BigDecimal.ZERO,
+                        null,
+                        null,
+                        TODAY,
+                        BigDecimal.TEN,
+                        "Vỡ hết",
+                        List.of(PHOTO),
+                        List.of(),
+                        List.of()),
+                2L);
+
+        assertThat(response.status()).isEqualTo(ProductionOrderStatus.COMPLETED);
+        assertThat(order.getStatus()).isEqualTo(ProductionOrderStatus.COMPLETED);
+        assertThat(order.getActualQty()).isEqualByComparingTo("0");
+        assertThat(order.getDefectQty()).isEqualByComparingTo("10");
+        assertThat(order.getDefectReason()).isEqualTo("Vỡ hết");
+        assertThat(order.getFinishedReceipt()).isNull();
+        assertThat(response.finishedReceiptCode()).isNull();
+        verify(goodsReceiptService, never()).createPendingFinishedFromProduction(any(), any(), any(), any());
+    }
+
+    @Test
+    void complete_zeroActual_withoutFullDefect_returns400() {
+        ProductionOrder order = defectReadyOrder();
+
+        assertThatThrownBy(() -> service.complete(
+                        7L,
+                        new ProductionOrderCompleteRequest(
+                                BigDecimal.ZERO,
+                                null,
+                                null,
+                                TODAY,
+                                new BigDecimal("9"),
+                                "Thiếu 1",
+                                List.of(PHOTO),
+                                List.of(),
+                                List.of()),
+                        2L))
+                .isInstanceOf(ApiException.class)
+                .satisfies(ex -> assertThat(((ApiException) ex).getStatus()).isEqualTo(HttpStatus.BAD_REQUEST));
+        verify(goodsReceiptService, never()).createPendingFinishedFromProduction(any(), any(), any(), any());
+    }
+
+    @Test
+    void reviewDefect_approved_finishesLegacyPendingSubmission() {
+        ProductionOrder order = defectReadyOrder();
+        GoodsReceipt receipt = new GoodsReceipt();
+        ReflectionTestUtils.setField(receipt, "id", 1L);
+        receipt.setCode("PN-1");
+        when(goodsReceiptService.createPendingFinishedFromProduction(eq(7L), eq("LSX-7"), any(), eq(2L)))
+                .thenReturn(receipt);
+        when(productionOrderRepository.save(any())).thenAnswer(inv -> inv.getArgument(0));
+        when(materialLineRepository.findByProductionOrder_IdOrderBySortOrderAscIdAsc(7L)).thenReturn(List.of());
+        when(leftoverRepository.findByProductionOrder_IdOrderByIdAsc(7L)).thenReturn(List.of());
+
         LocalDate yesterday = TODAY.minusDays(1);
-        service.complete(7L, defectRequest(yesterday), 2L);
+        order.setDefectSubmission(defectRequest(yesterday));
+        order.setDefectReviewStatus(DefectReviewStatus.PENDING);
+        order.setDefectSubmittedBy(user(2L, "warehouse"));
 
         ProductionOrderResponse response = service.reviewDefect(7L, true, null, 1L);
 
@@ -515,16 +578,14 @@ class ProductionOrderCompleteServiceTest {
         assertThat(order.getFinishedDate()).isEqualTo(yesterday);
         assertThat(order.getDefectReviewStatus()).isEqualTo(DefectReviewStatus.APPROVED);
         assertThatThrownBy(() -> service.reviewDefect(7L, true, null, 1L)).isInstanceOf(ApiException.class);
-        // Ảnh đã duyệt thì khóa.
-        assertThatThrownBy(() -> service.attachDefectProof(7L, List.of(PHOTO + "2"), 2L))
-                .isInstanceOf(ApiException.class)
-                .hasMessageContaining("không thay được");
     }
 
     @Test
-    void reviewDefect_rejected_needsReason_thenWarehouseResubmits() {
+    void reviewDefect_rejected_needsReason_legacyPending() {
         ProductionOrder order = defectReadyOrder();
-        service.complete(7L, defectRequest(TODAY), 2L);
+        order.setDefectSubmission(defectRequest(TODAY));
+        order.setDefectReviewStatus(DefectReviewStatus.PENDING);
+        order.setDefectSubmittedBy(user(2L, "warehouse"));
 
         assertThatThrownBy(() -> service.reviewDefect(7L, false, "  ", 1L))
                 .isInstanceOf(ApiException.class)
@@ -539,20 +600,20 @@ class ProductionOrderCompleteServiceTest {
         assertThat(rejected.defectReview().rejectReason()).isEqualTo("Ảnh mờ");
         assertThat(order.getStatus()).isEqualTo(ProductionOrderStatus.IN_PROGRESS);
 
-        assertThatThrownBy(() -> service.complete(7L, defectRequest(TODAY), 2L))
-                .isInstanceOf(ApiException.class)
-                .hasMessageContaining("Chưa có thay đổi");
-        assertThat(order.getDefectReviewStatus()).isEqualTo(DefectReviewStatus.REJECTED);
+        // Hướng A: kho báo lại (kể cả cùng số liệu) → finish luôn, không tạo PENDING mới.
+        GoodsReceipt receipt = new GoodsReceipt();
+        ReflectionTestUtils.setField(receipt, "id", 1L);
+        receipt.setCode("PN-1");
+        when(goodsReceiptService.createPendingFinishedFromProduction(eq(7L), eq("LSX-7"), any(), eq(2L)))
+                .thenReturn(receipt);
+        when(productionOrderRepository.save(any())).thenAnswer(inv -> inv.getArgument(0));
+        when(materialLineRepository.findByProductionOrder_IdOrderBySortOrderAscIdAsc(7L)).thenReturn(List.of());
+        when(leftoverRepository.findByProductionOrder_IdOrderByIdAsc(7L)).thenReturn(List.of());
 
-        ProductionOrderResponse again = service.complete(
-                7L,
-                new ProductionOrderCompleteRequest(
-                        new BigDecimal("8"), null, null, TODAY, new BigDecimal("2"), "Vỡ khay",
-                        List.of(PHOTO + "2"), List.of(), null),
-                2L);
-        assertThat(again.defectReview().status()).isEqualTo(DefectReviewStatus.PENDING);
-        assertThat(again.defectReview().rejectReason()).isNull();
-        verify(goodsReceiptService, never()).createPendingFinishedFromProduction(any(), any(), any(), any());
+        ProductionOrderResponse again = service.complete(7L, defectRequest(TODAY), 2L);
+        assertThat(again.status()).isEqualTo(ProductionOrderStatus.AWAITING_RECEIPT);
+        assertThat(order.getDefectReviewStatus()).isNull();
+        verify(goodsReceiptService).createPendingFinishedFromProduction(eq(7L), eq("LSX-7"), any(), eq(2L));
     }
 
     /** Bản gửi duyệt lưu dạng JSON — đọc lại phải y nguyên (ngày, số lẻ, khay). */

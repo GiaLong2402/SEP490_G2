@@ -111,8 +111,8 @@ function Metric({
         ) : null}
       </div>
       <div
-        className={`mt-1.5 tabular-nums tracking-tight ${
-          emphasize ? 'text-[1.65rem] font-semibold leading-none' : 'text-h2 font-semibold'
+        className={`mt-1.5 break-words tabular-nums tracking-tight ${
+          emphasize ? 'text-h1 font-semibold leading-none sm:text-[1.65rem]' : 'text-h2 font-semibold'
         } ${danger ? 'text-red-fg' : 'text-ink'}`}
       >
         {value}
@@ -134,7 +134,7 @@ function Metric({
 
 function Op({ children }: { children: ReactNode }) {
   return (
-    <div className="hidden items-center justify-center text-h2 text-ink-faint sm:flex" aria-hidden>
+    <div className="flex items-center justify-center py-0.5 text-body text-ink-faint sm:py-0 sm:text-h2" aria-hidden>
       {children}
     </div>
   );
@@ -190,10 +190,10 @@ export default function ReportsPage() {
             : 'Doanh thu, vốn hàng và lợi nhuận theo kỳ'
         }
         actions={
-          <div className="flex flex-wrap items-center gap-2">
+          <div className="flex w-full flex-wrap items-center gap-2 sm:w-auto">
             <Select
               aria-label="Kiểu kỳ"
-              className="!w-[140px]"
+              className="w-full min-w-0 sm:!w-[140px]"
               value={mode}
               onChange={(e) => setMode(e.target.value as ReportMode)}
             >
@@ -205,7 +205,7 @@ export default function ReportsPage() {
               <Input
                 type="month"
                 aria-label="Tháng báo cáo"
-                className="!w-[160px]"
+                className="w-full min-w-0 sm:!w-[160px]"
                 max={maxReportYearMonth()}
                 value={query.mode === 'month' ? query.yearMonth : previousYearMonth()}
                 onChange={(e) => {
@@ -218,7 +218,7 @@ export default function ReportsPage() {
               <>
                 <Select
                   aria-label="Quý"
-                  className="!w-[100px]"
+                  className="w-full min-w-0 sm:!w-[100px]"
                   value={query.quarter}
                   onChange={(e) =>
                     setParams({
@@ -235,7 +235,7 @@ export default function ReportsPage() {
                 </Select>
                 <Select
                   aria-label="Năm"
-                  className="!w-[110px]"
+                  className="w-full min-w-0 sm:!w-[110px]"
                   value={query.year}
                   onChange={(e) =>
                     setParams({
@@ -256,7 +256,7 @@ export default function ReportsPage() {
             {mode === 'days' && query.mode === 'days' && (
               <Select
                 aria-label="Số ngày"
-                className="!w-[140px]"
+                className="w-full min-w-0 sm:!w-[140px]"
                 value={query.days}
                 onChange={(e) => setParams({ mode: 'days', days: e.target.value })}
               >
@@ -269,6 +269,7 @@ export default function ReportsPage() {
             )}
             <Button
               variant="secondary"
+              className="w-full sm:w-auto"
               icon={<Download size={16} />}
               loading={exporting}
               disabled={!data || exporting}
@@ -284,7 +285,7 @@ export default function ReportsPage() {
       {data && (
         <div className="space-y-4">
           <section className="overflow-hidden rounded-md border border-line bg-card shadow-card">
-            <header className="flex flex-wrap items-center justify-between gap-2 border-b border-line px-4 py-2.5">
+            <header className="flex flex-col gap-2 border-b border-line px-4 py-2.5 sm:flex-row sm:flex-wrap sm:items-center sm:justify-between">
               <div>
                 <h2 className="text-h2 text-ink">Chuỗi lợi nhuận kỳ</h2>
                 <p className="text-small text-ink-muted">
@@ -308,7 +309,7 @@ export default function ReportsPage() {
                 <Metric
                   label="Vốn hàng"
                   value={money(data.cogs)}
-                  tip="Tổng vốn thành phẩm đã bán (ĐG lúc xuất × SL). Bấm để xem đơn."
+                  tip="Tổng vốn thành phẩm đã bán trong kỳ. Bấm để xem từng đơn (cột Vốn hàng)."
                   to={ordersHref}
                   emphasize
                 />
@@ -380,7 +381,7 @@ export default function ReportsPage() {
           >
             <BarChart
               title={chartTitle}
-              height={280}
+              height={220}
               onBarClick={(_d, i) => {
                 const period = data.series[i]?.date;
                 if (!period) return;

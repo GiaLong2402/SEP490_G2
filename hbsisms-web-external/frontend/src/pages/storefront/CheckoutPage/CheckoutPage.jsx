@@ -30,6 +30,7 @@ import { useCart } from '@/context/CartContext'
 import { useAsync } from '@/hooks/useAsync'
 import { formatPrice, formatTrayLabel } from '@/utils/formatPrice'
 import PaymentStep from './PaymentStep'
+import MobilePayBar from '@/components/storefront/MobilePayBar/MobilePayBar'
 import StockShortageDialog from './StockShortageDialog'
 import './CheckoutPage.css'
 
@@ -226,7 +227,7 @@ export default function CheckoutPage() {
   }
 
   return (
-    <div className="checkout-page">
+    <div className="checkout-page page--mobile-pay">
       {banner}
 
       <div className="container checkout-page__body cart-layout">
@@ -450,7 +451,7 @@ export default function CheckoutPage() {
 
           <button
             type="button"
-            className="cart-summary__pay checkout-sum__pay"
+            className="cart-summary__pay checkout-sum__pay cart-summary__pay--in-aside"
             disabled={!canPlace}
             onClick={requestPlaceOrder}
           >
@@ -552,6 +553,15 @@ export default function CheckoutPage() {
         open={feeTableOpen}
         onClose={() => setFeeTableOpen(false)}
         distanceKm={shippingQuote?.distanceKm ?? null}
+      />
+
+      <MobilePayBar
+        totalLabel={paysCarrier ? 'Tổng (tiền hàng)' : 'Tổng thanh toán'}
+        totalAmount={formatPrice(total)}
+        buttonLabel="Đặt hàng và thanh toán"
+        onClick={requestPlaceOrder}
+        disabled={!canPlace}
+        loading={placing}
       />
     </div>
   )

@@ -9,6 +9,8 @@ export function completedOrdersHref(opts: {
 }) {
   const p = new URLSearchParams();
   p.set('state', 'completed');
+  p.set('fromReport', '1');
+  p.set('excludeRefunded', 'true');
   p.set('placedFrom', opts.from);
   p.set('placedTo', opts.to);
   if (opts.customerId != null) p.set('customerId', String(opts.customerId));

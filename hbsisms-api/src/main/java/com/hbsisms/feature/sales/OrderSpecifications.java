@@ -46,7 +46,8 @@ final class OrderSpecifications {
             LocalDate deliveryFrom,
             LocalDate deliveryTo,
             String timeWindow,
-            OrderListGroup group) {
+            OrderListGroup group,
+            boolean excludeRefunded) {
         List<Specification<SalesOrder>> specs = new ArrayList<>();
         // Fetch join cho list (thay EntityGraph trên findAll Spec — tránh Spec bị bỏ qua).
         specs.add(withListFetches());
@@ -62,6 +63,8 @@ final class OrderSpecifications {
         }
         if (paymentStatus != null) {
             specs.add((root, query, cb) -> cb.equal(root.get("paymentStatus"), paymentStatus));
+        } else if (excludeRefunded) {
+            specs.add((root, query, cb) -> cb.notEqual(root.get("paymentStatus"), PaymentStatus.REFUNDED));
         }
         if (channel != null) {
             specs.add((root, query, cb) -> cb.equal(root.get("channel"), channel));
@@ -114,7 +117,8 @@ final class OrderSpecifications {
             LocalDate placedTo,
             LocalDate deliveryFrom,
             LocalDate deliveryTo,
-            String timeWindow) {
+            String timeWindow,
+            boolean excludeRefunded) {
         return search(
                 keyword,
                 null,
@@ -131,7 +135,8 @@ final class OrderSpecifications {
                 deliveryFrom,
                 deliveryTo,
                 timeWindow,
-                null);
+                null,
+                excludeRefunded);
     }
 
     /** Đơn có ít nhất một dòng thuộc variant. */

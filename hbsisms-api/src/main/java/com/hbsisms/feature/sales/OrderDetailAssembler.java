@@ -127,8 +127,23 @@ public class OrderDetailAssembler {
                 && order.getState() != OrderState.PARTIAL
                 && order.getState() != OrderState.TO_SHIP;
 
+        BigDecimal paidIn = ZERO;
+        BigDecimal refunded = ZERO;
+        for (Payment payment : allPayments) {
+            if (payment.getStatus() != PayTxnStatus.SUCCESS) {
+                continue;
+            }
+            BigDecimal amount = payment.getAmount() == null ? ZERO : payment.getAmount();
+            if (payment.getDirection() == PayDirection.REFUND) {
+                refunded = refunded.add(amount);
+            } else {
+                paidIn = paidIn.add(amount);
+            }
+        }
+
         OrderGrossMath.Totals gross = OrderGrossMath.totals(order.getLines());
-        OrderListItemResponse header = OrderListItemResponse.from(order, gross.cogs(), gross.grossProfit());
+        OrderListItemResponse header = OrderListItemResponse.from(
+                order, gross.cogs(), gross.grossProfit(), paidIn, refunded);
         Customer customer = order.getCustomer();
         ShippingDisplay shippingDisplay = resolveShippingDisplay(order);
 
