@@ -1,4 +1,4 @@
-import { BarChart3, Boxes, Calculator, ChefHat, ClipboardCheck, ClipboardList, ClipboardPen, CreditCard, Factory, FileText, Handshake, History, LayoutDashboard, PackagePlus, PackageSearch, PackageX, Ruler, RotateCcw, Scale, Settings, ShieldCheck, ShoppingCart, Star, Store, Tags, TicketPercent, Truck, Users, UsersRound, Warehouse, type LucideIcon } from 'lucide-react';
+import { BarChart3, Boxes, Calculator, ChefHat, ClipboardCheck, ClipboardList, ClipboardPen, CreditCard, Factory, FileText, Handshake, History, LayoutDashboard, PackagePlus, PackageSearch, PackageX, Ruler, RotateCcw, Scale, Settings, ShieldCheck, ShoppingCart, Store, Tags, Truck, Users, UsersRound, Warehouse, type LucideIcon } from 'lucide-react';
 import type { Permission } from '@/shared/domain/enums';
 
 export interface NavItem {
@@ -59,8 +59,7 @@ export const navigation: NavGroup[] = [
       { to: '/products', label: 'Sản phẩm', icon: Store, permission: 'products' },
       { to: '/categories', label: 'Loại sản phẩm', icon: Tags, permission: 'products' },
       { to: '/units', label: 'Đơn vị tính', icon: Ruler, permission: ['products', 'inventory'] },
-      { to: '/vouchers', label: 'Voucher', icon: TicketPercent, permission: 'customers' },
-      { to: '/reviews', label: 'Đánh giá', icon: Star, permission: 'customers' },
+      // Tạm ẩn: BE chưa có /vouchers, /reviews (xem features/marketing/routes.tsx).
     ],
   },
   {
