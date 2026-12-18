@@ -41,7 +41,7 @@ export function clearPhoneAuthSession() {
 }
 
 export async function sendPhoneOtp(phone: string): Promise<{ mode: 'stub' | 'firebase' }> {
-  await authApi.otpPrecheck({ phone })
+  await authApi.otpPrecheck({ phone: toE164Vn(phone) })
 
   if (!isFirebaseConfigured()) {
     clearPhoneAuthSession()
