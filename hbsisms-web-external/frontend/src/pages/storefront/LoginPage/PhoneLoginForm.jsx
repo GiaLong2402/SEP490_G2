@@ -5,18 +5,14 @@ import { ROUTES } from '@/constants/routes'
 
 /**
  * Bước 1: nhập số điện thoại → Nhận mã OTP
- * (tooltip dấu ? dùng CSS hover — xem LoginPage.css)
  */
 export default function PhoneLoginForm({
   phoneId,
-  keepId,
   phone,
-  keepLoggedIn,
   error,
   status,
   phoneInputRef,
   onChangePhone,
-  onChangeKeepLoggedIn,
   onSubmit,
 }) {
   return (
@@ -57,34 +53,6 @@ export default function PhoneLoginForm({
               {error}
             </p>
           )}
-        </div>
-
-        <div className="auth-options">
-          <label className="auth-keep" htmlFor={keepId}>
-            <input
-              id={keepId}
-              type="checkbox"
-              checked={keepLoggedIn}
-              onChange={onChangeKeepLoggedIn}
-            />
-            <span>Duy trì đăng nhập</span>
-
-            {/* Dấu ? — hover hiện tooltip; preventDefault để không bật/tắt checkbox */}
-            <span
-              className="auth-keep__tip"
-              onClick={(e) => e.preventDefault()}
-              onKeyDown={(e) => e.stopPropagation()}
-            >
-              <span className="auth-keep__info" tabIndex={0} aria-describedby={`${keepId}-tip`}>
-                <span aria-hidden="true">?</span>
-              </span>
-              <span id={`${keepId}-tip`} className="auth-keep__tooltip" role="tooltip">
-                Giữ đăng nhập trên thiết bị này kể cả khi đóng trình duyệt. Bạn chỉ phải
-                đăng nhập lại nếu không ghé shop quá 30 ngày. Không nên chọn trên máy dùng
-                chung hoặc máy công cộng.
-              </span>
-            </span>
-          </label>
         </div>
 
         <Button
