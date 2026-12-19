@@ -374,8 +374,10 @@ public class GoodsReceiptService {
                         cb.isNotNull(line.get("qtyReceived")),
                         cb.or(tooFew.toArray(Predicate[]::new)));
                 predicates.add(cb.equal(root.get("receiptType"), ReceiptType.RAW));
-                predicates.add(cb.equal(root.get("status"), ReceiptStatus.COMPLETED));
-                predicates.add(cb.exists(sub));
+                // Phiếu hủy vì hàng không đạt hạn dùng cũng là giao thiếu.
+                predicates.add(cb.or(
+                        cb.isTrue(root.get("shelfLifeRejected")),
+                        cb.and(cb.equal(root.get("status"), ReceiptStatus.COMPLETED), cb.exists(sub))));
             }
             if (shortPendingOnly) {
                 predicates.add(cb.isTrue(root.get("shortPending")));
@@ -859,9 +861,13 @@ public class GoodsReceiptService {
 
         List<GoodsReceiptLine> lines = goodsReceiptLineRepository.findByReceipt_IdOrderByLineNoAsc(id);
         Map<Long, RawReceiptCompleteLineRequest> inputs = indexCompleteLines(request, lines);
-        // Chốt mức lệch cho phép ngay lúc nhập: sau này đổi Cấu hình thì phiếu này giữ nguyên kết quả.
+        // Chốt mức lệch cho phép và hạn sử dụng tối thiểu ngay lúc nhập: sau này đổi Cấu hình thì phiếu này giữ nguyên kết quả.
         QtyTolerance tolerance = appConfigService.rawReceiptTolerance();
-        lines.forEach(line -> line.setQtyTolerancePercent(tolerance.percentFor(line.getRawMaterial())));
+        MinShelfLife minShelfLife = appConfigService.rawReceiptMinShelfLife();
+        lines.forEach(line -> {
+            line.setQtyTolerancePercent(tolerance.percentFor(line.getRawMaterial()));
+            line.setMinShelfLifeDays(minShelfLife.daysFor(line.getRawMaterial()));
+        });
         LocalDate today = LocalDate.now(clock.withZone(VN));
         BigDecimal totalReceived = BigDecimal.ZERO;
         for (GoodsReceiptLine line : lines) {
@@ -887,7 +893,7 @@ public class GoodsReceiptService {
         }
         if (totalReceived.signum() <= 0) {
             throw ApiException.badRequest(
-                    "Phải có ít nhất một dòng thực nhận lớn hơn 0 - nếu hàng không về, hãy hủy phiếu");
+                    "Không có món nào được nhận. Hãy hủy phiếu.");
         }
         LocalDate deliveredOn = request.deliveredOn() == null ? today : request.deliveredOn();
         if (deliveredOn.isAfter(today)) {
@@ -908,6 +914,12 @@ public class GoodsReceiptService {
                 throw ApiException.badRequest("Ngày sản xuất của " + line.getRawMaterial().getName()
                         + " không được sau ngày hàng về ("
                         + deliveredOn.format(DateTimeFormatter.ofPattern("dd/MM/yyyy")) + ")");
+            }
+        }
+        for (GoodsReceiptLine line : lines) {
+            RawReceiptCompleteLineRequest input = inputs.get(line.getId());
+            if (input.qtyReceived().signum() > 0) {
+                input.lotsFor(input.qtyReceived()).forEach(lot -> requireEnoughShelfLife(line, lot.expDate(), deliveredOn));
             }
         }
         String note = Strings.trimToNull(request.note());
@@ -1545,11 +1557,13 @@ public class GoodsReceiptService {
 
     /**
      * Hủy phiếu còn chờ nhập (chưa cộng tồn nên không phải hoàn tồn). Lý do bắt buộc. Hủy vì lý do của cửa hàng thì
-     * không ghi kết quả giao hàng; hủy vì nhà cung cấp trễ hẹn thì tính một lần giao trễ, số ngày trễ tính đến hôm hủy.
+     * không ghi kết quả giao hàng; hủy vì nhà cung cấp trễ hẹn thì tính một lần giao trễ, số ngày trễ tính đến hôm hủy;
+     * hủy vì hàng không đạt hạn dùng (lúc nào cũng chọn được) thì tính một phiếu giao thiếu, không đụng tỷ lệ đúng hẹn.
      * Phiếu nguyên liệu: nhân viên kho chỉ hủy được phiếu do mình tạo, Chủ / Admin hủy được mọi phiếu.
      */
     @Transactional
-    public GoodsReceiptResponse cancel(Long id, String reason, boolean supplierLate, Long actorId) {
+    public GoodsReceiptResponse cancel(
+            Long id, String reason, boolean supplierLate, boolean shelfLifeRejected, Long actorId) {
         String why = Strings.trimToNull(reason);
         if (why == null) {
             throw ApiException.badRequest("Vui lòng nhập lý do hủy phiếu");
@@ -1562,6 +1576,15 @@ public class GoodsReceiptService {
         if (receipt.getReceiptType() == ReceiptType.RAW && !canCancelRaw(receipt, actor)) {
             throw ApiException.forbidden("Bạn chỉ hủy được phiếu do chính mình tạo. Phiếu " + receipt.getCode()
                     + " cần Chủ cửa hàng hủy.");
+        }
+        if (supplierLate && shelfLifeRejected) {
+            throw ApiException.badRequest("Chỉ chọn một lý do hủy phiếu");
+        }
+        if (shelfLifeRejected) {
+            if (receipt.getReceiptType() != ReceiptType.RAW) {
+                throw ApiException.badRequest("Lý do này chỉ dùng cho phiếu nhập nguyên liệu");
+            }
+            receipt.setShelfLifeRejected(true);
         }
         if (supplierLate) {
             LocalDate due = receipt.getReceiptType() == ReceiptType.RAW ? receipt.getDueDate() : null;
@@ -1586,6 +1609,9 @@ public class GoodsReceiptService {
         if (supplierLate) {
             detail.put("deliveryStatus", DeliveryStatus.LATE.code());
             detail.put("deliveryDays", receipt.getDeliveryDays());
+        }
+        if (shelfLifeRejected) {
+            detail.put("shelfLifeRejected", true);
         }
         auditLogService.record(actorId, "cancel", REF_TYPE, receipt.getId(), detail);
         // Hủy phiếu bù duy nhất thì phần thiếu của phiếu gốc lại chờ Chủ quyết.
@@ -1658,6 +1684,19 @@ public class GoodsReceiptService {
         if (sum.compareTo(stockQty) != 0) {
             throw ApiException.badRequest("Tổng số lượng các lô của " + name + " (" + plain(sum)
                     + ") phải bằng số vào kho (" + plain(stockQty) + ")");
+        }
+    }
+
+    /** Lô hải sản, gia vị phải còn đủ số ngày hạn sử dụng tính từ ngày hàng về; lô không ghi HSD thì không xét được. */
+    private static void requireEnoughShelfLife(GoodsReceiptLine line, LocalDate expDate, LocalDate deliveredOn) {
+        Integer min = line.getMinShelfLifeDays();
+        if (min == null || expDate == null) {
+            return;
+        }
+        long left = ChronoUnit.DAYS.between(deliveredOn, expDate);
+        if (left < min) {
+            throw ApiException.badRequest(line.getRawMaterial().getName() + " còn " + left + " ngày, cần tối thiểu " + min
+                    + " ngày. Không nhận lô này.");
         }
     }
 
@@ -1849,10 +1888,10 @@ public class GoodsReceiptService {
                 days,
                 receipt.getDueDate(),
                 receipt.getDeliveredOn(),
-                completed && lines.stream().anyMatch(rawReceiptProperties::isShort),
+                Boolean.TRUE.equals(receipt.getShelfLifeRejected())
+                        || completed && lines.stream().anyMatch(rawReceiptProperties::isShort),
                 completed && Boolean.TRUE.equals(receipt.getShortPending()),
-                completed && lines.stream().anyMatch(rawReceiptProperties::isOver),
-                appConfigService.rawReceiptMinShelfLife());
+                completed && lines.stream().anyMatch(rawReceiptProperties::isOver));
     }
 
     private GoodsReceiptResponse toBaseResponse(GoodsReceipt receipt, List<GoodsReceiptLine> rawLines) {
@@ -1905,11 +1944,11 @@ public class GoodsReceiptService {
                         line.getRawMaterial().getUnit()))
                 .toList();
         // Phiếu còn chờ: mức đang cấu hình; đã đóng mà chưa chốt mức riêng (phiếu cũ): mức ban đầu.
-        QtyTolerance tolerance = receipt.getStatus() == ReceiptStatus.PENDING
-                ? appConfigService.rawReceiptTolerance()
-                : QtyTolerance.DEFAULT;
+        boolean pending = receipt.getStatus() == ReceiptStatus.PENDING;
+        QtyTolerance tolerance = pending ? appConfigService.rawReceiptTolerance() : QtyTolerance.DEFAULT;
+        MinShelfLife minShelfLife = pending ? appConfigService.rawReceiptMinShelfLife() : MinShelfLife.DEFAULT;
         List<ReceiptLineResponse> lines = sorted.stream()
-                .map(line -> ReceiptLineResponse.from(line, rawReceiptProperties, tolerance))
+                .map(line -> ReceiptLineResponse.from(line, tolerance, minShelfLife))
                 .toList();
         return GoodsReceiptResponse.from(receipt, items, lines);
     }

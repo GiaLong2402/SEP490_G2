@@ -38,12 +38,13 @@ mock('GET', '/suppliers/options', () =>
     .map(({ id, code, name, supplierType, isActive, goodsGroups }) => ({ id, code, name, supplierType, isActive, goodsGroups: goodsGroups ?? [] })),
 );
 
-/** Giống API: mỗi phiếu đã nhập = trung bình (thực nhận / số đặt, tối đa 1) các món, rồi trung bình các phiếu. */
+/** Giống API: mỗi phiếu đã nhập = trung bình (thực nhận / số đặt, tối đa 1) các món, phiếu hủy vì hàng không đạt hạn dùng = 0, rồi trung bình các phiếu. */
 function fillRateOf(supplierId: number) {
   const done = receiptsOfSupplier(supplierId).filter((r) => r.status === 'completed' && r.lines.length > 0);
-  if (!done.length) return null;
+  const rejected = receiptsOfSupplier(supplierId).filter((r) => r.status === 'cancelled' && r.delivery?.shortDelivered).length;
+  if (!done.length && !rejected) return null;
   const perReceipt = done.map((r) => r.lines.reduce((sum, l) => sum + Math.min(1, Math.max(0, (l.qtyReceived ?? 0) / (l.qtyExpected || 1))), 0) / r.lines.length);
-  return perReceipt.reduce((a, b) => a + b, 0) / perReceipt.length;
+  return perReceipt.reduce((a, b) => a + b, 0) / (perReceipt.length + rejected);
 }
 
 mock('GET', '/suppliers/suggestions', ({ query }) => {

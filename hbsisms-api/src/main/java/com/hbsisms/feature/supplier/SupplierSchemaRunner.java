@@ -71,6 +71,9 @@ public class SupplierSchemaRunner implements ApplicationRunner {
         exec(
                 "goods_receipt.short_pending",
                 "alter table " + T + "goods_receipt add column if not exists short_pending boolean");
+        exec(
+                "goods_receipt.shelf_life_rejected",
+                "alter table " + T + "goods_receipt add column if not exists shelf_life_rejected boolean");
         // Giao dư quá mức: số nhà cung cấp giao và phần dư chờ Chủ quyết.
         exec(
                 "goods_receipt_line.qty_delivered",
@@ -84,6 +87,9 @@ public class SupplierSchemaRunner implements ApplicationRunner {
         exec(
                 "goods_receipt_line.qty_tolerance_percent",
                 "alter table " + T + "goods_receipt_line add column if not exists qty_tolerance_percent numeric(5,2)");
+        exec(
+                "goods_receipt_line.min_shelf_life_days",
+                "alter table " + T + "goods_receipt_line add column if not exists min_shelf_life_days integer");
         exec(
                 "idx_goods_receipt_supplier",
                 "create index if not exists idx_goods_receipt_supplier on " + T + "goods_receipt (supplier_id)");

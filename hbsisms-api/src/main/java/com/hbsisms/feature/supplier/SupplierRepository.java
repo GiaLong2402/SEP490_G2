@@ -111,6 +111,10 @@ public interface SupplierRepository extends JpaRepository<Supplier, Long>, JpaSp
             """)
     List<GoodsReceiptLine> completedRawLines(@Param("id") Long id);
 
+    /** Phiếu hủy vì hàng không đạt hạn dùng: mỗi phiếu tính là một phiếu giao thiếu, không nhận được món nào. */
+    @Query("select count(r) from GoodsReceipt r where r.supplier.id = :id and r.shelfLifeRejected = true")
+    long countShelfLifeRejected(@Param("id") Long id);
+
     /** Mọi phiếu nhập (kể cả đã hủy) đang gắn với nhà cung cấp: còn phiếu thì không được xóa. */
     @Query("select count(r) from GoodsReceipt r where r.supplier.id = :id")
     long countAllReceipts(@Param("id") Long id);

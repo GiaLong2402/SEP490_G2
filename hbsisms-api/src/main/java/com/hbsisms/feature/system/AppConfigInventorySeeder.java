@@ -1,5 +1,6 @@
 package com.hbsisms.feature.system;
 
+import com.hbsisms.feature.inventory.MinShelfLife;
 import com.hbsisms.feature.inventory.QtyTolerance;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.boot.ApplicationArguments;
@@ -145,10 +146,14 @@ public class AppConfigInventorySeeder implements ApplicationRunner {
                 AppConfigService.RAW_RECEIPT_MAX_LATE_DAYS,
                 String.valueOf(AppConfigService.DEFAULT_RAW_RECEIPT_MAX_LATE_DAYS),
                 "Số ngày nhà cung cấp được giao trễ");
-        ensureString(
-                AppConfigService.RAW_RECEIPT_MIN_SHELF_LIFE,
-                AppConfigService.DEFAULT_RAW_RECEIPT_MIN_SHELF_LIFE,
-                "Hạn dùng tối thiểu khi hàng về (phần hạn sử dụng còn lại)");
+        ensure(
+                AppConfigService.RAW_RECEIPT_MIN_SHELF_LIFE_COLD,
+                String.valueOf(MinShelfLife.DEFAULT.cold()),
+                "Hạn dùng tối thiểu khi hàng về: hải sản (ngày)");
+        ensure(
+                AppConfigService.RAW_RECEIPT_MIN_SHELF_LIFE_SPICE,
+                String.valueOf(MinShelfLife.DEFAULT.spice()),
+                "Hạn dùng tối thiểu khi hàng về: gia vị (ngày)");
     }
 
     private void ensure(String key, String value, String description) {

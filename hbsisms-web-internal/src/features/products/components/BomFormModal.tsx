@@ -1,9 +1,9 @@
-import { useEffect, useState } from 'react';
+import { cloneElement, useEffect, useId, useState, type ReactElement } from 'react';
 import { Plus, Trash2 } from 'lucide-react';
 import { useAction } from '@/shared/api/useAction';
 import type { ID } from '@/shared/domain/entities';
 import { isPieceUnit } from '@/shared/lib/units';
-import { Button, Field, IconButton, Input, Modal, Select } from '@/shared/ui';
+import { Button, IconButton, InfoTip, Input, Modal, Select } from '@/shared/ui';
 import { productsApi } from '../api';
 import { useBomRawMaterials, useUnits } from '../hooks';
 import type { BomDetail, BomLineInput } from '../types';
@@ -30,6 +30,21 @@ interface RowErrors {
   qty?: string;
   unit?: string;
   waste?: string;
+}
+
+/** Máy tính: mỗi nguyên liệu một dòng thẳng cột với tiêu đề. Điện thoại: nguyên liệu một hàng, ba ô còn lại hàng dưới. */
+const ROW_GRID = 'grid grid-cols-[minmax(0,1fr)_minmax(0,1.8fr)_minmax(0,1fr)_32px] gap-x-2 gap-y-2 sm:grid-cols-[minmax(0,1fr)_88px_128px_88px_32px]';
+
+/** Ô nhập trong bảng: nhãn cho trình đọc màn hình (chữ nhãn chỉ hiện trên điện thoại), lỗi nằm ngay dưới ô. */
+function Cell({ label, error, className = '', children }: { label: string; error?: string; className?: string; children: ReactElement }) {
+  const id = useId();
+  return (
+    <div className={`min-w-0 ${className}`}>
+      <label htmlFor={id} className="mb-1 block text-small text-ink-muted sm:sr-only">{label}</label>
+      {cloneElement(children, { id, 'aria-invalid': !!error || undefined, 'aria-describedby': error ? `${id}-msg` : undefined })}
+      {error && <p id={`${id}-msg`} className="mt-1 text-small text-red-fg">{error}</p>}
+    </div>
+  );
 }
 
 export function BomFormModal({
@@ -123,7 +138,7 @@ export function BomFormModal({
   return (
     <Modal
       open={open}
-      title="Định mức nguyên vật liệu (BOM)"
+      title="Định mức nguyên liệu"
       onClose={onClose}
       width="lg"
       onSubmit={() => {
@@ -139,100 +154,108 @@ export function BomFormModal({
         </>
       }
     >
-      <p className="mb-3 text-small text-ink-muted">
-        Số lượng NVL cho <strong>1 kg thành phẩm</strong> (vd. 1 kg chả). Khay 0,5 kg tự dùng một nửa phần NVL tính theo kg;
-        khay xốp, màng bọc (cái, cuộn) tính theo từng khay. Hao hụt là phần mất đi khi làm: hao hụt 50% thì cần gấp đôi
-        nguyên liệu. Không chọn chính sản phẩm đang sửa làm nguyên liệu.
-      </p>
-      <div className="space-y-3">
-        {rows.map((row, index) => {
-          const err = rowErrors[index];
-          const piece = isPieceUnit(unitOf(row)?.code);
-          return (
-            <div key={row.key} className="grid items-start gap-2 rounded border border-line p-3 sm:grid-cols-[1.4fr_0.7fr_0.9fr_0.7fr_auto]">
-              <Field label="Nguyên liệu" required error={showErr(`mat-${row.key}`) ? err.material : undefined}>
-                <Select
-                  aria-label={`Nguyên liệu dòng ${index + 1}`}
-                  value={row.rawMaterialId}
-                  onChange={(e) => {
-                    onPickMaterial(index, e.target.value);
-                    see(`mat-${row.key}`);
-                  }}
-                  onBlur={() => see(`mat-${row.key}`)}
-                >
-                  <option value="">Chọn...</option>
-                  {materialOptions.map((m) => (
-                    <option key={m.id} value={m.id}>
-                      {m.name} ({m.code})
-                    </option>
-                  ))}
-                </Select>
-              </Field>
-              <Field label="Số lượng" required error={showErr(`qty-${row.key}`) ? err.qty : undefined}>
-                <Input
-                  inputMode={piece ? 'numeric' : 'decimal'}
-                  value={row.qty}
-                  onChange={(e) => {
-                    setRow(index, { qty: cleanNumber(e.target.value, piece) });
-                    see(`qty-${row.key}`);
-                  }}
-                  onBlur={() => see(`qty-${row.key}`)}
-                />
-              </Field>
-              <Field label="ĐVT" required error={showErr(`unit-${row.key}`) ? err.unit : undefined}>
-                <Select
-                  aria-label={`ĐVT dòng ${index + 1}`}
-                  value={row.unitId}
-                  onChange={(e) => {
-                    setRow(index, { unitId: e.target.value });
-                    see(`unit-${row.key}`);
-                  }}
-                  onBlur={() => see(`unit-${row.key}`)}
-                >
-                  <option value="">Chọn...</option>
-                  {(units.data ?? []).map((u) => (
-                    <option key={u.id} value={u.id}>
-                      {u.name} ({u.code})
-                    </option>
-                  ))}
-                </Select>
-              </Field>
-              <Field label="% hao hụt" hint="Để trống = 0" error={showErr(`waste-${row.key}`) ? err.waste : undefined}>
-                <Input
-                  inputMode="decimal"
-                  value={row.wastePercent}
-                  onChange={(e) => {
-                    setRow(index, { wastePercent: cleanNumber(e.target.value, false) });
-                    see(`waste-${row.key}`);
-                  }}
-                  onBlur={() => see(`waste-${row.key}`)}
-                />
-              </Field>
-              <div className="flex justify-end sm:pt-7">
-                <IconButton
-                  label="Xóa dòng"
-                  onClick={() => setRows((list) => (list.length <= 1 ? [emptyRow()] : list.filter((_, i) => i !== index)))}
-                >
-                  <Trash2 size={14} />
-                </IconButton>
-              </div>
-            </div>
-          );
-        })}
+      <div className="mb-3 flex items-center gap-1.5 text-ink-muted">
+        Tính cho 1 kg thành phẩm
+        <InfoTip label="Cách tính định mức">
+          <span className="block">Khay 0,5 kg tự dùng một nửa phần nguyên liệu tính theo kg.</span>
+          <span className="block">Khay xốp, màng bọc (cái, cuộn) tính theo từng khay.</span>
+        </InfoTip>
       </div>
-      <div className="mt-3 flex gap-2">
-        <Button icon={<Plus size={14} />} onClick={() => setRows((list) => [...list, emptyRow()])}>
-          Thêm dòng
-        </Button>
-        {rows.length > 0 ? (
-          <Button
-            onClick={() => {
-              setRows([]);
-            }}
-          >
-            Xóa hết
-          </Button>
-        ) : null}
+      {rows.length > 0 ? (
+        <>
+          <div className={`${ROW_GRID} border-b border-line pb-2 text-small font-medium text-ink-muted max-sm:hidden`}>
+            <span>Nguyên liệu</span>
+            <span>Số lượng</span>
+            <span>Đơn vị</span>
+            <span className="flex items-center gap-1">
+              Hao hụt %
+              <InfoTip label="Hao hụt là gì">
+                <span className="block">Phần mất đi khi làm. Hao hụt 50% thì cần gấp đôi nguyên liệu.</span>
+                <span className="block">Để trống là không hao hụt.</span>
+              </InfoTip>
+            </span>
+          </div>
+          <div className="max-sm:divide-y max-sm:divide-line sm:pt-1">
+            {rows.map((row, index) => {
+              const err = rowErrors[index];
+              const piece = isPieceUnit(unitOf(row)?.code);
+              return (
+                <div key={row.key} className={`${ROW_GRID} items-start py-3 first:pt-0 sm:py-1 sm:first:pt-1`}>
+                  <Cell label={`Nguyên liệu ${index + 1}`} className="col-span-4 sm:col-span-1" error={showErr(`mat-${row.key}`) ? err.material : undefined}>
+                    <Select
+                      value={row.rawMaterialId}
+                      onChange={(e) => {
+                        onPickMaterial(index, e.target.value);
+                        see(`mat-${row.key}`);
+                      }}
+                      onBlur={() => see(`mat-${row.key}`)}
+                    >
+                      <option value="">Chọn nguyên liệu</option>
+                      {materialOptions.map((m) => (
+                        <option key={m.id} value={m.id}>
+                          {m.name} ({m.code})
+                        </option>
+                      ))}
+                    </Select>
+                  </Cell>
+                  <Cell label="Số lượng" error={showErr(`qty-${row.key}`) ? err.qty : undefined}>
+                    <Input
+                      className="text-right tabular-nums"
+                      inputMode={piece ? 'numeric' : 'decimal'}
+                      value={row.qty}
+                      onChange={(e) => {
+                        setRow(index, { qty: cleanNumber(e.target.value, piece) });
+                        see(`qty-${row.key}`);
+                      }}
+                      onBlur={() => see(`qty-${row.key}`)}
+                    />
+                  </Cell>
+                  <Cell label="Đơn vị" error={showErr(`unit-${row.key}`) ? err.unit : undefined}>
+                    <Select
+                      value={row.unitId}
+                      onChange={(e) => {
+                        setRow(index, { unitId: e.target.value });
+                        see(`unit-${row.key}`);
+                      }}
+                      onBlur={() => see(`unit-${row.key}`)}
+                    >
+                      <option value="">Chọn</option>
+                      {(units.data ?? []).map((u) => (
+                        <option key={u.id} value={u.id}>{u.name}</option>
+                      ))}
+                    </Select>
+                  </Cell>
+                  <Cell label="Hao hụt %" error={showErr(`waste-${row.key}`) ? err.waste : undefined}>
+                    <Input
+                      className="text-right tabular-nums"
+                      inputMode="decimal"
+                      value={row.wastePercent}
+                      onChange={(e) => {
+                        setRow(index, { wastePercent: cleanNumber(e.target.value, false) });
+                        see(`waste-${row.key}`);
+                      }}
+                      onBlur={() => see(`waste-${row.key}`)}
+                    />
+                  </Cell>
+                  <div className="flex h-[34px] items-center justify-center max-sm:mt-5">
+                    <IconButton
+                      label={`Xóa nguyên liệu ${index + 1}`}
+                      onClick={() => setRows((list) => (list.length <= 1 ? [emptyRow()] : list.filter((_, i) => i !== index)))}
+                    >
+                      <Trash2 size={14} />
+                    </IconButton>
+                  </div>
+                </div>
+              );
+            })}
+          </div>
+        </>
+      ) : (
+        <p className="border-y border-line py-6 text-center text-ink-muted">Chưa có nguyên liệu nào</p>
+      )}
+      <div className="mt-3 flex justify-between gap-2">
+        <Button icon={<Plus size={14} />} onClick={() => setRows((list) => [...list, emptyRow()])}>Thêm nguyên liệu</Button>
+        {rows.length > 0 && <Button variant="ghost" onClick={() => setRows([])}>Xóa hết</Button>}
       </div>
     </Modal>
   );

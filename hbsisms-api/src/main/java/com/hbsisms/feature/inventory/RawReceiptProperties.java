@@ -1,6 +1,5 @@
 package com.hbsisms.feature.inventory;
 
-import com.hbsisms.feature.supplier.GoodsGroup;
 import java.math.BigDecimal;
 import org.springframework.boot.context.properties.ConfigurationProperties;
 
@@ -12,12 +11,6 @@ import org.springframework.boot.context.properties.ConfigurationProperties;
  */
 @ConfigurationProperties(prefix = "app.inventory.raw-receipt")
 public record RawReceiptProperties(boolean allowPastDueDate, boolean allowDeliveredBeforeCreated) {
-
-    /** Chỉ hải sản và gia vị mới nhắc hạn sử dụng còn ngắn; khay, túi thì không. */
-    public boolean checksShelfLife(RawMaterial material) {
-        GoodsGroup group = QtyTolerance.groupOf(material);
-        return group == GoodsGroup.COLD || group == GoodsGroup.SPICE;
-    }
 
     /** Nhận thiếu quá mức cho phép (không về = thiếu 100%). */
     public boolean isShort(GoodsReceiptLine line) {

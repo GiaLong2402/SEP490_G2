@@ -74,6 +74,9 @@ public class GoodsReceiptLine {
     @Column(precision = 5, scale = 2)
     private BigDecimal qtyTolerancePercent;
 
+    /** Số ngày hạn sử dụng tối thiểu lúc nhập kho, để đổi Cấu hình không đổi kết quả phiếu đã nhập; trống = không xét hoặc phiếu cũ. */
+    private Integer minShelfLifeDays;
+
     @Column(length = 40)
     private String lotCode;
 

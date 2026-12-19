@@ -162,29 +162,31 @@ public class SupplierInsightService {
         long judged = early + onTime + late;
         long lateDays = counts.containsKey(DeliveryStatus.LATE) ? counts.get(DeliveryStatus.LATE)[1] : 0;
         List<GoodsReceiptLine> lines = supplierRepository.completedRawLines(id);
+        long rejected = supplierRepository.countShelfLifeRejected(id);
         return new DeliveryStats(
                 judged,
                 early,
                 onTime,
                 late,
-                countReceipts(lines, rawReceiptProperties::isShort),
+                countReceipts(lines, rawReceiptProperties::isShort) + rejected,
                 countReceipts(lines, rawReceiptProperties::isOver),
                 judged == 0 ? null : (double) (early + onTime) / judged,
                 late == 0 ? null : (double) lateDays / late,
-                fillRate(lines),
+                fillRate(lines, rejected),
                 supplierRepository.countCompletedWithoutDueDate(id));
     }
 
     /**
      * Tỷ lệ giao đủ số lượng: mỗi phiếu đã nhập = trung bình (thực nhận / số đặt, tối đa 100%) các món trên phiếu
-     * (tính theo từng món để không cộng lẫn kg với con), rồi lấy trung bình các phiếu. Trống khi chưa nhập phiếu nào.
+     * (tính theo từng món để không cộng lẫn kg với con), rồi lấy trung bình các phiếu. Phiếu
+     * hủy vì hàng không đạt hạn dùng tính là 0%. Trống khi chưa có phiếu nào.
      */
-    private static Double fillRate(List<GoodsReceiptLine> completedLines) {
+    private static Double fillRate(List<GoodsReceiptLine> completedLines, long rejected) {
         Map<Long, List<GoodsReceiptLine>> byReceipt = new LinkedHashMap<>();
         for (GoodsReceiptLine line : completedLines) {
             byReceipt.computeIfAbsent(line.getReceipt().getId(), k -> new ArrayList<>()).add(line);
         }
-        if (byReceipt.isEmpty()) {
+        if (byReceipt.isEmpty() && rejected == 0) {
             return null;
         }
         double sum = 0;
@@ -196,7 +198,7 @@ public class SupplierInsightService {
             }
             sum += receipt / lines.size();
         }
-        return sum / byReceipt.size();
+        return sum / (byReceipt.size() + rejected);
     }
 
     /** Số phiếu có ít nhất một món thỏa điều kiện. */

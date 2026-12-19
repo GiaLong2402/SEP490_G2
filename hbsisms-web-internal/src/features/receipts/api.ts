@@ -63,8 +63,11 @@ export const receiptsApi = {
    * Xong thì lệnh tự chuyển Hoàn thành; giá vốn / khay lưu vào đơn giá dòng phiếu.
    */
   completeFinished: (id: ID, body: FinishedReceiptCompleteInput) => api.post<ReceiptListItem>(`/goods-receipts/${id}/complete`, body),
-  /** Hủy phiếu chờ nhập, lý do bắt buộc. supplierLate: hủy vì nhà cung cấp trễ → tính một lần giao trễ. */
-  cancel: (id: ID, reason: string, supplierLate = false) => api.post<ReceiptListItem>(`/goods-receipts/${id}/cancel`, { reason, supplierLate }),
+  /**
+   * Hủy phiếu chờ nhập, lý do bắt buộc. supplierLate: hủy vì nhà cung cấp trễ → tính một lần giao trễ.
+   * shelfLifeRejected: hủy vì hàng không đạt hạn dùng → tính một phiếu giao thiếu.
+   */
+  cancel: (id: ID, body: { reason: string; supplierLate?: boolean; shelfLifeRejected?: boolean }) => api.post<ReceiptListItem>(`/goods-receipts/${id}/cancel`, body),
   rawMaterialLots: (id: ID, availableOnly = false, signal?: AbortSignal) =>
     api.get<RawMaterialLot[]>(`/raw-materials/${id}/lots`, { availableOnly }, signal),
   /** ĐG bình quân NVL hiện hành (WAC) — dùng định giá xuất SX; chọn lô vẫn FEFO. */

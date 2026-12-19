@@ -95,7 +95,7 @@ function varianceOf(line: ReceiptLineView) {
 }
 const percentText = (n: number) => `${n.toLocaleString('vi-VN', { maximumFractionDigits: 2 })}%`;
 
-/** Dòng trên: thiếu / dư bao nhiêu và mấy %. Dòng dưới: so với mức cho phép. Dòng trên xanh lá / vàng / đỏ theo mức lệch. */
+/** Dòng trên: thiếu / dư bao nhiêu và mấy %. Dòng dưới: so với mức cho phép. Dòng trên xanh lá khi trong mức, đỏ khi vượt. */
 function Variance({ line, unit }: { line: ReceiptLineView; unit: string }) {
   const v = varianceOf(line);
   if (!v) return <span className="text-ink-faint">-</span>;
@@ -192,9 +192,13 @@ function VarianceAdvice({ detail, onAccept, onTake, onReject }: { detail: Receip
 }
 
 /** Hạn của lô lúc hàng về, cùng mức màu với form nhập kho. */
-function LotLife({ mfgDate, expDate, r }: { mfgDate: string | null; expDate: string | null; r: ReceiptListItem }) {
-  const life = expDate && r.delivery?.deliveredOn ? shelfLifeOf(mfgDate, expDate, r.delivery.deliveredOn, r.delivery.minShelfLife) : null;
-  return life && <div className={severityClass[life.severity]}>Lúc hàng về {life.text}</div>;
+function LotLife({ expDate, line, r }: { expDate: string | null; line: ReceiptLineView; r: ReceiptListItem }) {
+  const life = shelfLifeOf(expDate, r.delivery?.deliveredOn, line.minShelfLifeDays);
+  return life && (
+    <div className={severityClass[life.severity]}>
+      Lúc hàng về còn {life.left} ngày{life.severity === 'danger' && `, cần tối thiểu ${line.minShelfLifeDays} ngày`}
+    </div>
+  );
 }
 
 /** Từng món: đặt, thực nhận, chênh lệch, tiền; ngay dưới là các lô đã nhập của món đó. */
@@ -250,7 +254,7 @@ function LinesTable({ detail }: { detail: ReceiptDetail }) {
                           {l.expDate && <span>Hạn dùng {date(l.expDate)}</span>}
                         </div>
                       )}
-                      <LotLife mfgDate={l.mfgDate} expDate={l.expDate} r={r} />
+                      <LotLife expDate={l.expDate} line={line} r={r} />
                     </div>
                   ))}
                 </td>

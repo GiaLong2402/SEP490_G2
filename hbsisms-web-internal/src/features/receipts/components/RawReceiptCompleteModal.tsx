@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react';
 import { CalendarClock, Plus, Truck, UserRound, X } from 'lucide-react';
-import { ALLOW_DELIVERED_BEFORE_CREATED, NEAR_EXPIRY_DAYS, SOON_EXPIRY_DAYS, qtyToleranceRules } from '@/features/suppliers/policy';
+import { ALLOW_DELIVERED_BEFORE_CREATED, qtyToleranceRules } from '@/features/suppliers/policy';
 import { useAction } from '@/shared/api/useAction';
 import { date, dateTimeFull, formatThousands, money, num, parseThousands, todayISO } from '@/shared/lib/format';
 import { isPieceUnit } from '@/shared/lib/units';
@@ -55,14 +55,17 @@ function stockOf(line: Pick<ReceiptListItem['lines'][number], 'qtyExpected' | 'q
 const priceOf = (r: Row) => Number(parseThousands(r.unitPrice));
 /** Ngày (yyyy-mm-dd) theo giờ Việt Nam của một mốc thời gian. */
 const vnDay = (iso: string) => new Date(iso).toLocaleDateString('en-CA', { timeZone: 'Asia/Ho_Chi_Minh' });
-const expTip = (minShelfLife: string) => (
+const expTip = (minDays: number | null) => (
   <>
     <span className="block">• Hạn sử dụng ghi theo bao bì hoặc theo nhà cung cấp báo.</span>
     <span className="block">• Để trống vẫn lưu được.</span>
-    <span className="block">• Chữ vàng: còn dưới {minShelfLife} hạn hoặc từ {SOON_EXPIRY_DAYS} ngày trở xuống. Chữ đỏ: còn dưới 15% hạn hoặc từ {NEAR_EXPIRY_DAYS} ngày trở xuống. Vẫn nhập được.</span>
+    {!!minDays && <span className="block">• Tính từ ngày hàng về phải còn ít nhất {minDays} ngày. Lô còn ít hơn thì không nhập kho được.</span>}
     <span className="block">• Lô không có hạn sử dụng sẽ được xuất sau cùng.</span>
   </>
 );
+/** Món có lô (hoặc cả dòng là một lô) còn hạn dưới mức tối thiểu của nhóm hàng. */
+const lifeTooShort = (r: Row, minDays: number | null, deliveredOn: string) =>
+  Number(r.qtyReceived) > 0 && (r.lots.length ? r.lots : [r]).some((l) => shelfLifeOf(l.expDate, deliveredOn, minDays)?.severity === 'danger');
 /** Lọc ô số lượng: đồ đếm cái chỉ chữ số; còn lại số thập phân (phẩy → chấm, một dấu chấm). */
 const cleanQty = (raw: string, piece: boolean) =>
   piece
@@ -128,7 +131,7 @@ const LAST_ROW = 'flex flex-wrap gap-x-4 gap-y-0.5 whitespace-nowrap text-small 
 
 /**
  * Xác nhận nhập kho phiếu NVL đang chờ (Inter 1 dòng 47): mỗi dòng nhập SL thực nhận (có thể khác dự kiến,
- * 0 = không về), mã lô (máy tự đặt, hiện trước mã sẽ lưu), NSX / HSD (nếu có), đơn giá nhập → cộng tồn theo lô.
+ * 0 = không nhận), mã lô (máy tự đặt, hiện trước mã sẽ lưu), NSX / HSD (nếu có), đơn giá nhập → cộng tồn theo lô.
  * Hàng về gồm nhiều bao khác NSX / HSD thì tách dòng thành nhiều lô; tổng các lô phải bằng số vào kho.
  */
 export function RawReceiptCompleteModal({ receipt, onClose }: { receipt: ReceiptListItem | null; onClose: () => void }) {
@@ -191,14 +194,18 @@ export function RawReceiptCompleteModal({ receipt, onClose }: { receipt: Receipt
   const preview = !deliveredError && dueDate ? judgeDelivery(deliveredOn, dueDate) : null;
   // Nhập kho muộn (hàng về trước hôm nay): bắt buộc ghi lý do để quản lý đối chiếu.
   const lateEntry = !deliveredError && deliveredOn < today;
-  const minShelfLife = receipt?.delivery?.minShelfLife ?? '1/3';
   const noteError = lateEntry && !note.trim() ? 'Hàng về trước hôm nay, vui lòng ghi lý do nhập muộn' : undefined;
+  /** Có lô còn hạn dưới mức tối thiểu → khóa nút xác nhận, lý do hiện ngay dưới ô Hạn sử dụng. */
+  const blocked = !!receipt?.lines.some((line, i) => !!rows[i] && lifeTooShort(rows[i], line.minShelfLifeDays, deliveredOn));
   const receivedCount = rows.filter((r) => Number(r.qtyReceived) > 0).length;
+  /** Mọi món đều ghi 0 → báo ngay cạnh tổng tiền và khóa nút xác nhận. */
+  const nothingReceived = rows.length > 0 && rows.every((r) => r.qtyReceived.trim() !== '' && Number(r.qtyReceived) === 0);
   const valid =
     rows.length > 0 &&
     !!receipt &&
     !deliveredError &&
     !noteError &&
+    !blocked &&
     receipt.lines.every((line, i) => !!rows[i] && Object.keys(errorsOf(rows[i], stockOf(line, rows[i].qtyReceived), today, line.unit, deliveredOn)).length === 0) &&
     receivedCount > 0;
   const total = rows.reduce((sum, r, i) => {
@@ -256,9 +263,10 @@ export function RawReceiptCompleteModal({ receipt, onClose }: { receipt: Receipt
           <span className="mr-auto self-center text-small text-ink-muted">
             Tổng tiền nhập <span className="ml-1 text-h1 tabular-nums text-ink">{money(total)}</span>
             <span className="ml-2 text-ink-faint">· {receivedCount}/{rows.length} dòng có hàng</span>
+            <span className="block text-red-fg" aria-live="polite">{nothingReceived && 'Không có món nào được nhận. Hãy hủy phiếu.'}</span>
           </span>
           <Button onClick={onClose}>Hủy bỏ</Button>
-          <Button type="submit" variant="primary" loading={complete.isPending}>Xác nhận nhập kho</Button>
+          <Button type="submit" variant="primary" disabled={blocked || nothingReceived} loading={complete.isPending}>Xác nhận nhập kho</Button>
         </>
       }
     >
@@ -309,7 +317,7 @@ export function RawReceiptCompleteModal({ receipt, onClose }: { receipt: Receipt
             <InfoTip label="Hướng dẫn nhập kho">
               <span className="block font-semibold">Cách điền:</span>
               <span className="block">• Ghi số hàng <b>thực tế nhận được</b>.</span>
-              <span className="block">• Món nào không về thì ghi số 0.</span>
+              <span className="block">• Món nào không nhận thì ghi số 0.</span>
               <span className="block">• Có hàng thì phải ghi giá mua của 1 đơn vị.</span>
               <span className="block">• Hạn sử dụng phải sau ngày sản xuất và chưa hết hạn.</span>
               <span className="block">• Một món có nhiều bao khác ngày sản xuất hoặc hạn sử dụng thì bấm <b>Tách lô</b>.</span>
@@ -340,16 +348,22 @@ export function RawReceiptCompleteModal({ receipt, onClose }: { receipt: Receipt
               const lotQtyError = (l: LotRow) => (showErr(`lot-${l.key}`) && !(Number(l.qty) > 0) ? 'Nhập số > 0' : undefined);
               const hasError =
                 Object.values(errors).some(Boolean) ||
+                lifeTooShort(r, line.minShelfLifeDays, deliveredOn) ||
                 sumError ||
                 (split && r.lots.some((l) => !!lotQtyError(l) || Object.keys(dateErrorsOf(l, today, deliveredOn)).length > 0));
               const skipped = r.qtyReceived.trim() !== '' && qty === 0;
               const piece = isPieceUnit(line.unit);
               const variance = varianceOf(r.qtyReceived, line.qtyExpected, line.qtyTolerancePercent);
-              /** Dòng nhỏ dưới ô Hạn sử dụng, xanh lá / vàng / đỏ theo hạn còn lại; áp dụng cho mọi loại hàng. */
-              const lifeHint = (lot: Pick<LotRow, 'mfgDate' | 'expDate'>) => {
-                if (skipped || !lot.expDate || !deliveredOn || Object.keys(dateErrorsOf(lot, today, deliveredOn)).length > 0) return undefined;
-                const life = shelfLifeOf(lot.mfgDate || null, lot.expDate, deliveredOn, minShelfLife);
-                return life && <span className={`block first-letter:uppercase ${severityClass[life.severity]}`} aria-live="polite">{life.text}</span>;
+              /** Dòng nhỏ dưới ô Hạn sử dụng: xanh lá khi đủ số ngày tối thiểu, đỏ khi thiếu. */
+              const lifeHint = (lot: Pick<LotRow, 'expDate'>) => {
+                if (skipped || (lot.expDate && lot.expDate < today)) return undefined;
+                const life = shelfLifeOf(lot.expDate, deliveredOn, line.minShelfLifeDays);
+                return life && (
+                  <span className={`block ${severityClass[life.severity]}`} aria-live="polite">
+                    Còn {life.left} ngày
+                    {life.severity === 'danger' && `, cần tối thiểu ${line.minShelfLifeDays} ngày. Không nhận lô này.`}
+                  </span>
+                );
               };
               // Phiếu gốc tách nhiều lô thì ngày là của lô gần hết hạn nhất.
               const last = skipped ? undefined : originalLines.find((l) => l.rawMaterialId === line.rawMaterialId);
@@ -363,7 +377,6 @@ export function RawReceiptCompleteModal({ receipt, onClose }: { receipt: Receipt
                     <span className="inline-flex h-6 w-6 shrink-0 items-center justify-center rounded-full bg-primary text-micro font-semibold text-card">{i + 1}</span>
                     <span className="font-semibold text-ink">{line.rawMaterialName}</span>
                     <span className="text-small text-ink-faint">{line.rawMaterialCode}</span>
-                    {skipped && <span className="text-small text-ink-muted">Không về</span>}
                     <span className="ml-auto text-small text-ink-muted">
                       Thành tiền <span className="ml-1 text-body font-semibold tabular-nums text-ink">{lineTotal > 0 ? money(lineTotal) : '-'}</span>
                     </span>
@@ -466,7 +479,7 @@ export function RawReceiptCompleteModal({ receipt, onClose }: { receipt: Receipt
                             }}
                           />
                         </Field>
-                        <Field label="Hạn sử dụng" error={errors.expDate} tip={expTip(minShelfLife)} hint={lifeHint(r)}>
+                        <Field label="Hạn sử dụng" error={errors.expDate} tip={expTip(line.minShelfLifeDays)} hint={lifeHint(r)}>
                           <DateInput
                             min={today}
                             disabled={skipped}
@@ -519,7 +532,7 @@ export function RawReceiptCompleteModal({ receipt, onClose }: { receipt: Receipt
                                 onChange={(v) => patchLot(l.key, { mfgDate: v })}
                               />
                             </Field>
-                            <Field label="Hạn sử dụng" className={hideLabel} error={lotErr.expDate} tip={li === 0 ? expTip(minShelfLife) : undefined} hint={lifeHint(l)}>
+                            <Field label="Hạn sử dụng" className={hideLabel} error={lotErr.expDate} tip={li === 0 ? expTip(line.minShelfLifeDays) : undefined} hint={lifeHint(l)}>
                               <DateInput min={today} value={l.expDate} onChange={(v) => patchLot(l.key, { expDate: v })} />
                             </Field>
                             <span className={`flex items-start justify-end ${li === 0 ? 'lg:pt-[26px]' : ''}`}>
@@ -567,9 +580,6 @@ export function RawReceiptCompleteModal({ receipt, onClose }: { receipt: Receipt
             })}
           </ul>
 
-          {touched && receivedCount === 0 && (
-            <p className="mt-2 text-small text-red-fg">Phải có ít nhất một dòng thực nhận lớn hơn 0 - nếu hàng không về, hãy hủy phiếu.</p>
-          )}
           <Field
             label="Ghi chú"
             className="mt-4"

@@ -28,10 +28,11 @@ public record SupplierSummaryResponse(
      * @param judged số phiếu đã có kết quả giao hàng
      * @param onTimeRate tỷ lệ giao không trễ (sớm + đúng hẹn) / judged, 0..1; trống khi chưa có phiếu nào
      * @param avgLateDays trung bình số ngày trễ của các lần trễ; trống khi chưa trễ lần nào
-     * @param shortDelivered số phiếu đã nhập có món nhận thiếu quá mức cho phép
+     * @param shortDelivered số phiếu đã nhập có món nhận thiếu quá mức cho phép, cộng phiếu hủy vì hàng không đạt
+     *     hạn dùng
      * @param overDelivered số phiếu đã nhập có món nhận dư quá mức cho phép (chỉ để biết, không ảnh hưởng tỷ lệ)
      * @param fillRate giao đủ số lượng: trung bình các phiếu đã nhập (mỗi phiếu = trung bình thực nhận / số đặt
-     *     của từng món, tối đa 100%), 0..1; trống khi chưa nhập phiếu nào
+     *     của từng món, tối đa 100%; phiếu hủy vì hàng không đạt hạn dùng = 0), 0..1; trống khi chưa có phiếu nào
      * @param noDueDate số phiếu đã nhập kho mà không có ngày hẹn giao, nên không tính vào tỷ lệ giao không trễ
      */
     public record DeliveryStats(

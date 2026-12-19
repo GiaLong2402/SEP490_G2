@@ -5,17 +5,19 @@ import { receiptsApi } from '../api';
 import type { ReceiptListItem } from '../types';
 
 /** Lý do hủy chọn nhanh cho phiếu nguyên liệu. "Khác" thì phải tự ghi. */
-const QUICK_REASONS = ['Đặt nhầm', 'Tạo trùng phiếu', 'Không cần hàng nữa', 'Nhà cung cấp trễ', 'Khác'] as const;
+const QUICK_REASONS = ['Đặt nhầm', 'Tạo trùng phiếu', 'Không cần hàng nữa', 'Nhà cung cấp trễ', 'Hàng không đạt hạn dùng', 'Khác'] as const;
 type QuickReason = (typeof QUICK_REASONS)[number];
 const OTHER: QuickReason = 'Khác';
 const SUPPLIER_LATE: QuickReason = 'Nhà cung cấp trễ';
+const SHELF_LIFE: QuickReason = 'Hàng không đạt hạn dùng';
 
 /** Phiếu còn chờ đã qua ngày hẹn giao chưa (kể cả còn trong số ngày được trễ). */
 const isPastDue = (r: ReceiptListItem) => r.delivery?.status === 'overdue' || (r.delivery?.status === 'waiting' && (r.delivery.days ?? 0) < 0);
 
 /**
  * Hủy phiếu còn chờ nhập, lý do bắt buộc. Hủy vì "Nhà cung cấp trễ" (chỉ chọn được khi đã qua ngày hẹn, chọn sẵn khi
- * quá số ngày được trễ) tính một lần giao trễ; các lý do còn lại là của cửa hàng, không tính vào thống kê giao hàng.
+ * quá số ngày được trễ) tính một lần giao trễ; "Hàng không đạt hạn dùng" tính một phiếu giao thiếu;
+ * các lý do còn lại là của cửa hàng, không tính vào thống kê giao hàng.
  */
 export function CancelReceiptModal({ receipt, onClose }: { receipt: ReceiptListItem | null; onClose: () => void }) {
   const [pick, setPick] = useState<QuickReason | ''>('');
@@ -36,7 +38,7 @@ export function CancelReceiptModal({ receipt, onClose }: { receipt: ReceiptListI
   const noteError = noteRequired && !text ? 'Vui lòng ghi lý do hủy' : undefined;
   const reason = !raw || pick === OTHER ? text : text ? `${pick}: ${text}` : pick;
 
-  const cancel = useAction(() => receiptsApi.cancel(receipt!.id, reason, raw && pick === SUPPLIER_LATE), {
+  const cancel = useAction(() => receiptsApi.cancel(receipt!.id, { reason, supplierLate: raw && pick === SUPPLIER_LATE, shelfLifeRejected: raw && pick === SHELF_LIFE }), {
     success: (r) => `Đã hủy phiếu ${r.code}`,
     onDone: onClose,
   });
@@ -57,7 +59,11 @@ export function CancelReceiptModal({ receipt, onClose }: { receipt: ReceiptListI
           <p className="text-small text-ink-muted">Phiếu đang chờ nhập nên chưa cộng tồn - hủy không làm thay đổi tồn kho.</p>
           {raw && pick !== SUPPLIER_LATE && (
             <p className="rounded-md bg-rowalt px-3 py-2 text-small text-ink-muted">
-              Hủy phiếu <span className="font-medium text-ink">không tính vào thống kê giao hàng</span> của nhà cung cấp.
+              {pick === SHELF_LIFE ? (
+                <>Tính là <span className="font-medium text-ink">một phiếu giao thiếu</span> của nhà cung cấp.</>
+              ) : (
+                <>Hủy phiếu <span className="font-medium text-ink">không tính vào thống kê giao hàng</span> của nhà cung cấp.</>
+              )}
             </p>
           )}
           {raw && (

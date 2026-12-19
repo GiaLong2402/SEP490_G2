@@ -171,7 +171,11 @@ public class GoodsReceiptController {
             @Valid @RequestBody ReceiptCancelRequest request,
             @AuthenticationPrincipal AuthUser actor) {
         return goodsReceiptService.cancel(
-                id, request.reason(), Boolean.TRUE.equals(request.supplierLate()), actor == null ? null : actor.id());
+                id,
+                request.reason(),
+                Boolean.TRUE.equals(request.supplierLate()),
+                Boolean.TRUE.equals(request.shelfLifeRejected()),
+                actor == null ? null : actor.id());
     }
 
     private <T> T read(JsonNode body, Class<T> type) {

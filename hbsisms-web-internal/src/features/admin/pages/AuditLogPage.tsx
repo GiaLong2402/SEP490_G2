@@ -183,6 +183,8 @@ const FIELD_LABEL: Record<string, string> = {
   raw_receipt_tolerance_bag_percent: 'Lệch số lượng cho phép: túi',
   raw_receipt_max_late_days: 'Số ngày nhà cung cấp được trễ',
   raw_receipt_min_shelf_life: 'Hạn dùng tối thiểu khi hàng về',
+  raw_receipt_min_shelf_life_cold_days: 'Hạn dùng tối thiểu khi hàng về: hải sản',
+  raw_receipt_min_shelf_life_spice_days: 'Hạn dùng tối thiểu khi hàng về: gia vị',
   order_discount_approve_pct: '% giảm giá cần duyệt',
   oldListPrice: 'Giá cũ',
   newListPrice: 'Giá mới',

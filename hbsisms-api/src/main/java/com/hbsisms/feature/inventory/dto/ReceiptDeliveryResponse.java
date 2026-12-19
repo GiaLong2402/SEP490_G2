@@ -10,10 +10,9 @@ import java.time.LocalDate;
  * @param days sớm / trễ / quá hẹn bao nhiêu ngày; với {@code waiting} là còn bao nhiêu ngày tới hẹn, số âm = đã trễ
  *     nhưng còn trong số ngày cho phép
  * @param dueDate ngày hẹn giao, mốc tính sớm / trễ
- * @param shortDelivered đã nhập kho nhưng có dòng nhận thiếu quá mức cho phép
+ * @param shortDelivered đã nhập kho nhưng có dòng nhận thiếu quá mức cho phép, hoặc hủy vì hàng không đạt hạn dùng
  * @param shortPending giao thiếu và còn chờ Chủ chọn lập phiếu bù hoặc chấp nhận thiếu
  * @param overDelivered đã nhập kho và có dòng nhận dư quá mức cho phép
- * @param minShelfLife phần hạn sử dụng tối thiểu nên còn lúc hàng về, ví dụ {@code "1/3"}
  */
 public record ReceiptDeliveryResponse(
         DeliveryStatus status,
@@ -22,6 +21,5 @@ public record ReceiptDeliveryResponse(
         LocalDate deliveredOn,
         boolean shortDelivered,
         boolean shortPending,
-        boolean overDelivered,
-        String minShelfLife) {
+        boolean overDelivered) {
 }
