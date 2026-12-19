@@ -19,6 +19,7 @@ import com.hbsisms.feature.sales.SalesOrderRepository;
 import com.hbsisms.feature.realtime.RealtimeEventService;
 import com.hbsisms.feature.system.AuditLogService;
 import com.hbsisms.feature.system.BusinessCodeService;
+import com.hbsisms.feature.system.CustomerOrderNotifier;
 import com.hbsisms.feature.user.AppUser;
 import com.hbsisms.feature.user.UserRepository;
 import java.math.BigDecimal;
@@ -53,10 +54,16 @@ public class PaymentService {
     private final PreorderFulfillmentService preorderFulfillmentService;
     private final Clock clock;
     private RealtimeEventService realtimeEvents;
+    private CustomerOrderNotifier customerOrderNotifier;
 
     @Autowired
     void setRealtimeEventService(RealtimeEventService realtimeEvents) {
         this.realtimeEvents = realtimeEvents;
+    }
+
+    @Autowired
+    void setCustomerOrderNotifier(CustomerOrderNotifier customerOrderNotifier) {
+        this.customerOrderNotifier = customerOrderNotifier;
     }
 
     private void emitPayment(Payment payment, SalesOrder order) {
@@ -349,6 +356,14 @@ public class PaymentService {
         }
         auditLogService.record(actorId, "refund", "payment", refund.getId(), audit);
         emitPayment(refund, order);
+        if (customerOrderNotifier != null) {
+            String code = order.getCode() == null ? "" : order.getCode();
+            customerOrderNotifier.notify(
+                    order,
+                    "order-refunded",
+                    "Đã hoàn tiền đơn hàng",
+                    "Đơn #" + code + " đã được hoàn " + formatVnd(amount) + ".");
+        }
 
         return PaymentListItemResponse.from(
                 paymentRepository.findWithDetailsById(refund.getId()).orElse(refund));
@@ -382,6 +397,10 @@ public class PaymentService {
                 ? "Hoàn tiền mặt phiếu trả " + code + " — đã trả khách"
                 : "Hoàn chuyển khoản phiếu trả " + code;
         recordRefund(new PaymentRefundRequest(orderId, null, method, amount, reference, note), actorId);
+    }
+
+    private static String formatVnd(BigDecimal amount) {
+        return String.format(Locale.ROOT, "%,d", amount.longValue()).replace(',', '.') + "đ";
     }
 
     /** Inter 3 dòng 8 — đơn đang có PayOS PENDING thì không cho thu CASH/CK tay. */

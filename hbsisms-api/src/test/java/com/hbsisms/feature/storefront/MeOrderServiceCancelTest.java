@@ -3,6 +3,7 @@ package com.hbsisms.feature.storefront;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyString;
+import static org.mockito.ArgumentMatchers.contains;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
@@ -31,6 +32,9 @@ import com.hbsisms.feature.sales.OrderEventRepository;
 import com.hbsisms.feature.sales.OrderState;
 import com.hbsisms.feature.sales.SalesOrder;
 import com.hbsisms.feature.sales.SalesOrderRepository;
+import com.hbsisms.feature.storefront.dto.MeOrderDetailResponse.MeEvent;
+import com.hbsisms.feature.system.CustomerOrderNotifier;
+import com.hbsisms.feature.system.StaffNotifier;
 import java.math.BigDecimal;
 import java.time.Instant;
 import java.util.HashMap;
@@ -282,6 +286,10 @@ class MeOrderServiceCancelTest {
         when(orderEventRepository.save(any(OrderEvent.class))).thenAnswer(inv -> inv.getArgument(0));
         when(deliveryRepository.findByOrder_IdOrderByIdAsc(9L)).thenReturn(List.of());
         when(orderEventRepository.findTimelineByOrderId(9L)).thenReturn(List.of());
+        StaffNotifier staffNotifier = org.mockito.Mockito.mock(StaffNotifier.class);
+        CustomerOrderNotifier customerNotifier = org.mockito.Mockito.mock(CustomerOrderNotifier.class);
+        service.setStaffNotifier(staffNotifier);
+        service.setCustomerOrderNotifier(customerNotifier);
 
         service.cancelMine(customer, "SO-PAID", "Địa chỉ / cách nhận hàng không phù hợp");
 
@@ -292,6 +300,62 @@ class MeOrderServiceCancelTest {
                 (OrderEvent e) -> e.getDescription() != null
                         && e.getDescription().contains("chờ hoàn tiền")
                         && e.getDescription().contains("Địa chỉ / cách nhận hàng không phù hợp")));
+        verify(staffNotifier).notifySalesOps(
+                eq("order-cancelled"),
+                eq("Khách hủy đơn — chờ hoàn tiền"),
+                contains("Địa chỉ / cách nhận hàng không phù hợp"),
+                eq("/orders/9"));
+        verify(customerNotifier).notify(eq(order), eq("order-cancelled"), eq("Bạn đã hủy đơn hàng"), anyString());
+    }
+
+    @Test
+    void cancelMine_pendingUnpaid_doesNotNotify() {
+        Customer customer = customer(3L);
+        SalesOrder order = unpaidOrder(9L, "SO-1", customer);
+
+        when(salesOrderRepository.findByCodeAndCustomer_Id("SO-1", 3L)).thenReturn(Optional.of(order));
+        when(salesOrderRepository.findWithDetailsById(9L)).thenReturn(Optional.of(order));
+        when(paymentRepository.findByOrder_IdOrderByPaidAtAscIdAsc(9L)).thenReturn(List.of());
+        when(productionOrderRepository.findBySalesOrder_Id(9L)).thenReturn(List.of());
+        when(salesOrderRepository.save(any(SalesOrder.class))).thenAnswer(inv -> inv.getArgument(0));
+        when(orderEventRepository.save(any(OrderEvent.class))).thenAnswer(inv -> inv.getArgument(0));
+        when(deliveryRepository.findByOrder_IdOrderByIdAsc(9L)).thenReturn(List.of());
+        when(orderEventRepository.findTimelineByOrderId(9L)).thenReturn(List.of());
+        StaffNotifier staffNotifier = org.mockito.Mockito.mock(StaffNotifier.class);
+        CustomerOrderNotifier customerNotifier = org.mockito.Mockito.mock(CustomerOrderNotifier.class);
+        service.setStaffNotifier(staffNotifier);
+        service.setCustomerOrderNotifier(customerNotifier);
+
+        service.cancelMine(customer, "SO-1", "Đặt nhầm / không còn nhu cầu");
+
+        verify(staffNotifier, never()).notifySalesOps(anyString(), anyString(), anyString(), anyString());
+        verify(customerNotifier, never()).notify(any(), anyString(), anyString(), anyString());
+    }
+
+    @Test
+    void cancelReason_fromLatestCancelOrExpireEvent() {
+        SalesOrder order = unpaidOrder(1L, "SO-x", customer(1L));
+        order.setState(OrderState.CANCELLED);
+        Instant now = Instant.now();
+
+        assertThat(MeOrderService.cancelReason(order, List.of(
+                        new MeEvent(3L, "refund", "Hoàn 100000.00 ₫ (TT-1)", now),
+                        new MeEvent(2L, "cancelled", "Hủy đơn (đã thu tiền — chờ hoàn tiền): Hết hàng", now))))
+                .isEqualTo("Hết hàng");
+        assertThat(MeOrderService.cancelReason(order, List.of(
+                        new MeEvent(2L, "cancelled", "Khách hủy đơn chưa thanh toán: Đặt nhầm", now))))
+                .isEqualTo("Đặt nhầm");
+        assertThat(MeOrderService.cancelReason(order, List.of(
+                        new MeEvent(2L, "expired", "Hết hạn thanh toán (30 phút) — hủy đơn và giải phóng hold", now))))
+                .isEqualTo("Hết hạn thanh toán (30 phút)");
+        assertThat(MeOrderService.cancelReason(order, List.of(
+                        new MeEvent(2L, "deposit_expired", "Hủy đơn đặt trước — quá hạn trả cọc", now))))
+                .isEqualTo("Quá hạn trả cọc đặt trước");
+
+        order.setState(OrderState.PENDING);
+        assertThat(MeOrderService.cancelReason(order, List.of(
+                        new MeEvent(2L, "cancelled", "Hủy đơn: Hết hàng", now))))
+                .isNull();
     }
 
     @Test

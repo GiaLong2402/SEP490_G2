@@ -33,6 +33,8 @@ public record MeOrderDetailResponse(
         BigDecimal depositPercent,
         Instant depositDueAt,
         String note,
+        /** Lý do hủy / hết hạn lấy từ lịch sử đơn — {@code null} khi đơn chưa hủy. */
+        String cancelReason,
         boolean canCancel,
         /**
          * Khi hủy đơn đã cọc: {@code NONE} (chưa cọc / không áp dụng), {@code FORFEIT} (mất cọc),

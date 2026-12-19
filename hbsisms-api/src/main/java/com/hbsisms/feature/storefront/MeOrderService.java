@@ -42,6 +42,8 @@ import com.hbsisms.feature.storefront.dto.MeOrderDetailResponse.MeEvent;
 import com.hbsisms.feature.storefront.dto.MeOrderDetailResponse.MeLine;
 import com.hbsisms.feature.realtime.RealtimeEventService;
 import com.hbsisms.feature.storefront.dto.MeOrderDetailResponse.MePayment;
+import com.hbsisms.feature.system.CustomerOrderNotifier;
+import com.hbsisms.feature.system.StaffNotifier;
 import java.math.BigDecimal;
 import java.time.Instant;
 import java.util.Comparator;
@@ -79,10 +81,22 @@ public class MeOrderService {
     private final ProductionOrderRepository productionOrderRepository;
     private RealtimeEventService realtimeEvents;
     private LinkedProductionCanceller linkedProductionCanceller;
+    private StaffNotifier staffNotifier;
+    private CustomerOrderNotifier customerOrderNotifier;
 
     @Autowired
     void setLinkedProductionCanceller(LinkedProductionCanceller linkedProductionCanceller) {
         this.linkedProductionCanceller = linkedProductionCanceller;
+    }
+
+    @Autowired
+    void setStaffNotifier(StaffNotifier staffNotifier) {
+        this.staffNotifier = staffNotifier;
+    }
+
+    @Autowired
+    void setCustomerOrderNotifier(CustomerOrderNotifier customerOrderNotifier) {
+        this.customerOrderNotifier = customerOrderNotifier;
     }
 
     @Autowired
@@ -331,6 +345,7 @@ public class MeOrderService {
             throw ApiException.conflict(
                     "Đơn không thể hủy (chỉ hủy trước khi vận chuyển: chờ thanh toán, đã cọc đang SX/tất toán, hoặc đã trả đủ chưa giao)");
         }
+        OrderState stateBefore = order.getState();
 
         List<ProductionOrder> linkedPos = productionOrderRepository.findBySalesOrder_Id(order.getId());
         boolean deposited = order.getPaymentStatus() == PaymentStatus.DEPOSITED;
@@ -416,8 +431,36 @@ public class MeOrderService {
         if (realtimeEvents != null) {
             realtimeEvents.orderUpdated(fresh);
         }
+        notifyCancelledByCustomer(fresh, stateBefore, why, refundDeposit || hadPaid, forfeitDeposit);
 
         return toMeDetail(requireDetailed(orderId));
+    }
+
+    /**
+     * Khách tự hủy: báo Sales + Chủ khi có tiền liên quan (chờ hoàn / mất cọc) hoặc cửa hàng đã bắt đầu xử lý;
+     * đơn chờ hoàn tiền thì gửi khách một thông báo xác nhận để theo dõi việc hoàn.
+     */
+    private void notifyCancelledByCustomer(
+            SalesOrder order, OrderState stateBefore, String why, boolean needsRefund, boolean forfeitDeposit) {
+        String code = order.getCode() == null ? "" : order.getCode();
+        boolean storeStarted = stateBefore != OrderState.PENDING && stateBefore != OrderState.AWAITING_DEPOSIT;
+        if (staffNotifier != null && (needsRefund || forfeitDeposit || storeStarted)) {
+            String tail = needsRefund
+                    ? " — cần hoàn tiền cho khách."
+                    : forfeitDeposit ? " — khách mất cọc." : ".";
+            staffNotifier.notifySalesOps(
+                    "order-cancelled",
+                    needsRefund ? "Khách hủy đơn — chờ hoàn tiền" : "Khách hủy đơn",
+                    "Đơn #" + code + " bị khách hủy: " + why + tail,
+                    "/orders/" + order.getId());
+        }
+        if (customerOrderNotifier != null && needsRefund) {
+            customerOrderNotifier.notify(
+                    order,
+                    "order-cancelled",
+                    "Bạn đã hủy đơn hàng",
+                    "Đơn #" + code + " đã hủy theo yêu cầu của bạn. Cửa hàng sẽ hoàn tiền và thông báo khi hoàn xong.");
+        }
     }
 
     /**
@@ -616,6 +659,7 @@ public class MeOrderService {
                 order.getDepositPercent() == null ? ZERO : order.getDepositPercent(),
                 order.getDepositDueAt(),
                 customerNote(order.getNote()),
+                cancelReason(order, events),
                 portalCanCancel(order),
                 depositCancelOutcome(order, linkedPos),
                 order.getState() == OrderState.DELIVERED,
@@ -626,6 +670,39 @@ public class MeOrderService {
                 meDeliveries,
                 payments,
                 events);
+    }
+
+    /**
+     * Lý do hủy từ sự kiện mới nhất ({@code events} đã xếp mới → cũ). Mô tả có dạng
+     * "Hủy đơn (…): lý do" / "Khách hủy …: lý do" / "Hết hạn thanh toán (30 phút) — hủy đơn…".
+     */
+    static String cancelReason(SalesOrder order, List<MeEvent> events) {
+        if (order.getState() != OrderState.CANCELLED && order.getState() != OrderState.EXPIRED) {
+            return null;
+        }
+        for (MeEvent e : events) {
+            String type = e.eventType() == null ? "" : e.eventType();
+            String desc = Strings.trimToNull(e.description());
+            switch (type) {
+                case "deposit_expired":
+                    return "Quá hạn trả cọc đặt trước";
+                case "expired":
+                    if (desc == null) {
+                        return null;
+                    }
+                    int dash = desc.indexOf(" — ");
+                    return dash > 0 ? desc.substring(0, dash) : desc;
+                case "cancelled":
+                    if (desc == null) {
+                        return null;
+                    }
+                    int colon = desc.indexOf(": ");
+                    return colon >= 0 ? Strings.trimToNull(desc.substring(colon + 2)) : desc;
+                default:
+                    break;
+            }
+        }
+        return null;
     }
 
     /**
