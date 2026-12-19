@@ -40,6 +40,7 @@ import java.time.LocalDate;
 import java.util.List;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.boot.ApplicationArguments;
+import org.springframework.beans.factory.annotation.Value;
 import org.springframework.boot.ApplicationRunner;
 import org.springframework.core.annotation.Order;
 import org.springframework.stereotype.Component;
@@ -72,6 +73,9 @@ public class CustomerPortalDemoSeeder implements ApplicationRunner {
     private final PaymentRepository paymentRepository;
     private final OrderEventRepository orderEventRepository;
     private final ProductVariantRepository productVariantRepository;
+
+    @Value("${app.demo-seed.portal-orders:false}")
+    private boolean seedPortalOrders;
 
     public CustomerPortalDemoSeeder(
             CustomerRepository customerRepository,
@@ -117,6 +121,12 @@ public class CustomerPortalDemoSeeder implements ApplicationRunner {
         }
         ensureAuthIdentity(user);
         ensureAddresses(customer);
+        // Mặc định KHÔNG tạo yêu cầu / đơn demo — tránh làm bẩn dữ liệu dùng chung.
+        // Bật khi cần dựng môi trường demo: app.demo-seed.portal-orders=true
+        if (!seedPortalOrders) {
+            log.info("Portal demo: skip demo requests/orders (app.demo-seed.portal-orders=false)");
+            return;
+        }
         ensureDemoSalesRequest(customer, DEMO_REQUEST_CODE);
         ensureDemoOrder(customer, DEMO_ORDER_CODE);
         // Account portal khác (vd. Nguyễn Văn Mười đăng ký OTP) cũng có yêu cầu + đơn demo.
