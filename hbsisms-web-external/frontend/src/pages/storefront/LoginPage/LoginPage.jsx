@@ -39,12 +39,9 @@ export default function LoginPage() {
 
   const phoneInputRef = useRef(null)
   const phoneId = useId()
-  const keepId = useId()
-
   // --- state form SĐT ---
   const [step, setStep] = useState(STEP.PHONE)
   const [phone, setPhone] = useState('')
-  const [keepLoggedIn, setKeepLoggedIn] = useState(false)
   const [error, setError] = useState('')
   const [status, setStatus] = useState('idle') // idle | sending | error
   const [otpMode, setOtpMode] = useState('stub') // stub | firebase
@@ -130,7 +127,7 @@ export default function LoginPage() {
     try {
       const idToken = await confirmPhoneOtp(code, phone)
       try {
-        const loggedIn = await loginWithOtp({ idToken, keepLoggedIn })
+        const loggedIn = await loginWithOtp({ idToken })
         clearPhoneAuthSession()
         navigate(redirectTo || getHomePathForRole(loggedIn.role), { replace: true })
       } catch (err) {
@@ -177,7 +174,6 @@ export default function LoginPage() {
         idToken,
         fullName: profile.fullName,
         email: profile.email || undefined,
-        keepLoggedIn,
       })
 
       // Đăng ký API chỉ tạo user — tạo luôn địa chỉ đầu tiên vào sổ /me/addresses
@@ -267,14 +263,11 @@ export default function LoginPage() {
           {step === STEP.PHONE && (
             <PhoneLoginForm
               phoneId={phoneId}
-              keepId={keepId}
               phone={phone}
-              keepLoggedIn={keepLoggedIn}
               error={error}
               status={status}
               phoneInputRef={phoneInputRef}
               onChangePhone={handleChangePhone}
-              onChangeKeepLoggedIn={(e) => setKeepLoggedIn(e.target.checked)}
               onSubmit={handleRequestOtp}
             />
           )}
