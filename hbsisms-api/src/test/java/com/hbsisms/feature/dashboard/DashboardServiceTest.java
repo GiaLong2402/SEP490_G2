@@ -104,6 +104,27 @@ class DashboardServiceTest {
                 .containsExactlyInAnyOrder("SKU-1", "SKU-2");
     }
 
+    @Test
+    void lowStock_countsOnlyLotsWithMinSellShelfLife() {
+        when(appConfigService.lowStockThreshold()).thenReturn(50);
+        when(appConfigService.expiryWarningDays()).thenReturn(5);
+        when(appConfigService.onlineMinShelfLifeDays()).thenReturn(15);
+
+        // 49 khay còn 6 ngày HSD (không bán được) + 10 khay còn đủ hạn → chỉ 10 khay bán được.
+        Stock shortDated = stock(1L, "LOT-A", "SKU-1", "Mực ống", 49, 0, LocalDate.of(2026, 12, 1));
+        Stock fresh = stock(2L, "LOT-B", "SKU-1", "Mực ống", 10, 0, LocalDate.of(2026, 12, 20));
+        when(stockRepository.findAllWithDetails()).thenReturn(List.of(shortDated, fresh));
+
+        DashboardSummaryResponse summary =
+                service.summary(new AuthUser(1L, "kho", "warehouse", Set.of("inventory")));
+
+        assertThat(summary.inventory().available()).isEqualTo(59);
+        assertThat(summary.inventory().lowStock()).singleElement().satisfies(item -> {
+            assertThat(item.sku()).isEqualTo("SKU-1");
+            assertThat(item.available()).isEqualTo(10);
+        });
+    }
+
     private static Stock stock(
             long lotId,
             String lotCode,

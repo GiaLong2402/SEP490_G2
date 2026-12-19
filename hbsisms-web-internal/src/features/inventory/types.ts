@@ -11,6 +11,8 @@ export interface VariantStockRow {
   held: number;
   quarantine: number;
   expired: number;
+  /** Khay khả dụng ở lô còn đủ HSD tối thiểu khi bán — tồn thấp xét theo số này. */
+  sellable: number;
   isLow: boolean;
   lots: LotStockRow[];
 }
@@ -47,6 +49,8 @@ export interface InventorySummary {
   lowStockVariants: number;
   lowStockThreshold: number;
   expiryWarningDays: number;
+  /** Lô còn dưới số ngày HSD này không giao cho đơn web/app. */
+  onlineMinShelfLifeDays: number;
 }
 
 /** GET /inventory/expiry-warnings — task 9. */

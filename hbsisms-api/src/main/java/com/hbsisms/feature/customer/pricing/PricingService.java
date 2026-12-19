@@ -9,7 +9,9 @@ import com.hbsisms.feature.customer.pricing.dto.PricingRequest;
 import com.hbsisms.feature.customer.pricing.dto.PricingResultResponse;
 import com.hbsisms.feature.inventory.StockRepository;
 import com.hbsisms.feature.sales.PriceBasis;
+import com.hbsisms.feature.sales.SalesShelfLifePolicy;
 import com.hbsisms.feature.sales.SellUnit;
+import com.hbsisms.feature.system.AppConfigService;
 import java.math.BigDecimal;
 import java.math.RoundingMode;
 import java.time.LocalDate;
@@ -28,14 +30,17 @@ public class PricingService {
     private final PriceResolver priceResolver;
     private final ProductVariantRepository productVariantRepository;
     private final StockRepository stockRepository;
+    private final AppConfigService appConfigService;
 
     public PricingService(
             PriceResolver priceResolver,
             ProductVariantRepository productVariantRepository,
-            StockRepository stockRepository) {
+            StockRepository stockRepository,
+            AppConfigService appConfigService) {
         this.priceResolver = priceResolver;
         this.productVariantRepository = productVariantRepository;
         this.stockRepository = stockRepository;
+        this.appConfigService = appConfigService;
     }
 
     public PricingResultResponse resolve(PricingRequest request) {
@@ -71,7 +76,9 @@ public class PricingService {
                 .setScale(0, RoundingMode.HALF_UP)
                 .setScale(2, RoundingMode.HALF_UP);
 
-        long available = stockRepository.sumAvailableByVariantExcludingExpired(variant.getId(), LocalDate.now());
+        LocalDate minExpDate =
+                SalesShelfLifePolicy.minExpDate(LocalDate.now(), appConfigService.onlineMinShelfLifeDays());
+        long available = stockRepository.sumAvailableByVariantExcludingExpired(variant.getId(), minExpDate);
         long shortfall = Math.max(0L, (long) qtyKhay - available);
         BigDecimal listUnitPrice = manual ? null : resolved.listUnitPrice();
         BigDecimal discountPercent = manual ? null : resolved.discountPercent();

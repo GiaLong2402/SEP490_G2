@@ -407,6 +407,147 @@ class OrderAllocationServiceTest {
         verify(salesOrderRepository, never()).findWithDetailsById(2L);
     }
 
+    @Test
+    void holdForOrder_webOrder_onlyLotsWithMinShelfLife() {
+        when(stockLedgerRepository.findByRefTypeAndRefIdForAllocation("sales_order", 7L))
+                .thenReturn(List.of());
+        when(appConfigService.onlineMinShelfLifeDays()).thenReturn(15);
+        when(stockRepository.findFefoCandidates(1L, LocalDate.of(2026, 11, 24)))
+                .thenReturn(List.of(stockRow));
+        when(stockRepository.findById(50L)).thenReturn(Optional.of(stockRow));
+
+        SalesOrder order = order(7L, SaleChannel.WEB, PaymentStatus.UNPAID, 5);
+        assertThat(service.holdForOrder(order, 1L, true)).isEqualTo(5);
+        verify(stockRepository).findFefoCandidates(1L, LocalDate.of(2026, 11, 24));
+    }
+
+    @Test
+    void holdForOrder_counterOrder_alsoUsesMinShelfLife() {
+        when(appConfigService.onlineMinShelfLifeDays()).thenReturn(15);
+        when(stockLedgerRepository.findByRefTypeAndRefIdForAllocation("sales_order", 7L))
+                .thenReturn(List.of());
+        when(stockRepository.findFefoCandidates(1L, LocalDate.of(2026, 11, 24)))
+                .thenReturn(List.of(stockRow));
+        when(stockRepository.findById(50L)).thenReturn(Optional.of(stockRow));
+        when(appConfigService.salesUnpaidHoldHours()).thenReturn(24);
+
+        SalesOrder order = order(7L, SaleChannel.COUNTER, PaymentStatus.UNPAID, 5);
+        assertThat(service.holdForOrder(order, 1L, true)).isEqualTo(5);
+        verify(stockRepository).findFefoCandidates(1L, LocalDate.of(2026, 11, 24));
+    }
+
+    @Test
+    void ensureHeldLotsMeetShelfLife_swapsShortDatedLotToEligibleLot() {
+        lot.setExpDate(LocalDate.of(2026, 11, 18));
+        Stock goodRow = goodStockRow(5);
+        SalesOrder order = order(7L, SaleChannel.WEB, PaymentStatus.PAID, 5);
+        when(appConfigService.onlineMinShelfLifeDays()).thenReturn(15);
+        when(stockLedgerRepository.findByRefTypeAndRefIdForAllocation("sales_order", 7L))
+                .thenReturn(List.of(ledger(LedgerEntryType.HOLD, -5)));
+        when(lotRepository.findById(10L)).thenReturn(Optional.of(lot));
+        when(stockRepository.findFefoCandidates(1L, LocalDate.of(2026, 11, 24)))
+                .thenReturn(List.of(goodRow));
+        when(stockRepository.findById(51L)).thenReturn(Optional.of(goodRow));
+        when(salesOrderRepository.findWithDetailsById(7L)).thenReturn(Optional.of(order));
+
+        int shortage = service.ensureHeldLotsMeetShelfLife(order, LocalDate.of(2026, 11, 9), 1L);
+
+        assertThat(shortage).isZero();
+        ArgumentCaptor<StockMutation> released = ArgumentCaptor.forClass(StockMutation.class);
+        verify(stockService).release(released.capture());
+        assertThat(released.getValue().lotId()).isEqualTo(10L);
+        assertThat(released.getValue().qty()).isEqualTo(5);
+        ArgumentCaptor<StockMutation> held = ArgumentCaptor.forClass(StockMutation.class);
+        verify(stockService).hold(held.capture());
+        assertThat(held.getValue().lotId()).isEqualTo(11L);
+        assertThat(held.getValue().qty()).isEqualTo(5);
+    }
+
+    @Test
+    void ensureHeldLotsMeetShelfLife_noEligibleLot_reportsShortage() {
+        lot.setExpDate(LocalDate.of(2026, 11, 18));
+        SalesOrder order = order(7L, SaleChannel.WEB, PaymentStatus.PAID, 5);
+        when(appConfigService.onlineMinShelfLifeDays()).thenReturn(15);
+        when(stockLedgerRepository.findByRefTypeAndRefIdForAllocation("sales_order", 7L))
+                .thenReturn(List.of(ledger(LedgerEntryType.HOLD, -5)));
+        when(lotRepository.findById(10L)).thenReturn(Optional.of(lot));
+        when(stockRepository.findFefoCandidates(1L, LocalDate.of(2026, 11, 24))).thenReturn(List.of());
+        when(salesOrderRepository.findWithDetailsById(7L)).thenReturn(Optional.of(order));
+
+        int shortage = service.ensureHeldLotsMeetShelfLife(order, LocalDate.of(2026, 11, 9), 1L);
+
+        assertThat(shortage).isEqualTo(5);
+        verify(stockService).release(any());
+        verify(stockService, never()).hold(any());
+    }
+
+    @Test
+    void ensureHeldLotsMeetShelfLife_baseDateIsDeliveryDate() {
+        // HSD 01/12 đủ 15 ngày tính từ 09/11 nhưng không đủ tính từ ngày giao 20/11.
+        SalesOrder order = order(7L, SaleChannel.WEB, PaymentStatus.PAID, 5);
+        when(appConfigService.onlineMinShelfLifeDays()).thenReturn(15);
+        when(stockLedgerRepository.findByRefTypeAndRefIdForAllocation("sales_order", 7L))
+                .thenReturn(List.of(ledger(LedgerEntryType.HOLD, -5)));
+        when(lotRepository.findById(10L)).thenReturn(Optional.of(lot));
+        when(stockRepository.findFefoCandidates(1L, LocalDate.of(2026, 12, 5))).thenReturn(List.of());
+        when(salesOrderRepository.findWithDetailsById(7L)).thenReturn(Optional.of(order));
+
+        assertThat(service.ensureHeldLotsMeetShelfLife(order, LocalDate.of(2026, 11, 9), 1L)).isZero();
+        assertThat(service.ensureHeldLotsMeetShelfLife(order, LocalDate.of(2026, 11, 20), 1L)).isEqualTo(5);
+    }
+
+    @Test
+    void ensureHeldLotsMeetShelfLife_counterOrder_alsoRequiresMinShelfLife() {
+        lot.setExpDate(LocalDate.of(2026, 11, 10));
+        SalesOrder order = order(7L, SaleChannel.COUNTER, PaymentStatus.PAID, 5);
+        when(appConfigService.onlineMinShelfLifeDays()).thenReturn(15);
+        when(stockLedgerRepository.findByRefTypeAndRefIdForAllocation("sales_order", 7L))
+                .thenReturn(List.of(ledger(LedgerEntryType.HOLD, -5)));
+        when(lotRepository.findById(10L)).thenReturn(Optional.of(lot));
+        when(stockRepository.findFefoCandidates(1L, LocalDate.of(2026, 11, 24))).thenReturn(List.of());
+        when(salesOrderRepository.findWithDetailsById(7L)).thenReturn(Optional.of(order));
+
+        assertThat(service.ensureHeldLotsMeetShelfLife(order, LocalDate.of(2026, 11, 9), 1L)).isEqualTo(5);
+        verify(stockService).release(any());
+    }
+
+    @Test
+    void issueOutHeldForOrder_webOrderWithoutEligibleLot_throws409AndDoesNotIssue() {
+        lot.setExpDate(LocalDate.of(2026, 11, 18));
+        SalesOrder order = order(7L, SaleChannel.WEB, PaymentStatus.PAID, 5);
+        when(appConfigService.onlineMinShelfLifeDays()).thenReturn(15);
+        when(stockLedgerRepository.findByRefTypeAndRefIdForAllocation("sales_order", 7L))
+                .thenReturn(List.of(ledger(LedgerEntryType.HOLD, -5)));
+        when(lotRepository.findById(10L)).thenReturn(Optional.of(lot));
+        when(stockRepository.findFefoCandidates(1L, LocalDate.of(2026, 11, 24))).thenReturn(List.of());
+        when(salesOrderRepository.findWithDetailsById(7L)).thenReturn(Optional.of(order));
+
+        assertThatThrownBy(() -> service.issueOutHeldForOrder(order, 1L))
+                .isInstanceOf(ApiException.class)
+                .satisfies(ex -> {
+                    ApiException api = (ApiException) ex;
+                    assertThat(api.getStatus().value()).isEqualTo(409);
+                    assertThat(api.getMessage()).contains("15 ngày HSD");
+                });
+        verify(stockService, never()).issueHeldOut(any());
+    }
+
+    private Stock goodStockRow(int qtyAvailable) {
+        Lot goodLot = new Lot();
+        setId(goodLot, 11L);
+        goodLot.setLotCode("LOT-B");
+        goodLot.setVariant(variant);
+        goodLot.setExpDate(LocalDate.of(2026, 12, 31));
+        Stock row = new Stock();
+        setId(row, 51L);
+        row.setVariant(variant);
+        row.setLot(goodLot);
+        row.setLocation(location);
+        row.setQtyAvailable(qtyAvailable);
+        row.setQtyHeld(0);
+        return row;
+    }
+
     private StockLedger ledger(LedgerEntryType type, int qtyDelta) {
         return ledger(lot, location, type, qtyDelta);
     }

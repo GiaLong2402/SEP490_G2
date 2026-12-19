@@ -135,7 +135,9 @@ class CheckoutServiceTest {
         ProductVariant variant = sellableVariant(20L, 10L);
         when(idempotencyRepository.findByUserIdAndIdemKey(1L, "k1")).thenReturn(Optional.empty());
         when(productVariantRepository.findWithProductById(20L)).thenReturn(Optional.of(variant));
-        when(stockRepository.sumAvailableByVariantExcludingExpired(20L, LocalDate.of(2026, 11, 12)))
+        // Chỉ đếm lô còn ≥15 ngày HSD: 12/11 + 15 = 27/11.
+        when(appConfigService.onlineMinShelfLifeDays()).thenReturn(15);
+        when(stockRepository.sumAvailableByVariantExcludingExpired(20L, LocalDate.of(2026, 11, 27)))
                 .thenReturn(2L);
 
         assertThatThrownBy(() -> checkoutService.checkout(1L, customer(3L), "k1", pickupRequest(20L, 5), null))

@@ -238,6 +238,7 @@ public class DeliveryService {
         if (scheduledDate.isBefore(todayVn())) {
             throw ApiException.badRequest("Ngày giao không được ở quá khứ");
         }
+        order = requireShelfLifeForDelivery(order, scheduledDate, actorId);
         String timeWindow = Strings.trimToNull(request.timeWindow());
         if (timeWindow != null && !DeliveryTimeWindows.isValid(timeWindow)) {
             throw ApiException.badRequest(
@@ -538,6 +539,7 @@ public class DeliveryService {
             } else {
                 clearCarrierPickupStop(delivery);
             }
+            order = requireShelfLifeForDelivery(order, today, actorId);
         }
 
         if (target == DeliveryState.DELIVERED
@@ -868,6 +870,18 @@ public class DeliveryService {
         } catch (IllegalArgumentException ex) {
             throw ApiException.badRequest(ex.getMessage());
         }
+    }
+
+    /**
+     * Đổi lô đang giữ chưa đủ HSD tối thiểu tính tới {@code baseDate}; thiếu lô thay thế → 409.
+     * Trả đơn đã load lại nếu có đổi lô (entity cũ bị detach).
+     */
+    private SalesOrder requireShelfLifeForDelivery(SalesOrder order, LocalDate baseDate, Long actorId) {
+        int shortage = orderAllocationService.ensureHeldLotsMeetShelfLife(order, baseDate, actorId);
+        if (shortage > 0) {
+            throw ApiException.conflict(orderAllocationService.shelfLifeShortageMessage(shortage));
+        }
+        return salesOrderRepository.findById(order.getId()).orElse(order);
     }
 
     /** «Hôm nay» theo lịch VN — tránh lệch UTC (nửa đêm VN vẫn là hôm trước theo UTC). */

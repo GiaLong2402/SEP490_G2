@@ -64,7 +64,8 @@ public class InventoryQueryService {
                 expired.size(),
                 (int) variants.stream().filter(VariantStockRowResponse::isLow).count(),
                 lowStockThreshold,
-                expiryWarningDays);
+                expiryWarningDays,
+                appConfigService.onlineMinShelfLifeDays());
     }
 
     public InventoryAlertsResponse alerts() {
@@ -78,7 +79,7 @@ public class InventoryQueryService {
                 expiryWarningDays,
                 variants.stream()
                         .filter(VariantStockRowResponse::isLow)
-                        .map(v -> new LowStockAlertResponse(v.sku(), v.productName(), v.available()))
+                        .map(v -> new LowStockAlertResponse(v.sku(), v.productName(), v.sellable()))
                         .toList(),
                 nearExpiry.stream()
                         .map(l -> new NearExpiryAlertResponse(
@@ -210,6 +211,7 @@ public class InventoryQueryService {
                 .collect(Collectors.groupingBy(s -> s.getVariant().getId(), LinkedHashMap::new, Collectors.toList()));
 
         LocalDate today = LocalDate.now();
+        int minSellDays = appConfigService.onlineMinShelfLifeDays();
         boolean multiWarehouse = warehouseRepository.count() > 1;
         List<VariantStockRowResponse> rows = new ArrayList<>();
         for (Map.Entry<Long, List<Stock>> entry : byVariant.entrySet()) {
@@ -230,6 +232,10 @@ public class InventoryQueryService {
             int held = own.stream().mapToInt(LotStockRowResponse::held).sum();
             int quarantine = own.stream().mapToInt(LotStockRowResponse::quarantine).sum();
             int expired = own.stream().mapToInt(LotStockRowResponse::expired).sum();
+            int sellable = own.stream()
+                    .filter(l -> l.daysLeft() == null || l.daysLeft() >= minSellDays)
+                    .mapToInt(LotStockRowResponse::available)
+                    .sum();
             ProductVariant variant = ownStocks.get(0).getVariant();
             VariantStockRowResponse row = new VariantStockRowResponse(
                     entry.getKey(),
@@ -241,7 +247,8 @@ public class InventoryQueryService {
                     held,
                     quarantine,
                     expired,
-                    available < lowStockThreshold,
+                    sellable,
+                    sellable < lowStockThreshold,
                     visibleLots);
             if (lowOnly && !row.isLow()) {
                 continue;

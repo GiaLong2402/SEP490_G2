@@ -20,13 +20,17 @@ const byFefo = <T extends { expDate: string | null }>(a: T, b: T) => (a.expDate 
 
 function variantRows() {
   const threshold = configInt('low_stock_threshold', 50);
+  const minSellDays = configInt('online_min_shelf_life_days', 15);
   const lots = lotRows();
   return db.variants.map((v) => {
     const own = lots.filter((l) => l.variantId === v.id).sort(byFefo);
     const available = own.reduce((sum, l) => sum + l.available, 0);
+    const sellable = own
+      .filter((l) => l.daysLeft == null || l.daysLeft >= minSellDays)
+      .reduce((sum, l) => sum + l.available, 0);
     return {
       variantId: v.id, productId: v.productId, ...variantLabel(v.id), available, held: own.reduce((s, l) => s + l.held, 0), quarantine: own.reduce((s, l) => s + l.quarantine, 0), expired: own.reduce((s, l) => s + l.expired, 0),
-      isLow: available < threshold, lots: own.filter((l) => l.available + l.held + l.quarantine + l.expired > 0),
+      sellable, isLow: sellable < threshold, lots: own.filter((l) => l.available + l.held + l.quarantine + l.expired > 0),
     };
   });
 }
@@ -46,6 +50,7 @@ mock('GET', '/inventory/summary', () => {
   return {
     available: rows.reduce((s, r) => s + r.available, 0), held: rows.reduce((s, r) => s + r.held, 0), quarantine: rows.reduce((s, r) => s + r.quarantine, 0),
     nearExpiryLots: nearExpiryRows().length, expiredLots: expiredRows().length, lowStockVariants: rows.filter((r) => r.isLow).length, lowStockThreshold: configInt('low_stock_threshold', 50), expiryWarningDays: configInt('expiry_warning_days', 5),
+    onlineMinShelfLifeDays: configInt('online_min_shelf_life_days', 15),
   };
 });
 
@@ -55,7 +60,7 @@ mock('GET', '/inventory/alerts', () => {
     available: rows.reduce((s, r) => s + r.available, 0),
     lowStockThreshold: configInt('low_stock_threshold', 50),
     expiryWarningDays: configInt('expiry_warning_days', 5),
-    lowStock: rows.filter((r) => r.isLow).map((r) => ({ sku: r.sku, productName: r.productName, available: r.available })),
+    lowStock: rows.filter((r) => r.isLow).map((r) => ({ sku: r.sku, productName: r.productName, available: r.sellable })),
     nearExpiry: nearExpiryRows().map((l) => ({
       lotCode: l.lotCode,
       productName: l.productName,

@@ -10,5 +10,6 @@ public record InventorySummaryResponse(
         int expiredLots,
         int lowStockVariants,
         int lowStockThreshold,
-        int expiryWarningDays) {
+        int expiryWarningDays,
+        int onlineMinShelfLifeDays) {
 }

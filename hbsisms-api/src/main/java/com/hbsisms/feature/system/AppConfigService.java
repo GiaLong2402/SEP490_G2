@@ -25,6 +25,11 @@ public class AppConfigService {
 
     public static final String LOW_STOCK_THRESHOLD = "low_stock_threshold";
     public static final String EXPIRY_WARNING_DAYS = "expiry_warning_days";
+    /**
+     * Mọi kênh bán (web, quầy, Sales) chỉ giữ/giao lô còn ít nhất số ngày HSD này (tính tới ngày giao).
+     * Tên key giữ "online_" vì đã seed sẵn trong DB.
+     */
+    public static final String ONLINE_MIN_SHELF_LIFE_DAYS = "online_min_shelf_life_days";
     public static final String PAYMENT_HOLD_MINUTES = "payment_hold_minutes";
     public static final String SHIPPING_FEE_DELIVERY = "shipping_fee_delivery";
     /** Miễn phí ship khi khoảng cách ≤ mức này (km). */
@@ -62,6 +67,7 @@ public class AppConfigService {
 
     public static final int DEFAULT_LOW_STOCK_THRESHOLD = 50;
     public static final int DEFAULT_EXPIRY_WARNING_DAYS = 5;
+    public static final int DEFAULT_ONLINE_MIN_SHELF_LIFE_DAYS = 15;
     public static final int DEFAULT_PAYMENT_HOLD_MINUTES = 15;
     public static final int DEFAULT_SHIPPING_FEE_DELIVERY = 20000;
     public static final int DEFAULT_FREE_SHIP_MAX_KM = 8;
@@ -253,6 +259,11 @@ public class AppConfigService {
 
     public int expiryWarningDays() {
         return getInt(EXPIRY_WARNING_DAYS, DEFAULT_EXPIRY_WARNING_DAYS);
+    }
+
+    /** Số ngày HSD tối thiểu còn lại khi bán / giao, mọi kênh (mặc định 15). */
+    public int onlineMinShelfLifeDays() {
+        return Math.max(0, getInt(ONLINE_MIN_SHELF_LIFE_DAYS, DEFAULT_ONLINE_MIN_SHELF_LIFE_DAYS));
     }
 
     /** Phút giữ hàng cho đơn online chưa thanh toán (mặc định 15). */

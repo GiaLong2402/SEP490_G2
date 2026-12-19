@@ -38,6 +38,10 @@ public class AppConfigInventorySeeder implements ApplicationRunner {
                 String.valueOf(AppConfigService.DEFAULT_EXPIRY_WARNING_DAYS),
                 "Cảnh báo sắp hết hạn");
         ensure(
+                AppConfigService.ONLINE_MIN_SHELF_LIFE_DAYS,
+                String.valueOf(AppConfigService.DEFAULT_ONLINE_MIN_SHELF_LIFE_DAYS),
+                "Số ngày HSD tối thiểu khi bán (mọi kênh)");
+        ensure(
                 AppConfigService.PAYMENT_HOLD_MINUTES,
                 String.valueOf(AppConfigService.DEFAULT_PAYMENT_HOLD_MINUTES),
                 "Thời gian giữ hàng (online)");

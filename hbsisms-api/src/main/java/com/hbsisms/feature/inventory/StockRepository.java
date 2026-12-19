@@ -111,10 +111,10 @@ public interface StockRepository extends JpaRepository<Stock, Long> {
     int adjustQtyExpired(@Param("id") Long id, @Param("delta") int delta);
 
     /**
-     * FEFO candidates: available &gt; 0, lot not past expiry, location not quarantine zone.
+     * FEFO candidates: available &gt; 0, lot {@code expDate >= minExpDate} (ngày mốc + số ngày HSD
+     * tối thiểu khi bán), location not quarantine zone.
      * Ordered by earliest {@code expDate} (nulls last), then stock id.
-     */
-    /**
+     *
      * Không dùng {@code distinct} + {@code ORDER BY CASE}: PostgreSQL yêu cầu biểu thức ORDER BY
      * nằm trong SELECT khi có DISTINCT. Lot/location là ManyToOne nên join fetch không nhân dòng.
      */
@@ -124,7 +124,7 @@ public interface StockRepository extends JpaRepository<Stock, Long> {
             join fetch s.location loc
             where s.variant.id = :variantId
               and s.qtyAvailable > 0
-              and (l.expDate is null or l.expDate >= :today)
+              and (l.expDate is null or l.expDate >= :minExpDate)
               and (loc.zone is null
                    or (lower(loc.zone) not like '%quarantine%'
                        and lower(loc.zone) not like '%cach ly%'
@@ -134,17 +134,20 @@ public interface StockRepository extends JpaRepository<Stock, Long> {
             order by l.expDate asc nulls last, s.id asc
             """)
     List<Stock> findFefoCandidates(
-            @Param("variantId") Long variantId, @Param("today") java.time.LocalDate today);
+            @Param("variantId") Long variantId, @Param("minExpDate") java.time.LocalDate minExpDate);
 
-    /** Khay bán được (không tính lô đã quá hạn) — dùng cho pricing preview. */
+    /**
+     * Khay bán được có {@code expDate >= minExpDate} — hôm nay (bỏ lô quá hạn) hoặc hôm nay + số ngày
+     * HSD tối thiểu (storefront).
+     */
     @Query("""
             select coalesce(sum(s.qtyAvailable), 0)
             from Stock s
             where s.variant.id = :variantId
-              and (s.lot.expDate is null or s.lot.expDate >= :today)
+              and (s.lot.expDate is null or s.lot.expDate >= :minExpDate)
             """)
     long sumAvailableByVariantExcludingExpired(
-            @Param("variantId") Long variantId, @Param("today") java.time.LocalDate today);
+            @Param("variantId") Long variantId, @Param("minExpDate") java.time.LocalDate minExpDate);
 
     /** Tổng khay khả dụng theo variant (dùng cho danh sách / chi tiết sản phẩm). */
     @Query("""
