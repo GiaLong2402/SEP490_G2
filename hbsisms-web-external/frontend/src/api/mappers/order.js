@@ -85,6 +85,8 @@ export function fromOrderDto(dto) {
     depositPercent: num(dto.depositPercent),
     depositDueAt: dto.depositDueAt || null,
     canCancel: Boolean(dto.canCancel),
+    /** Lý do hủy / hết hạn — chỉ có khi đơn đã hủy. */
+    cancelReason: dto.cancelReason || '',
     /** NONE | FORFEIT | REFUND — khi hủy đơn đã cọc (theo duyệt lệnh SX). */
     depositCancelOutcome: String(dto.depositCancelOutcome || 'NONE').toUpperCase(),
     canConfirmReceived: Boolean(dto.canConfirmReceived),

@@ -97,6 +97,8 @@ Khi nhân viên **Gửi báo giá cho khách** (`PATCH /quotes/{id}/status` → 
 
 Khi nhân viên **Tạo đơn hộ** (`POST /orders` hoặc chuyển báo giá → đơn) cho khách đã có tài khoản portal, backend ghi thông báo `type=order-confirmed`. `link` = `/don-hang/{orderCode}`. Khách vãng lai / không có tài khoản / chính khách tự đặt → không ghi thông báo.
 
+Khi cửa hàng **ghi nhận hoàn tiền** (thủ công #40 hoặc theo phiếu trả) → thông báo `type=order-refunded` ("Đã hoàn tiền đơn hàng", body có số tiền hoàn). Khi **khách tự hủy** đơn đã thu tiền / đã cọc được hoàn → thông báo xác nhận `type=order-cancelled` cho khách; đồng thời Sales + Chủ nhận thông báo kèm lý do khách nêu (khi có tiền liên quan hoặc cửa hàng đã xác nhận đơn). `link` = `/don-hang/{orderCode}`.
+
 ## 1. Địa chỉ — task "Hồ sơ & địa chỉ của tôi" (Duy)
 
 File FE: `src/api/addresses.js`, mapper `mappers/address.js`. Dùng ở Sổ địa chỉ + bước 1 Thanh toán.
@@ -118,7 +120,7 @@ File FE: `src/api/orders.js`, mapper `mappers/order.js`. Dùng ở Đơn & Yêu 
 
 **Đã nối (#29 list/detail):** `GET /me/orders`, `GET /me/orders/{code}` (JWT + `MeCustomerResolver`). Enums trên `/me` là **UPPERCASE**. List trả kèm `lines` (+ `imageUrl` nếu có). Seed: `DH-DEMO-001` / `DH-DEMO-C{id}`.
 
-**Đã nối (#30 hủy đơn):** `POST /me/orders/{code}/cancel` body `{ "reason": "..." }` (bắt buộc). `canCancel` khi state trước `TO_SHIP`: (1) `PENDING`/`CONFIRMED` chưa trả, (2) `DEPOSITED` + `IN_PRODUCTION` / `AWAITING_SETTLEMENT`, hoặc (3) `PAID`/`PARTIAL` (gồm `PREPARING`). Field `depositCancelOutcome`: `NONE` | `FORFEIT` | `REFUND`. Hủy chưa cọc → `UNPAID`; đã cọc + SX chưa duyệt → `REFUND_PENDING` + `needsRefund`; đã cọc + SX đã duyệt / tất toán → giữ `DEPOSITED` (mất cọc); đã `PAID` → `REFUND_PENDING`. Luôn giải phóng hold + hủy link PayOS PENDING. Thiếu lý do → 400; hủy lần 2 / không đủ điều kiện → 409.
+**Đã nối (#30 hủy đơn):** `POST /me/orders/{code}/cancel` body `{ "reason": "..." }` (bắt buộc). `canCancel` khi state trước `TO_SHIP`: (1) `PENDING`/`CONFIRMED` chưa trả, (2) `DEPOSITED` + `IN_PRODUCTION` / `AWAITING_SETTLEMENT`, hoặc (3) `PAID`/`PARTIAL` (gồm `PREPARING`). Field `depositCancelOutcome`: `NONE` | `FORFEIT` | `REFUND`. Hủy chưa cọc → `UNPAID`; đã cọc + SX chưa duyệt → `REFUND_PENDING` + `needsRefund`; đã cọc + SX đã duyệt / tất toán → giữ `DEPOSITED` (mất cọc); đã `PAID` → `REFUND_PENDING`. Luôn giải phóng hold + hủy link PayOS PENDING. Thiếu lý do → 400; hủy lần 2 / không đủ điều kiện → 409. `cancelReason` (string | null): lý do hủy lấy từ sự kiện `cancelled` / `expired` / `deposit_expired` mới nhất — chỉ có khi state `CANCELLED`/`EXPIRED`.
 
 | Method | URL | Trả về |
 |---|---|---|
@@ -127,7 +129,7 @@ File FE: `src/api/orders.js`, mapper `mappers/order.js`. Dùng ở Đơn & Yêu 
 | POST | `/me/orders/{code}/cancel` | Body `{ reason }`; `MeOrderDetailResponse` sau khi hủy; thiếu lý do → 400; không hủy được → 409 |
 | POST | `/me/orders/{code}/confirm-received` | `MeOrderDetailResponse`; `DELIVERED` → `COMPLETED`; sai trạng thái → 409 |
 
-Field FE đọc: `id, code, state, paymentStatus, fulfillmentMethod, subtotal, discountTotal, shippingFee, shippingFeeReference, shippingPayOnDelivery, total, paidAmount, placedAt, holdExpiresAt, isPreorder, depositAmount, depositPercent, depositDueAt, note, canCancel, depositCancelOutcome, canConfirmReceived, customer{name,phone}, address, deliveries[]{scheduledDate,timeWindow,state,shipperType,shipperName,carrierPhone,driverName,driverPhone,driverLicensePlate,pickupStopName,pickupStopAddressText,pickupStopDistanceKm}, payments[]{method,direction,status,paidAt,checkoutUrl,payosOrderCode}, events[]{id,eventType,description,createdAt}, lines[]{productName,qtyKhay,unitPrice,lineTotal,imageUrl?}`.
+Field FE đọc: `id, code, state, paymentStatus, fulfillmentMethod, subtotal, discountTotal, shippingFee, shippingFeeReference, shippingPayOnDelivery, total, paidAmount, placedAt, holdExpiresAt, isPreorder, depositAmount, depositPercent, depositDueAt, note, cancelReason, canCancel, depositCancelOutcome, canConfirmReceived, customer{name,phone}, address, deliveries[]{scheduledDate,timeWindow,state,shipperType,shipperName,carrierPhone,driverName,driverPhone,driverLicensePlate,pickupStopName,pickupStopAddressText,pickupStopDistanceKm}, payments[]{method,direction,status,paidAt,checkoutUrl,payosOrderCode}, events[]{id,eventType,description,createdAt}, lines[]{productName,qtyKhay,unitPrice,lineTotal,imageUrl?}`.
 
 Đơn gửi nhà xe: `shipperName` / `carrierPhone` / `driver*` / `pickupStop*` chỉ có sau khi cửa hàng bắt đầu gửi (`state` chuyến ≥ GOING).
 
