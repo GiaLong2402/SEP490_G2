@@ -221,6 +221,20 @@ export function downloadSalesReportExcel(report: SalesReport) {
     row(cell('Chỉ tiêu kỳ này', 'section', 'String', 1), 22),
     row(cell('Chỉ tiêu', 'header') + cell('Giá trị (₫)', 'header'), 24),
     kpiRow('Doanh thu', report.revenue, true),
+    ...(report.retainedFromVoided > 0
+      ? [
+          kpiRow('  Từ đơn hoàn tất', Math.max(0, report.revenue - report.retainedFromVoided)),
+          kpiRow(
+            `  Khách mất cọc / không hoàn (${report.voidedBreakdown.forfeitCount} đơn)`,
+            report.voidedBreakdown.forfeitAmount,
+          ),
+          kpiRow(
+            `  Hoàn một phần — phần giữ lại (${report.voidedBreakdown.partialRefundCount} đơn)`,
+            report.voidedBreakdown.partialRefundAmount,
+          ),
+          kpiRow('  Tổng đã thu từ đơn hủy', report.voidedBreakdown.collected),
+        ]
+      : []),
     kpiRow('Vốn hàng', report.cogs),
     kpiRow('Lợi nhuận gộp', report.profit, true),
     kpiRow('Chi phí sản xuất', report.overhead),
@@ -230,7 +244,7 @@ export function downloadSalesReportExcel(report: SalesReport) {
     blankRow(),
     row(
       cell(
-        'Lãi ròng = lãi gộp − chi phí SX kỳ (điện/nước/gas). Số tiền làm tròn đến đồng.',
+        'Lợi nhuận ròng = lợi nhuận gộp − chi phí SX kỳ (điện/nước/gas). Số tiền làm tròn đến đồng.',
         'note',
         'String',
         1,
@@ -247,7 +261,7 @@ export function downloadSalesReportExcel(report: SalesReport) {
       cell(periodCol, 'header') +
         cell('Doanh thu (₫)', 'header') +
         cell('Số đơn', 'header') +
-        cell('Lãi gộp (₫)', 'header'),
+        cell('Lợi nhuận gộp (₫)', 'header'),
       24,
     ),
     ...report.series.map((p, i) => {

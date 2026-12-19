@@ -87,6 +87,7 @@ const GROUPS: Group[] = [
       'deposit_percent_min',
       'deposit_percent_max',
       'deposit_payment_hours',
+      'settlement_payment_days',
     ],
   },
 ];
@@ -186,6 +187,11 @@ const COPY: Record<string, { title: string; hint?: string; tip?: string }> = {
   deposit_percent_max: { title: 'Sales được đặt cọc cao nhất' },
   deposit_payment_hours: {
     title: 'Hủy đơn đặt trước nếu chưa cọc sau',
+  },
+  settlement_payment_days: {
+    title: 'Hủy đơn đã cọc nếu chưa tất toán sau',
+    hint: 'Tính từ lúc hàng sẵn sàng. Nhập 0 để tắt.',
+    tip: 'Quá hạn đơn tự hủy, cửa hàng giữ tiền cọc, hàng trả về kho. Khách được nhắc trước hạn 24 giờ.',
   },
   delivery_radius_km: {
     title: 'Cửa hàng tự giao trong bán kính',

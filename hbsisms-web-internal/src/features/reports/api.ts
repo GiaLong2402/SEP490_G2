@@ -2,7 +2,7 @@ import { api } from '@/shared/api/client';
 import { API_PATHS } from '@/shared/api/httpPaths';
 import { todayISO } from '@/shared/lib/format';
 import { completedOrdersHref } from './ordersLinks';
-import type { DailyPoint, RankRow, ReportMode, SalesReport } from './types';
+import type { DailyPoint, RankRow, ReportMode, SalesReport, VoidedBreakdown } from './types';
 
 type RevenueDto = {
   fromDate: string;
@@ -19,6 +19,8 @@ type RevenueDto = {
   netProfit?: number;
   netProfitGrowthPct?: number | null;
   overheadEmbeddedInCogs?: boolean;
+  retainedFromVoided?: number;
+  voidedBreakdown?: Partial<VoidedBreakdown> | null;
   previousFrom?: string | null;
   previousTo?: string | null;
   previousRevenue?: number | null;
@@ -192,6 +194,16 @@ export const reportsApi = {
     const beNet = rev.netProfit == null ? netAfterOh : Number(rev.netProfit);
     const netProfit = Math.min(beNet, netAfterOh);
     const overheadEmbeddedInCogs = false;
+    const retainedFromVoided = Number(rev.retainedFromVoided ?? 0);
+    const vb = rev.voidedBreakdown ?? {};
+    const voidedBreakdown: VoidedBreakdown = {
+      forfeitCount: Number(vb.forfeitCount ?? 0),
+      forfeitAmount: Number(vb.forfeitAmount ?? 0),
+      partialRefundCount: Number(vb.partialRefundCount ?? 0),
+      partialRefundAmount: Number(vb.partialRefundAmount ?? 0),
+      fullRefundCount: Number(vb.fullRefundCount ?? 0),
+      collected: Number(vb.collected ?? 0),
+    };
 
     return {
       mode: range.mode,
@@ -206,8 +218,10 @@ export const reportsApi = {
       overhead,
       netProfit,
       overheadEmbeddedInCogs,
+      retainedFromVoided,
+      voidedBreakdown,
       orderCount,
-      avgOrder: orderCount ? Math.round(revenue / orderCount) : 0,
+      avgOrder: orderCount ? Math.round((revenue - retainedFromVoided) / orderCount) : 0,
       revenueGrowthPct: rev.revenueGrowthPct == null ? null : Number(rev.revenueGrowthPct),
       profitGrowthPct: rev.profitGrowthPct == null ? null : Number(rev.profitGrowthPct),
       orderCountGrowthPct: rev.orderCountGrowthPct == null ? null : Number(rev.orderCountGrowthPct),

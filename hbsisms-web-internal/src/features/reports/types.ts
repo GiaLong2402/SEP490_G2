@@ -17,6 +17,19 @@ export interface RankRow {
 
 export type ReportMode = 'month' | 'quarter' | 'days';
 
+export interface VoidedBreakdown {
+  /** Đơn hủy giữ lại tiền, không hoàn đồng nào (khách mất cọc / không hoàn). */
+  forfeitCount: number;
+  forfeitAmount: number;
+  /** Đơn hủy chỉ hoàn một phần — số tiền còn giữ lại. */
+  partialRefundCount: number;
+  partialRefundAmount: number;
+  /** Đơn hủy đã thu nhưng hoàn hết / đang chờ hoàn (giữ 0). */
+  fullRefundCount: number;
+  /** Tổng đã thu của mọi đơn hủy — mẫu số tỉ lệ giữ lại. */
+  collected: number;
+}
+
 export interface SalesReport {
   mode: ReportMode;
   /** Chỉ khi mode=days. */
@@ -35,6 +48,10 @@ export interface SalesReport {
   netProfit: number;
   /** Luôn false — giữ field API tương thích. */
   overheadEmbeddedInCogs: boolean;
+  /** Phần doanh thu/lãi là tiền giữ lại từ đơn hủy / hết hạn (cọc mất, không hoàn); vốn 0. */
+  retainedFromVoided: number;
+  /** Tách {@link retainedFromVoided} theo mất cọc / hoàn một phần. */
+  voidedBreakdown: VoidedBreakdown;
   orderCount: number;
   avgOrder: number;
   revenueGrowthPct: number | null;

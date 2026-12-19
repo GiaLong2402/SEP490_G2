@@ -54,6 +54,31 @@ class OrderGrossMathTest {
                         new BigDecimal("227000"), total, BigDecimal.ZERO)));
     }
 
+    @Test
+    void retainedOnVoidKeepsOnlyCashNotRefunded() {
+        BigDecimal deposit = new BigDecimal("2034000");
+        assertEquals(
+                0,
+                deposit.compareTo(OrderGrossMath.retainedOnVoid(
+                        PaymentStatus.DEPOSITED, deposit, BigDecimal.ZERO, deposit)));
+        assertEquals(
+                0,
+                BigDecimal.ZERO.compareTo(OrderGrossMath.retainedOnVoid(
+                        PaymentStatus.REFUNDED, deposit, deposit, BigDecimal.ZERO)));
+        assertEquals(
+                0,
+                BigDecimal.ZERO.compareTo(OrderGrossMath.retainedOnVoid(
+                        PaymentStatus.REFUND_PENDING, deposit, BigDecimal.ZERO, deposit)));
+        assertEquals(
+                0,
+                new BigDecimal("500000").compareTo(OrderGrossMath.retainedOnVoid(
+                        PaymentStatus.PAID, new BigDecimal("1500000"), new BigDecimal("1000000"), null)));
+        assertEquals(
+                0,
+                BigDecimal.ZERO.compareTo(OrderGrossMath.retainedOnVoid(
+                        PaymentStatus.UNPAID, null, null, null)));
+    }
+
     private static SalesOrderLine line(
             BigDecimal lineTotal, BigDecimal unitCost, BigDecimal finalUnitCost, int qtyKhay) {
         SalesOrderLine line = new SalesOrderLine();

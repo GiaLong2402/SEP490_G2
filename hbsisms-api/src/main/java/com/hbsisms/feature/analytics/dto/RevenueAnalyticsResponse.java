@@ -35,4 +35,8 @@ public record RevenueAnalyticsResponse(
         BigDecimal previousNetProfit,
         BigDecimal netProfitGrowthPct,
         /** Deprecated nghiệp vụ: luôn false — OH trừ lãi ròng kỳ, không embed vào COGS. */
-        boolean overheadEmbeddedInCogs) {}
+        boolean overheadEmbeddedInCogs,
+        /** Phần {@code revenue}/{@code profit} là tiền giữ lại từ đơn hủy / hết hạn (cọc mất, không hoàn). */
+        BigDecimal retainedFromVoided,
+        /** Tách {@code retainedFromVoided} theo mất cọc / hoàn một phần + số đơn hoàn hết. */
+        VoidedOrderBreakdown voidedBreakdown) {}

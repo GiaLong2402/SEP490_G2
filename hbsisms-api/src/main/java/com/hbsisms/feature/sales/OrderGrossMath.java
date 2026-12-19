@@ -70,6 +70,27 @@ public final class OrderGrossMath {
         return t.subtract(refund).max(ZERO);
     }
 
+    /** Đơn hủy / hết hạn — không giao hàng nên không có giá vốn. */
+    public static boolean isVoided(OrderState state) {
+        return state == OrderState.CANCELLED || state == OrderState.EXPIRED;
+    }
+
+    /**
+     * Tiền cửa hàng giữ lại khi đơn hủy: {@code IN − REFUND} (cọc/tiền mất), {@code REFUND_PENDING} = 0
+     * vì còn nợ hoàn khách.
+     */
+    public static BigDecimal retainedOnVoid(
+            PaymentStatus paymentStatus,
+            BigDecimal paidIn,
+            BigDecimal refunded,
+            BigDecimal storedPaidAmount) {
+        if (paymentStatus == PaymentStatus.REFUND_PENDING) {
+            return ZERO;
+        }
+        BigDecimal in = nz(paidIn).signum() > 0 ? nz(paidIn) : nz(storedPaidAmount);
+        return in.subtract(nz(refunded)).max(ZERO);
+    }
+
     public static BigDecimal scaleToRevenue(BigDecimal amount, BigDecimal total, BigDecimal revenue) {
         BigDecimal t = nz(total);
         if (t.signum() <= 0) {

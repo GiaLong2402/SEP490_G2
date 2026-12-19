@@ -12,13 +12,28 @@ export interface OrderListItem extends SalesOrder {
   recognizedRevenue?: number;
 }
 
+/** Đơn hủy / hết hạn — BE đã trả DT = tiền giữ lại, vốn 0, lãi = DT (không scale lại). */
+export function isVoidedOrder(o: Pick<OrderListItem, 'state'>): boolean {
+  return o.state === 'cancelled' || o.state === 'expired';
+}
+
+/** Lãi chỉ ghi nhận khi đơn hoàn tất hoặc đã hủy (giữ tiền) — cùng điều kiện với báo cáo. */
+export function isProfitRecognized(o: Pick<OrderListItem, 'state'>): boolean {
+  return o.state === 'completed' || isVoidedOrder(o);
+}
+
 export function listRecognizedRevenue(o: OrderListItem): number {
   if (typeof o.recognizedRevenue === 'number') return o.recognizedRevenue;
+  if (isVoidedOrder(o)) {
+    if (o.paymentStatus === 'refund_pending') return 0;
+    return Math.max(0, (o.paidAmount ?? 0) - (o.refundedAmount ?? 0));
+  }
   if (o.paymentStatus === 'refunded') return Math.max(0, o.paidAmount ?? 0);
   return o.total;
 }
 
 export function listRecognizedGross(o: OrderListItem): number {
+  if (isVoidedOrder(o)) return listRecognizedRevenue(o);
   const total = o.total ?? 0;
   const revenue = listRecognizedRevenue(o);
   const gross = o.grossProfit ?? 0;
@@ -29,6 +44,7 @@ export function listRecognizedGross(o: OrderListItem): number {
 
 /** Vốn đã scale theo doanh thu nhận diện (cùng báo cáo). */
 export function listRecognizedCogs(o: OrderListItem): number {
+  if (isVoidedOrder(o)) return 0;
   const total = o.total ?? 0;
   const revenue = listRecognizedRevenue(o);
   const cogs = o.cogs ?? 0;

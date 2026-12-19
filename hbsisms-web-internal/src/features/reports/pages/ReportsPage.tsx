@@ -18,7 +18,7 @@ import {
 import { maxReportYearMonth, previousYearMonth, reportsApi, type SalesReportQuery } from '../api';
 import { downloadSalesReportExcel } from '../exportSalesReport';
 import { completedOrdersHref, periodToDateRange, productionOverheadHref } from '../ordersLinks';
-import type { RankRow, ReportMode } from '../types';
+import type { RankRow, ReportMode, VoidedBreakdown } from '../types';
 
 const DAY_RANGES = [7, 14, 30, 60];
 const toBars = (rows: RankRow[]) =>
@@ -130,6 +130,169 @@ function Metric({
     );
   }
   return <div className={cls}>{body}</div>;
+}
+
+function pctOf(part: number, whole: number) {
+  if (whole <= 0) return 0;
+  return Math.round((part / whole) * 1000) / 10;
+}
+
+function pctLabel(part: number, whole: number) {
+  return `${pctOf(part, whole).toLocaleString('vi-VN')}%`;
+}
+
+function MixRow({
+  color,
+  label,
+  tip,
+  count,
+  amount,
+  total,
+  to,
+}: {
+  color: string;
+  label: string;
+  tip: string;
+  count: number;
+  amount: number;
+  total: number;
+  to?: string;
+}) {
+  const body = (
+    <>
+      <div className="flex items-center gap-2 text-small font-medium text-ink">
+        <span className={`h-2.5 w-2.5 shrink-0 rounded-full ${color}`} aria-hidden />
+        {label}
+        <span
+          className="inline-flex"
+          onClick={(e) => {
+            e.preventDefault();
+            e.stopPropagation();
+          }}
+          onKeyDown={(e) => e.stopPropagation()}
+        >
+          <InfoTip label={label}>{tip}</InfoTip>
+        </span>
+      </div>
+      <div className="mt-1.5 text-h2 font-semibold tabular-nums text-ink">{money(amount)}</div>
+      <div className="mt-0.5 text-micro text-ink-faint">
+        {num(count)} đơn · {pctLabel(amount, total)} doanh thu
+      </div>
+    </>
+  );
+  const cls = 'min-w-0 rounded-md border border-line bg-card px-4 py-3 shadow-card transition hover:border-primary/35';
+  return to ? (
+    <Link to={to} className={`${cls} block hover:bg-rowalt/40`}>
+      {body}
+    </Link>
+  ) : (
+    <div className={cls}>{body}</div>
+  );
+}
+
+function OrderMixSection({
+  revenue,
+  retained,
+  orderCount,
+  avgOrder,
+  breakdown,
+  completedHref,
+  forfeitHref,
+  partialHref,
+}: {
+  revenue: number;
+  retained: number;
+  orderCount: number;
+  avgOrder: number;
+  breakdown: VoidedBreakdown;
+  completedHref: string;
+  forfeitHref: string;
+  partialHref: string;
+}) {
+  const completedRevenue = Math.max(0, revenue - retained);
+  const segments = [
+    { key: 'completed', value: completedRevenue, color: 'bg-primary' },
+    { key: 'forfeit', value: breakdown.forfeitAmount, color: 'bg-amber-fg' },
+    { key: 'partial', value: breakdown.partialRefundAmount, color: 'bg-green-fg' },
+  ].filter((s) => s.value > 0);
+  const voidCount = breakdown.forfeitCount + breakdown.partialRefundCount + breakdown.fullRefundCount;
+
+  return (
+    <div className="border-t border-line px-4 py-4">
+      <div className="mb-3 flex flex-col gap-1 sm:flex-row sm:items-end sm:justify-between">
+        <div>
+          <h3 className="text-body font-semibold text-ink">Cơ cấu đơn &amp; nguồn tiền</h3>
+          <p className="text-small text-ink-muted">
+            Doanh thu kỳ đến từ đơn hoàn tất và tiền cửa hàng giữ lại khi đơn bị hủy
+          </p>
+        </div>
+        <div className="text-small text-ink-muted">
+          Giá trị đơn TB <span className="font-semibold tabular-nums text-ink">{money(avgOrder)}</span>
+          <span className="ml-1 inline-flex align-middle">
+            <InfoTip label="AOV">Doanh thu đơn hoàn tất ÷ số đơn hoàn tất (không tính tiền giữ lại từ đơn hủy)</InfoTip>
+          </span>
+        </div>
+      </div>
+
+      {revenue > 0 && (
+        <div className="mb-3 flex h-2.5 w-full overflow-hidden rounded-full bg-rowalt" aria-hidden>
+          {segments.map((s) => (
+            <div key={s.key} className={s.color} style={{ width: `${pctOf(s.value, revenue)}%` }} />
+          ))}
+        </div>
+      )}
+
+      <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
+        <MixRow
+          color="bg-primary"
+          label="Đơn hoàn tất"
+          tip="Đơn đã giao xong trong kỳ, doanh thu đã trừ tiền hoàn (nếu có)."
+          count={orderCount}
+          amount={completedRevenue}
+          total={revenue}
+          to={completedHref}
+        />
+        <MixRow
+          color="bg-amber-fg"
+          label="Khách mất cọc / không hoàn"
+          tip="Đơn hủy hoặc hết hạn mà cửa hàng giữ lại toàn bộ tiền đã thu (cọc hoặc tiền hàng), không hoàn cho khách. Không có vốn hàng nên toàn bộ là lãi."
+          count={breakdown.forfeitCount}
+          amount={breakdown.forfeitAmount}
+          total={revenue}
+          to={forfeitHref}
+        />
+        <MixRow
+          color="bg-green-fg"
+          label="Hoàn một phần"
+          tip="Đơn hủy chỉ hoàn lại một phần cho khách (ví dụ hoàn 70%); số tiền ở đây là phần cửa hàng giữ lại."
+          count={breakdown.partialRefundCount}
+          amount={breakdown.partialRefundAmount}
+          total={revenue}
+          to={partialHref}
+        />
+      </div>
+
+      {voidCount > 0 && (
+        <div className="mt-3 rounded-md bg-rowalt/60 px-3 py-2 text-small text-ink-muted">
+          Đơn hủy đã thu tiền: <span className="font-semibold tabular-nums text-ink">{num(voidCount)}</span> đơn, đã thu{' '}
+          <span className="font-semibold tabular-nums text-ink">{money(breakdown.collected)}</span> · cửa hàng giữ lại{' '}
+          <span className="font-semibold tabular-nums text-ink">{money(retained)}</span> (
+          <span className="font-semibold tabular-nums text-ink">{pctLabel(retained, breakdown.collected)}</span>
+          ) · hoàn hết / chờ hoàn{' '}
+          <span className="font-semibold tabular-nums text-ink">{num(breakdown.fullRefundCount)}</span> đơn
+        </div>
+      )}
+    </div>
+  );
+}
+
+function voidedOrdersHref(from: string, to: string, outcome: 'forfeit' | 'partial') {
+  const p = new URLSearchParams();
+  p.set('voidOutcome', outcome);
+  p.set('fromReport', '1');
+  p.set('placedFrom', from);
+  p.set('placedTo', to);
+  return `/orders?${p.toString()}`;
 }
 
 function Op({ children }: { children: ReactNode }) {
@@ -289,7 +452,7 @@ export default function ReportsPage() {
               <div>
                 <h2 className="text-h2 text-ink">Chuỗi lợi nhuận kỳ</h2>
                 <p className="text-small text-ink-muted">
-                  Doanh thu − vốn hàng = lãi gộp · lãi gộp − chi phí SX = lãi ròng
+                  Doanh thu − vốn hàng = lợi nhuận gộp · lợi nhuận gộp − chi phí SX = lợi nhuận ròng
                 </p>
               </div>
               <Link to={ordersHref} className="text-small font-medium text-primary hover:underline">
@@ -302,6 +465,12 @@ export default function ReportsPage() {
                 <Metric
                   label="Doanh thu"
                   value={money(data.revenue)}
+                  hint={
+                    data.retainedFromVoided > 0
+                      ? `Gồm ${money(data.retainedFromVoided)} giữ lại từ đơn hủy`
+                      : null
+                  }
+                  tip="Đơn hoàn tất (đã trừ hoàn tiền) + tiền cửa hàng giữ lại từ đơn hủy/hết hạn (cọc khách bỏ, không hoàn). Đơn hủy không có vốn hàng."
                   to={ordersHref}
                   emphasize
                 />
@@ -326,7 +495,7 @@ export default function ReportsPage() {
             <div className="px-4 py-4">
               <div className="grid grid-cols-1 gap-3 sm:grid-cols-[1fr_auto_1fr_auto_1fr] sm:items-stretch">
                 <Metric
-                  label="Lãi gộp"
+                  label="Lợi nhuận gộp"
                   value={money(data.profit)}
                 />
                 <Op>−</Op>
@@ -340,35 +509,23 @@ export default function ReportsPage() {
                 <Metric
                   label="Lợi nhuận ròng"
                   value={money(data.netProfit)}
-                  tip="Lãi gộp − chi phí SX (điện/nước/gas)"
+                  tip="Lợi nhuận gộp − chi phí SX (điện/nước/gas)"
                   emphasize
                   danger={data.netProfit < 0}
                 />
               </div>
             </div>
 
-            <div className="grid grid-cols-2 border-t border-line sm:grid-cols-2">
-              <Link
-                to={ordersHref}
-                className="border-r border-line px-4 py-3 transition hover:bg-rowalt/50"
-              >
-                <div className="text-micro font-semibold uppercase tracking-wide text-ink-faint">
-                  Số đơn
-                </div>
-                <div className="mt-1 text-h2 font-semibold tabular-nums text-ink">
-                  {num(data.orderCount)}
-                </div>
-              </Link>
-              <div className="px-4 py-3">
-                <div className="flex items-center gap-1 text-micro font-semibold uppercase tracking-wide text-ink-faint">
-                  Giá trị đơn TB
-                  <InfoTip label="AOV">Doanh thu ÷ số đơn trong kỳ</InfoTip>
-                </div>
-                <div className="mt-1 text-h2 font-semibold tabular-nums text-ink">
-                  {money(data.avgOrder)}
-                </div>
-              </div>
-            </div>
+            <OrderMixSection
+              revenue={data.revenue}
+              retained={data.retainedFromVoided}
+              orderCount={data.orderCount}
+              avgOrder={data.avgOrder}
+              breakdown={data.voidedBreakdown}
+              completedHref={ordersHref}
+              forfeitHref={voidedOrdersHref(data.fromDate, data.toDate, 'forfeit')}
+              partialHref={voidedOrdersHref(data.fromDate, data.toDate, 'partial')}
+            />
           </section>
 
           <Card

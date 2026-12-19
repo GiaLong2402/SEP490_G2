@@ -119,6 +119,10 @@ public class AppConfigInventorySeeder implements ApplicationRunner {
                 String.valueOf(AppConfigService.DEFAULT_DEPOSIT_PAYMENT_HOURS),
                 "Hạn trả cọc (giờ)");
         ensure(
+                AppConfigService.SETTLEMENT_PAYMENT_DAYS,
+                String.valueOf(AppConfigService.DEFAULT_SETTLEMENT_PAYMENT_DAYS),
+                "Hạn tất toán đơn đặt trước (ngày, 0 = tắt)");
+        ensure(
                 AppConfigService.DELIVERY_FAIL_REFUND_PERCENT,
                 String.valueOf(AppConfigService.DEFAULT_DELIVERY_FAIL_REFUND_PERCENT),
                 "% hoàn mặc định khi nhận về sau giao thất bại (NV)");

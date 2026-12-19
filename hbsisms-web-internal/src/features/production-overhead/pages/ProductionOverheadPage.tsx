@@ -611,7 +611,7 @@ export default function ProductionOverheadPage() {
             })}
             <div className="flex flex-wrap items-center justify-between gap-2 border-t border-line pt-3">
               <p className="text-small text-ink-muted">
-                Lãi ròng = lãi gộp − chi phí chu kỳ 25→24 (chia đều theo ngày trên báo cáo).
+                Lãi ròng = lợi nhuận gộp − chi phí chu kỳ 25→24 (chia đều theo ngày trên báo cáo).
               </p>
               <p className="text-body font-semibold tabular-nums text-ink">
                 Tổng tháng: {money(total)}

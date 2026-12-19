@@ -169,6 +169,15 @@ mock('GET', API_PATHS.analytics.revenue, ({ query }) => {
     previousNetProfit: prevNet,
     netProfitGrowthPct: growthPct(netProfit, prevNet),
     overheadEmbeddedInCogs: false,
+    retainedFromVoided: 0,
+    voidedBreakdown: {
+      forfeitCount: 0,
+      forfeitAmount: 0,
+      partialRefundCount: 0,
+      partialRefundAmount: 0,
+      fullRefundCount: 0,
+      collected: 0,
+    },
   };
 });
 

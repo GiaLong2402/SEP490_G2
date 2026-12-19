@@ -15,7 +15,11 @@ public enum OrderListGroup {
     DELIVERY_FAILED("delivery_failed"),
     NEEDS_REFUND("needs_refund"),
     COMPLETED("completed"),
-    CANCELLED("cancelled");
+    CANCELLED("cancelled"),
+    /** Đơn hủy/hết hạn giữ lại tiền, không hoàn đồng nào — khớp nhóm "mất cọc" trong báo cáo. */
+    VOID_FORFEIT("void_forfeit"),
+    /** Đơn hủy/hết hạn chỉ hoàn một phần — khớp nhóm "hoàn một phần" trong báo cáo. */
+    VOID_PARTIAL("void_partial");
 
     private final String code;
 

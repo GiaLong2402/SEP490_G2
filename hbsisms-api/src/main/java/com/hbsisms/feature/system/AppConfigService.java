@@ -61,6 +61,8 @@ public class AppConfigService {
     public static final String DEPOSIT_PERCENT_MIN = "deposit_percent_min";
     public static final String DEPOSIT_PERCENT_MAX = "deposit_percent_max";
     public static final String DEPOSIT_PAYMENT_HOURS = "deposit_payment_hours";
+    /** Số ngày khách được tất toán đơn đặt trước kể từ khi hàng sẵn sàng; quá hạn → tự hủy, giữ cọc. 0 = tắt. */
+    public static final String SETTLEMENT_PAYMENT_DAYS = "settlement_payment_days";
     /** % hoàn mặc định khi nhận về sau giao thất bại (NV giao) — trên tiền hàng. */
     public static final String DELIVERY_FAIL_REFUND_PERCENT = "delivery_fail_refund_percent";
     /** Danh sách mức % hoàn (phẩy), vd. 50,70,100. */
@@ -92,6 +94,7 @@ public class AppConfigService {
     public static final int DEFAULT_DEPOSIT_PERCENT_MIN = 20;
     public static final int DEFAULT_DEPOSIT_PERCENT_MAX = 50;
     public static final int DEFAULT_DEPOSIT_PAYMENT_HOURS = 24;
+    public static final int DEFAULT_SETTLEMENT_PAYMENT_DAYS = 3;
     public static final int DEFAULT_DELIVERY_FAIL_REFUND_PERCENT = 70;
     public static final String DEFAULT_DELIVERY_FAIL_REFUND_PERCENT_OPTIONS = "50,70,100";
 
@@ -413,6 +416,11 @@ public class AppConfigService {
 
     public int depositPaymentHours() {
         return Math.max(1, getInt(DEPOSIT_PAYMENT_HOURS, DEFAULT_DEPOSIT_PAYMENT_HOURS));
+    }
+
+    /** Hạn tất toán đơn đặt trước (ngày, mặc định 3); 0 = không tự hủy. */
+    public int settlementPaymentDays() {
+        return Math.max(0, getInt(SETTLEMENT_PAYMENT_DAYS, DEFAULT_SETTLEMENT_PAYMENT_DAYS));
     }
 
     private static final BigDecimal THOUSAND = BigDecimal.valueOf(1000);

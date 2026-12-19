@@ -270,6 +270,27 @@ class RevenueAnalyticsServiceTest {
         assertThat(res.orderCountGrowthPct()).isEqualByComparingTo("100.00");
     }
 
+    @Test
+    void revenue_includesRetainedFromVoidedOrdersInRevenueAndProfit() {
+        Instant day = LocalDate.of(2026, 1, 10).atStartOfDay(AnalyticsDateSupport.VN).toInstant();
+        when(salesOrderRepository.aggregateCompletedRevenue(any(), any(), eq("day")))
+                .thenReturn(List.of(bucket(day, "150000", "40000", 2, "50000")))
+                .thenReturn(List.of());
+        when(productionOverheadService.prorateByBucket(any(), any(), any())).thenReturn(Map.of());
+        when(productionOverheadService.prorateTotal(any(), any())).thenReturn(BigDecimal.ZERO);
+
+        RevenueAnalyticsResponse res = service.revenue(
+                LocalDate.of(2026, 1, 1), LocalDate.of(2026, 1, 31), AnalyticsGroupBy.DAY);
+
+        assertThat(res.revenue()).isEqualByComparingTo("150000");
+        assertThat(res.profit()).isEqualByComparingTo("110000");
+        assertThat(res.retainedFromVoided()).isEqualByComparingTo("50000");
+        assertThat(res.orderCount()).isEqualTo(2);
+        assertThat(res.voidedBreakdown().forfeitCount()).isEqualTo(1);
+        assertThat(res.voidedBreakdown().forfeitAmount()).isEqualByComparingTo("50000");
+        assertThat(res.voidedBreakdown().collected()).isEqualByComparingTo("50000");
+    }
+
     private static CostPeriod closedPeriod(LocalDate periodStart) {
         CostPeriod p = new CostPeriod();
         p.setPeriodStart(periodStart);
@@ -280,7 +301,48 @@ class RevenueAnalyticsServiceTest {
 
     private static RevenueBucketRow bucket(
             Instant start, String revenue, String cogs, long orderCount) {
+        return bucket(start, revenue, cogs, orderCount, "0");
+    }
+
+    private static RevenueBucketRow bucket(
+            Instant start, String revenue, String cogs, long orderCount, String voidRetained) {
+        BigDecimal retained = new BigDecimal(voidRetained);
         return new RevenueBucketRow() {
+            @Override
+            public BigDecimal getVoidRetained() {
+                return retained;
+            }
+
+            @Override
+            public long getVoidForfeitCount() {
+                return retained.signum() > 0 ? 1 : 0;
+            }
+
+            @Override
+            public BigDecimal getVoidForfeitAmount() {
+                return retained;
+            }
+
+            @Override
+            public long getVoidPartialCount() {
+                return 0;
+            }
+
+            @Override
+            public BigDecimal getVoidPartialAmount() {
+                return BigDecimal.ZERO;
+            }
+
+            @Override
+            public long getVoidFullRefundCount() {
+                return 0;
+            }
+
+            @Override
+            public BigDecimal getVoidCollected() {
+                return retained;
+            }
+
             @Override
             public Instant getBucketStart() {
                 return start;
