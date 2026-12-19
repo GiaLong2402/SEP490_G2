@@ -264,6 +264,7 @@ export function buildStorePolicySections(s = DEFAULT_POLICY_SETTINGS) {
         'Chưa thanh toán / chưa cọc: có thể hủy theo trạng thái đơn cho phép — không mất tiền.',
         'Đã cọc và lệnh sản xuất chưa được duyệt: bạn có thể hủy; cửa hàng hoàn tiền cọc theo quy trình (không hoàn tự động qua PayOS).',
         'Đã cọc và lệnh sản xuất đã được duyệt, hoặc đơn đã tới bước tất toán: bạn vẫn có thể hủy nhưng mất toàn bộ tiền cọc; hàng trả kho.',
+        'Khi hàng đã sẵn sàng, bạn cần tất toán phần còn lại trước hạn ghi trong thông báo (mặc định 3 ngày, được nhắc trước 24 giờ). Quá hạn đơn tự hủy và không hoàn cọc.',
         'Đã thanh toán một phần hoặc đủ: nếu còn được hủy theo quy trình, tiền vào diện chờ hoàn theo cửa hàng.',
         'Đã chuẩn bị giao / xuất kho / đang giao: không hủy thẳng trên website — xử lý đổi trả theo mục Đổi trả.',
         'Lỗi thuộc cửa hàng (không giao được do lỗi shop): liên hệ cửa hàng để được xử lý hoàn / đền theo từng trường hợp.',
