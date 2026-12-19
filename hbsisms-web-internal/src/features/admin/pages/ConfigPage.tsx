@@ -7,7 +7,6 @@ import { resetMockData } from '../resetMockData';
 import { dateTime } from '@/shared/lib/format';
 import { Button, Card, Chip, ConfirmDialog, ErrorState, InfoTip, Input, PageHeader, PageLoading } from '@/shared/ui';
 import { adminApi } from '../api';
-import { isFractionBelowOne } from '../fraction';
 import type { AppConfig } from '../types';
 
 /** Mức lệch số lượng cho phép khi nhập kho, theo nhóm hàng. */
@@ -20,7 +19,12 @@ const TOLERANCE_TITLE: Record<string, string> = {
 const MAX_TOLERANCE = 10;
 const LATE_DAYS_KEY = 'raw_receipt_max_late_days';
 const MAX_LATE_DAYS = 30;
-const MIN_SHELF_LIFE_KEY = 'raw_receipt_min_shelf_life';
+/** Số ngày hạn dùng tối thiểu phải còn khi hàng về, theo nhóm hàng (khay, túi không xét). */
+const MIN_SHELF_LIFE_TITLE: Record<string, string> = {
+  raw_receipt_min_shelf_life_cold_days: 'Hải sản',
+  raw_receipt_min_shelf_life_spice_days: 'Gia vị',
+};
+const MAX_MIN_SHELF_LIFE = 365;
 
 type Group = { id: string; title: string; blurb: string; icon: LucideIcon; keys: string[]; note?: ReactNode };
 
@@ -37,7 +41,7 @@ const GROUPS: Group[] = [
     title: 'Nhập kho',
     blurb: 'Quy định khi nhận hàng từ nhà cung cấp.',
     icon: PackageCheck,
-    keys: [...Object.keys(TOLERANCE_TITLE), LATE_DAYS_KEY, MIN_SHELF_LIFE_KEY],
+    keys: [...Object.keys(TOLERANCE_TITLE), ...Object.keys(MIN_SHELF_LIFE_TITLE), LATE_DAYS_KEY],
   },
   {
     id: 'sales',
@@ -107,11 +111,6 @@ const COPY: Record<string, { title: string; hint?: string; tip?: string }> = {
   [LATE_DAYS_KEY]: {
     title: 'Nhà cung cấp được giao trễ tối đa',
     hint: 'Trễ hơn sẽ nhắc hủy phiếu.',
-  },
-  [MIN_SHELF_LIFE_KEY]: {
-    title: 'Hạn dùng còn lại tối thiểu khi nhận',
-    hint: 'Ghi dạng phân số, ví dụ 1/3.',
-    tip: 'Ít hơn mức này vẫn nhập được nhưng hệ thống sẽ nhắc.',
   },
   sales_unpaid_hold_hours: {
     title: 'Giữ hàng cho đơn chưa thanh toán',
@@ -194,7 +193,7 @@ const COPY: Record<string, { title: string; hint?: string; tip?: string }> = {
 };
 
 /** Tham số còn trong DB nhưng không phải cài đặt người dùng chỉnh — không hiện trên trang. */
-const HIDDEN_KEYS = new Set(['net_default', 'low_stock_alert_last_date']);
+const HIDDEN_KEYS = new Set(['net_default', 'low_stock_alert_last_date', 'raw_receipt_min_shelf_life']);
 
 function unitFor(key: string): string | null {
   if (key.endsWith('_days') || key.includes('warning_days')) return 'ngày';
@@ -214,16 +213,13 @@ function useConfigField(row: AppConfig) {
   const [value, setValue] = useState(row.value ?? '');
   useEffect(() => setValue(row.value ?? ''), [row.value]);
   const save = useAction(() => adminApi.updateConfig(row.key, value), { success: 'Đã lưu' });
-  const max = row.key in TOLERANCE_TITLE ? MAX_TOLERANCE : row.key === LATE_DAYS_KEY ? MAX_LATE_DAYS : undefined;
-  const badFraction = row.key === MIN_SHELF_LIFE_KEY && !isFractionBelowOne(value);
-  const invalid = badFraction || (row.valueType === 'int' && (!/^\d+$/.test(value) || (max !== undefined && Number(value) > max)));
+  const max = row.key in TOLERANCE_TITLE ? MAX_TOLERANCE : row.key in MIN_SHELF_LIFE_TITLE ? MAX_MIN_SHELF_LIFE : row.key === LATE_DAYS_KEY ? MAX_LATE_DAYS : undefined;
+  const invalid = row.valueType === 'int' && (!/^\d+$/.test(value) || (max !== undefined && Number(value) > max));
   const error = !invalid
     ? null
-    : badFraction
-      ? 'Ghi dạng phân số nhỏ hơn 1, ví dụ 1/3'
-      : max === undefined
-        ? 'Nhập số nguyên từ 0 trở lên'
-        : `Nhập số từ 0 đến ${max}`;
+    : max === undefined
+      ? 'Nhập số nguyên từ 0 trở lên'
+      : `Nhập số từ 0 đến ${max}`;
   const dirty = value !== (row.value ?? '');
   return { value, setValue, save, max, invalid, error, dirty };
 }
@@ -297,9 +293,8 @@ function ConfigRow({ row }: { row: AppConfig }) {
   );
 }
 
-function ToleranceCell({ row }: { row: AppConfig }) {
+function GroupCell({ row, name }: { row: AppConfig; name: string }) {
   const field = useConfigField(row);
-  const name = TOLERANCE_TITLE[row.key];
   return (
     <form onSubmit={submitHandler(field)} className="min-w-0">
       <label className="mb-1 block text-small text-ink-muted" htmlFor={`cfg-${row.key}`}>
@@ -314,20 +309,18 @@ function ToleranceCell({ row }: { row: AppConfig }) {
   );
 }
 
-/** 4 mức lệch nhập kho gộp thành một dòng — cùng một câu hỏi, khác nhóm hàng. */
-function ToleranceRow({ rows }: { rows: AppConfig[] }) {
+/** Các mức của cùng một câu hỏi, khác nhóm hàng, gộp thành một dòng. */
+function GroupRow({ rows, names, title, tip, hint }: { rows: AppConfig[]; names: Record<string, string>; title: string; tip: string; hint: string }) {
   return (
     <div className="py-3 first:pt-0 last:pb-0">
       <div className="flex items-center gap-1.5">
-        <span className="text-body font-medium text-ink">Cho phép nhận lệch so với số đặt</span>
-        <InfoTip label="Giải thích: lệch số lượng khi nhập kho">
-          Nhận nhiều hoặc ít hơn số đặt trong mức này vẫn hợp lệ. Thay đổi áp dụng cho phiếu nhập tạo sau khi lưu.
-        </InfoTip>
+        <span className="text-body font-medium text-ink">{title}</span>
+        <InfoTip label={`Giải thích: ${title}`}>{tip}</InfoTip>
       </div>
-      <p className="mt-0.5 text-small text-ink-muted">Theo từng nhóm hàng, tối đa {MAX_TOLERANCE}%.</p>
+      <p className="mt-0.5 text-small text-ink-muted">{hint}</p>
       <div className="mt-2 grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
         {rows.map((row) => (
-          <ToleranceCell key={row.key} row={row} />
+          <GroupCell key={row.key} row={row} name={names[row.key]} />
         ))}
       </div>
     </div>
@@ -352,10 +345,28 @@ function groupSettings(all: AppConfig[]) {
 
 function SectionBody({ rows }: { rows: AppConfig[] }) {
   const tolerance = rows.filter((r) => r.key in TOLERANCE_TITLE);
-  const others = rows.filter((r) => !(r.key in TOLERANCE_TITLE));
+  const shelfLife = rows.filter((r) => r.key in MIN_SHELF_LIFE_TITLE);
+  const others = rows.filter((r) => !(r.key in TOLERANCE_TITLE) && !(r.key in MIN_SHELF_LIFE_TITLE));
   return (
     <div className="divide-y divide-line">
-      {tolerance.length > 0 && <ToleranceRow rows={tolerance} />}
+      {tolerance.length > 0 && (
+        <GroupRow
+          rows={tolerance}
+          names={TOLERANCE_TITLE}
+          title="Cho phép nhận lệch so với số đặt"
+          tip="Nhận nhiều hoặc ít hơn số đặt trong mức này vẫn hợp lệ. Thay đổi áp dụng cho phiếu nhập tạo sau khi lưu."
+          hint={`Theo từng nhóm hàng, tối đa ${MAX_TOLERANCE}%.`}
+        />
+      )}
+      {shelfLife.length > 0 && (
+        <GroupRow
+          rows={shelfLife}
+          names={MIN_SHELF_LIFE_TITLE}
+          title="Hạn dùng tối thiểu khi hàng về"
+          tip="Tính từ ngày hàng về đến hạn sử dụng. Lô còn ít hơn thì không nhập kho được. Phiếu đã nhập kho giữ mức cũ."
+          hint="Khay và túi không xét hạn dùng."
+        />
+      )}
       {others.map((row) => (
         <ConfigRow key={row.key} row={row} />
       ))}

@@ -1,6 +1,6 @@
 import { fail, matches, mock, paginate } from '@/shared/api/mockServer';
 import { materialGoodsGroup } from '@/features/suppliers/goodsGroups';
-import { ALLOW_DELIVERED_BEFORE_CREATED, ALLOW_PAST_DUE_DATE, type QtyTolerance } from '@/features/suppliers/policy';
+import { ALLOW_DELIVERED_BEFORE_CREATED, ALLOW_PAST_DUE_DATE, type MinShelfLife, type QtyTolerance } from '@/features/suppliers/policy';
 import { db, nextCode, nextId } from '@/shared/mock/db';
 import { appendLedger, audit, userName } from '@/shared/mock/services';
 
@@ -9,7 +9,7 @@ type ReceiptStatus = 'pending' | 'completed' | 'cancelled';
 interface MockLine {
   id: number; rawMaterialId: number; qtyExpected: number; qtyReceived: number | null; lotCode: string | null;
   mfgDate: string | null; expDate: string | null; unitPrice: number | null;
-  qtyDelivered?: number | null; qtyExcessPending?: number | null; excessUnitPrice?: number | null; qtyTolerancePercent?: number;
+  qtyDelivered?: number | null; qtyExcessPending?: number | null; excessUnitPrice?: number | null; qtyTolerancePercent?: number; minShelfLifeDays?: number | null;
 }
 interface MockRawLot {
   id: number; rawMaterialId: number; lotCode: string; mfgDate: string | null; expDate: string | null; unitPrice: number | null;
@@ -44,7 +44,7 @@ const lineView = (line: MockLine) => {
     unit: material?.unit ?? '',
     amount: line.qtyReceived !== null && line.unitPrice !== null ? line.qtyReceived * line.unitPrice + (line.excessUnitPrice ? (line.qtyReceived - line.qtyExpected) * (line.excessUnitPrice - line.unitPrice) : 0) : null,
     qtyTolerancePercent: toleranceOf(line),
-    checksShelfLife: ['cold', 'spice'].includes(groupOf(line) ?? ''),
+    minShelfLifeDays: minDaysOf(line),
   };
 };
 
@@ -54,6 +54,8 @@ const links = new Map<number, { supplierId: number; forProductionOrderId: number
 /** Mock: theo dõi giao hàng của phiếu nguyên liệu (ngày hẹn, ngày hàng về, kết quả đã chốt). */
 type MockDeliveryStatus = 'waiting' | 'overdue' | 'early' | 'on_time' | 'late';
 const deliveries = new Map<number, { original: string | null; deliveredOn: string | null; status: MockDeliveryStatus | null; days: number | null }>();
+/** Phiếu hủy vì hàng không đạt hạn dùng: tính là một phiếu giao thiếu. */
+const shelfLifeRejected = new Set<number>();
 /** Giống API: mức lệch số lượng cho phép (%) theo nhóm hàng, lấy từ Cấu hình. */
 const toleranceConfig = (key: keyof QtyTolerance) => Number(db.config.find((c) => c.key === `raw_receipt_tolerance_${key}_percent`)?.value ?? { cold: 2, spice: 1, tray: 0, bag: 0 }[key]);
 const isContinuous = (unit: string | null | undefined) => ['kg', 'g', 'gram', 'l', 'lit', 'ml'].includes(String(unit ?? '').toLowerCase());
@@ -65,8 +67,16 @@ const toleranceOf = (line: MockLine) =>
   line.qtyTolerancePercent ?? toleranceConfig(groupOf(line) ?? (isContinuous(db.rawMaterials.find((m) => m.id === line.rawMaterialId)?.unit) ? 'spice' : 'tray'));
 const configValue = (key: string, fallback: string) => db.config.find((c) => c.key === key)?.value ?? fallback;
 const maxLateDays = () => Number(configValue('raw_receipt_max_late_days', '2'));
-/** Giống API: lúc hàng về hạn sử dụng nên còn ít nhất phần này. */
-const minShelfLife = () => configValue('raw_receipt_min_shelf_life', '1/3');
+/** Giống API: số ngày hạn sử dụng tối thiểu phải còn lúc hàng về; khay, túi không xét. */
+const minShelfLife = (): MinShelfLife => ({
+  cold: Number(configValue('raw_receipt_min_shelf_life_cold_days', '5')),
+  spice: Number(configValue('raw_receipt_min_shelf_life_spice_days', '30')),
+});
+const minDaysOf = (line: MockLine): number | null => {
+  if (line.minShelfLifeDays !== undefined) return line.minShelfLifeDays;
+  const group = groupOf(line);
+  return group === 'cold' || group === 'spice' ? minShelfLife()[group] : null;
+};
 /** Âm = thiếu quá mức, dương = dư quá mức, 0 = trong mức cho phép. */
 const exceeded = (line: MockLine, received = line.qtyDelivered ?? line.qtyReceived) =>
   received === null || (Math.abs(received - line.qtyExpected) / line.qtyExpected) * 100 <= toleranceOf(line) + 1e-9 ? 0 : Math.sign(received - line.qtyExpected);
@@ -119,10 +129,9 @@ function deliveryOf(r: ReceiptRow, status: ReceiptStatus, expectedDate: string |
     days,
     dueDate: d?.original ?? expectedDate,
     deliveredOn: d?.deliveredOn ?? null,
-    shortDelivered: status === 'completed' && lines.some((l) => exceeded(l) < 0),
+    shortDelivered: shelfLifeRejected.has(r.id) || (status === 'completed' && lines.some((l) => exceeded(l) < 0)),
     shortPending: status === 'completed' && lines.some((l) => exceeded(l) < 0) && !shortDecided(r.id),
     overDelivered: status === 'completed' && lines.some((l) => exceeded(l) > 0),
-    minShelfLife: minShelfLife(),
   };
 }
 
@@ -390,7 +399,7 @@ mock('POST', '/goods-receipts', ({ body, userId }) => {
     if (!isOwnerSide(userId)) fail(403, 'Chỉ Chủ cửa hàng được lập phiếu cho phần thiếu');
     const original = db.receipts.find((r) => r.id === Number(body.compensatesReceiptId));
     if (!original) fail(404, 'Không tìm thấy phiếu giao thiếu');
-    if (!toItem(original).delivery?.shortDelivered) fail(409, `Phiếu ${original.code} không giao thiếu nên không cần lập phiếu bù`);
+    if (toItem(original).status !== 'completed' || !toItem(original).delivery?.shortDelivered) fail(409, `Phiếu ${original.code} không giao thiếu nên không cần lập phiếu bù`);
   }
   const source = supplier.name;
   const id = nextId(db.receipts);
@@ -518,11 +527,18 @@ mock('POST', '/goods-receipts/:id/complete', ({ params, body, userId }) => {
     }
     total += qty;
   });
-  if (!(total > 0)) fail(400, 'Phải có ít nhất một dòng thực nhận lớn hơn 0 - nếu hàng không về, hãy hủy phiếu');
+  if (!(total > 0)) fail(400, 'Không có món nào được nhận. Hãy hủy phiếu.');
   const deliveredOn: string = body.deliveredOn || vnToday();
   if (deliveredOn > vnToday()) fail(400, 'Ngày hàng về không được sau hôm nay');
   const createdOn = new Date(row.receivedAt).toLocaleDateString('en-CA', { timeZone: 'Asia/Ho_Chi_Minh' });
   if (!ALLOW_DELIVERED_BEFORE_CREATED && deliveredOn < createdOn) fail(400, 'Ngày hàng về không được trước ngày lập phiếu');
+  extra.lines.forEach((line) => {
+    const input = inputs.get(line.id);
+    const min = minDaysOf(line);
+    if (min === null || !(Number(input.qtyReceived) > 0)) return;
+    const short = lotsOf(input, Number(input.qtyReceived)).find((l) => l.expDate && dayDiff(deliveredOn, l.expDate) < min);
+    if (short) fail(400, `${lineView(line).rawMaterialName} còn ${dayDiff(deliveredOn, short.expDate!)} ngày, cần tối thiểu ${min} ngày. Không nhận lô này.`);
+  });
   const note = String(body.note ?? '').trim() || null;
   if (deliveredOn < vnToday() && !note) fail(400, 'Hàng về trước hôm nay - vui lòng ghi lý do nhập kho muộn');
   ensureOpeningLots();
@@ -531,6 +547,7 @@ mock('POST', '/goods-receipts/:id/complete', ({ params, body, userId }) => {
     const input = inputs.get(line.id);
     const delivered = Number(input.qtyReceived);
     line.qtyTolerancePercent = toleranceOf(line);
+    line.minShelfLifeDays = minDaysOf(line);
     const qty = stockOf(line, delivered);
     line.qtyReceived = qty;
     if (delivered > qty) {
@@ -589,6 +606,7 @@ mock('POST', '/goods-receipts/:id/cancel', ({ params, body, userId }) => {
     if (lateDays <= 0) fail(400, `Phiếu ${row.code} chưa quá ngày hẹn giao nên không thể hủy vì nhà cung cấp trễ`);
     deliveries.set(row.id, { original: due, deliveredOn: null, status: 'late', days: lateDays });
   }
+  if (body?.shelfLifeRejected) shelfLifeRejected.add(row.id);
   extra.status = 'cancelled';
   extra.completedAt = new Date().toISOString();
   extra.completedBy = userId;

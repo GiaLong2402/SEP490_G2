@@ -112,6 +112,35 @@ class SupplierInsightServiceTest {
     }
 
     @Test
+    void deliveryStats_shelfLifeRejected_isOneShortReceipt_andKeepsOnTimeRate() {
+        when(supplierRepository.deliveryStats(2L)).thenReturn(List.<Object[]>of(new Object[] {DeliveryStatus.ON_TIME, 3L, 0L}));
+        when(supplierRepository.completedRawLines(2L)).thenReturn(List.of(
+                qtyLine(receipt(1L, "PN-0001", null, null), "10", "10"),
+                qtyLine(receipt(2L, "PN-0002", null, null), "10", "10"),
+                qtyLine(receipt(3L, "PN-0003", null, null), "10", "10")));
+        when(supplierRepository.countShelfLifeRejected(2L)).thenReturn(1L);
+
+        SupplierSummaryResponse.DeliveryStats d = service.deliveryStats(2L);
+
+        assertThat(d.shortDelivered()).isEqualTo(1);
+        // Ba phiếu đủ 100%, một phiếu 0%.
+        assertThat(d.fillRate()).isEqualTo(0.75);
+        assertThat(d.judged()).isEqualTo(3);
+        assertThat(d.onTimeRate()).isEqualTo(1.0);
+    }
+
+    @Test
+    void deliveryStats_onlyShelfLifeRejected_fillRateIsZero() {
+        when(supplierRepository.deliveryStats(2L)).thenReturn(List.of());
+        when(supplierRepository.countShelfLifeRejected(2L)).thenReturn(1L);
+
+        SupplierSummaryResponse.DeliveryStats d = service.deliveryStats(2L);
+
+        assertThat(d.fillRate()).isZero();
+        assertThat(d.onTimeRate()).isNull();
+    }
+
+    @Test
     void summary_noReceiptsYet_ratesAreEmpty() {
         when(supplierService.get(2L)).thenReturn(supplier);
         when(supplierRepository.receiptStatusStats(2L)).thenReturn(List.of());

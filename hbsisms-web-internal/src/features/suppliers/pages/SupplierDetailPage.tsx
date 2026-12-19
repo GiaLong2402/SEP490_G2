@@ -190,6 +190,7 @@ function DeliveryCard({ d, overdue, onShowOverdue }: { d: SupplierDeliveryStats;
                   <span className="block">Tỷ lệ phiếu giao sớm hoặc đúng hẹn trên tổng số phiếu có kết quả giao hàng.</span>
                   <span className="block">• Phiếu hủy vì nhà cung cấp trễ tính là một lần giao trễ.</span>
                   <span className="block">• Phiếu hủy vì lý do của cửa hàng (đặt nhầm, tạo trùng, không cần nữa...) không tính.</span>
+                  <span className="block">• Phiếu hủy vì hàng không đạt hạn dùng không tính ở đây, chỉ tính là giao thiếu.</span>
                   <span className="block">• Phiếu không hẹn ngày giao thì không biết sớm hay trễ nên không tính.</span>
                 </InfoTip>
               </div>

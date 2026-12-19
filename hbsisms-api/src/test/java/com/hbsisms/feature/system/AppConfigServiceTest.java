@@ -10,6 +10,7 @@ import static org.mockito.Mockito.when;
 
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.hbsisms.common.exception.ApiException;
+import com.hbsisms.feature.inventory.MinShelfLife;
 import com.hbsisms.feature.inventory.QtyTolerance;
 import com.hbsisms.feature.user.UserRepository;
 import java.util.List;
@@ -95,18 +96,15 @@ class AppConfigServiceTest {
     }
 
     @Test
-    void rawReceiptMinShelfLife_mustBeFractionBelowOne() {
-        AppConfig row = intRow(AppConfigService.RAW_RECEIPT_MIN_SHELF_LIFE, "1/3");
-        row.setValueType("string");
+    void rawReceiptMinShelfLife_readsConfig_mustBeBetween0And365() {
+        AppConfig row = intRow(AppConfigService.RAW_RECEIPT_MIN_SHELF_LIFE_COLD, "5");
+        when(appConfigRepository.findById(any())).thenReturn(Optional.empty());
         when(appConfigRepository.findById(row.getKey())).thenReturn(Optional.of(row));
 
-        for (String bad : new String[] {"", "0/3", "3/3", "4/3", "33%", "abc"}) {
-            assertThatThrownBy(() -> service.update(row.getKey(), bad, null)).hasMessageContaining("phân số");
-        }
-        service.update(row.getKey(), " 1 / 2 ", null);
-        assertThat(service.rawReceiptMinShelfLife()).isEqualTo("1/2");
-        row.setValue("hỏng");
-        assertThat(service.rawReceiptMinShelfLife()).isEqualTo("1/3");
+        assertThatThrownBy(() -> service.update(row.getKey(), "366", null)).hasMessageContaining("từ 0 đến 365");
+        assertThatThrownBy(() -> service.update(row.getKey(), "1/3", null)).hasMessageContaining("số nguyên");
+        service.update(row.getKey(), "7", null);
+        assertThat(service.rawReceiptMinShelfLife()).isEqualTo(new MinShelfLife(7, 30));
     }
 
     private static AppConfig intRow(String key, String value) {

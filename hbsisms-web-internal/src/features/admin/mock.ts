@@ -1,5 +1,4 @@
 import { fail, matches, mock, paginate } from '@/shared/api/mockServer';
-import { isFractionBelowOne } from './fraction';
 import { db, nextId } from '@/shared/mock/db';
 import { audit, userName } from '@/shared/mock/services';
 
@@ -59,7 +58,7 @@ mock('PUT', '/admin/roles/:id', ({ params, body, userId }) => {
   audit(userId, 'update', 'app_role', role.id, { permissions: body.permissions });
 });
 
-const MIN_SHELF_LIFE_KEY = 'raw_receipt_min_shelf_life';
+const MIN_SHELF_LIFE_KEY = /^raw_receipt_min_shelf_life_/;
 const TOLERANCE_KEY = /^raw_receipt_tolerance_/;
 
 mock('GET', '/admin/config', () => db.config);
@@ -70,8 +69,8 @@ mock('PUT', '/admin/config/:key', ({ params, body, userId }) => {
   if (row.valueType === 'int' && (!/^\d+$/.test(String(body.value)))) fail(400, 'Giá trị phải là số nguyên không âm');
   if (TOLERANCE_KEY.test(row.key) && Number(body.value) > 10) fail(400, 'Mức lệch cho phép phải từ 0 đến 10%');
   if (row.key === 'raw_receipt_max_late_days' && Number(body.value) > 30) fail(400, 'Số ngày được trễ phải từ 0 đến 30');
-  if (row.key === MIN_SHELF_LIFE_KEY && !isFractionBelowOne(String(body.value))) fail(400, 'Hạn dùng tối thiểu phải là phân số nhỏ hơn 1, ví dụ 1/3');
-  row.value = row.key === MIN_SHELF_LIFE_KEY ? String(body.value).replace(/ /g, '') : String(body.value);
+  if (MIN_SHELF_LIFE_KEY.test(row.key) && Number(body.value) > 365) fail(400, 'Hạn dùng tối thiểu phải từ 0 đến 365 ngày');
+  row.value = String(body.value);
   row.updatedBy = userId;
   row.updatedAt = new Date().toISOString();
   audit(userId, 'update', 'app_config', null, { key: row.key, value: row.value });

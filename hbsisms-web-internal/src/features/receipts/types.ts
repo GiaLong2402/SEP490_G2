@@ -31,8 +31,8 @@ export interface ReceiptLineView {
   amount: number | null;
   /** Mức lệch số lượng cho phép (%) theo nhóm hàng, chỉnh ở màn Cấu hình; phiếu đã nhập giữ mức lúc nhập. */
   qtyTolerancePercent: number;
-  /** Có nhắc khi hạn sử dụng còn ngắn không (hải sản, gia vị). */
-  checksShelfLife: boolean;
+  /** Số ngày hạn sử dụng tối thiểu phải còn lúc hàng về, theo nhóm hàng; null = không xét (khay, túi). Phiếu đã nhập giữ mức lúc nhập. */
+  minShelfLifeDays: number | null;
 }
 
 /**
@@ -51,14 +51,12 @@ export interface ReceiptDelivery {
   dueDate: ISODate | null;
   /** Ngày hàng thực tế về. */
   deliveredOn: ISODate | null;
-  /** Đã nhập kho nhưng có món nhận thiếu quá mức cho phép. */
+  /** Đã nhập kho nhưng có món nhận thiếu quá mức cho phép, hoặc hủy vì hàng không đạt hạn dùng. */
   shortDelivered: boolean;
   /** Giao thiếu và còn chờ Chủ chọn lập phiếu bù hoặc chấp nhận thiếu. */
   shortPending?: boolean;
   /** Đã nhập kho và có món nhận dư quá mức cho phép. */
   overDelivered: boolean;
-  /** Phần hạn sử dụng tối thiểu nên còn lúc hàng về, ví dụ "1/3"; chỉnh ở màn Cấu hình. */
-  minShelfLife: string;
 }
 
 /** GET /goods-receipts/total — cộng tiền các phiếu đã nhập kho khớp bộ lọc. */

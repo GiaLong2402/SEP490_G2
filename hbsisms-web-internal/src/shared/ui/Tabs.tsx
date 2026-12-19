@@ -24,7 +24,7 @@ export function Tabs<K extends string>({
             role="tab"
             aria-selected={tab.key === value}
             onClick={() => onChange(tab.key)}
-            className={`-mb-px h-10 whitespace-nowrap border-b-2 px-3 text-body font-medium ${tab.key === value ? 'border-primary text-primary' : 'border-transparent text-ink-muted hover:text-ink'}`}
+            className={`h-10 whitespace-nowrap border-b-2 px-3 text-body font-medium ${tab.key === value ? 'border-primary text-primary' : 'border-transparent text-ink-muted hover:text-ink'}`}
           >
             {tab.label}
           </button>

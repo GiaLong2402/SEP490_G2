@@ -256,7 +256,7 @@ public class RawReceiptNotifier {
         }
         return new Reminder(TYPE_PAST_LIMIT, "Nhà cung cấp đã quá hạn giao hàng",
                 "Nhà cung cấp " + supplier + " hẹn giao phiếu " + receipt.getCode() + " ngày " + due + ", đã trễ "
-                        + lateDays + " ngày và quá hạn giao. Cần hủy phiếu này và đặt nhà cung cấp khác.");
+                        + lateDays + " ngày và quá hạn giao. Cần hủy phiếu này.");
     }
 
     private List<AppUser> otherSide(AppUser actor) {

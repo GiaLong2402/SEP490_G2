@@ -118,6 +118,13 @@ public class GoodsReceipt {
     @Column(name = "short_pending")
     private Boolean shortPending;
 
+    /**
+     * true = phiếu hủy vì hàng không đạt hạn dùng: tính là một phiếu giao thiếu của nhà cung cấp, không tính vào tỷ lệ
+     * đúng hẹn. Trống = không phải trường hợp này.
+     */
+    @Column(name = "shelf_life_rejected")
+    private Boolean shelfLifeRejected;
+
     /** Ngày hẹn dùng để tính sớm / trễ: ngày hẹn ban đầu, phiếu cũ thì lấy ngày hẹn hiện tại. */
     public LocalDate getDueDate() {
         return expectedDate;

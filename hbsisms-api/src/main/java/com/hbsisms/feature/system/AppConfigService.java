@@ -2,6 +2,7 @@ package com.hbsisms.feature.system;
 
 import com.hbsisms.common.exception.ApiException;
 import com.hbsisms.common.text.Strings;
+import com.hbsisms.feature.inventory.MinShelfLife;
 import com.hbsisms.feature.inventory.QtyTolerance;
 import com.hbsisms.feature.inventory.RawReceiptRules;
 import com.hbsisms.feature.system.dto.AppConfigResponse;
@@ -104,9 +105,12 @@ public class AppConfigService {
     public static final String RAW_RECEIPT_MAX_LATE_DAYS = "raw_receipt_max_late_days";
     public static final int DEFAULT_RAW_RECEIPT_MAX_LATE_DAYS = 2;
     private static final int LIMIT_RAW_RECEIPT_MAX_LATE_DAYS = 30;
-    /** Phần hạn sử dụng tối thiểu nên còn lúc hàng về (phân số nhỏ hơn 1); còn ít hơn thì chỉ nhắc, không chặn. */
-    public static final String RAW_RECEIPT_MIN_SHELF_LIFE = "raw_receipt_min_shelf_life";
-    public static final String DEFAULT_RAW_RECEIPT_MIN_SHELF_LIFE = "1/3";
+    /** Số ngày hạn sử dụng tối thiểu phải còn lúc hàng về, theo nhóm hàng; mức ban đầu ở {@link MinShelfLife#DEFAULT}. */
+    public static final String RAW_RECEIPT_MIN_SHELF_LIFE_COLD = "raw_receipt_min_shelf_life_cold_days";
+    public static final String RAW_RECEIPT_MIN_SHELF_LIFE_SPICE = "raw_receipt_min_shelf_life_spice_days";
+    private static final int LIMIT_RAW_RECEIPT_MIN_SHELF_LIFE = 365;
+    private static final Set<String> RAW_RECEIPT_MIN_SHELF_LIFE_KEYS =
+            Set.of(RAW_RECEIPT_MIN_SHELF_LIFE_COLD, RAW_RECEIPT_MIN_SHELF_LIFE_SPICE);
     private static final Set<String> RAW_RECEIPT_TOLERANCE_KEYS = Set.of(
             RAW_RECEIPT_TOLERANCE_COLD,
             RAW_RECEIPT_TOLERANCE_SPICE,
@@ -145,25 +149,15 @@ public class AppConfigService {
         return Math.max(0, getInt(RAW_RECEIPT_MAX_LATE_DAYS, DEFAULT_RAW_RECEIPT_MAX_LATE_DAYS));
     }
 
-    public String rawReceiptMinShelfLife() {
-        return appConfigRepository
-                .findById(RAW_RECEIPT_MIN_SHELF_LIFE)
-                .map(AppConfig::getValue)
-                .filter(AppConfigService::isFractionBelowOne)
-                .orElse(DEFAULT_RAW_RECEIPT_MIN_SHELF_LIFE);
+    /** Số ngày hạn sử dụng tối thiểu lúc hàng về đang cấu hình. */
+    public MinShelfLife rawReceiptMinShelfLife() {
+        return new MinShelfLife(
+                getInt(RAW_RECEIPT_MIN_SHELF_LIFE_COLD, MinShelfLife.DEFAULT.cold()),
+                getInt(RAW_RECEIPT_MIN_SHELF_LIFE_SPICE, MinShelfLife.DEFAULT.spice()));
     }
 
     public RawReceiptRules rawReceiptRules() {
         return new RawReceiptRules(rawReceiptTolerance(), rawReceiptMaxLateDays(), rawReceiptMinShelfLife());
-    }
-
-    /** Dạng {@code "1/3"}: hai số từ 1 đến 99, tử nhỏ hơn mẫu. */
-    private static boolean isFractionBelowOne(String value) {
-        if (value == null || !value.matches("[1-9]\\d?/[1-9]\\d?")) {
-            return false;
-        }
-        String[] parts = value.split("/");
-        return Integer.parseInt(parts[0]) < Integer.parseInt(parts[1]);
     }
 
     /** Danh sách cấu hình cho màn Admin — seed key thiếu trước khi trả về. */
@@ -191,11 +185,9 @@ public class AppConfigService {
                 && new BigDecimal(normalized).compareTo(BigDecimal.valueOf(LIMIT_RAW_RECEIPT_MAX_LATE_DAYS)) > 0) {
             throw ApiException.badRequest("Số ngày được trễ phải từ 0 đến " + LIMIT_RAW_RECEIPT_MAX_LATE_DAYS);
         }
-        if (RAW_RECEIPT_MIN_SHELF_LIFE.equals(configKey)) {
-            normalized = normalized.replace(" ", "");
-            if (!isFractionBelowOne(normalized)) {
-                throw ApiException.badRequest("Hạn dùng tối thiểu phải là phân số nhỏ hơn 1, ví dụ 1/3");
-            }
+        if (RAW_RECEIPT_MIN_SHELF_LIFE_KEYS.contains(configKey)
+                && new BigDecimal(normalized).compareTo(BigDecimal.valueOf(LIMIT_RAW_RECEIPT_MIN_SHELF_LIFE)) > 0) {
+            throw ApiException.badRequest("Hạn dùng tối thiểu phải từ 0 đến " + LIMIT_RAW_RECEIPT_MIN_SHELF_LIFE + " ngày");
         }
         row.setValue(normalized);
         if (actorId != null) {

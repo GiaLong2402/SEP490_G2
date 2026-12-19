@@ -195,7 +195,7 @@ class RawReceiptNotifierTest {
         "2026-12-14 | raw-receipt-due-today  | Hôm nay nhà cung cấp Chợ đầu mối hẹn giao phiếu PN-0123.",
         "2026-12-13 | raw-receipt-late       | đã trễ 1 ngày mà hàng chưa về. Hãy gọi nhắc nhà cung cấp.",
         "2026-12-12 | raw-receipt-last-day   | Hôm nay là ngày cuối cùng được giao trễ.",
-        "2026-12-11 | raw-receipt-past-limit | Cần hủy phiếu này và đặt nhà cung cấp khác.",
+        "2026-12-11 | raw-receipt-past-limit | quá hạn giao. Cần hủy phiếu này.",
         "2026-12-01 | raw-receipt-past-limit | đã trễ 13 ngày và quá hạn giao."})
     void dueDates_notifyWarehouseAndOwner_byStage(LocalDate due, String type, String text) {
         receipt.setExpectedDate(due);
