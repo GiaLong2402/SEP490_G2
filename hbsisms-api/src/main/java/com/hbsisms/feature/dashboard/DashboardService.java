@@ -28,6 +28,7 @@ import com.hbsisms.feature.sales.DeliveryState;
 import com.hbsisms.feature.sales.OrderState;
 import com.hbsisms.feature.sales.SalesOrder;
 import com.hbsisms.feature.sales.SalesOrderRepository;
+import com.hbsisms.feature.sales.SalesShelfLifePolicy;
 import com.hbsisms.feature.system.AppConfigService;
 import com.hbsisms.security.AuthUser;
 import java.math.BigDecimal;
@@ -119,6 +120,7 @@ public class DashboardService {
         int lowThreshold = appConfigService.lowStockThreshold();
         int expiryDays = appConfigService.expiryWarningDays();
         LocalDate today = LocalDate.now(clock.withZone(ZONE));
+        LocalDate minSellExpDate = SalesShelfLifePolicy.minExpDate(today, appConfigService.onlineMinShelfLifeDays());
 
         List<Stock> stocks = stockRepository.findAllWithDetails();
         Map<String, BigDecimal> costByLot = showInventoryValue ? lotUnitCosts(stocks) : Map.of();
@@ -133,7 +135,9 @@ public class DashboardService {
             Lot lot = s.getLot();
             ProductVariant variant = s.getVariant();
             available += s.getQtyAvailable();
-            availableByVariant.merge(variant.getId(), s.getQtyAvailable(), Integer::sum);
+            // Tồn thấp xét khay bán được — lô dưới HSD tối thiểu khi bán không tính.
+            boolean sellable = lot.getExpDate() == null || !lot.getExpDate().isBefore(minSellExpDate);
+            availableByVariant.merge(variant.getId(), sellable ? s.getQtyAvailable() : 0, Integer::sum);
 
             if (showInventoryValue) {
                 BigDecimal unitCost = costByLot.getOrDefault(lot.getLotCode(), BigDecimal.ZERO);

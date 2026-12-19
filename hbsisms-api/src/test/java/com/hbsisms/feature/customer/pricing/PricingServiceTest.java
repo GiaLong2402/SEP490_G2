@@ -14,6 +14,7 @@ import com.hbsisms.feature.customer.pricing.dto.PricingResultResponse;
 import com.hbsisms.feature.inventory.StockRepository;
 import com.hbsisms.feature.sales.PriceBasis;
 import com.hbsisms.feature.sales.SellUnit;
+import com.hbsisms.feature.system.AppConfigService;
 import java.math.BigDecimal;
 import java.time.LocalDate;
 import java.util.List;
@@ -22,6 +23,7 @@ import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockito.Mock;
+import org.mockito.Mockito;
 import org.mockito.junit.jupiter.MockitoExtension;
 import org.springframework.test.util.ReflectionTestUtils;
 
@@ -40,7 +42,7 @@ class PricingServiceTest {
     @BeforeEach
     void setUp() {
         pricingService = new PricingService(
-                priceResolver, productVariantRepository, stockRepository);
+                priceResolver, productVariantRepository, stockRepository, Mockito.mock(AppConfigService.class));
     }
 
     @Test

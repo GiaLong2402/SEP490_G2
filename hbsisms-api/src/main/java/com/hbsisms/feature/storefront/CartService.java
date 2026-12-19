@@ -8,8 +8,10 @@ import com.hbsisms.feature.customer.Customer;
 import com.hbsisms.feature.customer.pricing.PriceResolver;
 import com.hbsisms.feature.customer.pricing.ResolvedPrice;
 import com.hbsisms.feature.inventory.StockRepository;
+import com.hbsisms.feature.sales.SalesShelfLifePolicy;
 import com.hbsisms.feature.storefront.dto.CartItemResponse;
 import com.hbsisms.feature.storefront.dto.CartResponse;
+import com.hbsisms.feature.system.AppConfigService;
 import java.math.BigDecimal;
 import java.time.Clock;
 import java.time.LocalDate;
@@ -34,6 +36,7 @@ public class CartService {
     private final ProductVariantRepository productVariantRepository;
     private final PriceResolver priceResolver;
     private final StockRepository stockRepository;
+    private final AppConfigService appConfigService;
     private final Clock clock;
 
     public CartService(
@@ -42,13 +45,22 @@ public class CartService {
             ProductVariantRepository productVariantRepository,
             PriceResolver priceResolver,
             StockRepository stockRepository,
+            AppConfigService appConfigService,
             Clock clock) {
         this.cartRepository = cartRepository;
         this.cartItemRepository = cartItemRepository;
         this.productVariantRepository = productVariantRepository;
         this.priceResolver = priceResolver;
         this.stockRepository = stockRepository;
+        this.appConfigService = appConfigService;
         this.clock = clock;
+    }
+
+    /** Khay bán online: chỉ tính lô còn đủ số ngày HSD tối thiểu (cùng cách đếm với checkout). */
+    private long onlineAvailable(Long variantId) {
+        LocalDate minExpDate = SalesShelfLifePolicy.minExpDate(
+                LocalDate.now(clock), appConfigService.onlineMinShelfLifeDays());
+        return stockRepository.sumAvailableByVariantExcludingExpired(variantId, minExpDate);
     }
 
     // ----- Giỏ khách vãng lai (theo mã phiên trên máy) — giữ để tương thích -----
@@ -190,11 +202,10 @@ public class CartService {
             return toResponse(reload(target.getId()));
         }
 
-        LocalDate today = LocalDate.now(clock);
         for (Cart guest : guests) {
             for (CartItem guestItem : new ArrayList<>(guest.getItems())) {
                 ProductVariant variant = guestItem.getVariant();
-                long available = stockRepository.sumAvailableByVariantExcludingExpired(variant.getId(), today);
+                long available = onlineAvailable(variant.getId());
                 CartItem existing = cartItemRepository
                         .findByCart_IdAndVariant_Id(target.getId(), variant.getId())
                         .orElse(null);
@@ -270,15 +281,13 @@ public class CartService {
         List<CartItemResponse> lines = new ArrayList<>();
         int totalQty = 0;
         BigDecimal totalAmount = BigDecimal.ZERO;
-        LocalDate today = LocalDate.now(clock);
 
         for (CartItem item : cart.getItems()) {
             ProductVariant variant = item.getVariant();
             Product product = variant.getProduct();
             ResolvedPrice resolved = priceResolver.resolve(customerId, variant.getId(), item.getQty());
             BigDecimal lineTotal = resolved.unitPrice().multiply(BigDecimal.valueOf(item.getQty()));
-            // Cùng cách đếm với bước đặt hàng (CheckoutService): bỏ lô đã hết hạn.
-            long available = stockRepository.sumAvailableByVariantExcludingExpired(variant.getId(), today);
+            long available = onlineAvailable(variant.getId());
             int availableQty = (int) Math.max(0, Math.min(Integer.MAX_VALUE, available));
             totalQty += item.getQty();
             totalAmount = totalAmount.add(lineTotal);

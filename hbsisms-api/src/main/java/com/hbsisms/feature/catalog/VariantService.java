@@ -6,7 +6,10 @@ import com.hbsisms.feature.catalog.dto.TierInput;
 import com.hbsisms.feature.catalog.dto.VariantOptionResponse;
 import com.hbsisms.feature.catalog.dto.VariantRequest;
 import com.hbsisms.feature.inventory.StockRepository;
+import com.hbsisms.feature.sales.SalesShelfLifePolicy;
+import com.hbsisms.feature.system.AppConfigService;
 import java.math.BigDecimal;
+import java.time.LocalDate;
 import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.HashSet;
@@ -24,24 +27,29 @@ public class VariantService {
     private final ProductVariantRepository productVariantRepository;
     private final VolumeTierRepository volumeTierRepository;
     private final StockRepository stockRepository;
+    private final AppConfigService appConfigService;
 
     public VariantService(
             ProductRepository productRepository,
             ProductVariantRepository productVariantRepository,
             VolumeTierRepository volumeTierRepository,
-            StockRepository stockRepository) {
+            StockRepository stockRepository,
+            AppConfigService appConfigService) {
         this.productRepository = productRepository;
         this.productVariantRepository = productVariantRepository;
         this.volumeTierRepository = volumeTierRepository;
         this.stockRepository = stockRepository;
+        this.appConfigService = appConfigService;
     }
 
-    /** Dropdown đơn/POS: kèm số khay khả dụng. */
+    /** Dropdown đơn/POS: kèm số khay bán được (lô còn đủ HSD tối thiểu). */
     public List<VariantOptionResponse> listOptions() {
+        LocalDate minExpDate =
+                SalesShelfLifePolicy.minExpDate(LocalDate.now(), appConfigService.onlineMinShelfLifeDays());
         return productVariantRepository.findAll(Sort.by("id")).stream()
                 .filter(ProductVariant::isActive)
                 .map(v -> VariantOptionResponse.from(
-                        v, stockRepository.sumQtyAvailableByVariantId(v.getId())))
+                        v, stockRepository.sumAvailableByVariantExcludingExpired(v.getId(), minExpDate)))
                 .toList();
     }
 

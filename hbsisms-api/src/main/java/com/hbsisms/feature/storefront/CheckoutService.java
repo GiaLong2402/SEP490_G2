@@ -33,6 +33,7 @@ import com.hbsisms.feature.sales.SalesOrder;
 import com.hbsisms.feature.sales.SalesOrderLine;
 import com.hbsisms.feature.sales.SalesOrderRepository;
 import com.hbsisms.feature.sales.SalesOrderService;
+import com.hbsisms.feature.sales.SalesShelfLifePolicy;
 import com.hbsisms.feature.sales.SellUnit;
 import com.hbsisms.feature.sales.ShippingFeeService;
 import com.hbsisms.feature.sales.ShippingSnapshots;
@@ -153,7 +154,8 @@ public class CheckoutService {
 
         validateRequest(customer, request);
 
-        LocalDate today = LocalDate.now(clock);
+        LocalDate minExpDate = SalesShelfLifePolicy.minExpDate(
+                LocalDate.now(clock), appConfigService.onlineMinShelfLifeDays());
         List<ShortageItem> shortages = new ArrayList<>();
         List<PreparedLine> prepared = new ArrayList<>();
         BigDecimal subtotal = ZERO;
@@ -161,7 +163,7 @@ public class CheckoutService {
         for (CheckoutLineRequest line : request.lines()) {
             ProductVariant variant = requireSellableVariant(line.variantId());
             int qty = line.qtyKhay();
-            long available = stockRepository.sumAvailableByVariantExcludingExpired(variant.getId(), today);
+            long available = stockRepository.sumAvailableByVariantExcludingExpired(variant.getId(), minExpDate);
             if (available < qty) {
                 shortages.add(new ShortageItem(variant.getId(), qty, (int) Math.max(0, available)));
                 continue;

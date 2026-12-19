@@ -11,6 +11,8 @@ import com.hbsisms.feature.catalog.dto.VariantWithTiersResponse;
 import com.hbsisms.feature.inventory.Lot;
 import com.hbsisms.feature.inventory.Stock;
 import com.hbsisms.feature.inventory.StockRepository;
+import com.hbsisms.feature.sales.SalesShelfLifePolicy;
+import com.hbsisms.feature.system.AppConfigService;
 import jakarta.persistence.criteria.Predicate;
 import java.time.LocalDate;
 import java.time.temporal.ChronoUnit;
@@ -38,18 +40,21 @@ public class ProductService {
     private final ProductVariantRepository productVariantRepository;
     private final VolumeTierRepository volumeTierRepository;
     private final StockRepository stockRepository;
+    private final AppConfigService appConfigService;
 
     public ProductService(
             ProductRepository productRepository,
             CategoryRepository categoryRepository,
             ProductVariantRepository productVariantRepository,
             VolumeTierRepository volumeTierRepository,
-            StockRepository stockRepository) {
+            StockRepository stockRepository,
+            AppConfigService appConfigService) {
         this.productRepository = productRepository;
         this.categoryRepository = categoryRepository;
         this.productVariantRepository = productVariantRepository;
         this.volumeTierRepository = volumeTierRepository;
         this.stockRepository = stockRepository;
+        this.appConfigService = appConfigService;
     }
 
     public PageResponse<ProductResponse> list(String q, Long categoryId, int page, int pageSize) {
@@ -229,12 +234,15 @@ public class ProductService {
                 ? List.of()
                 : productVariantRepository.findByProduct_IdOrderByIdAsc(product.getId());
         List<VariantWithTiersResponse> variantRows = new ArrayList<>();
+        // Khay bán được = lô còn đủ HSD tối thiểu — khớp giỏ/checkout/giữ hàng mọi kênh.
+        LocalDate minExpDate =
+                SalesShelfLifePolicy.minExpDate(LocalDate.now(), appConfigService.onlineMinShelfLifeDays());
         for (ProductVariant variant : variants) {
             if (publicView && !variant.isActive()) {
                 continue;
             }
             List<VolumeTier> tiers = volumeTierRepository.findByVariant_IdOrderByMinQtyKhayAsc(variant.getId());
-            long available = stockRepository.sumQtyAvailableByVariantId(variant.getId());
+            long available = stockRepository.sumAvailableByVariantExcludingExpired(variant.getId(), minExpDate);
             if (maskStockBinary) {
                 available = available > 0 ? 1L : 0L;
             }

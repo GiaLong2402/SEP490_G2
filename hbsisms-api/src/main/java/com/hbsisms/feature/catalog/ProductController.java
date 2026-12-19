@@ -7,6 +7,8 @@ import com.hbsisms.feature.catalog.dto.ProductResponse;
 import com.hbsisms.feature.catalog.dto.SellPriceHistoryResponse;
 import com.hbsisms.feature.media.CloudinaryStorageService;
 import com.hbsisms.feature.media.dto.ImageUploadResponse;
+import com.hbsisms.feature.role.DefaultRoles;
+import com.hbsisms.security.AuthUser;
 import jakarta.validation.Valid;
 import java.util.Arrays;
 import java.util.List;
@@ -105,8 +107,12 @@ public class ProductController {
     }
 
     /** True when there is no JWT principal (AnonymousAuthenticationToken or null). */
+    /** Khách vãng lai hoặc khách hàng đã đăng nhập — cùng xem dữ liệu cổng B2C (không phải nhân viên). */
     private static boolean isGuest() {
         Authentication auth = SecurityContextHolder.getContext().getAuthentication();
-        return auth == null || !auth.isAuthenticated() || auth instanceof AnonymousAuthenticationToken;
+        if (auth == null || !auth.isAuthenticated() || auth instanceof AnonymousAuthenticationToken) {
+            return true;
+        }
+        return auth.getPrincipal() instanceof AuthUser user && DefaultRoles.CUSTOMER.equals(user.roleCode());
     }
 }

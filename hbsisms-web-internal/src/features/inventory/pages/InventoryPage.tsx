@@ -296,7 +296,12 @@ export default function InventoryPage() {
       header: 'Khả dụng',
       align: 'right',
       cell: (v) => (
-        <span className={`num text-h2 font-semibold leading-none ${v.isLow ? 'text-red-fg' : 'text-ink'}`}>{num(v.available)}</span>
+        <div>
+          <span className={`num text-h2 font-semibold leading-none ${v.isLow ? 'text-red-fg' : 'text-ink'}`}>{num(v.available)}</span>
+          {v.sellable < v.available && (
+            <div className="text-micro text-ink-faint">Bán được {num(v.sellable)}</div>
+          )}
+        </div>
       ),
     },
     { key: 'held', header: 'Đang giữ', align: 'right', cell: (v) => <span className="num">{num(v.held)}</span> },
@@ -390,7 +395,9 @@ export default function InventoryPage() {
       </div>
     ) : tab === 'expiry' ? (
       <div className="border-b border-amber-bg bg-amber-bg/80 px-4 py-2.5 text-small text-amber-fg">
-        Lô còn bán được nhưng sắp chạm hạn — ưu tiên xuất theo FEFO (hạn sớm trước). Dòng đầu danh sách nên xuất trước.
+        Lô còn bán được nhưng sắp chạm hạn — ưu tiên xuất trước (hạn sớm trước). Dòng đầu danh sách nên xuất trước.
+        Lô còn dưới {summary?.onlineMinShelfLifeDays ?? 15} ngày hạn dùng không còn bán (web, quầy và Sales) và không tính
+        vào tồn để xét tồn thấp. Số ngày này chỉnh được ở Quản trị → Cấu hình.
       </div>
     ) : tab === 'expired' ? (
       <div className="border-b border-red-bg bg-red-bg/70 px-4 py-2.5 text-small text-red-fg">

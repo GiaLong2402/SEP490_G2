@@ -61,7 +61,7 @@ public class LowStockAlertService {
         String body = low.size()
                 + " quy cách dưới "
                 + threshold
-                + " khay"
+                + " khay bán được"
                 + (preview.isBlank() ? "" : ": " + preview + more)
                 + ". Mở Tồn kho để tạo lệnh sản xuất.";
 

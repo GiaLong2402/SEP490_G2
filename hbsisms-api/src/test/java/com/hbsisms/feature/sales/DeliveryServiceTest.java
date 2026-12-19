@@ -238,6 +238,51 @@ class DeliveryServiceTest {
     }
 
     @Test
+    void start_webOrder_noLotWithMinShelfLife_returns409() {
+        SalesOrder order = order(52L, PaymentMethod.PAYOS, PaymentStatus.PAID, OrderState.TO_SHIP);
+        order.setChannel(SaleChannel.WEB);
+        Delivery delivery = delivery(62L, order, DeliveryState.READY);
+        when(deliveryRepository.findByIdForUpdate(62L)).thenReturn(Optional.of(delivery));
+        when(userRepository.findById(9L)).thenReturn(Optional.of(actor));
+        when(orderAllocationService.ensureHeldLotsMeetShelfLife(order, java.time.LocalDate.of(2026, 11, 15), 9L))
+                .thenReturn(3);
+        when(orderAllocationService.shelfLifeShortageMessage(3))
+                .thenReturn("Thiếu 3 khay còn ≥15 ngày HSD — chưa thể giao");
+
+        assertConflict(
+                () -> service.update(
+                        62L,
+                        new DeliveryUpdateRequest(
+                                DeliveryState.GOING, null, ShipperType.STAFF, "Nguyễn Văn A", null, null, null),
+                        9L),
+                "15 ngày HSD");
+        assertThat(delivery.getState()).isEqualTo(DeliveryState.READY);
+        verify(deliveryRepository, never()).save(any());
+    }
+
+    @Test
+    void start_counterOrder_noLotWithMinShelfLife_returns409() {
+        SalesOrder order = order(53L, PaymentMethod.CASH, PaymentStatus.PAID, OrderState.TO_SHIP);
+        order.setChannel(SaleChannel.COUNTER);
+        Delivery delivery = delivery(63L, order, DeliveryState.READY);
+        when(deliveryRepository.findByIdForUpdate(63L)).thenReturn(Optional.of(delivery));
+        when(userRepository.findById(9L)).thenReturn(Optional.of(actor));
+        when(orderAllocationService.ensureHeldLotsMeetShelfLife(order, java.time.LocalDate.of(2026, 11, 15), 9L))
+                .thenReturn(2);
+        when(orderAllocationService.shelfLifeShortageMessage(2))
+                .thenReturn("Thiếu 2 khay còn ≥15 ngày HSD — chưa thể giao");
+
+        assertConflict(
+                () -> service.update(
+                        63L,
+                        new DeliveryUpdateRequest(
+                                DeliveryState.GOING, null, ShipperType.STAFF, "Nguyễn Văn A", null, null, null),
+                        9L),
+                "15 ngày HSD");
+        assertThat(delivery.getState()).isEqualTo(DeliveryState.READY);
+    }
+
+    @Test
     void start_partnerDelivery_withCarrier_goesGoing() {
         SalesOrder order = order(51L, PaymentMethod.BANK_TRANSFER, PaymentStatus.PAID, OrderState.TO_SHIP);
         order.setShipLat(new java.math.BigDecimal("20.850000"));
@@ -611,6 +656,25 @@ class DeliveryServiceTest {
 
         assertThat(order.getState()).isEqualTo(OrderState.PARTIAL);
         verify(orderAllocationService, never()).issueOutHeldForOrder(any(), any());
+    }
+
+    @Test
+    void create_webOrder_noLotWithMinShelfLifeForScheduledDate_returns409() {
+        SalesOrder order = order(97L, PaymentMethod.PAYOS, PaymentStatus.PAID, OrderState.TO_SHIP);
+        order.setChannel(SaleChannel.WEB);
+        when(salesOrderRepository.findByIdForUpdate(97L)).thenReturn(Optional.of(order));
+        when(orderAllocationService.ensureHeldLotsMeetShelfLife(order, java.time.LocalDate.of(2026, 11, 20), 9L))
+                .thenReturn(2);
+        when(orderAllocationService.shelfLifeShortageMessage(2))
+                .thenReturn("Thiếu 2 khay còn ≥15 ngày HSD — chưa thể giao");
+
+        assertConflict(
+                () -> service.create(
+                        new DeliveryCreateRequest(
+                                97L, "2026-11-20", "10:00-12:00", FulfillmentMethod.PICKUP, null, List.of(), null),
+                        9L),
+                "15 ngày HSD");
+        verify(deliveryRepository, never()).save(any());
     }
 
     @Test

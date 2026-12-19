@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react'
-import { Link, NavLink } from 'react-router-dom'
+import { Link, NavLink, useNavigate } from 'react-router-dom'
 import BrandLogo from '@/components/brand/BrandLogo'
 import {
   CartIcon,
@@ -27,6 +27,7 @@ const NAV_ITEMS = [
 
 export default function Header() {
   const { user, isLoggedIn, logout } = useAuth()
+  const navigate = useNavigate()
   const { items } = useCart()
   /** Badge giỏ = số mặt hàng (dòng), không phải tổng số khay. */
   const productCount = items.length
@@ -91,7 +92,10 @@ export default function Header() {
           {isLoggedIn ? (
             <UserAccountMenu
               userName={user?.name || 'Tài khoản'}
-              onLogout={logout}
+              onLogout={() => {
+                logout()
+                navigate(ROUTES.HOME)
+              }}
             />
           ) : (
             <Link to={ROUTES.LOGIN} className="site-login">

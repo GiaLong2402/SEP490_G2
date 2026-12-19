@@ -13,6 +13,8 @@ public record VariantStockRowResponse(
         int held,
         int quarantine,
         int expired,
+        /** Khay khả dụng ở lô còn đủ HSD tối thiểu khi bán — dùng để xét tồn thấp. */
+        int sellable,
         boolean isLow,
         List<LotStockRowResponse> lots) {
 }

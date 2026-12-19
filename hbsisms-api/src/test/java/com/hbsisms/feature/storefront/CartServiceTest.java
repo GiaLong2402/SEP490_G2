@@ -19,6 +19,7 @@ import com.hbsisms.feature.customer.pricing.ResolvedPrice;
 import com.hbsisms.feature.inventory.StockRepository;
 import com.hbsisms.feature.sales.PriceBasis;
 import com.hbsisms.feature.storefront.dto.CartResponse;
+import com.hbsisms.feature.system.AppConfigService;
 import java.math.BigDecimal;
 import java.time.Clock;
 import java.time.Instant;
@@ -52,6 +53,8 @@ class CartServiceTest {
     private PriceResolver priceResolver;
     @Mock
     private StockRepository stockRepository;
+    @Mock
+    private AppConfigService appConfigService;
 
     private final Clock clock = Clock.fixed(Instant.parse("2026-11-30T03:00:00Z"), ZoneId.of("Asia/Ho_Chi_Minh"));
 
@@ -61,8 +64,39 @@ class CartServiceTest {
     @BeforeEach
     void setUp() {
         cartService = new CartService(
-                cartRepository, cartItemRepository, productVariantRepository, priceResolver, stockRepository, clock);
+                cartRepository,
+                cartItemRepository,
+                productVariantRepository,
+                priceResolver,
+                stockRepository,
+                appConfigService,
+                clock);
         session = UUID.randomUUID();
+    }
+
+    @Test
+    void cartAvailable_countsOnlyLotsWithOnlineMinShelfLife() {
+        Cart cart = Cart.forSession(session);
+        ReflectionTestUtils.setField(cart, "id", 1L);
+        ProductVariant variant = sellableVariant(20L, 10L);
+        CartItem item = new CartItem();
+        ReflectionTestUtils.setField(item, "id", 100L);
+        item.setVariant(variant);
+        item.setQty(2);
+        cart.addItem(item);
+
+        when(cartRepository.findFirstWithItemsBySessionTokenAndStatusOrderByIdDesc(session, CartStatus.ACTIVE))
+                .thenReturn(Optional.of(cart));
+        when(cartRepository.findWithItemsByIdAndStatus(1L, CartStatus.ACTIVE)).thenReturn(Optional.of(cart));
+        when(appConfigService.onlineMinShelfLifeDays()).thenReturn(15);
+        when(priceResolver.resolve(eq(null), eq(20L), eq(2)))
+                .thenReturn(new ResolvedPrice(new BigDecimal("189000.00"), PriceBasis.LIST));
+        when(stockRepository.sumAvailableByVariantExcludingExpired(20L, LocalDate.of(2026, 12, 15)))
+                .thenReturn(3L);
+
+        CartResponse response = cartService.getOrCreate(session);
+
+        assertThat(response.items().get(0).availableQty()).isEqualTo(3);
     }
 
     @Test

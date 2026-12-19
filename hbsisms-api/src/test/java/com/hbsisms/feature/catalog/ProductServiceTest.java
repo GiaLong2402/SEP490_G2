@@ -48,7 +48,8 @@ class ProductServiceTest {
                 categoryRepository,
                 productVariantRepository,
                 volumeTierRepository,
-                stockRepository);
+                stockRepository,
+                org.mockito.Mockito.mock(com.hbsisms.feature.system.AppConfigService.class));
         org.mockito.Mockito.lenient().when(stockRepository.sumQtyAvailableByProductId(org.mockito.ArgumentMatchers.any()))
                 .thenReturn(0L);
         org.mockito.Mockito.lenient().when(stockRepository.findByProductIdWithLotVariant(org.mockito.ArgumentMatchers.any()))

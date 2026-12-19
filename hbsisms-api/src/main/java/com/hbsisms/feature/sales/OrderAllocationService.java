@@ -91,7 +91,7 @@ public class OrderAllocationService {
             return existing.values().stream().mapToInt(Integer::intValue).sum();
         }
 
-        LocalDate today = LocalDate.now(clock);
+        LocalDate minExpDate = minExpDate(order, LocalDate.now(clock));
         int totalHeld = 0;
         int totalNeeded = 0;
 
@@ -100,7 +100,7 @@ public class OrderAllocationService {
             totalNeeded += need;
             int remaining = need;
             List<Stock> candidates =
-                    stockRepository.findFefoCandidates(line.getVariant().getId(), today);
+                    stockRepository.findFefoCandidates(line.getVariant().getId(), minExpDate);
             for (Stock stock : candidates) {
                 if (remaining <= 0) {
                     break;
@@ -279,13 +279,72 @@ public class OrderAllocationService {
     }
 
     /**
+     * Lô đang giữ có HSD dưới {@code baseDate + online_min_shelf_life_days} thì nhả và giữ lại theo FEFO
+     * trên lô đạt chuẩn (mọi kênh bán).
+     *
+     * <p>Khi có đổi lô, các entity đơn đã load bị detach (clearAutomatically) — caller cần load lại.
+     *
+     * @return số khay còn thiếu sau khi đổi (0 = mọi khay đang giữ đều đạt chuẩn)
+     */
+    @Transactional
+    public int ensureHeldLotsMeetShelfLife(SalesOrder order, LocalDate baseDate, Long actorId) {
+        Objects.requireNonNull(order.getId(), "order id");
+        int minDays = appConfigService.onlineMinShelfLifeDays();
+        LocalDate minExpDate = SalesShelfLifePolicy.minExpDate(baseDate, minDays);
+        Map<Long, Integer> releasedByVariant = new LinkedHashMap<>();
+        for (Map.Entry<HoldKey, Integer> entry : netHeldByLot(order.getId()).entrySet()) {
+            HoldKey key = entry.getKey();
+            LocalDate expDate = lotRepository.findById(key.lotId()).map(Lot::getExpDate).orElse(null);
+            if (expDate == null || !expDate.isBefore(minExpDate)) {
+                continue;
+            }
+            stockService.release(StockMutation.of(
+                    key.variantId(),
+                    key.lotId(),
+                    key.locationId(),
+                    entry.getValue(),
+                    REF_TYPE,
+                    order.getId(),
+                    "Lô không đủ " + minDays + " ngày HSD — đổi lô đơn " + order.getCode(),
+                    actorId));
+            releasedByVariant.merge(key.variantId(), entry.getValue(), Integer::sum);
+        }
+        if (releasedByVariant.isEmpty()) {
+            return 0;
+        }
+        int shortage = 0;
+        for (Map.Entry<Long, Integer> e : releasedByVariant.entrySet()) {
+            int held = holdFefo(
+                    order,
+                    e.getKey(),
+                    e.getValue(),
+                    minExpDate,
+                    "Đổi lô đủ " + minDays + " ngày HSD đơn " + order.getCode(),
+                    actorId);
+            shortage += e.getValue() - held;
+        }
+        SalesOrder current = salesOrderRepository
+                .findWithDetailsById(order.getId())
+                .orElse(order);
+        syncOutstandingFromHolds(current);
+        salesOrderRepository.save(current);
+        return shortage;
+    }
+
+    /**
      * Xuất kho OUT đúng lô đã HOLD. Idempotent: gọi lại khi đã OUT hết thì không trừ thêm.
+     * Đổi trước các lô không đủ HSD tối thiểu; không đủ lô thay thế → 409.
      *
      * @return số khay OUT lần này (0 nếu đã hoàn tất trước đó)
      */
     @Transactional
     public int issueOutHeldForOrder(SalesOrder order, Long actorId) {
         Objects.requireNonNull(order.getId(), "order id");
+        int shortage = ensureHeldLotsMeetShelfLife(order, LocalDate.now(clock), actorId);
+        if (shortage > 0) {
+            throw ApiException.conflict(shelfLifeShortageMessage(shortage));
+        }
+        order = salesOrderRepository.findById(order.getId()).orElse(order);
         Map<HoldKey, Integer> net = netHeldByLot(order.getId());
         int issued = 0;
         // variantId → [costSum, qtySum] for weighted-average unitCost snapshot.
@@ -603,10 +662,21 @@ public class OrderAllocationService {
     }
 
     private int holdAdditionalForLine(SalesOrder order, SalesOrderLine line, int need, Long actorId) {
-        LocalDate today = LocalDate.now(clock);
+        return holdFefo(
+                order,
+                line.getVariant().getId(),
+                need,
+                minExpDate(order, LocalDate.now(clock)),
+                "Phân bổ sau nhập TP đơn " + order.getCode(),
+                actorId);
+    }
+
+    /** Giữ tối đa {@code need} khay theo FEFO trên lô có HSD từ {@code minExpDate}; trả số khay giữ được. */
+    private int holdFefo(
+            SalesOrder order, long variantId, int need, LocalDate minExpDate, String note, Long actorId) {
         int remaining = need;
         int held = 0;
-        for (Stock stock : stockRepository.findFefoCandidates(line.getVariant().getId(), today)) {
+        for (Stock stock : stockRepository.findFefoCandidates(variantId, minExpDate)) {
             if (remaining <= 0) {
                 break;
             }
@@ -623,7 +693,7 @@ public class OrderAllocationService {
                         take,
                         REF_TYPE,
                         order.getId(),
-                        "Phân bổ sau nhập TP đơn " + order.getCode(),
+                        note,
                         actorId));
             } catch (ApiException ex) {
                 if (ex.getStatus().value() == 409) {
@@ -635,6 +705,16 @@ public class OrderAllocationService {
             held += take;
         }
         return held;
+    }
+
+    private LocalDate minExpDate(SalesOrder order, LocalDate baseDate) {
+        return SalesShelfLifePolicy.minExpDate(baseDate, appConfigService.onlineMinShelfLifeDays());
+    }
+
+    /** Thông báo 409 khi đơn không đủ hàng còn HSD tối thiểu. */
+    public String shelfLifeShortageMessage(int shortage) {
+        return "Thiếu " + shortage + " khay còn ≥" + appConfigService.onlineMinShelfLifeDays()
+                + " ngày HSD — chưa thể giao";
     }
 
     private void refreshAllocationStatus(SalesOrder order) {

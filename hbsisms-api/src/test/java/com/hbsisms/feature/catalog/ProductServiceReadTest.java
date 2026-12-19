@@ -3,6 +3,7 @@ package com.hbsisms.feature.catalog;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
@@ -14,6 +15,7 @@ import com.hbsisms.feature.catalog.dto.ProductResponse;
 import com.hbsisms.feature.inventory.Lot;
 import com.hbsisms.feature.inventory.Stock;
 import com.hbsisms.feature.inventory.StockRepository;
+import com.hbsisms.feature.system.AppConfigService;
 import java.math.BigDecimal;
 import java.time.LocalDate;
 import java.util.List;
@@ -48,6 +50,8 @@ class ProductServiceReadTest {
     private VolumeTierRepository volumeTierRepository;
     @Mock
     private StockRepository stockRepository;
+    @Mock
+    private AppConfigService appConfigService;
 
     private ProductService productService;
 
@@ -58,7 +62,8 @@ class ProductServiceReadTest {
                 categoryRepository,
                 productVariantRepository,
                 volumeTierRepository,
-                stockRepository);
+                stockRepository,
+                appConfigService);
         org.mockito.Mockito.lenient()
                 .when(stockRepository.sumQtyAvailableByProductId(org.mockito.ArgumentMatchers.any()))
                 .thenReturn(0L);
@@ -157,7 +162,7 @@ class ProductServiceReadTest {
         when(productRepository.findWithCategoryById(10L)).thenReturn(Optional.of(product));
         when(productVariantRepository.findByProduct_IdOrderByIdAsc(10L)).thenReturn(List.of(variant));
         when(volumeTierRepository.findByVariant_IdOrderByMinQtyKhayAsc(20L)).thenReturn(List.of(tier));
-        when(stockRepository.sumQtyAvailableByVariantId(20L)).thenReturn(42L);
+        when(stockRepository.sumAvailableByVariantExcludingExpired(eq(20L), any(LocalDate.class))).thenReturn(42L);
         when(stockRepository.sumQtyAvailableByProductId(10L)).thenReturn(42L);
         when(stockRepository.findByProductIdWithLotVariant(10L)).thenReturn(List.of());
 
@@ -201,7 +206,7 @@ class ProductServiceReadTest {
         assertThat(response.totalStockQty()).isZero();
         assertThat(response.lots()).isEmpty();
         verify(volumeTierRepository, never()).findByVariant_IdOrderByMinQtyKhayAsc(any());
-        verify(stockRepository, never()).sumQtyAvailableByVariantId(any());
+        verify(stockRepository, never()).sumAvailableByVariantExcludingExpired(any(), any());
     }
 
     @Test
@@ -217,7 +222,7 @@ class ProductServiceReadTest {
         when(productRepository.findWithCategoryById(10L)).thenReturn(Optional.of(product));
         when(productVariantRepository.findByProduct_IdOrderByIdAsc(10L)).thenReturn(List.of(variant));
         when(volumeTierRepository.findByVariant_IdOrderByMinQtyKhayAsc(20L)).thenReturn(List.of());
-        when(stockRepository.sumQtyAvailableByVariantId(20L)).thenReturn(16L);
+        when(stockRepository.sumAvailableByVariantExcludingExpired(eq(20L), any(LocalDate.class))).thenReturn(16L);
         when(stockRepository.sumQtyAvailableByProductId(10L)).thenReturn(16L);
         when(stockRepository.findByProductIdWithLotVariant(10L))
                 .thenReturn(List.of(earlyLoc1, earlyLoc2, lateLoc));
@@ -249,7 +254,7 @@ class ProductServiceReadTest {
                 });
         when(productVariantRepository.findByProduct_IdOrderByIdAsc(10L)).thenReturn(List.of(active, inactive));
         when(volumeTierRepository.findByVariant_IdOrderByMinQtyKhayAsc(20L)).thenReturn(List.of());
-        when(stockRepository.sumQtyAvailableByVariantId(20L)).thenReturn(42L);
+        when(stockRepository.sumAvailableByVariantExcludingExpired(eq(20L), any(LocalDate.class))).thenReturn(42L);
 
         PageResponse<ProductResponse> page = productService.listPublic(null, null, 1, 15);
 
@@ -280,7 +285,9 @@ class ProductServiceReadTest {
         when(productRepository.findWithCategoryBySlugIgnoreCase("tom-su")).thenReturn(Optional.of(product));
         when(productVariantRepository.findByProduct_IdOrderByIdAsc(10L)).thenReturn(List.of(variant));
         when(volumeTierRepository.findByVariant_IdOrderByMinQtyKhayAsc(20L)).thenReturn(List.of());
-        when(stockRepository.sumQtyAvailableByVariantId(20L)).thenReturn(42L);
+        when(appConfigService.onlineMinShelfLifeDays()).thenReturn(15);
+        when(stockRepository.sumAvailableByVariantExcludingExpired(20L, LocalDate.now().plusDays(15)))
+                .thenReturn(42L);
 
         ProductResponse response = productService.getBySlugPublic("tom-su");
 
@@ -297,7 +304,7 @@ class ProductServiceReadTest {
         when(productRepository.findWithCategoryBySlugIgnoreCase("tom-su")).thenReturn(Optional.of(product));
         when(productVariantRepository.findByProduct_IdOrderByIdAsc(10L)).thenReturn(List.of(variant));
         when(volumeTierRepository.findByVariant_IdOrderByMinQtyKhayAsc(20L)).thenReturn(List.of());
-        when(stockRepository.sumQtyAvailableByVariantId(20L)).thenReturn(0L);
+        when(stockRepository.sumAvailableByVariantExcludingExpired(eq(20L), any(LocalDate.class))).thenReturn(0L);
 
         ProductResponse response = productService.getBySlugPublic("tom-su");
 
