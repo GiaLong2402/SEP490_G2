@@ -151,6 +151,9 @@ export default function OtpCodeForm({
           </button>
         )}
       </p>
+
+      {/* Firebase reCAPTCHA mount point cho lần gửi lại mã */}
+      <div id="recaptcha-container" className="auth-recaptcha" />
     </>
   )
 }

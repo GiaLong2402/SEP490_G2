@@ -55,6 +55,9 @@ export default function PhoneLoginForm({
           )}
         </div>
 
+        {/* Firebase reCAPTCHA mount point (hiện ô "Tôi không phải người máy") */}
+        <div id="recaptcha-container" className="auth-recaptcha" />
+
         <Button
           type="submit"
           variant="secondary"
