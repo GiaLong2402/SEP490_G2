@@ -1,7 +1,7 @@
 ﻿import { useEffect, useMemo, useState } from 'react';
 import { Download, Plus } from 'lucide-react';
 import { Link } from 'react-router-dom';
-import { useAuth } from '@/features/auth';
+import { isOwnerOrAdmin, useAuth } from '@/features/auth';
 import {
   allocationStatusMeta,
   fulfillmentLabels,
@@ -38,6 +38,8 @@ import { OrderSearchField } from '../components/OrderSearchField';
 import { OwnerInboxPanel } from '../components/OwnerInboxPanel';
 import { useOrderCounts, useOrders } from '../hooks';
 import {
+  isProfitRecognized,
+  isVoidedOrder,
   listRecognizedCogs,
   listRecognizedGross,
   listRecognizedRevenue,
@@ -65,6 +67,11 @@ const GROUP_TAB_OPTIONS = ORDER_TABS.filter((t): t is { key: OrderListGroup; lab
 const ALL_GROUP_KEYS = GROUP_TAB_OPTIONS.map((t) => t.key);
 const VISIBLE_GROUPS_KEY = 'orders.visibleGroups';
 
+const VOID_OUTCOMES: Record<string, { group: string; label: string }> = {
+  forfeit: { group: 'void_forfeit', label: 'Đơn hủy — khách mất cọc / không hoàn' },
+  partial: { group: 'void_partial', label: 'Đơn hủy — hoàn một phần' },
+};
+
 function readVisibleGroups(): OrderListGroup[] {
   try {
     const raw = localStorage.getItem(VISIBLE_GROUPS_KEY);
@@ -80,7 +87,8 @@ function readVisibleGroups(): OrderListGroup[] {
 }
 
 export default function OrdersPage() {
-  const { can } = useAuth();
+  const { can, user } = useAuth();
+  const canSeeProfit = isOwnerOrAdmin(user?.roleCode);
   const toast = useToast();
   const filterKeys = [
     'group',
@@ -96,6 +104,7 @@ export default function OrdersPage() {
     'placedTo',
     'fromReport',
     'excludeRefunded',
+    'voidOutcome',
   ] as const;
   const list = useListParams(filterKeys);
   const [searchKey, setSearchKey] = useState(0);
@@ -151,12 +160,20 @@ export default function OrdersPage() {
     [list.q, list.filters, fromReport],
   );
 
+  // Link từ Báo cáo: nhóm đơn hủy giữ tiền (mất cọc / hoàn một phần) — ưu tiên hơn tab.
+  const voidOutcome = VOID_OUTCOMES[list.filters.voidOutcome ?? ''];
+  const groupQuery = voidOutcome
+    ? { group: voidOutcome.group, state: undefined }
+    : {
+        // Tab nhóm dùng group; filter "Trạng thái" chỉ khi đang ở Tất cả.
+        group: activeTab === 'all' ? undefined : activeTab,
+        state: activeTab === 'all' ? (list.filters.state || undefined) : undefined,
+      };
+
   const listQuery = {
     ...sharedQuery,
     page: list.page,
-    // Tab nhóm dùng group; filter "Trạng thái" chỉ khi đang ở Tất cả.
-    group: activeTab === 'all' ? undefined : activeTab,
-    state: activeTab === 'all' ? (list.filters.state || undefined) : undefined,
+    ...groupQuery,
   };
 
   const { data, isLoading, isFetching, error, refetch } = useOrders(listQuery);
@@ -185,8 +202,7 @@ export default function OrdersPage() {
     try {
       await ordersApi.export({
         ...sharedQuery,
-        group: activeTab === 'all' ? undefined : activeTab,
-        state: activeTab === 'all' ? (list.filters.state || undefined) : undefined,
+        ...groupQuery,
       });
       toast.success('Đã tải file Excel');
     } catch (err) {
@@ -215,8 +231,22 @@ export default function OrdersPage() {
       header: fromReport ? 'Doanh thu' : 'Tổng tiền',
       align: 'right',
       cell: (o) => {
+        // Danh sách đơn thường: luôn hiện tổng tiền đơn hàng, không ghi chú.
+        if (!fromReport) {
+          return <span className="num whitespace-nowrap">{money(o.total)}</span>;
+        }
         const revenue = listRecognizedRevenue(o);
         const refunded = o.refundedAmount ?? 0;
+        if (isVoidedOrder(o) && revenue > 0.5) {
+          return (
+            <div className="text-right">
+              <div className="num whitespace-nowrap">{money(revenue)}</div>
+              <div className="text-micro text-ink-muted">
+                {o.paymentStatus === 'deposited' ? 'Hủy — giữ cọc' : 'Hủy — không hoàn'} · Gốc {money(o.total)}
+              </div>
+            </div>
+          );
+        }
         const showRefund = refunded > 0.5 || revenue + 0.5 < o.total;
         const main = fromReport || showRefund ? revenue : o.total;
         return (
@@ -235,7 +265,7 @@ export default function OrdersPage() {
         );
       },
     },
-    ...(fromReport
+    ...(fromReport && canSeeProfit
       ? [{
           key: 'cogs',
           header: 'Vốn hàng',
@@ -247,28 +277,40 @@ export default function OrdersPage() {
           ),
         }]
       : []),
-    {
-      key: 'grossProfit',
-      header: 'Lãi gộp',
-      align: 'right',
-      cell: (o) => {
-        const scaled = listRecognizedGross(o);
-        const raw = o.grossProfit ?? 0;
-        const refunded = o.refundedAmount ?? 0;
-        return (
-          <span
-            className="num whitespace-nowrap"
-            title={
-              refunded > 0.5
-                ? 'Lãi gộp đã nhân theo doanh thu sau hoàn (cùng báo cáo)'
-                : 'Thành tiền dòng − vốn (chốt ưu tiên, không thì tạm)'
+    ...(canSeeProfit
+      ? [{
+          key: 'grossProfit',
+          header: 'Lợi nhuận gộp',
+          align: 'right' as const,
+          cell: (o: OrderListItem) => {
+            if (!isProfitRecognized(o)) {
+              return (
+                <span className="num whitespace-nowrap text-ink-muted" title="Chưa ghi nhận lãi — đơn chưa hoàn tất">
+                  —
+                </span>
+              );
             }
-          >
-            {money(fromReport || refunded > 0.5 ? scaled : raw)}
-          </span>
-        );
-      },
-    },
+            const scaled = listRecognizedGross(o);
+            const raw = o.grossProfit ?? 0;
+            const refunded = o.refundedAmount ?? 0;
+            const voided = isVoidedOrder(o);
+            return (
+              <span
+                className="num whitespace-nowrap"
+                title={
+                  voided
+                    ? 'Đơn hủy: lãi = tiền giữ lại (đã thu − đã hoàn), không tính vốn vì không giao hàng'
+                    : refunded > 0.5
+                      ? 'Lợi nhuận gộp đã nhân theo doanh thu sau hoàn (cùng báo cáo)'
+                      : 'Thành tiền dòng − vốn (chốt ưu tiên, không thì tạm)'
+                }
+              >
+                {money(voided || fromReport || refunded > 0.5 ? scaled : raw)}
+              </span>
+            );
+          },
+        }]
+      : []),
     { key: 'payment', header: 'Thanh toán', cell: (o) => <StatusChip meta={paymentStatusMeta} value={o.paymentStatus} /> },
     { key: 'alloc', header: 'Giữ hàng', cell: (o) => <StatusChip meta={allocationStatusMeta} value={o.allocationStatus} /> },
     { key: 'state', header: 'Trạng thái', cell: (o) => <StatusChip meta={orderStateMeta} value={o.state} /> },
@@ -333,7 +375,27 @@ export default function OrdersPage() {
             />
           }
         />
-        {activeTab !== 'all' && (
+        {voidOutcome && (
+          <div className="flex flex-wrap items-center gap-x-2 border-b border-line bg-amber-bg/50 px-3 py-1.5 text-small text-ink-muted">
+            <span>
+              Đang xem: <span className="font-medium text-ink">{voidOutcome.label}</span>
+              {data && (
+                <>
+                  {' '}
+                  · <span className="tabular-nums">{data.total}</span> đơn
+                </>
+              )}
+            </span>
+            <button
+              type="button"
+              className="font-medium text-primary hover:underline"
+              onClick={() => list.setFilter('voidOutcome', '')}
+            >
+              Bỏ lọc
+            </button>
+          </div>
+        )}
+        {!voidOutcome && activeTab !== 'all' && (
           <div className="border-b border-line bg-thead/40 px-3 py-1.5 text-small text-ink-muted">
             Đang xem:{' '}
             <span className="font-medium text-ink">
