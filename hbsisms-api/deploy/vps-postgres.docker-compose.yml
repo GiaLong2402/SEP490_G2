@@ -1,0 +1,31 @@
+# Postgres trên VPS (cùng máy API). Chỉ lắng nghe localhost.
+# Cách dùng trên VPS:
+#   sudo mkdir -p /opt/hbsisms-db && cd /opt/hbsisms-db
+#   # copy file này thành docker-compose.yml
+#   # tạo file .env cạnh đó với POSTGRES_PASSWORD=...
+#   sudo docker compose up -d
+services:
+  postgres:
+    # Khớp Neon (PG 18). Restore bằng pg_restore cùng major version.
+    image: postgres:18-alpine
+    container_name: hbsisms-postgres
+    restart: unless-stopped
+    env_file:
+      - .env
+    environment:
+      POSTGRES_DB: ${POSTGRES_DB:-hbsisms}
+      POSTGRES_USER: ${POSTGRES_USER:-hbsisms}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD in .env}
+    ports:
+      - "127.0.0.1:5432:5432"
+    volumes:
+      # Postgres 18 lưu data dưới /var/lib/postgresql, không phải /data như bản 16/17.
+      - pgdata:/var/lib/postgresql
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U $$POSTGRES_USER -d $$POSTGRES_DB"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+
+volumes:
+  pgdata:
