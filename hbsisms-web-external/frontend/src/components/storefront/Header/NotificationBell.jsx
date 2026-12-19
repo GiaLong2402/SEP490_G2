@@ -21,6 +21,7 @@ const NOTIFICATION_ICONS = {
   'quote-sent': iconBulkRequest,
   'payment-success': iconPaymentSuccess,
   'settlement-ready': iconPaymentSuccess,
+  'order-refunded': iconPaymentSuccess,
   'order-completed': iconOrderCompleted,
   'review-request': iconReviewRequest,
 }

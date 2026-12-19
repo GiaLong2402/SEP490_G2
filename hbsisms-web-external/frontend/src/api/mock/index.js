@@ -119,6 +119,7 @@ function orderRoutes(method, parts, body) {
     o.canConfirmReceived = false
     o.depositCancelOutcome = 'NONE'
     o.holdExpiresAt = null
+    o.cancelReason = reason
     const outcomeText = forfeitDeposit
       ? 'Khách hủy — mất tiền cọc, hàng trả kho'
       : refundDeposit

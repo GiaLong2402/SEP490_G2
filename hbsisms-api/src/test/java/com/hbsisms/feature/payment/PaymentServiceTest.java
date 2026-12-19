@@ -3,6 +3,7 @@ package com.hbsisms.feature.payment;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.contains;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
@@ -23,6 +24,7 @@ import com.hbsisms.feature.sales.SaleChannel;
 import com.hbsisms.feature.sales.SalesOrder;
 import com.hbsisms.feature.sales.SalesOrderRepository;
 import com.hbsisms.feature.system.AuditLogService;
+import com.hbsisms.feature.system.CustomerOrderNotifier;
 import com.hbsisms.feature.user.AppUser;
 import com.hbsisms.feature.user.UserRepository;
 import java.math.BigDecimal;
@@ -349,6 +351,8 @@ class PaymentServiceTest {
             refund.setReceivedBy(actor);
             return Optional.of(refund);
         });
+        CustomerOrderNotifier notifier = org.mockito.Mockito.mock(CustomerOrderNotifier.class);
+        service.setCustomerOrderNotifier(notifier);
 
         PaymentListItemResponse response = service.recordRefund(
                 new PaymentRefundRequest(
@@ -360,6 +364,11 @@ class PaymentServiceTest {
         assertThat(source.getRawPayload()).containsEntry("needsRefund", false);
         verify(orderEventRepository).save(any());
         verify(auditLogService).record(eq(9L), eq("refund"), eq("payment"), any(), any());
+        verify(notifier).notify(
+                eq(order),
+                eq("order-refunded"),
+                eq("Đã hoàn tiền đơn hàng"),
+                contains("đã được hoàn 100.000đ."));
     }
 
     @Test

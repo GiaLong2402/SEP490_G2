@@ -265,6 +265,9 @@ function OrderDetail({ order, onChanged }) {
                         : HEADLINE[uiStatus]}
             </strong>
             {checking && <span>Nếu bạn đã chuyển khoản, vui lòng chờ. Đừng chuyển lại lần nữa.</span>}
+            {!checking && order.cancelReason && (uiStatus === 'cancelled' || uiStatus === 'expired') && (
+              <span>Lý do: {order.cancelReason}</span>
+            )}
             {schedule && !checking && uiStatus !== 'cancelled' && uiStatus !== 'expired' && (
               <span>
                 {order.isDelivery ? 'Dự kiến giao' : 'Hẹn lấy hàng'}: {schedule}
