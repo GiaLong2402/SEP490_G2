@@ -21,7 +21,7 @@ Mở Swagger: http://localhost:8080/api/v1/swagger-ui.html — đăng nhập `PO
 
 ```bash
 cp .env.example .env          # rồi điền DB_PASSWORD, JWT_SECRET (openssl rand -base64 48), SEED_ADMIN_PASSWORD
-docker compose up -d          # PostgreSQL 16 trên cổng 5432 (đọc cùng file .env)
+docker compose up -d          # PostgreSQL 18 trên cổng 5432 (đọc cùng file .env)
 ./mvnw spring-boot:run        # Windows: mvnw.cmd spring-boot:run
 ```
 
