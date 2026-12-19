@@ -19,7 +19,7 @@ export function InfoTip({ children, label = 'Xem ghi chú' }: { children: ReactN
   };
   const hide = () => setPos(null);
   return (
-    <span className="inline-flex align-middle">
+    <span className="relative inline-flex align-middle">
       <button
         ref={ref}
         type="button"

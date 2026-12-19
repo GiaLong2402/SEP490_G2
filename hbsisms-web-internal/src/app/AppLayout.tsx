@@ -227,7 +227,7 @@ export function AppLayout() {
             </div>
           </div>
         </header>
-        <main className="min-h-0 min-w-0 flex-1 overflow-y-auto p-3 pb-[max(0.75rem,env(safe-area-inset-bottom))] sm:p-4">
+        <main className="relative min-h-0 min-w-0 flex-1 overflow-y-auto p-3 pb-[max(0.75rem,env(safe-area-inset-bottom))] sm:p-4">
           <div className="mx-auto max-w-[1440px]">
             <Suspense fallback={<PageLoading />}>
               <Outlet />
