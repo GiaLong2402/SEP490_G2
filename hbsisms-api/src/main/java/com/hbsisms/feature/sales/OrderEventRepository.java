@@ -29,6 +29,12 @@ public interface OrderEventRepository extends JpaRepository<OrderEvent, Long> {
     /** Ví dụ: đơn đã bị job hủy vì hết hạn thanh toán ({@code eventType = "expired"}). */
     boolean existsByOrder_IdAndEventType(Long orderId, String eventType);
 
+    @Query("""
+            select max(e.createdAt) from OrderEvent e
+            where e.order.id = :orderId and e.eventType = :eventType
+            """)
+    Instant findLatestCreatedAt(@Param("orderId") Long orderId, @Param("eventType") String eventType);
+
     /**
      * Inter 4 #5 — distinct orders (placed in range) that ever recorded each funnel event_type.
      */

@@ -6,7 +6,9 @@ import com.hbsisms.feature.catalog.Product;
 import com.hbsisms.feature.catalog.ProductVariant;
 import com.hbsisms.feature.customer.Customer;
 import com.hbsisms.feature.payment.PaymentStatus;
+import com.hbsisms.feature.payment.payos.PayosLinkCanceller;
 import com.hbsisms.feature.production.BomExplosionService;
+import com.hbsisms.feature.production.LinkedProductionCanceller;
 import com.hbsisms.feature.production.PreorderDueDates;
 import com.hbsisms.feature.production.ProductionOrder;
 import com.hbsisms.feature.production.ProductionOrderPlannedPack;
@@ -14,6 +16,7 @@ import com.hbsisms.feature.production.ProductionOrderRepository;
 import com.hbsisms.feature.production.ProductionOrderStatus;
 import com.hbsisms.feature.realtime.RealtimeEventService;
 import com.hbsisms.feature.role.DefaultRoles;
+import com.hbsisms.feature.system.AppConfigService;
 import com.hbsisms.feature.system.BusinessCodeService;
 import com.hbsisms.feature.system.CustomerOrderNotifier;
 import com.hbsisms.feature.system.NotificationService;
@@ -27,6 +30,7 @@ import java.time.Clock;
 import java.time.Instant;
 import java.time.LocalDate;
 import java.time.ZoneId;
+import java.time.format.DateTimeFormatter;
 import java.time.temporal.ChronoUnit;
 import java.util.HashMap;
 import java.util.LinkedHashMap;
@@ -67,6 +71,9 @@ public class PreorderFulfillmentService {
     private CustomerOrderNotifier customerOrderNotifier;
     private OwnerNotifier ownerNotifier;
     private StaffNotifier staffNotifier;
+    private AppConfigService appConfigService;
+    private PayosLinkCanceller payosLinkCanceller;
+    private LinkedProductionCanceller linkedProductionCanceller;
 
     @Autowired
     void setRealtimeEventService(RealtimeEventService realtimeEvents) {
@@ -86,6 +93,21 @@ public class PreorderFulfillmentService {
     @Autowired
     void setStaffNotifier(StaffNotifier staffNotifier) {
         this.staffNotifier = staffNotifier;
+    }
+
+    @Autowired
+    void setAppConfigService(AppConfigService appConfigService) {
+        this.appConfigService = appConfigService;
+    }
+
+    @Autowired
+    void setPayosLinkCanceller(PayosLinkCanceller payosLinkCanceller) {
+        this.payosLinkCanceller = payosLinkCanceller;
+    }
+
+    @Autowired
+    void setLinkedProductionCanceller(LinkedProductionCanceller linkedProductionCanceller) {
+        this.linkedProductionCanceller = linkedProductionCanceller;
     }
 
     private void emitOrder(SalesOrder order) {
@@ -454,6 +476,11 @@ public class PreorderFulfillmentService {
         }
         String amountText = remainingText(order);
         String code = order.getCode() == null ? "" : order.getCode();
+        int days = settlementDays();
+        String deadlineText = days > 0
+                ? " trước " + formatVn(Instant.now(clock).plus(days, ChronoUnit.DAYS))
+                        + ", quá hạn đơn sẽ tự hủy và không hoàn cọc"
+                : "";
         notificationService.notifyUser(
                 customer.getAccountUser(),
                 "settlement-ready",
@@ -462,7 +489,9 @@ public class PreorderFulfillmentService {
                         + code
                         + " đã đủ hàng. Vui lòng thanh toán phần còn lại "
                         + amountText
-                        + "đ qua PayOS.",
+                        + "đ qua PayOS"
+                        + deadlineText
+                        + ".",
                 "/thanh-toan/don/" + code);
     }
 
@@ -659,5 +688,135 @@ public class PreorderFulfillmentService {
             }
         }
         return count;
+    }
+
+    private static final DateTimeFormatter VN_DATE_TIME = DateTimeFormatter.ofPattern("HH:mm dd/MM/yyyy");
+    static final String SETTLEMENT_REMINDED = "settlement_reminded";
+
+    private int settlementDays() {
+        return appConfigService == null ? 0 : appConfigService.settlementPaymentDays();
+    }
+
+    private static String formatVn(Instant instant) {
+        return VN_DATE_TIME.format(instant.atZone(VN));
+    }
+
+    /** Hạn tất toán = lúc sang chờ tất toán (event, không có thì {@code updatedAt}) + N ngày cấu hình. */
+    Instant settlementDeadline(SalesOrder order, int days) {
+        Instant readyAt = orderEventRepository.findLatestCreatedAt(order.getId(), "awaiting_settlement");
+        if (readyAt == null) {
+            readyAt = order.getUpdatedAt() != null ? order.getUpdatedAt() : order.getPlacedAt();
+        }
+        return readyAt == null ? null : readyAt.plus(days, ChronoUnit.DAYS);
+    }
+
+    /**
+     * Job: đơn đặt trước đã cọc, chờ tất toán — nhắc khách khi còn ≤ 24 giờ (1 lần), quá hạn thì tự hủy,
+     * cửa hàng giữ cọc, hàng trả kho. Mỗi đơn chạy giao dịch riêng để một đơn lỗi không chặn đơn khác.
+     *
+     * @return số đơn đã hủy
+     */
+    public int expireOverdueSettlements() {
+        int days = settlementDays();
+        if (days <= 0) {
+            return 0;
+        }
+        Instant now = Instant.now(clock);
+        int cancelled = 0;
+        for (SalesOrder candidate : salesOrderRepository.findAwaitingSettlementDepositedPreorders()) {
+            Long orderId = candidate.getId();
+            try {
+                Boolean done = requiresNewTx.execute(status -> processSettlementDeadline(orderId, days, now));
+                if (Boolean.TRUE.equals(done)) {
+                    cancelled++;
+                }
+            } catch (RuntimeException ex) {
+                log.warn("settlement deadline order {}: {}", candidate.getCode(), ex.getMessage());
+            }
+        }
+        return cancelled;
+    }
+
+    private boolean processSettlementDeadline(Long orderId, int days, Instant now) {
+        salesOrderRepository.findByIdForUpdate(orderId);
+        SalesOrder order = salesOrderRepository.findWithDetailsById(orderId).orElse(null);
+        if (order == null
+                || order.getState() != OrderState.AWAITING_SETTLEMENT
+                || order.getPaymentStatus() != PaymentStatus.DEPOSITED) {
+            return false;
+        }
+        Instant deadline = settlementDeadline(order, days);
+        if (deadline == null) {
+            return false;
+        }
+        if (now.isBefore(deadline)) {
+            if (!now.isBefore(deadline.minus(24, ChronoUnit.HOURS))
+                    && !orderEventRepository.existsByOrder_IdAndEventType(orderId, SETTLEMENT_REMINDED)) {
+                remindSettlement(order, deadline);
+            }
+            return false;
+        }
+        cancelOverdueSettlement(order, days);
+        return true;
+    }
+
+    private void remindSettlement(SalesOrder order, Instant deadline) {
+        String code = order.getCode() == null ? "" : order.getCode();
+        if (customerOrderNotifier != null) {
+            customerOrderNotifier.notify(
+                    order,
+                    "settlement-reminder",
+                    "Nhắc tất toán đơn đặt trước",
+                    "Đơn #" + code + " cần thanh toán phần còn lại " + remainingText(order) + "đ trước "
+                            + formatVn(deadline) + ". Quá hạn đơn sẽ tự hủy và không hoàn cọc.");
+        }
+        OrderEvent event = new OrderEvent();
+        event.setOrder(order);
+        event.setEventType(SETTLEMENT_REMINDED);
+        event.setDescription("Đã nhắc khách tất toán (hạn " + formatVn(deadline) + ")");
+        orderEventRepository.save(event);
+    }
+
+    private void cancelOverdueSettlement(SalesOrder order, int days) {
+        Long orderId = order.getId();
+        String reason = "Quá hạn tất toán " + days + " ngày kể từ khi hàng sẵn sàng";
+        orderAllocationService.releaseForOrder(order, null, "Quá hạn tất toán — giải phóng hold (giữ cọc)");
+        // releaseForOrder đã save + bump @Version — load lại trước CANCELLED.
+        SalesOrder fresh = salesOrderRepository.findWithDetailsById(orderId).orElse(order);
+        fresh.setState(OrderState.CANCELLED);
+        // Giữ DEPOSITED: cửa hàng giữ tiền cọc, không đánh needsRefund.
+        fresh.setHoldExpiresAt(null);
+        salesOrderRepository.save(fresh);
+        if (payosLinkCanceller != null) {
+            payosLinkCanceller.cancelPendingLinks(fresh, "Quá hạn tất toán");
+        }
+
+        OrderEvent event = new OrderEvent();
+        event.setOrder(fresh);
+        event.setEventType("cancelled");
+        event.setDescription("Tự hủy — " + reason + ", cửa hàng giữ tiền cọc, hàng trả kho");
+        orderEventRepository.save(event);
+        if (linkedProductionCanceller != null) {
+            linkedProductionCanceller.onSalesOrderCancelled(fresh, reason, null);
+        }
+        emitOrder(fresh);
+
+        String code = fresh.getCode() == null ? "" : fresh.getCode();
+        if (customerOrderNotifier != null) {
+            customerOrderNotifier.notify(
+                    fresh,
+                    "order-cancelled",
+                    "Đơn đã hủy do quá hạn tất toán",
+                    "Đơn #" + code + " đã tự hủy vì quá hạn tất toán. Tiền cọc không được hoàn theo chính sách.");
+        }
+        if (staffNotifier != null) {
+            staffNotifier.notifyRoles(
+                    List.of(DefaultRoles.SALES, DefaultRoles.OWNER),
+                    "order-settlement-expired",
+                    "Đơn quá hạn tất toán đã tự hủy",
+                    "Đơn " + code + " đã tự hủy (" + reason + "). Cửa hàng giữ cọc, hàng đã trả kho.",
+                    "/orders/" + orderId);
+        }
+        log.info("Auto-cancelled preorder {} — settlement overdue ({} days)", code, days);
     }
 }

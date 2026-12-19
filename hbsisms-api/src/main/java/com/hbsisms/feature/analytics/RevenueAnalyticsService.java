@@ -3,6 +3,7 @@ package com.hbsisms.feature.analytics;
 import com.hbsisms.common.exception.ApiException;
 import com.hbsisms.feature.analytics.dto.RevenueAnalyticsResponse;
 import com.hbsisms.feature.analytics.dto.RevenueSeriesPointResponse;
+import com.hbsisms.feature.analytics.dto.VoidedOrderBreakdown;
 import com.hbsisms.feature.costing.CostPeriod;
 import com.hbsisms.feature.costing.CostPeriodRepository;
 import com.hbsisms.feature.costing.CostPeriodStatus;
@@ -93,7 +94,9 @@ public class RevenueAnalyticsService {
                 previous.overhead(),
                 previous.netProfit(),
                 growthPct(current.netProfit(), previous.netProfit()),
-                current.overheadEmbeddedInCogs());
+                current.overheadEmbeddedInCogs(),
+                current.retainedFromVoided(),
+                current.voidedBreakdown());
     }
 
     private PeriodTotals loadTotals(LocalDate fromDate, LocalDate toDate, AnalyticsGroupBy bucket) {
@@ -112,6 +115,8 @@ public class RevenueAnalyticsService {
         BigDecimal totalRevenue = BigDecimal.ZERO;
         BigDecimal totalCogs = BigDecimal.ZERO;
         long totalOrders = 0L;
+        BigDecimal totalVoidRetained = BigDecimal.ZERO;
+        VoidedOrderBreakdown voided = VoidedOrderBreakdown.EMPTY;
 
         for (RevenueBucketRow row : rows) {
             String period = formatPeriod(row.getBucketStart(), bucket);
@@ -122,6 +127,14 @@ public class RevenueAnalyticsService {
             totalRevenue = totalRevenue.add(revenue);
             totalCogs = totalCogs.add(cogs);
             totalOrders += orderCount;
+            totalVoidRetained = totalVoidRetained.add(nz(row.getVoidRetained()));
+            voided = voided.plus(new VoidedOrderBreakdown(
+                    row.getVoidForfeitCount(),
+                    nz(row.getVoidForfeitAmount()),
+                    row.getVoidPartialCount(),
+                    nz(row.getVoidPartialAmount()),
+                    row.getVoidFullRefundCount(),
+                    nz(row.getVoidCollected())));
         }
 
         // Đủ mọi bucket trong kỳ, tăng dần theo lịch — ngày/tháng trống vẫn hiện (doanh thu 0).
@@ -154,6 +167,8 @@ public class RevenueAnalyticsService {
                 totalOverhead,
                 totalNet,
                 false,
+                totalVoidRetained,
+                voided,
                 List.copyOf(series));
     }
 
@@ -337,5 +352,7 @@ public class RevenueAnalyticsService {
             BigDecimal overhead,
             BigDecimal netProfit,
             boolean overheadEmbeddedInCogs,
+            BigDecimal retainedFromVoided,
+            VoidedOrderBreakdown voidedBreakdown,
             List<RevenueSeriesPointResponse> series) {}
 }

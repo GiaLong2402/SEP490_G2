@@ -78,12 +78,20 @@ public record OrderListItemResponse(
         BigDecimal in = paidIn != null
                 ? paidIn
                 : (order.getPaidAmount() == null ? BigDecimal.ZERO : order.getPaidAmount());
-        BigDecimal recognized = OrderGrossMath.recognizedRevenue(
-                order.getTotal(),
-                order.getPaymentStatus(),
-                in,
-                refundedAmount,
-                order.getPaidAmount());
+        BigDecimal recognized;
+        if (OrderGrossMath.isVoided(order.getState())) {
+            recognized = OrderGrossMath.retainedOnVoid(
+                    order.getPaymentStatus(), in, refundedAmount, order.getPaidAmount());
+            cogs = BigDecimal.ZERO;
+            grossProfit = recognized;
+        } else {
+            recognized = OrderGrossMath.recognizedRevenue(
+                    order.getTotal(),
+                    order.getPaymentStatus(),
+                    in,
+                    refundedAmount,
+                    order.getPaidAmount());
+        }
         return new OrderListItemResponse(
                 order.getId(),
                 order.getCode(),

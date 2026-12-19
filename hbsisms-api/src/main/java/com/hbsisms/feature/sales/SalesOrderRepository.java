@@ -24,6 +24,8 @@ public interface SalesOrderRepository
      * Bucket doanh thu / COGS đơn {@code COMPLETED} theo {@code date_trunc} (day|month|year).
      * Doanh thu = {@code total − hoàn SUCCESS}; đơn {@code REFUNDED} lấy tiền còn giữ (IN − REFUND)
      * để phần cọc giữ lại vẫn tính. COGS tỉ lệ theo doanh thu nhận diện.
+     * Đơn {@code CANCELLED/EXPIRED}: doanh thu = tiền giữ lại (IN − REFUND, {@code REFUND_PENDING} = 0),
+     * COGS 0, không đếm vào {@code orderCount} — khớp {@link OrderGrossMath#retainedOnVoid}.
      */
     @Query(
             value = """
@@ -43,7 +45,18 @@ public interface SalesOrderRepository
                                 at time zone 'Asia/Ho_Chi_Minh') as bucket_start,
                             o.id as order_id,
                             o.total as order_total,
+                            (o.state <> 'COMPLETED') as voided,
+                            coalesce(op.paid_refund, 0) as refunded,
+                            coalesce(nullif(op.paid_in, 0), o.paid_amount, 0) as collected,
                             case
+                                when o.state <> 'COMPLETED' then
+                                    case
+                                        when o.payment_status = 'REFUND_PENDING' then 0
+                                        else greatest(
+                                            0,
+                                            coalesce(nullif(op.paid_in, 0), o.paid_amount, 0)
+                                                - coalesce(op.paid_refund, 0))
+                                    end
                                 when o.payment_status = 'REFUNDED' then
                                     greatest(
                                         0,
@@ -57,7 +70,7 @@ public interface SalesOrderRepository
                             end as revenue
                         from hbsisms.sales_order o
                         left join order_pay op on op.order_id = o.id
-                        where o.state = 'COMPLETED'
+                        where o.state in ('COMPLETED', 'CANCELLED', 'EXPIRED')
                           and o.placed_at >= :fromInstant
                           and o.placed_at < :toExclusive
                     ),
@@ -74,11 +87,19 @@ public interface SalesOrderRepository
                         coalesce(sum(ob.revenue), 0) as revenue,
                         coalesce(sum(
                             case
+                                when ob.voided then 0
                                 when ob.order_total > 0 then oc.cogs * (ob.revenue / ob.order_total)
                                 else 0
                             end
                         ), 0) as cogs,
-                        count(*) filter (where ob.revenue > 0) as orderCount
+                        count(*) filter (where ob.revenue > 0 and not ob.voided) as orderCount,
+                        coalesce(sum(ob.revenue) filter (where ob.voided), 0) as voidRetained,
+                        count(*) filter (where ob.voided and ob.revenue > 0 and ob.refunded <= 0) as voidForfeitCount,
+                        coalesce(sum(ob.revenue) filter (where ob.voided and ob.refunded <= 0), 0) as voidForfeitAmount,
+                        count(*) filter (where ob.voided and ob.revenue > 0 and ob.refunded > 0) as voidPartialCount,
+                        coalesce(sum(ob.revenue) filter (where ob.voided and ob.refunded > 0), 0) as voidPartialAmount,
+                        count(*) filter (where ob.voided and ob.collected > 0 and ob.revenue <= 0) as voidFullRefundCount,
+                        coalesce(sum(ob.collected) filter (where ob.voided), 0) as voidCollected
                     from order_buckets ob
                     join order_cogs oc on oc.order_id = ob.order_id
                     group by ob.bucket_start
@@ -99,6 +120,25 @@ public interface SalesOrderRepository
         BigDecimal getCogs();
 
         long getOrderCount();
+
+        /** Phần {@link #getRevenue()} đến từ tiền giữ lại của đơn hủy / hết hạn. */
+        BigDecimal getVoidRetained();
+
+        /** Đơn hủy giữ lại tiền mà không hoàn đồng nào (mất cọc / không hoàn). */
+        long getVoidForfeitCount();
+
+        BigDecimal getVoidForfeitAmount();
+
+        /** Đơn hủy đã hoàn một phần — phần còn giữ lại. */
+        long getVoidPartialCount();
+
+        BigDecimal getVoidPartialAmount();
+
+        /** Đơn hủy đã thu tiền nhưng hoàn hết / đang chờ hoàn (giữ 0). */
+        long getVoidFullRefundCount();
+
+        /** Tổng tiền đã thu của mọi đơn hủy / hết hạn trong bucket. */
+        BigDecimal getVoidCollected();
     }
 
     /**
@@ -198,7 +238,16 @@ public interface SalesOrderRepository
                             o.customer_name as customer_name,
                             o.order_type as order_type,
                             o.total as order_total,
+                            (o.state <> 'COMPLETED') as voided,
                             case
+                                when o.state <> 'COMPLETED' then
+                                    case
+                                        when o.payment_status = 'REFUND_PENDING' then 0
+                                        else greatest(
+                                            0,
+                                            coalesce(nullif(op.paid_in, 0), o.paid_amount, 0)
+                                                - coalesce(op.paid_refund, 0))
+                                    end
                                 when o.payment_status = 'REFUNDED' then
                                     greatest(
                                         0,
@@ -214,20 +263,21 @@ public interface SalesOrderRepository
                         from hbsisms.sales_order o
                         left join order_pay op on op.order_id = o.id
                         left join hbsisms.sales_order_line l on l.order_id = o.id
-                        where o.state = 'COMPLETED'
+                        where o.state in ('COMPLETED', 'CANCELLED', 'EXPIRED')
                           and o.placed_at >= :fromInstant
                           and o.placed_at < :toExclusive
-                        group by o.id, o.customer_id, o.customer_name, o.order_type, o.total,
+                        group by o.id, o.customer_id, o.customer_name, o.order_type, o.total, o.state,
                                  o.payment_status, o.paid_amount, op.paid_in, op.paid_refund
                     )
                     select
                         os.customer_id as customerId,
                         coalesce(max(c.name), max(os.customer_name), 'Khách vãng lai') as customerName,
                         max(os.order_type) as orderType,
-                        count(*) filter (where os.revenue > 0) as orderCount,
+                        count(*) filter (where os.revenue > 0 and not os.voided) as orderCount,
                         coalesce(sum(os.revenue), 0) as revenue,
                         coalesce(sum(
                             case
+                                when os.voided then os.revenue
                                 when os.order_total > 0 then os.gross_profit * (os.revenue / os.order_total)
                                 else 0
                             end
@@ -328,6 +378,16 @@ public interface SalesOrderRepository
             """)
     List<SalesOrder> findAwaitingSettlementFullyPaidPreorders();
 
+    /** Chờ tất toán, mới cọc — job nhắc / tự hủy quá hạn tất toán. */
+    @Query("""
+            select o from SalesOrder o
+            where o.preorder = true
+              and o.state = com.hbsisms.feature.sales.OrderState.AWAITING_SETTLEMENT
+              and o.paymentStatus = com.hbsisms.feature.payment.PaymentStatus.DEPOSITED
+            order by o.id asc
+            """)
+    List<SalesOrder> findAwaitingSettlementDepositedPreorders();
+
     @EntityGraph(attributePaths = {"customer", "shipAddress", "placedBy", "approvedBy", "sourceQuote"})
     Optional<SalesOrder> findByCodeAndCustomer_Id(String code, Long customerId);
 
@@ -404,14 +464,34 @@ public interface SalesOrderRepository
 
     long countByStateIn(Collection<OrderState> states);
 
-    @Query("""
-            select coalesce(sum(o.total), 0) from SalesOrder o
-            where o.state not in (
-                    com.hbsisms.feature.sales.OrderState.CANCELLED,
-                    com.hbsisms.feature.sales.OrderState.EXPIRED)
-              and o.placedAt >= :from
-              and o.placedAt < :to
-            """)
+    /** Tổng giá trị đơn trong ngày; đơn hủy / hết hạn chỉ tính tiền giữ lại (xem {@link OrderGrossMath#retainedOnVoid}). */
+    @Query(
+            value = """
+                    with order_pay as (
+                        select
+                            p.order_id,
+                            coalesce(sum(case when p.direction = 'IN' and p.status = 'SUCCESS'
+                                then p.amount else 0 end), 0) as paid_in,
+                            coalesce(sum(case when p.direction = 'REFUND' and p.status = 'SUCCESS'
+                                then p.amount else 0 end), 0) as paid_refund
+                        from hbsisms.payment p
+                        group by p.order_id
+                    )
+                    select coalesce(sum(
+                        case
+                            when o.state not in ('CANCELLED', 'EXPIRED') then o.total
+                            when o.payment_status = 'REFUND_PENDING' then 0
+                            else greatest(
+                                0,
+                                coalesce(nullif(op.paid_in, 0), o.paid_amount, 0)
+                                    - coalesce(op.paid_refund, 0))
+                        end), 0)
+                    from hbsisms.sales_order o
+                    left join order_pay op on op.order_id = o.id
+                    where o.placed_at >= :from
+                      and o.placed_at < :to
+                    """,
+            nativeQuery = true)
     java.math.BigDecimal sumRevenueBetween(@Param("from") Instant from, @Param("to") Instant to);
 
     @EntityGraph(attributePaths = {"customer"})
