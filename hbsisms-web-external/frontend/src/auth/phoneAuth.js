@@ -64,7 +64,7 @@ export async function sendPhoneOtp(phone) {
 
   try {
     const widget = createFreshRecaptchaWidget()
-    recaptchaVerifier = new RecaptchaVerifier(auth, widget, { size: 'invisible' })
+    recaptchaVerifier = new RecaptchaVerifier(auth, widget, { size: 'normal' })
     await recaptchaVerifier.render()
     confirmationResult = await signInWithPhoneNumber(auth, toE164Vn(phone), recaptchaVerifier)
     return { mode: 'firebase' }

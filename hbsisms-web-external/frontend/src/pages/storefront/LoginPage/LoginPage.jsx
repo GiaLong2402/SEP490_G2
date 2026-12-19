@@ -224,9 +224,6 @@ export default function LoginPage() {
   return (
     <div className="auth-page">
       <img className="auth-page__bg" src={authSeaBoat} alt="" />
-      {/* Firebase invisible reCAPTCHA mount point */}
-      <div id="recaptcha-container" />
-
       <div className="auth-page__inner">
         <section className="auth-brand" aria-label="Giới thiệu Hòa Bình">
           <div className="auth-brand__smoke" aria-hidden="true" />

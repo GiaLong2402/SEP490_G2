@@ -537,6 +537,27 @@
   margin-bottom: 0;
 }
 
+/* Firebase reCAPTCHA (hiện ô tick); ẩn hẳn khi chưa render để không chừa khoảng trống */
+.auth-recaptcha {
+  display: flex;
+  justify-content: center;
+  max-width: 100%;
+  margin: 14px 0;
+  overflow: hidden;
+}
+
+.auth-recaptcha:empty {
+  display: none;
+  margin: 0;
+}
+
+@media (max-width: 380px) {
+  .auth-recaptcha > div {
+    transform: scale(0.85);
+    transform-origin: center;
+  }
+}
+
 /* --- Tạo tài khoản --- */
 .auth-create__avatar {
   display: inline-flex;
