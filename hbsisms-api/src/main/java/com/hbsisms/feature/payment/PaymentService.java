@@ -16,6 +16,7 @@ import com.hbsisms.feature.sales.PreorderFulfillmentService;
 import com.hbsisms.feature.sales.SaleChannel;
 import com.hbsisms.feature.sales.SalesOrder;
 import com.hbsisms.feature.sales.SalesOrderRepository;
+import com.hbsisms.feature.sales.SalesReturn;
 import com.hbsisms.feature.realtime.RealtimeEventService;
 import com.hbsisms.feature.system.AuditLogService;
 import com.hbsisms.feature.system.BusinessCodeService;
@@ -268,9 +269,17 @@ public class PaymentService {
                 paymentRepository.findWithDetailsById(payment.getId()).orElse(payment));
     }
 
-    /** Ghi nhận hoàn tiền thủ công (Excel #40) — không gọi PayOS refund API. */
+    /**
+     * Ghi nhận hoàn tiền thủ công (Excel #40) — không gọi PayOS refund API. Gọi qua
+     * {@code OrderRefundService} (đã khóa đơn, kiểm tra phiếu trả).
+     */
     @Transactional
     public PaymentListItemResponse recordRefund(PaymentRefundRequest request, Long actorId) {
+        return recordRefund(request, null, actorId);
+    }
+
+    private PaymentListItemResponse recordRefund(
+            PaymentRefundRequest request, SalesReturn salesReturn, Long actorId) {
         BigDecimal amount = money(request.amount());
         if (amount.compareTo(ZERO) <= 0) {
             throw ApiException.badRequest("Số tiền phải lớn hơn 0");
@@ -278,12 +287,16 @@ public class PaymentService {
         if (request.method() != PaymentMethod.CASH && request.method() != PaymentMethod.BANK_TRANSFER) {
             throw ApiException.badRequest("Phương thức hoàn chỉ hỗ trợ tiền mặt hoặc chuyển khoản");
         }
-        // Bằng chứng hoàn tiền (Excel #40): chuyển khoản → mã giao dịch; tiền mặt → ghi rõ đã trả cho ai, ở đâu
-        if (request.method() == PaymentMethod.BANK_TRANSFER && Strings.trimToNull(request.reference()) == null) {
-            throw ApiException.badRequest("Nhập mã giao dịch chuyển khoản hoàn tiền làm bằng chứng");
+        // Bằng chứng hoàn tiền (Excel #40): chuyển khoản → ảnh bill; tiền mặt → ghi rõ đã trả cho ai, ở đâu
+        String proofUrl = Strings.trimToNull(request.proofUrl());
+        if (request.method() == PaymentMethod.BANK_TRANSFER && proofUrl == null) {
+            throw ApiException.badRequest("Vui lòng đính kèm ảnh bill chuyển khoản hoàn tiền");
         }
         if (request.method() == PaymentMethod.CASH && Strings.trimToNull(request.note()) == null) {
             throw ApiException.badRequest("Hoàn tiền mặt: ghi rõ đã trả cho ai, ở đâu để làm bằng chứng");
+        }
+        if (proofUrl != null && proofUrl.length() > 1000) {
+            throw ApiException.badRequest("URL minh chứng quá dài");
         }
 
         AppUser actor = actorId == null
@@ -333,7 +346,9 @@ public class PaymentService {
         refund.setGateway(gatewayOf(request.method()));
         refund.setPaidAt(now);
         refund.setReceivedBy(actor);
-        refund.setNote(Strings.trimToNull(request.note()));
+        refund.setNote(truncate(Strings.trimToNull(request.note()), 200));
+        refund.setProofUrl(proofUrl);
+        refund.setSalesReturn(salesReturn);
         paymentRepository.save(refund);
 
         clearNeedsRefund(order.getId(), source);
@@ -370,33 +385,69 @@ public class PaymentService {
     }
 
     /**
-     * Task #31 — hoàn theo phiếu trả: phiếu {@code REFUND}
-     * (TM/CK, khớp #40). Đơn chưa thu / đã hoàn hết → no-op (chỉ đổi status phiếu trả).
+     * Task #31 — dòng {@code REFUND} cho phiếu trả (số tiền đã được phiếu kiểm tra). Tham chiếu = mã phiếu,
+     * gắn {@code sales_return_id} và ảnh bill để mọi màn hình xem cùng minh chứng.
      */
     @Transactional
-    public void recordRefundForSalesReturn(
-            Long orderId, BigDecimal returnAmount, String returnCode, Long actorId) {
-        if (orderId == null || returnAmount == null || returnAmount.compareTo(ZERO) <= 0) {
-            return;
+    public PaymentListItemResponse recordRefundForSalesReturn(
+            SalesReturn salesReturn,
+            PaymentMethod method,
+            BigDecimal amount,
+            String proofUrl,
+            String note,
+            Long actorId) {
+        if (salesReturn == null || salesReturn.getOrder() == null) {
+            throw ApiException.badRequest("Phiếu trả thiếu đơn hàng");
         }
-        SalesOrder order = salesOrderRepository
-                .findWithDetailsById(orderId)
-                .orElseThrow(() -> ApiException.notFound("Không tìm thấy đơn hàng"));
-        String code = Strings.trimToNull(returnCode) == null ? "trả hàng" : returnCode.trim();
+        String code = salesReturn.getCode();
+        String fullNote = Strings.trimToNull(note) == null
+                ? "Hoàn phiếu trả " + code
+                : "Hoàn phiếu trả " + code + ": " + note.trim();
+        return recordRefund(
+                new PaymentRefundRequest(
+                        salesReturn.getOrder().getId(),
+                        null,
+                        method,
+                        amount,
+                        code,
+                        fullNote,
+                        salesReturn.getId(),
+                        proofUrl),
+                salesReturn,
+                actorId);
+    }
 
-        BigDecimal net = netPaid(orderId);
-        if (net.compareTo(ZERO) <= 0) {
-            return;
+    /** Đính kèm / đổi ảnh bill cho dòng hoàn; đồng bộ sang phiếu trả đã gắn. */
+    @Transactional
+    public PaymentListItemResponse attachRefundProof(Long paymentId, String proofUrl, Long actorId) {
+        Payment payment = paymentRepository
+                .findWithDetailsById(paymentId)
+                .orElseThrow(() -> ApiException.notFound("Không tìm thấy giao dịch"));
+        if (payment.getDirection() != PayDirection.REFUND) {
+            throw ApiException.conflict("Chỉ đính kèm bill cho giao dịch hoàn tiền");
         }
-        BigDecimal amount = returnAmount.min(net).setScale(2, RoundingMode.HALF_UP);
-        PaymentMethod method = order.getPaymentMethod() == PaymentMethod.BANK_TRANSFER
-                ? PaymentMethod.BANK_TRANSFER
-                : PaymentMethod.CASH;
-        String reference = method == PaymentMethod.BANK_TRANSFER ? code : null;
-        String note = method == PaymentMethod.CASH
-                ? "Hoàn tiền mặt phiếu trả " + code + " — đã trả khách"
-                : "Hoàn chuyển khoản phiếu trả " + code;
-        recordRefund(new PaymentRefundRequest(orderId, null, method, amount, reference, note), actorId);
+        String proof = Strings.trimToNull(proofUrl);
+        if (proof == null) {
+            throw ApiException.badRequest("Vui lòng đính kèm ảnh bill hoàn tiền");
+        }
+        if (proof.length() > 1000) {
+            throw ApiException.badRequest("URL minh chứng quá dài");
+        }
+        payment.setProofUrl(proof);
+        paymentRepository.save(payment);
+        SalesReturn salesReturn = payment.getSalesReturn();
+        if (salesReturn != null) {
+            salesReturn.setRefundProofUrl(proof);
+        }
+        auditLogService.record(actorId, "update", "payment", payment.getId(), Map.of("proofUrl", proof));
+        return PaymentListItemResponse.from(payment);
+    }
+
+    private static String truncate(String value, int max) {
+        if (value == null || value.length() <= max) {
+            return value;
+        }
+        return value.substring(0, max);
     }
 
     private static String formatVnd(BigDecimal amount) {

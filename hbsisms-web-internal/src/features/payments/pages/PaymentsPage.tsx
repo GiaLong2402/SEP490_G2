@@ -1,6 +1,6 @@
 ﻿import { keepPreviousData, useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { ArrowDown, ArrowUp, ChevronDown } from 'lucide-react';
-import { useMemo, useState } from 'react';
+import { useState } from 'react';
 import { Link } from 'react-router-dom';
 import { useAuth } from '@/features/auth';
 import {
@@ -31,16 +31,12 @@ import {
 } from '@/shared/ui';
 import { paymentsApi } from '../api';
 import { RefundFormModal } from '../components/RefundFormModal';
+import { RefundProofModal } from '../components/RefundProofModal';
 import type { PaymentListItem } from '../types';
 
 type RefundTarget = {
   orderId: number;
-  orderCode: string | null;
-  customerName: string | null;
-  maxAmount: number;
-  sourcePaymentId: number | null;
   source: PaymentListItem | null;
-  refundedAmount: number;
 };
 
 export default function PaymentsPage() {
@@ -61,6 +57,7 @@ export default function PaymentsPage() {
   };
   const queryClient = useQueryClient();
   const [refundTarget, setRefundTarget] = useState<RefundTarget | null>(null);
+  const [proofTarget, setProofTarget] = useState<PaymentListItem | null>(null);
   const [openNotes, setOpenNotes] = useState<Set<number>>(() => new Set());
   const toggleNote = (id: number) =>
     setOpenNotes((prev) => {
@@ -81,37 +78,9 @@ export default function PaymentsPage() {
     onSuccess: () => queryClient.invalidateQueries({ queryKey: ['payments'] }),
   });
 
-  const netByOrder = useMemo(() => {
-    const map = new Map<number, number>();
-    for (const p of data?.items ?? []) {
-      if (!p.orderId || p.status !== 'success') continue;
-      const delta = p.direction === 'refund' ? -p.amount : p.amount;
-      map.set(p.orderId, (map.get(p.orderId) ?? 0) + delta);
-    }
-    return map;
-  }, [data?.items]);
-  const refundedByOrder = useMemo(() => {
-    const map = new Map<number, number>();
-    for (const p of data?.items ?? []) {
-      if (!p.orderId || p.status !== 'success' || p.direction !== 'refund') continue;
-      map.set(p.orderId, (map.get(p.orderId) ?? 0) + p.amount);
-    }
-    return map;
-  }, [data?.items]);
-
   const openRefund = (p: PaymentListItem) => {
     if (!p.orderId) return;
-    const pageNet = netByOrder.get(p.orderId);
-    const maxAmount = Math.max(0, pageNet ?? (p.direction === 'in' ? p.amount : 0));
-    setRefundTarget({
-      orderId: p.orderId,
-      orderCode: p.orderCode,
-      customerName: p.customerName,
-      maxAmount: maxAmount > 0 ? maxAmount : p.amount,
-      sourcePaymentId: p.direction === 'in' ? p.id : null,
-      source: p.direction === 'in' ? p : null,
-      refundedAmount: refundedByOrder.get(p.orderId) ?? 0,
-    });
+    setRefundTarget({ orderId: p.orderId, source: p.direction === 'in' ? p : null });
   };
 
   const columns: Column<PaymentListItem>[] = [
@@ -219,7 +188,11 @@ export default function PaymentsPage() {
       key: 'actions',
       header: '',
       cell: (p) =>
-        canApprovePayments && p.orderId && p.direction === 'in' && p.status === 'success' ? (
+        p.direction === 'refund' ? (
+          <Button variant="ghost" onClick={() => setProofTarget(p)}>
+            Minh chứng
+          </Button>
+        ) : canApprovePayments && p.orderId && p.status === 'success' ? (
           <Button variant={p.needsRefund ? 'primary' : 'ghost'} onClick={() => openRefund(p)}>
             Hoàn tiền
           </Button>
@@ -271,19 +244,12 @@ export default function PaymentsPage() {
       {refundTarget ? (
         <RefundFormModal
           open
-          onClose={() => {
-            setRefundTarget(null);
-            queryClient.invalidateQueries({ queryKey: ['payments'] });
-          }}
+          onClose={() => setRefundTarget(null)}
           orderId={refundTarget.orderId}
-          orderCode={refundTarget.orderCode}
-          customerName={refundTarget.customerName}
-          maxAmount={refundTarget.maxAmount}
-          sourcePaymentId={refundTarget.sourcePaymentId}
           source={refundTarget.source}
-          refundedAmount={refundTarget.refundedAmount}
         />
       ) : null}
+      <RefundProofModal payment={proofTarget} onClose={() => setProofTarget(null)} canEdit={canApprovePayments} />
     </>
   );
 }

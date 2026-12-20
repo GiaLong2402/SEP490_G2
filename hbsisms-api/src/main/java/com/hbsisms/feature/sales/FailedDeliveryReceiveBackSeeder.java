@@ -114,6 +114,11 @@ public class FailedDeliveryReceiveBackSeeder implements ApplicationRunner {
                         orderCode);
                 return false;
             }
+            if (delivery.getStartedAt() == null && delivery.getFailureReason() == null) {
+                AppUser actor = userRepository.findAll().stream().findFirst().orElse(null);
+                markShippedAndFailed(delivery, actor, Instant.now(clock));
+                deliveryRepository.save(delivery);
+            }
             log.info(
                     "Demo nhận về sẵn sàng: đơn {} · đợt {} (id={}) — Giao hàng → Nhận về",
                     orderCode,
@@ -222,7 +227,7 @@ public class FailedDeliveryReceiveBackSeeder implements ApplicationRunner {
             delivery.setInRadius(true);
             delivery.setDistanceKm(new BigDecimal("5.00"));
         }
-        delivery.setState(DeliveryState.FAILED);
+        markShippedAndFailed(delivery, actor, now);
         delivery.setNote("Demo — giao thất bại, chờ Nhận về");
         delivery.setItems(List.of(new DeliveryItem(savedLine.getId(), QTY_KHAY)));
         delivery = deliveryRepository.save(delivery);
@@ -242,5 +247,14 @@ public class FailedDeliveryReceiveBackSeeder implements ApplicationRunner {
                 QTY_KHAY,
                 variant.getSku());
         return true;
+    }
+
+    /** Giống một lần giao thật: đã bắt đầu giao (NV) rồi báo thất bại — để hoàn theo % chính sách. */
+    private static void markShippedAndFailed(Delivery delivery, AppUser actor, Instant at) {
+        delivery.setShipperType(ShipperType.STAFF);
+        delivery.setShipperName(actor == null || actor.getFullName() == null ? "Nhân viên demo" : actor.getFullName());
+        delivery.setStartedAt(at);
+        delivery.setFailureReason(DeliveryFailureReason.CUSTOMER_UNAVAILABLE);
+        delivery.setState(DeliveryState.FAILED);
     }
 }

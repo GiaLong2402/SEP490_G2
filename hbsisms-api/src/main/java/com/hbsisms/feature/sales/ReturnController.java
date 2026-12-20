@@ -72,19 +72,9 @@ public class ReturnController {
             @PathVariable Long id,
             @Valid @RequestBody ReturnStatusRequest request,
             @AuthenticationPrincipal AuthUser actor) {
-        // Hoàn tiền: giống POST /payments/refund — chỉ Chủ/Admin (quyền approve).
-        if (request.status() == ReturnStatus.REFUNDED
-                && (actor == null || !actor.permissions().contains(Permission.APPROVE.code()))) {
-            throw ApiException.forbidden("Chỉ Chủ cửa hàng / Admin được ghi nhận hoàn tiền");
-        }
+        // Hoàn tiền chỉ qua POST /payments/refund (service trả 409 với status=refunded).
         salesReturnService.setStatus(
-                id,
-                request.status(),
-                request.inspections(),
-                request.refundProofUrl(),
-                request.refundAmount(),
-                request.refundNote(),
-                actor == null ? null : actor.id());
+                id, request.status(), request.inspections(), actor == null ? null : actor.id());
     }
 
     /** Đính kèm / cập nhật ảnh bill CK (Cloudinary) cho phiếu đã hoàn tiền. */

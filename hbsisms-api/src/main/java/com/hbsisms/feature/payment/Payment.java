@@ -2,6 +2,7 @@ package com.hbsisms.feature.payment;
 
 import com.hbsisms.feature.customer.Customer;
 import com.hbsisms.feature.sales.SalesOrder;
+import com.hbsisms.feature.sales.SalesReturn;
 import com.hbsisms.feature.user.AppUser;
 import jakarta.persistence.Column;
 import jakarta.persistence.Entity;
@@ -111,6 +112,15 @@ public class Payment {
 
     @Column(length = 200)
     private String note;
+
+    /** Ảnh bill hoàn tiền (Cloudinary) — chỉ dòng {@code REFUND}. */
+    @Column(name = "proof_url", length = 1000)
+    private String proofUrl;
+
+    /** Phiếu trả mà dòng hoàn này thực hiện (null = hoàn không theo phiếu). */
+    @ManyToOne(fetch = FetchType.LAZY)
+    @JoinColumn(name = "sales_return_id")
+    private SalesReturn salesReturn;
 
     public Map<String, Object> getRawPayload() {
         return rawPayload == null ? null : Map.copyOf(rawPayload);

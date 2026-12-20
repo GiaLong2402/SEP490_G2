@@ -294,6 +294,11 @@ export interface Payment {
   channel?: E.SaleChannel | null;
   reconcileFlag?: E.PaymentReconcileFlag;
   needsRefund?: boolean;
+  /** Ảnh bill hoàn tiền (dòng refund). */
+  proofUrl?: string | null;
+  /** Phiếu trả mà dòng hoàn thực hiện. */
+  salesReturnId?: ID | null;
+  salesReturnCode?: string | null;
 }
 
 /** 1 lần thu → nhiều đơn (task 71). */

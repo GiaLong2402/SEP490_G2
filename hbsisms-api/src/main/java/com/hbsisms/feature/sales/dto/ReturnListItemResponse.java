@@ -23,7 +23,7 @@ public record ReturnListItemResponse(
         String refundProofUrl,
         BigDecimal refundedAmount,
         String refundNote,
-        /** full | staff_percent | carrier_manual */
+        /** full | staff_percent */
         String refundMode,
         BigDecimal suggestedRefundAmount,
         List<Integer> refundPercentOptions,

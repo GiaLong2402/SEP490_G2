@@ -43,6 +43,8 @@ export const API_PATHS = {
   payments: {
     root: '/payments',
     refund: '/payments/refund',
+    refundContext: '/payments/refund-context',
+    refundProof: (id: string | number) => `/payments/${id}/refund-proof`,
     reconcile: (id: string | number) => `/payments/${id}/reconcile`,
   },
   pricing: {

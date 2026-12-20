@@ -6,7 +6,7 @@ import { approvalsApi } from '@/features/approvals/api';
 import { useAuth } from '@/features/auth';
 import { DeliveryFormModal, DeliveryStateActions } from '@/features/deliveries';
 import { carrierContactText, failureReasonLabels, maxDeliveryAttempts } from '@/features/deliveries/types';
-import { PaymentFormModal } from '@/features/payments';
+import { PaymentFormModal, RefundProofModal } from '@/features/payments';
 import { PickingSlipDialog, pickingApi } from '@/features/picking';
 import type { OrderPickingSlip } from '@/features/picking';
 import { ReceiptDialog } from '@/features/pos/components/ReceiptDialog';
@@ -20,6 +20,7 @@ import { isCollectOnDelivery } from '../cod';
 import { OrderProgress } from '../components/OrderProgress';
 import { PaymentQrDialog, orderInfoFromDetail, pendingPayosFromOrder, type PayosQrInfo } from '../components/PaymentQrDialog';
 import { useOrder } from '../hooks';
+import type { Payment } from '@/shared/domain/entities';
 import type { OrderDeliveryView, OrderLineView } from '../types';
 
 const NEXT_LABEL: Partial<Record<OrderState, string>> = { confirmed: 'Xác nhận đơn', preparing: 'Bắt đầu chuẩn bị', to_ship: 'Sẵn sàng giao', completed: 'Hoàn tất đơn' };
@@ -45,6 +46,7 @@ export default function OrderDetailPage() {
   const [cancelling, setCancelling] = useState(false);
   const [deliveryOpen, setDeliveryOpen] = useState(false);
   const [paymentOpen, setPaymentOpen] = useState(false);
+  const [refundProof, setRefundProof] = useState<Payment | null>(null);
   const [receipt, setReceipt] = useState<Receipt | null>(null);
   const [pickingOpen, setPickingOpen] = useState(false);
   const [pickingSlip, setPickingSlip] = useState<OrderPickingSlip | null>(null);
@@ -507,12 +509,16 @@ export default function OrderDetailPage() {
                       <StatusChip meta={payTxnStatusMeta} value={p.status} />
                       <Chip tone={p.direction === 'in' ? 'green' : 'amber'}>{payDirectionLabels[p.direction]}</Chip>
                       <span className="num font-medium">{money(p.amount)}</span>
+                      {p.direction === 'refund' && (
+                        <Button variant="ghost" onClick={() => setRefundProof(p)}>Minh chứng</Button>
+                      )}
                     </span>
                   </li>
                 ))}
               </ul>
             )}
           </Card>
+          <RefundProofModal payment={refundProof} onClose={() => setRefundProof(null)} canEdit={can('approve')} />
         </div>
 
         <aside className="space-y-4">
