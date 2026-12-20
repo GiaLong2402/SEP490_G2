@@ -10,7 +10,12 @@ import { productionApi } from '../api';
 import { useMaterialIssue } from '../hooks';
 import { money2, plannedQtyParts, printIssueProductQty } from '../qtyDisplay';
 import type { MaterialIssue, MaterialIssueLine, ProductionOrder } from '../types';
-import { CancelBlockedHint, CancelOrderButton, CancelOrderModal } from './CancelOrderModal';
+import {
+  CancelBlockedHint,
+  CancelBlockedShortageHint,
+  CancelOrderButton,
+  CancelOrderModal,
+} from './CancelOrderModal';
 import { ActionBar, HistoryCard, OverviewCard, Section, Stacked, StepLayout, orderHistory, type OverviewItem } from './OrderShell';
 
 /** Dòng in phiếu xuất (pending = FEFO preview; completed = đã xuất). */
@@ -412,6 +417,7 @@ export function IssuePanel({ order }: { order: ProductionOrder }) {
               </span>
             )}
           </span>
+          {anyShort && <CancelBlockedShortageHint order={order} />}
           <span>
             {canConfirmExport
               ? 'Xuất xong: trừ NVL theo kg, lệnh → "Đang sản xuất". Túi/xốp/màng trừ lúc báo làm xong — nếu thiếu sẽ có nút tạo phiếu nhập.'
