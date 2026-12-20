@@ -26,9 +26,13 @@ public record PaymentViewResponse(
         String qrCode,
         Instant paidAt,
         Long receivedBy,
-        String note) {
+        String note,
+        String proofUrl,
+        Long salesReturnId,
+        String salesReturnCode) {
 
     public static PaymentViewResponse from(Payment payment) {
+        var salesReturn = payment.getSalesReturn();
         return new PaymentViewResponse(
                 payment.getId(),
                 payment.getCode(),
@@ -46,7 +50,10 @@ public record PaymentViewResponse(
                 qrFrom(payment),
                 payment.getPaidAt(),
                 payment.getReceivedBy() == null ? null : payment.getReceivedBy().getId(),
-                payment.getNote());
+                payment.getNote(),
+                payment.getProofUrl(),
+                salesReturn == null ? null : salesReturn.getId(),
+                salesReturn == null ? null : salesReturn.getCode());
     }
 
     private static String qrFrom(Payment payment) {

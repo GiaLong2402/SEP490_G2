@@ -5,7 +5,6 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.contains;
 import static org.mockito.ArgumentMatchers.eq;
-import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
@@ -23,6 +22,7 @@ import com.hbsisms.feature.sales.OrderType;
 import com.hbsisms.feature.sales.SaleChannel;
 import com.hbsisms.feature.sales.SalesOrder;
 import com.hbsisms.feature.sales.SalesOrderRepository;
+import com.hbsisms.feature.sales.SalesReturn;
 import com.hbsisms.feature.system.AuditLogService;
 import com.hbsisms.feature.system.CustomerOrderNotifier;
 import com.hbsisms.feature.user.AppUser;
@@ -356,7 +356,8 @@ class PaymentServiceTest {
 
         PaymentListItemResponse response = service.recordRefund(
                 new PaymentRefundRequest(
-                        30L, 31L, PaymentMethod.BANK_TRANSFER, new BigDecimal("100000.00"), "CK-HOAN", null),
+                        30L, 31L, PaymentMethod.BANK_TRANSFER, new BigDecimal("100000.00"), null, null,
+                        null, "https://cdn.example/bill.jpg"),
                 9L);
 
         assertThat(response.direction()).isEqualTo(PayDirection.REFUND);
@@ -413,7 +414,8 @@ class PaymentServiceTest {
 
         PaymentListItemResponse response = service.recordRefund(
                 new PaymentRefundRequest(
-                        40L, 41L, PaymentMethod.BANK_TRANSFER, new BigDecimal("8000.00"), "FT26318W9T9Z", null),
+                        40L, 41L, PaymentMethod.BANK_TRANSFER, new BigDecimal("8000.00"), null, null,
+                        null, "https://cdn.example/bill-thua.jpg"),
                 9L);
 
         assertThat(response.direction()).isEqualTo(PayDirection.REFUND);
@@ -491,14 +493,15 @@ class PaymentServiceTest {
     }
 
     @Test
-    void recordRefund_bankTransferWithoutReference_returns400() {
-        // Bằng chứng: hoàn chuyển khoản phải có mã giao dịch
+    void recordRefund_bankTransferWithoutProof_returns400() {
+        // Bằng chứng: hoàn chuyển khoản phải có ảnh bill (mã giao dịch không còn thay thế được)
         assertThatThrownBy(() -> service.recordRefund(
                         new PaymentRefundRequest(
-                                35L, null, PaymentMethod.BANK_TRANSFER, new BigDecimal("10000.00"), "  ", "ghi chú"),
+                                35L, null, PaymentMethod.BANK_TRANSFER, new BigDecimal("10000.00"), "FT123", "ghi chú",
+                                null, "  "),
                         9L))
                 .isInstanceOf(ApiException.class)
-                .hasMessageContaining("mã giao dịch");
+                .hasMessageContaining("ảnh bill");
     }
 
     @Test
@@ -512,16 +515,67 @@ class PaymentServiceTest {
     }
 
     @Test
-    void recordRefundForSalesReturn_oldCreditOrderNotPaid_isNoOp() {
-        // Đơn công nợ cũ (đã bỏ công nợ, nay là Chưa thu), chưa thu đồng nào → không có gì để hoàn.
-        SalesOrder order = order(60L, OrderState.DELIVERED, PaymentStatus.UNPAID, "200000.00");
-        order.setPaymentMethod(PaymentMethod.CREDIT_NET);
+    void recordRefundForSalesReturn_linksReturnAndProof() {
+        SalesOrder order = order(60L, OrderState.CANCELLED, PaymentStatus.REFUND_PENDING, "200000.00");
+        SalesReturn slip = new SalesReturn();
+        setId(slip, 70L);
+        slip.setCode("TH-2026-0009");
+        slip.setOrder(order);
+        when(userRepository.findById(9L)).thenReturn(Optional.of(actor));
         when(salesOrderRepository.findWithDetailsById(60L)).thenReturn(Optional.of(order));
-        when(paymentRepository.sumSuccessfulInByOrderId(60L)).thenReturn(BigDecimal.ZERO);
+        when(paymentRepository.sumSuccessfulInByOrderId(60L)).thenReturn(new BigDecimal("200000.00"));
+        when(paymentRepository.sumSuccessfulRefundByOrderId(60L))
+                .thenReturn(ZERO)
+                .thenReturn(new BigDecimal("140000.00"));
+        when(paymentRepository.findByOrder_IdOrderByPaidAtAscIdAsc(60L)).thenReturn(List.of());
+        ArgumentCaptor<Payment> saved = ArgumentCaptor.forClass(Payment.class);
+        when(paymentRepository.save(saved.capture())).thenAnswer(inv -> {
+            Payment p = inv.getArgument(0);
+            if (p.getId() == null) {
+                setId(p, ids.incrementAndGet());
+            }
+            return p;
+        });
+        when(paymentRepository.findWithDetailsById(any())).thenAnswer(inv -> Optional.of(saved.getValue()));
 
-        service.recordRefundForSalesReturn(60L, new BigDecimal("200000.00"), "TH-2026-0009", 9L);
+        PaymentListItemResponse response = service.recordRefundForSalesReturn(
+                slip, PaymentMethod.BANK_TRANSFER, new BigDecimal("140000.00"), "https://cdn.example/bill.jpg", null, 9L);
 
-        verify(paymentRepository, never()).save(any(Payment.class));
+        Payment refund = saved.getValue();
+        assertThat(refund.getSalesReturn()).isSameAs(slip);
+        assertThat(refund.getProofUrl()).isEqualTo("https://cdn.example/bill.jpg");
+        assertThat(refund.getReference()).isEqualTo("TH-2026-0009");
+        assertThat(response.salesReturnCode()).isEqualTo("TH-2026-0009");
+        assertThat(response.proofUrl()).isEqualTo("https://cdn.example/bill.jpg");
+        assertThat(order.getPaymentStatus()).isEqualTo(PaymentStatus.PARTIAL);
+    }
+
+    @Test
+    void attachRefundProof_syncsSalesReturn() {
+        SalesOrder order = order(61L, OrderState.CANCELLED, PaymentStatus.REFUNDED, "100000.00");
+        SalesReturn slip = new SalesReturn();
+        setId(slip, 71L);
+        slip.setCode("TH-2026-0010");
+        Payment refund = paymentRow(62L, order, PaymentReconcileFlag.NONE);
+        refund.setDirection(PayDirection.REFUND);
+        refund.setSalesReturn(slip);
+        when(paymentRepository.findWithDetailsById(62L)).thenReturn(Optional.of(refund));
+
+        service.attachRefundProof(62L, "https://cdn.example/new.jpg", 9L);
+
+        assertThat(refund.getProofUrl()).isEqualTo("https://cdn.example/new.jpg");
+        assertThat(slip.getRefundProofUrl()).isEqualTo("https://cdn.example/new.jpg");
+    }
+
+    @Test
+    void attachRefundProof_onIncomingPayment_returns409() {
+        SalesOrder order = order(63L, OrderState.CONFIRMED, PaymentStatus.PAID, "100000.00");
+        Payment in = paymentRow(64L, order, PaymentReconcileFlag.NONE);
+        when(paymentRepository.findWithDetailsById(64L)).thenReturn(Optional.of(in));
+
+        assertThatThrownBy(() -> service.attachRefundProof(64L, "https://cdn.example/x.jpg", 9L))
+                .isInstanceOf(ApiException.class)
+                .satisfies(ex -> assertThat(((ApiException) ex).getStatus()).isEqualTo(HttpStatus.CONFLICT));
     }
 
     @Test
@@ -540,11 +594,14 @@ class PaymentServiceTest {
         when(salesOrderRepository.findWithDetailsById(61L)).thenReturn(Optional.of(order));
         when(userRepository.findById(9L)).thenReturn(Optional.of(actor));
         when(paymentRepository.sumSuccessfulInByOrderId(61L)).thenReturn(new BigDecimal("150000.00"));
-        // netPaid ×3: check return → validate refund → applyOrderPaymentStatus
+        // netPaid ×2: validate refund → applyOrderPaymentStatus
         when(paymentRepository.sumSuccessfulRefundByOrderId(61L))
                 .thenReturn(ZERO)
-                .thenReturn(ZERO)
                 .thenReturn(new BigDecimal("150000.00"));
+        SalesReturn slip = new SalesReturn();
+        setId(slip, 72L);
+        slip.setCode("TH-2026-0010");
+        slip.setOrder(order);
         org.mockito.Mockito.lenient().when(paymentRepository.findCodesByPrefix("TT-")).thenReturn(List.of());
         when(paymentRepository.save(any(Payment.class))).thenAnswer(inv -> {
             Payment p = inv.getArgument(0);
@@ -570,13 +627,15 @@ class PaymentServiceTest {
         });
         when(paymentRepository.findByOrder_IdOrderByPaidAtAscIdAsc(61L)).thenReturn(List.of());
 
-        service.recordRefundForSalesReturn(61L, new BigDecimal("150000.00"), "TH-2026-0010", 9L);
+        service.recordRefundForSalesReturn(
+                slip, PaymentMethod.CASH, new BigDecimal("150000.00"), null, "Trả tại quầy", 9L);
 
         ArgumentCaptor<Payment> saved = ArgumentCaptor.forClass(Payment.class);
         verify(paymentRepository).save(saved.capture());
         assertThat(saved.getValue().getDirection()).isEqualTo(PayDirection.REFUND);
         assertThat(saved.getValue().getAmount()).isEqualByComparingTo("150000.00");
         assertThat(saved.getValue().getMethod()).isEqualTo(PaymentMethod.CASH);
+        assertThat(saved.getValue().getNote()).isEqualTo("Hoàn phiếu trả TH-2026-0010: Trả tại quầy");
         assertThat(order.getPaymentStatus()).isEqualTo(PaymentStatus.REFUNDED);
     }
 

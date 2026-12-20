@@ -28,11 +28,13 @@ public interface PaymentRepository
     @EntityGraph(attributePaths = {"order", "customer", "customer.accountUser"})
     Optional<Payment> findWithOrderCustomerByPayosOrderCode(Long payosOrderCode);
 
-    @EntityGraph(attributePaths = {"order", "customer", "receivedBy"})
+    @EntityGraph(attributePaths = {"order", "customer", "receivedBy", "salesReturn"})
     Optional<Payment> findWithDetailsById(Long id);
 
-    @EntityGraph(attributePaths = {"order", "customer", "receivedBy"})
+    @EntityGraph(attributePaths = {"order", "customer", "receivedBy", "salesReturn"})
     List<Payment> findByOrder_IdOrderByPaidAtAscIdAsc(Long orderId);
+
+    List<Payment> findBySalesReturn_Id(Long salesReturnId);
 
     /** Batch net thu cho export đơn (Inter 3 dòng 12). */
     List<Payment> findByOrder_IdIn(java.util.Collection<Long> orderIds);
@@ -54,7 +56,7 @@ public interface PaymentRepository
     List<Long> findIdsWithNeedsRefundFlag();
 
     @Override
-    @EntityGraph(attributePaths = {"order", "customer", "receivedBy"})
+    @EntityGraph(attributePaths = {"order", "customer", "receivedBy", "salesReturn"})
     Page<Payment> findAll(Specification<Payment> spec, Pageable pageable);
 
     @Query("""

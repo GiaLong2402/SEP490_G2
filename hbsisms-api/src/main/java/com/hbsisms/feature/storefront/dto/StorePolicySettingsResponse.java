@@ -18,4 +18,6 @@ public record StorePolicySettingsResponse(
         int depositPaymentHours,
         int largeOrderQtyThreshold,
         int largeOrderValueThreshold,
+        /** % tiền hàng hoàn cho khách khi giao thất bại sau khi đã đi giao (NV / xe khách). */
+        int deliveryFailRefundPercent,
         List<StorePolicyFeeBandResponse> feeBands) {}

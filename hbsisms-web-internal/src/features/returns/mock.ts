@@ -2,6 +2,10 @@ import { fail, matches, mock, paginate } from '@/shared/api/mockServer';
 import { db, nextCode, nextId } from '@/shared/mock/db';
 import { addOrderEvent, appendLedger, audit, customerName, locationCode, userName, variantLabel } from '@/shared/mock/services';
 
+export function toReturnItem(r: (typeof db.returns)[number]) {
+  return toItem(r);
+}
+
 function toItem(r: (typeof db.returns)[number]) {
   const order = db.orders.find((o) => o.id === r.orderId);
   const delivery = r.deliveryId != null ? db.deliveries.find((d) => d.id === r.deliveryId) : null;
@@ -14,21 +18,14 @@ function toItem(r: (typeof db.returns)[number]) {
   const netPaid = Math.max(0, paidIn - paidOut);
   const slip = Number(r.amount) || 0;
   const merchandiseBase = Math.min(slip, Number(order?.subtotal ?? slip));
-  let refundMode: 'full' | 'staff_percent' | 'carrier_manual' = 'full';
-  if (delivery) {
-    // Chưa bắt đầu giao / chưa xuất → hoàn đủ (khách hủy sớm). % chỉ khi đã đi giao.
-    const everShipped = Boolean(delivery.startedAt);
-    if (delivery.shipperType === 'carrier') refundMode = 'carrier_manual';
-    else if (everShipped) refundMode = 'staff_percent';
-    else refundMode = 'full';
-  }
+  // Chưa bắt đầu giao → hoàn đủ (khách hủy sớm). Đã đi giao (NV / xe khách) → % chính sách.
+  const shipped = Boolean(delivery && (delivery.startedAt || delivery.failureReason));
+  const refundMode: 'full' | 'staff_percent' = shipped ? 'staff_percent' : 'full';
   const defaultRefundPercent = 70;
   const suggestedRefundAmount =
     refundMode === 'staff_percent'
       ? Math.round((merchandiseBase * defaultRefundPercent) / 100)
-      : refundMode === 'carrier_manual'
-        ? netPaid
-        : Math.min(slip, netPaid || slip);
+      : Math.min(slip, netPaid || slip);
   return {
     ...r,
     orderCode: order?.code ?? null,
@@ -42,7 +39,7 @@ function toItem(r: (typeof db.returns)[number]) {
     merchandiseBase,
     netPaid,
     shippingFeeReference: null,
-    shippingPayOnDelivery: refundMode === 'carrier_manual',
+    shippingPayOnDelivery: delivery?.shipperType === 'carrier',
     shipperType: delivery?.shipperType ?? null,
     refundedAmount: (r as { refundedAmount?: number | null }).refundedAmount ?? null,
   };
@@ -243,6 +240,7 @@ function applyStockIn(variantId: number, locationId: number | null, qty: number,
 mock('PATCH', '/returns/:id/status', ({ params, body, userId }) => {
   const row = db.returns.find((r) => r.id === Number(params.id));
   if (!row) fail(404, 'Không tìm thấy phiếu trả');
+  if (body.status === 'refunded') fail(409, 'Hoàn tiền qua popup Hoàn tiền (Tài chính → Thanh toán)');
   if (!ALLOWED[row.status]?.includes(body.status)) fail(409, 'Không thể chuyển sang trạng thái này');
   row.status = body.status;
   if (body.status === 'received') {
@@ -272,51 +270,11 @@ mock('PATCH', '/returns/:id/status', ({ params, body, userId }) => {
     }
   }
   // discarded: không cộng tồn (đã OUT) — mock không mô phỏng trừ HOLD.
-  if (body.status === 'refunded') {
-    const actor = db.users.find((u) => u.id === userId);
-    const role = db.roles.find((r) => r.id === actor?.roleId);
-    if (!role?.permissions.includes('approve')) fail(403, 'Chỉ Chủ cửa hàng / Admin được ghi nhận hoàn tiền');
-    const proof = typeof body.refundProofUrl === 'string' ? body.refundProofUrl.trim() : '';
-    if (!proof) fail(400, 'Vui lòng đính kèm ảnh bill chuyển khoản hoàn tiền');
-    const order = db.orders.find((o) => o.id === row.orderId);
-    const slipAmt = Number(row.amount) || 0;
-    if (!(slipAmt > 0)) fail(400, 'Giá trị phiếu trả phải lớn hơn 0');
-    const paidIn = db.payments
-      .filter((p) => p.orderId === row.orderId && p.direction === 'in' && p.status === 'success')
-      .reduce((s, p) => s + Number(p.amount), 0);
-    const paidOut = db.payments
-      .filter((p) => p.orderId === row.orderId && p.direction === 'refund' && p.status === 'success')
-      .reduce((s, p) => s + Number(p.amount), 0);
-    const net = Math.max(0, paidIn - paidOut);
-    let refundAmt =
-      body.refundAmount != null && Number.isFinite(Number(body.refundAmount))
-        ? Number(body.refundAmount)
-        : slipAmt;
-    if (row.deliveryId != null && (body.refundAmount == null || !Number.isFinite(Number(body.refundAmount)))) {
-      const delivery = db.deliveries.find((d) => d.id === row.deliveryId);
-      const isCarrier = delivery?.shipperType === 'carrier';
-      if (isCarrier) fail(400, 'Vui lòng nhập số tiền hoàn thực tế cho đơn xe khách');
-      const base = Math.min(slipAmt, Number(order?.subtotal ?? slipAmt));
-      refundAmt = Math.round((base * 70) / 100);
-    }
-    if (!(refundAmt > 0)) fail(400, 'Số tiền hoàn phải lớn hơn 0');
-    if (net > 0 && refundAmt > net + 0.001) fail(400, `Số tiền hoàn không được vượt số đã thu còn lại (${net}₫)`);
-    row.refundProofUrl = proof;
-    (row as { refundedAmount?: number; refundNote?: string | null }).refundedAmount = refundAmt;
-    if (typeof body.refundNote === 'string' && body.refundNote.trim()) {
-      (row as { refundNote?: string | null }).refundNote = body.refundNote.trim();
-    }
-    {
-      const id = nextId(db.payments);
-      db.payments.push({ id, code: nextCode('TT', db.payments), orderId: row.orderId, customerId: row.customerId, method: order?.paymentMethod === 'bank_transfer' ? 'bank_transfer' : 'cash', direction: 'refund', amount: refundAmt, status: 'success', reference: row.code, gateway: null, payosOrderCode: null, checkoutUrl: null, paidAt: new Date().toISOString(), receivedBy: userId, note: `Hoàn tiền ${row.code} (ghi nhận thủ công)` });
-    }
-  }
   if (row.orderId) {
     const label =
       body.status === 'received' ? 'đã nhận hàng'
         : body.status === 'discarded' ? 'đã bỏ hàng (không nhập tồn)'
-          : body.status === 'refunded' ? 'đã hoàn tiền'
-            : 'đã hủy';
+          : 'đã hủy';
     addOrderEvent(row.orderId, 'return', `Phiếu trả ${row.code}: ${label}`, userId);
   }
   // Nhận về / bỏ hàng từ giao thất bại → đóng đơn (giống BE).
@@ -352,5 +310,6 @@ mock('PATCH', '/returns/:id/refund-proof', ({ params, body, userId }) => {
   const proof = typeof body.refundProofUrl === 'string' ? body.refundProofUrl.trim() : '';
   if (!proof) fail(400, 'Vui lòng đính kèm ảnh bill chuyển khoản hoàn tiền');
   row.refundProofUrl = proof;
+  db.payments.filter((p) => p.salesReturnId === row.id).forEach((p) => { p.proofUrl = proof; });
   audit(userId, 'update', 'sales_return', row.id, { refundProofUrl: proof });
 });

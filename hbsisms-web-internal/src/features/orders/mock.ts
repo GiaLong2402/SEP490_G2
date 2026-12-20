@@ -38,7 +38,9 @@ function toDetail(id: number) {
   const delivered = new Map<number, number>();
   deliveries.filter((d) => d.state === 'delivered').forEach((d) => d.items?.forEach((item) => delivered.set(item.orderLineId, (delivered.get(item.orderLineId) ?? 0) + item.qtyKhay)));
   const allPayments = db.payments.filter((p) => p.orderId === id);
-  const payments = allPayments.filter((p) => p.status === 'success' || p.status === 'pending');
+  const payments = allPayments
+    .filter((p) => p.status === 'success' || p.status === 'pending')
+    .map((p) => ({ ...p, salesReturnCode: db.returns.find((r) => r.id === p.salesReturnId)?.code ?? null }));
   const paidAmount = allPayments
     .filter((p) => p.status === 'success')
     .reduce((sum, p) => sum + (p.direction === 'in' ? p.amount : -p.amount), 0);

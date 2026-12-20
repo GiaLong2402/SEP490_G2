@@ -10,7 +10,8 @@ export interface ReturnItemView {
   productName: string;
 }
 
-export type ReturnRefundMode = 'full' | 'staff_percent' | 'carrier_manual';
+/** full: hoàn đủ; staff_percent: giao thất bại sau khi đã đi giao (NV / xe khách) — % theo chính sách. */
+export type ReturnRefundMode = 'full' | 'staff_percent';
 
 export interface ReturnListItem extends Omit<SalesReturn, 'items'> {
   orderCode: string | null;

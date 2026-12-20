@@ -41,12 +41,16 @@ public record PaymentListItemResponse(
         BigDecimal excessAmount,
         String payerName,
         String payerAccount,
-        String payerBank) {
+        String payerBank,
+        String proofUrl,
+        Long salesReturnId,
+        String salesReturnCode) {
 
     public static PaymentListItemResponse from(Payment payment) {
         var order = payment.getOrder();
         var customer = payment.getCustomer();
         var receiver = payment.getReceivedBy();
+        var salesReturn = payment.getSalesReturn();
         PaymentReconcileFlag flag =
                 payment.getReconcileFlag() == null ? PaymentReconcileFlag.NONE : payment.getReconcileFlag();
         return new PaymentListItemResponse(
@@ -74,7 +78,10 @@ public record PaymentListItemResponse(
                 flag == PaymentReconcileFlag.OVER ? excess(payment.getRawPayload()) : null,
                 webhookText(payment.getRawPayload(), "counterAccountName"),
                 webhookText(payment.getRawPayload(), "counterAccountNumber"),
-                webhookText(payment.getRawPayload(), "counterAccountBankName"));
+                webhookText(payment.getRawPayload(), "counterAccountBankName"),
+                payment.getProofUrl(),
+                salesReturn == null ? null : salesReturn.getId(),
+                salesReturn == null ? null : salesReturn.getCode());
     }
 
     private static BigDecimal excess(Map<String, Object> rawPayload) {

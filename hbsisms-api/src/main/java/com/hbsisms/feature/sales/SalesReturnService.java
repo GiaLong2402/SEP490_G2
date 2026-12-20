@@ -17,11 +17,14 @@ import com.hbsisms.feature.inventory.StockRepository;
 import com.hbsisms.feature.inventory.StockService;
 import com.hbsisms.feature.payment.PayDirection;
 import com.hbsisms.feature.payment.Payment;
+import com.hbsisms.feature.payment.PaymentMethod;
 import com.hbsisms.feature.payment.PaymentRepository;
 import com.hbsisms.feature.payment.PaymentService;
 import com.hbsisms.feature.payment.PaymentStatus;
 import com.hbsisms.feature.payment.PayTxnStatus;
+import com.hbsisms.feature.payment.dto.PaymentListItemResponse;
 import com.hbsisms.feature.payment.payos.PayosLinkCanceller;
+import com.hbsisms.feature.sales.dto.RefundContextResponse;
 import com.hbsisms.feature.sales.dto.ReturnInputRequest;
 import com.hbsisms.feature.sales.dto.ReturnInspectDefaultsResponse;
 import com.hbsisms.feature.sales.dto.ReturnInspectLine;
@@ -47,6 +50,7 @@ import java.util.EnumMap;
 import java.util.EnumSet;
 import java.util.HashMap;
 import java.util.LinkedHashMap;
+import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
@@ -335,33 +339,14 @@ public class SalesReturnService {
     }
 
     /**
-     * Chuyển trạng thái phiếu. {@code received} = task #30; {@code refunded} = task #31 (ghi hoàn /
-     * giảm nợ).
+     * Chuyển trạng thái phiếu: nhận hàng (task #30), bỏ hàng, hủy phiếu. Hoàn tiền chỉ qua
+     * {@link #refund} (POST /payments/refund).
      */
     @Transactional
     public void setStatus(Long id, ReturnStatus target, List<ReturnInspectLine> inspections, Long actorId) {
-        setStatus(id, target, inspections, null, null, null, actorId);
-    }
-
-    @Transactional
-    public void setStatus(
-            Long id,
-            ReturnStatus target,
-            List<ReturnInspectLine> inspections,
-            String refundProofUrl,
-            Long actorId) {
-        setStatus(id, target, inspections, refundProofUrl, null, null, actorId);
-    }
-
-    @Transactional
-    public void setStatus(
-            Long id,
-            ReturnStatus target,
-            List<ReturnInspectLine> inspections,
-            String refundProofUrl,
-            BigDecimal refundAmount,
-            String refundNote,
-            Long actorId) {
+        if (target == ReturnStatus.REFUNDED) {
+            throw ApiException.conflict("Hoàn tiền qua popup Hoàn tiền (Tài chính → Thanh toán)");
+        }
         SalesReturn row = salesReturnRepository
                 .findWithDetailsById(id)
                 .orElseThrow(() -> ApiException.notFound("Không tìm thấy phiếu trả"));
@@ -382,9 +367,6 @@ public class SalesReturnService {
             row.setInspectedBy(actor);
             row.setInspectedAt(Instant.now(clock));
         }
-        if (target == ReturnStatus.REFUNDED) {
-            applyRefund(row, refundProofUrl, refundAmount, refundNote, actorId);
-        }
 
         row.setStatus(target);
         salesReturnRepository.save(row);
@@ -393,7 +375,6 @@ public class SalesReturnService {
             String label = switch (target) {
                 case RECEIVED -> "đã nhận hàng";
                 case DISCARDED -> "đã bỏ hàng (không nhập tồn)";
-                case REFUNDED -> "đã hoàn tiền";
                 case REJECTED -> "đã hủy";
                 default -> target.code();
             };
@@ -496,23 +477,43 @@ public class SalesReturnService {
     }
 
     /**
-     * Task #31 — ghi nhận hoàn (không PayOS). Bắt buộc ảnh bill CK.
-     * Receive-back NV: mặc định % tiền hàng; xe khách: số thực tế; trả thường: đủ giá trị phiếu.
+     * Task #31 — hoàn theo phiếu trả (gọi từ {@link OrderRefundService}). Mức hoàn do phiếu quyết định:
+     * giao thất bại sau khi đã đi giao → % tiền hàng (chọn mức khác / sửa số phải ghi chú); còn lại → đủ giá
+     * trị phiếu (giới hạn số đã thu còn lại). Chuyển khoản bắt buộc ảnh bill; tiền mặt bắt buộc ghi chú.
      */
-    private void applyRefund(
-            SalesReturn row, String refundProofUrl, BigDecimal refundAmount, String refundNote, Long actorId) {
+    @Transactional
+    public PaymentListItemResponse refund(
+            Long returnId,
+            Long orderId,
+            PaymentMethod method,
+            BigDecimal refundAmount,
+            String refundProofUrl,
+            String refundNote,
+            Long actorId) {
+        SalesReturn row = salesReturnRepository
+                .findWithDetailsById(returnId)
+                .orElseThrow(() -> ApiException.notFound("Không tìm thấy phiếu trả"));
         SalesOrder order = row.getOrder();
         if (order == null) {
             throw ApiException.badRequest("Phiếu trả thiếu đơn hàng");
         }
-        if (!canRefundSalesReturn(order)) {
-            throw ApiException.conflict("Đơn COD / chưa thu tiền — không cần hoàn");
+        if (orderId != null && !Objects.equals(order.getId(), orderId)) {
+            throw ApiException.badRequest("Phiếu trả không thuộc đơn đã chọn");
+        }
+        BigDecimal net = paymentService.netPaid(order.getId());
+        String blocked = refundBlockReason(order, row, net);
+        if (blocked != null) {
+            throw ApiException.conflict(blocked);
         }
         String proof = Strings.trimToNull(refundProofUrl);
-        if (proof == null) {
+        String note = Strings.trimToNull(refundNote);
+        if (method == PaymentMethod.BANK_TRANSFER && proof == null) {
             throw ApiException.badRequest("Vui lòng đính kèm ảnh bill chuyển khoản hoàn tiền");
         }
-        if (proof.length() > 1000) {
+        if (method == PaymentMethod.CASH && note == null) {
+            throw ApiException.badRequest("Hoàn tiền mặt: ghi rõ đã trả cho ai, ở đâu để làm bằng chứng");
+        }
+        if (proof != null && proof.length() > 1000) {
             throw ApiException.badRequest("URL minh chứng quá dài");
         }
         BigDecimal slip = row.getAmount() == null ? BigDecimal.ZERO : row.getAmount();
@@ -521,28 +522,20 @@ public class SalesReturnService {
         }
 
         String mode = resolveRefundMode(row);
-        BigDecimal net = paymentService.netPaid(order.getId());
         BigDecimal amount;
-        if ("carrier_manual".equals(mode)) {
-            if (refundAmount == null || refundAmount.compareTo(BigDecimal.ZERO) <= 0) {
-                throw ApiException.badRequest("Vui lòng nhập số tiền hoàn thực tế cho đơn xe khách");
-            }
-            amount = refundAmount.setScale(2, RoundingMode.HALF_UP);
-        } else if ("staff_percent".equals(mode)) {
-            if (refundAmount != null && refundAmount.compareTo(BigDecimal.ZERO) > 0) {
-                amount = refundAmount.setScale(2, RoundingMode.HALF_UP);
-            } else {
-                amount = suggestedStaffRefund(row, order);
+        if ("staff_percent".equals(mode)) {
+            amount = refundAmount != null && refundAmount.compareTo(BigDecimal.ZERO) > 0
+                    ? refundAmount.setScale(2, RoundingMode.HALF_UP)
+                    : suggestedStaffRefund(row, order).min(net);
+            if (note == null && !matchesPercentLevel(amount, row, order, net)) {
+                throw ApiException.badRequest("Vui lòng ghi chú lý do khi số hoàn lệch các mức % chính sách");
             }
         } else {
-            amount = slip.setScale(2, RoundingMode.HALF_UP);
+            amount = slip.min(net).setScale(2, RoundingMode.HALF_UP);
         }
 
         if (amount.compareTo(BigDecimal.ZERO) <= 0) {
             throw ApiException.badRequest("Số tiền hoàn phải lớn hơn 0");
-        }
-        if (net.compareTo(BigDecimal.ZERO) <= 0) {
-            throw ApiException.conflict("Đơn không còn số đã thu để hoàn");
         }
         if (amount.compareTo(net) > 0) {
             throw ApiException.badRequest(
@@ -551,12 +544,165 @@ public class SalesReturnService {
 
         row.setRefundProofUrl(proof);
         row.setRefundedAmount(amount);
-        row.setRefundNote(Strings.trimToNull(refundNote));
-        paymentService.recordRefundForSalesReturn(order.getId(), amount, row.getCode(), actorId);
+        row.setRefundNote(note);
+        row.setStatus(ReturnStatus.REFUNDED);
+        salesReturnRepository.save(row);
+
+        PaymentListItemResponse payment =
+                paymentService.recordRefundForSalesReturn(row, method, amount, proof, note, actorId);
+
+        AppUser actor = actorId == null ? null : userRepository.findById(actorId).orElse(null);
+        addEvent(order, "return", "Phiếu trả " + row.getCode() + ": đã hoàn tiền", actor);
+        Map<String, Object> audit = new HashMap<>();
+        audit.put("status", ReturnStatus.REFUNDED.code());
+        audit.put("amount", amount);
+        audit.put("paymentId", payment.id());
+        auditLogService.record(actorId, "update", "sales_return", row.getId(), audit);
+        return payment;
+    }
+
+    /** Số hoàn khớp một mức % cấu hình (làm tròn đồng) hoặc đúng số đã thu còn lại khi bị giới hạn. */
+    private boolean matchesPercentLevel(BigDecimal amount, SalesReturn row, SalesOrder order, BigDecimal net) {
+        BigDecimal rounded = amount.setScale(0, RoundingMode.HALF_UP);
+        BigDecimal base = merchandiseBase(row, order);
+        Set<Integer> levels = new LinkedHashSet<>(appConfigService.deliveryFailRefundPercentOptions());
+        levels.add(appConfigService.deliveryFailRefundPercent());
+        for (Integer pct : levels) {
+            BigDecimal level = base.multiply(BigDecimal.valueOf(pct))
+                    .divide(BigDecimal.valueOf(100), 0, RoundingMode.HALF_UP);
+            BigDecimal capped = level.min(net).setScale(0, RoundingMode.HALF_UP);
+            if (level.compareTo(rounded) == 0 || capped.compareTo(rounded) == 0) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    /**
+     * Thông tin cho popup hoàn tiền: số đã thu / đã hoàn, phiếu trả cần hoàn (nếu có) và lý do chặn.
+     * Không truyền {@code returnId} mà đơn có phiếu trả chưa hoàn → trả phiếu đó để FE hoàn theo phiếu.
+     */
+    @Transactional(readOnly = true)
+    public RefundContextResponse refundContext(Long orderId, Long returnId) {
+        SalesOrder order = salesOrderRepository
+                .findWithDetailsById(orderId)
+                .orElseThrow(() -> ApiException.notFound("Không tìm thấy đơn hàng"));
+        SalesReturn target = resolveRefundTarget(order, returnId);
+        BigDecimal in = nz(paymentRepository.sumSuccessfulInByOrderId(order.getId()));
+        BigDecimal refunded = nz(paymentRepository.sumSuccessfulRefundByOrderId(order.getId()));
+        BigDecimal net = in.subtract(refunded);
+        String customerName = order.getCustomer() != null
+                ? order.getCustomer().getName()
+                : order.getCustomerName();
+        return new RefundContextResponse(
+                order.getId(),
+                order.getCode(),
+                customerName,
+                in,
+                refunded,
+                net,
+                target == null ? null : toListItem(target),
+                refundBlockReason(order, target, net));
+    }
+
+    /**
+     * Chặn hoàn không theo phiếu khi đơn còn phiếu trả chưa hoàn, hoặc giao thất bại sau khi đi giao mà chưa
+     * nhận hàng về — tránh hoàn vượt mức % chính sách.
+     */
+    @Transactional(readOnly = true)
+    public void assertCanRefundWithoutReturn(Long orderId) {
+        SalesOrder order = salesOrderRepository
+                .findWithDetailsById(orderId)
+                .orElseThrow(() -> ApiException.notFound("Không tìm thấy đơn hàng"));
+        SalesReturn pending = resolveRefundTarget(order, null);
+        if (pending != null) {
+            throw ApiException.conflict(
+                    "Đơn có phiếu trả " + pending.getCode() + " chưa hoàn — hoàn theo phiếu");
+        }
+        if (awaitingReceiveBack(order)) {
+            throw ApiException.conflict(
+                    "Đơn giao thất bại sau khi đã đi giao — tạo phiếu nhận hàng về trước khi hoàn");
+        }
+    }
+
+    private SalesReturn resolveRefundTarget(SalesOrder order, Long returnId) {
+        if (returnId != null) {
+            SalesReturn row = salesReturnRepository
+                    .findWithDetailsById(returnId)
+                    .orElseThrow(() -> ApiException.notFound("Không tìm thấy phiếu trả"));
+            if (row.getOrder() == null || !Objects.equals(row.getOrder().getId(), order.getId())) {
+                throw ApiException.badRequest("Phiếu trả không thuộc đơn đã chọn");
+            }
+            return row;
+        }
+        List<SalesReturn> open = salesReturnRepository.findByOrder_IdOrderByCreatedAtDesc(order.getId()).stream()
+                .filter(r -> r.getStatus() == ReturnStatus.PENDING
+                        || r.getStatus() == ReturnStatus.RECEIVED
+                        || r.getStatus() == ReturnStatus.DISCARDED)
+                .toList();
+        // Ưu tiên phiếu đã nhận / bỏ hàng (hoàn được ngay), phiếu cũ nhất trước.
+        for (int i = open.size() - 1; i >= 0; i--) {
+            if (open.get(i).getStatus() != ReturnStatus.PENDING) {
+                return open.get(i);
+            }
+        }
+        return open.isEmpty() ? null : open.get(open.size() - 1);
+    }
+
+    private String refundBlockReason(SalesOrder order, SalesReturn target, BigDecimal net) {
+        if (target != null) {
+            switch (target.getStatus()) {
+                case REFUNDED -> {
+                    return "Phiếu " + target.getCode() + " đã hoàn tiền";
+                }
+                case REJECTED -> {
+                    return "Phiếu " + target.getCode() + " đã hủy";
+                }
+                case PENDING -> {
+                    return "Phiếu trả " + target.getCode()
+                            + " chưa nhận hàng / bỏ hàng — xử lý ở trang Hoàn hàng trước khi hoàn";
+                }
+                default -> {
+                    // RECEIVED / DISCARDED
+                }
+            }
+            if (!canRefundSalesReturn(order)) {
+                return "Đơn chưa thu tiền — không cần hoàn";
+            }
+        } else if (awaitingReceiveBack(order)) {
+            return "Đơn giao thất bại sau khi đã đi giao — tạo phiếu nhận hàng về trước khi hoàn";
+        }
+        if (net.compareTo(BigDecimal.ZERO) <= 0) {
+            return "Đơn không còn số đã thu để hoàn";
+        }
+        return null;
+    }
+
+    /** Đợt giao mới nhất thất bại sau khi đã đi giao và chưa có phiếu nhận về. */
+    private boolean awaitingReceiveBack(SalesOrder order) {
+        List<Delivery> deliveries = deliveryRepository.findByOrder_IdOrderByIdAsc(order.getId());
+        if (deliveries.isEmpty()) {
+            return false;
+        }
+        Delivery latest = deliveries.get(deliveries.size() - 1);
+        if (latest.getState() != DeliveryState.FAILED) {
+            return false;
+        }
+        if (latest.getStartedAt() == null && latest.getFailureReason() == null) {
+            return false;
+        }
+        return salesReturnRepository
+                .findByDelivery_IdAndStatusNot(latest.getId(), ReturnStatus.REJECTED)
+                .isEmpty();
+    }
+
+    private static BigDecimal nz(BigDecimal value) {
+        return value == null ? BigDecimal.ZERO : value.setScale(2, RoundingMode.HALF_UP);
     }
 
     /**
      * Đính kèm / cập nhật ảnh bill Cloudinary cho phiếu đã hoàn tiền (minh chứng tranh chấp).
+     * Đồng bộ sang dòng hoàn đã gắn phiếu.
      */
     @Transactional
     public void attachRefundProof(Long id, String refundProofUrl, Long actorId) {
@@ -575,6 +721,10 @@ public class SalesReturnService {
         }
         row.setRefundProofUrl(proof);
         salesReturnRepository.save(row);
+        for (Payment payment : paymentRepository.findBySalesReturn_Id(row.getId())) {
+            payment.setProofUrl(proof);
+            paymentRepository.save(payment);
+        }
         auditLogService.record(
                 actorId, "update", "sales_return", row.getId(), Map.of("refundProofUrl", proof));
     }
@@ -966,7 +1116,6 @@ public class SalesReturnService {
         BigDecimal suggested =
                 switch (mode) {
                     case "staff_percent" -> suggestedStaffRefund(row, order).min(netPaid);
-                    case "carrier_manual" -> netPaid.max(BigDecimal.ZERO);
                     default -> (row.getAmount() == null ? BigDecimal.ZERO : row.getAmount()).min(netPaid);
                 };
         List<Integer> options =
@@ -1049,35 +1198,23 @@ public class SalesReturnService {
     }
 
     /**
-     * full | staff_percent | carrier_manual.
-     * <p>Khách hủy / đóng đợt khi hàng chưa xuất kho → {@code full} (hoàn đủ đã thu). Chỉ áp dụng mức %
-     * giao thất bại khi đã OUT (hàng đã ra khỏi kho).
+     * full | staff_percent.
+     * <p>Khách / cửa hàng hủy khi đợt giao chưa xuất phát → {@code full} (hoàn đủ đã thu). Giao thất bại sau
+     * khi đã đi giao (NV cửa hàng hoặc gửi xe khách) → mức % chính sách {@code delivery_fail_refund_percent}.
+     * <p>OUT chỉ ghi khi giao thành công nên không dùng riêng để biết hàng đã rời cửa hàng.
      */
     private String resolveRefundMode(SalesReturn row) {
-        if (row.getDelivery() == null) {
+        Delivery delivery = row.getDelivery();
+        if (delivery == null) {
             return "full";
         }
         SalesOrder order = row.getOrder();
-        if (order != null
-                && order.getId() != null
-                && !stockLedgerRepository.existsOutForSalesOrder(order.getId())) {
-            return "full";
-        }
-        Delivery delivery = row.getDelivery();
-        if (delivery.getShipperType() == ShipperType.CARRIER) {
-            return "carrier_manual";
-        }
-        CarrierHint hint = carrierHint(order);
-        if (hint.payOnDelivery()) {
-            return "carrier_manual";
-        }
-        if (order != null && order.getDistanceKm() != null) {
-            int handoff = appConfigService.busHandoffKm();
-            if (handoff > 0 && order.getDistanceKm().compareTo(BigDecimal.valueOf(handoff)) > 0) {
-                return "carrier_manual";
-            }
-        }
-        return "staff_percent";
+        boolean shipped = delivery.getStartedAt() != null
+                || delivery.getFailureReason() != null
+                || (order != null
+                        && order.getId() != null
+                        && stockLedgerRepository.existsOutForSalesOrder(order.getId()));
+        return shipped ? "staff_percent" : "full";
     }
 
     private BigDecimal merchandiseBase(SalesReturn row, SalesOrder order) {

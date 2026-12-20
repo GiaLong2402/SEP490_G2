@@ -23,6 +23,7 @@ import com.hbsisms.feature.payment.PaymentMethod;
 import com.hbsisms.feature.payment.PaymentRepository;
 import com.hbsisms.feature.payment.PaymentService;
 import com.hbsisms.feature.payment.PaymentStatus;
+import com.hbsisms.feature.payment.dto.PaymentListItemResponse;
 import com.hbsisms.feature.payment.payos.PayosLinkCanceller;
 import com.hbsisms.feature.sales.dto.ReturnInputRequest;
 import com.hbsisms.feature.sales.dto.ReturnLineInput;
@@ -243,7 +244,7 @@ class SalesReturnServiceTest {
         when(deliveryRepository.findById(9L)).thenReturn(Optional.of(delivery));
         when(deliveryRepository.findByOrder_IdOrderByIdAsc(100L)).thenReturn(List.of(delivery));
         when(salesReturnRepository.findByDelivery_IdAndStatusNot(9L, ReturnStatus.REJECTED)).thenReturn(List.of());
-        // Chưa OUT (khách hủy sớm / đóng READY) → hoàn đủ, không áp 70%.
+        // Chưa bắt đầu giao, không lý do thất bại, chưa OUT (khách hủy sớm / đóng READY) → hoàn đủ, không áp 70%.
         when(stockLedgerRepository.existsOutForSalesOrder(100L)).thenReturn(false);
         order.setSubtotal(new BigDecimal("300000.00"));
         order.setPaymentStatus(PaymentStatus.REFUND_PENDING);
@@ -279,22 +280,218 @@ class SalesReturnServiceTest {
     }
 
     @Test
-    void create_fromFailedDelivery_afterStockOut_usesStaffPercentRefund() {
+    void create_fromFailedDelivery_staffStartedWithoutStockOut_usesPercentRefund() {
+        Delivery delivery = failedDelivery(ShipperType.STAFF);
+        delivery.setStartedAt(NOW.minusSeconds(3600));
+
+        ReturnListItemResponse response = createFromFailedDelivery(delivery);
+
+        assertThat(response.refundMode()).isEqualTo("staff_percent");
+        assertThat(response.defaultRefundPercent()).isEqualTo(70);
+        assertThat(response.refundPercentOptions()).containsExactly(50, 70, 100);
+        assertThat(response.suggestedRefundAmount()).isEqualByComparingTo("210000.00");
+    }
+
+    @Test
+    void create_fromFailedDelivery_carrierStarted_usesPercentRefund() {
+        Delivery delivery = failedDelivery(ShipperType.CARRIER);
+        delivery.setStartedAt(NOW.minusSeconds(3600));
+
+        ReturnListItemResponse response = createFromFailedDelivery(delivery);
+
+        assertThat(response.refundMode()).isEqualTo("staff_percent");
+        assertThat(response.defaultRefundPercent()).isEqualTo(70);
+        assertThat(response.suggestedRefundAmount()).isEqualByComparingTo("210000.00");
+        assertThat(response.shipperType()).isEqualTo(ShipperType.CARRIER);
+    }
+
+    @Test
+    void create_fromFailedDelivery_failureReasonWithoutStartedAt_usesPercentRefund() {
+        Delivery delivery = failedDelivery(ShipperType.STAFF);
+        delivery.setFailureReason(DeliveryFailureReason.CUSTOMER_REFUSED);
+
+        ReturnListItemResponse response = createFromFailedDelivery(delivery);
+
+        assertThat(response.refundMode()).isEqualTo("staff_percent");
+    }
+
+    @Test
+    void refund_percentMode_amountOverNetPaid_returns400() {
+        order.setPaymentStatus(PaymentStatus.REFUND_PENDING);
+        order.setPaymentMethod(PaymentMethod.PAYOS);
+        Delivery delivery = failedDelivery(ShipperType.CARRIER);
+        delivery.setStartedAt(NOW.minusSeconds(3600));
+        SalesReturn row = pendingReturn(delivery);
+        row.setStatus(ReturnStatus.RECEIVED);
+        when(salesReturnRepository.findWithDetailsById(50L)).thenReturn(Optional.of(row));
+        when(paymentService.netPaid(100L)).thenReturn(new BigDecimal("100000.00"));
+
+        assertThatThrownBy(() -> service.refund(
+                        50L,
+                        100L,
+                        PaymentMethod.BANK_TRANSFER,
+                        new BigDecimal("150000.00"),
+                        "https://cdn.example/bill.jpg",
+                        "Thỏa thuận riêng",
+                        7L))
+                .isInstanceOf(ApiException.class)
+                .hasMessageContaining("vượt");
+        verify(paymentService, never()).recordRefundForSalesReturn(any(), any(), any(), any(), any(), any());
+    }
+
+    @Test
+    void refund_percentMode_defaultsToConfiguredPercent() {
+        order.setPaymentStatus(PaymentStatus.REFUND_PENDING);
+        order.setSubtotal(new BigDecimal("200000.00"));
+        Delivery delivery = failedDelivery(ShipperType.STAFF);
+        delivery.setStartedAt(NOW.minusSeconds(3600));
+        SalesReturn row = pendingReturn(delivery);
+        row.setStatus(ReturnStatus.RECEIVED);
+        when(salesReturnRepository.findWithDetailsById(50L)).thenReturn(Optional.of(row));
+        when(paymentService.netPaid(100L)).thenReturn(new BigDecimal("200000.00"));
+        stubRefundPayment();
+
+        service.refund(50L, 100L, PaymentMethod.BANK_TRANSFER, null, "https://cdn.example/bill.jpg", null, 7L);
+
+        verify(paymentService).recordRefundForSalesReturn(
+                row, PaymentMethod.BANK_TRANSFER, new BigDecimal("140000.00"), "https://cdn.example/bill.jpg", null, 7L);
+        assertThat(row.getRefundedAmount()).isEqualByComparingTo("140000.00");
+        assertThat(row.getStatus()).isEqualTo(ReturnStatus.REFUNDED);
+    }
+
+    @Test
+    void refund_percentMode_otherLevelWithoutNote_isAllowed() {
+        order.setPaymentStatus(PaymentStatus.REFUND_PENDING);
+        order.setSubtotal(new BigDecimal("200000.00"));
+        Delivery delivery = failedDelivery(ShipperType.STAFF);
+        delivery.setStartedAt(NOW.minusSeconds(3600));
+        SalesReturn row = pendingReturn(delivery);
+        row.setStatus(ReturnStatus.RECEIVED);
+        when(salesReturnRepository.findWithDetailsById(50L)).thenReturn(Optional.of(row));
+        when(paymentService.netPaid(100L)).thenReturn(new BigDecimal("200000.00"));
+        stubRefundPayment();
+
+        service.refund(
+                50L, 100L, PaymentMethod.BANK_TRANSFER, new BigDecimal("100000"), "https://cdn.example/bill.jpg", null, 7L);
+
+        assertThat(row.getRefundedAmount()).isEqualByComparingTo("100000.00");
+    }
+
+    @Test
+    void refund_percentMode_customAmountWithoutNote_returns400() {
+        order.setPaymentStatus(PaymentStatus.REFUND_PENDING);
+        order.setSubtotal(new BigDecimal("200000.00"));
+        Delivery delivery = failedDelivery(ShipperType.STAFF);
+        delivery.setStartedAt(NOW.minusSeconds(3600));
+        SalesReturn row = pendingReturn(delivery);
+        row.setStatus(ReturnStatus.RECEIVED);
+        when(salesReturnRepository.findWithDetailsById(50L)).thenReturn(Optional.of(row));
+        when(paymentService.netPaid(100L)).thenReturn(new BigDecimal("200000.00"));
+
+        assertThatThrownBy(() -> service.refund(
+                        50L, 100L, PaymentMethod.BANK_TRANSFER, new BigDecimal("190000"),
+                        "https://cdn.example/bill.jpg", null, 7L))
+                .isInstanceOf(ApiException.class)
+                .hasMessageContaining("ghi chú");
+    }
+
+    @Test
+    void refund_pendingSlip_returns409() {
+        order.setPaymentStatus(PaymentStatus.PAID);
+        SalesReturn row = pendingReturn(null);
+        when(salesReturnRepository.findWithDetailsById(50L)).thenReturn(Optional.of(row));
+
+        assertThatThrownBy(() -> service.refund(
+                        50L, 100L, PaymentMethod.BANK_TRANSFER, null, "https://cdn.example/bill.jpg", null, 7L))
+                .isInstanceOf(ApiException.class)
+                .satisfies(ex -> assertThat(((ApiException) ex).getStatus()).isEqualTo(HttpStatus.CONFLICT));
+    }
+
+    @Test
+    void setStatus_refunded_returns409() {
+        assertThatThrownBy(() -> service.setStatus(50L, ReturnStatus.REFUNDED, null, 7L))
+                .isInstanceOf(ApiException.class)
+                .satisfies(ex -> assertThat(((ApiException) ex).getStatus()).isEqualTo(HttpStatus.CONFLICT));
+    }
+
+    @Test
+    void assertCanRefundWithoutReturn_openSlip_returns409() {
+        SalesReturn row = pendingReturn(null);
+        row.setStatus(ReturnStatus.RECEIVED);
+        when(salesOrderRepository.findWithDetailsById(100L)).thenReturn(Optional.of(order));
+        when(salesReturnRepository.findByOrder_IdOrderByCreatedAtDesc(100L)).thenReturn(List.of(row));
+
+        assertThatThrownBy(() -> service.assertCanRefundWithoutReturn(100L))
+                .isInstanceOf(ApiException.class)
+                .hasMessageContaining("TH-2026-0001");
+    }
+
+    @Test
+    void assertCanRefundWithoutReturn_failedAfterShippingWithoutSlip_returns409() {
+        Delivery delivery = failedDelivery(ShipperType.STAFF);
+        delivery.setStartedAt(NOW.minusSeconds(3600));
+        when(salesOrderRepository.findWithDetailsById(100L)).thenReturn(Optional.of(order));
+        when(salesReturnRepository.findByOrder_IdOrderByCreatedAtDesc(100L)).thenReturn(List.of());
+        when(deliveryRepository.findByOrder_IdOrderByIdAsc(100L)).thenReturn(List.of(delivery));
+        when(salesReturnRepository.findByDelivery_IdAndStatusNot(9L, ReturnStatus.REJECTED)).thenReturn(List.of());
+
+        assertThatThrownBy(() -> service.assertCanRefundWithoutReturn(100L))
+                .isInstanceOf(ApiException.class)
+                .hasMessageContaining("nhận hàng về");
+    }
+
+    @Test
+    void assertCanRefundWithoutReturn_cancelBeforeShipping_isAllowed() {
+        Delivery delivery = failedDelivery(ShipperType.STAFF);
+        when(salesOrderRepository.findWithDetailsById(100L)).thenReturn(Optional.of(order));
+        when(salesReturnRepository.findByOrder_IdOrderByCreatedAtDesc(100L)).thenReturn(List.of());
+        when(deliveryRepository.findByOrder_IdOrderByIdAsc(100L)).thenReturn(List.of(delivery));
+
+        service.assertCanRefundWithoutReturn(100L);
+    }
+
+    @Test
+    void refundContext_withoutReturnId_returnsOpenSlip() {
+        order.setPaymentStatus(PaymentStatus.PAID);
+        SalesReturn row = pendingReturn(null);
+        row.setStatus(ReturnStatus.RECEIVED);
+        when(salesOrderRepository.findWithDetailsById(100L)).thenReturn(Optional.of(order));
+        when(salesReturnRepository.findByOrder_IdOrderByCreatedAtDesc(100L)).thenReturn(List.of(row));
+        when(paymentRepository.sumSuccessfulInByOrderId(100L)).thenReturn(new BigDecimal("300000.00"));
+        when(paymentRepository.sumSuccessfulRefundByOrderId(100L)).thenReturn(new BigDecimal("50000.00"));
+
+        var ctx = service.refundContext(100L, null);
+
+        assertThat(ctx.pendingReturn()).isNotNull();
+        assertThat(ctx.pendingReturn().code()).isEqualTo("TH-2026-0001");
+        assertThat(ctx.netPaid()).isEqualByComparingTo("250000.00");
+        assertThat(ctx.blockedReason()).isNull();
+    }
+
+    private void stubRefundPayment() {
+        PaymentListItemResponse payment = org.mockito.Mockito.mock(PaymentListItemResponse.class);
+        when(payment.id()).thenReturn(900L);
+        when(paymentService.recordRefundForSalesReturn(any(), any(), any(), any(), any(), any())).thenReturn(payment);
+    }
+
+    private Delivery failedDelivery(ShipperType shipperType) {
         Delivery delivery = new Delivery();
         ReflectionTestUtils.setField(delivery, "id", 9L);
         delivery.setOrder(order);
-        delivery.setShipperType(ShipperType.STAFF);
+        delivery.setShipperType(shipperType);
         delivery.setState(DeliveryState.FAILED);
-        delivery.setStartedAt(NOW.minusSeconds(3600));
         delivery.setItems(List.of(new DeliveryItem(201L, 3)));
+        return delivery;
+    }
+
+    private ReturnListItemResponse createFromFailedDelivery(Delivery delivery) {
         when(deliveryRepository.findById(9L)).thenReturn(Optional.of(delivery));
         when(deliveryRepository.findByOrder_IdOrderByIdAsc(100L)).thenReturn(List.of(delivery));
         when(salesReturnRepository.findByDelivery_IdAndStatusNot(9L, ReturnStatus.REJECTED)).thenReturn(List.of());
-        when(stockLedgerRepository.existsOutForSalesOrder(100L)).thenReturn(true);
+        when(stockLedgerRepository.existsOutForSalesOrder(100L)).thenReturn(false);
         order.setSubtotal(new BigDecimal("300000.00"));
         order.setPaymentStatus(PaymentStatus.REFUND_PENDING);
         when(paymentService.netPaid(100L)).thenReturn(new BigDecimal("300000.00"));
-
         when(salesReturnRepository.findWithDetailsById(50L)).thenAnswer(inv -> {
             SalesReturn row = new SalesReturn();
             ReflectionTestUtils.setField(row, "id", 50L);
@@ -310,15 +507,10 @@ class SalesReturnServiceTest {
             ReflectionTestUtils.setField(row, "createdAt", NOW);
             return Optional.of(row);
         });
-
-        ReturnListItemResponse response = service.create(
+        return service.create(
                 new ReturnInputRequest(
                         100L, 9L, "Không liên lạc được", List.of(new ReturnLineInput(11L, null, 3))),
                 7L);
-
-        assertThat(response.refundMode()).isEqualTo("staff_percent");
-        assertThat(response.defaultRefundPercent()).isEqualTo(70);
-        assertThat(response.suggestedRefundAmount()).isEqualByComparingTo("210000.00");
     }
 
     @Test
@@ -529,18 +721,19 @@ class SalesReturnServiceTest {
     }
 
     @Test
-    void setStatus_refunded_recordsFullAmountWithProof() {
+    void refund_customerReturn_recordsFullAmountWithProof() {
         order.setPaymentStatus(PaymentStatus.PAID);
         order.setPaymentMethod(PaymentMethod.CASH);
         SalesReturn row = pendingReturn(null);
         row.setStatus(ReturnStatus.RECEIVED);
         when(salesReturnRepository.findWithDetailsById(50L)).thenReturn(Optional.of(row));
         when(paymentService.netPaid(100L)).thenReturn(new BigDecimal("200000.00"));
+        stubRefundPayment();
 
-        service.setStatus(50L, ReturnStatus.REFUNDED, null, "https://cdn.example/bill.jpg", 7L);
+        service.refund(50L, 100L, PaymentMethod.BANK_TRANSFER, null, "https://cdn.example/bill.jpg", null, 7L);
 
-        verify(paymentService)
-                .recordRefundForSalesReturn(100L, new BigDecimal("200000.00"), "TH-2026-0001", 7L);
+        verify(paymentService).recordRefundForSalesReturn(
+                row, PaymentMethod.BANK_TRANSFER, new BigDecimal("200000.00"), "https://cdn.example/bill.jpg", null, 7L);
         assertThat(row.getStatus()).isEqualTo(ReturnStatus.REFUNDED);
         assertThat(row.getRefundProofUrl()).isEqualTo("https://cdn.example/bill.jpg");
         assertThat(row.getRefundedAmount()).isEqualByComparingTo("200000.00");
@@ -548,28 +741,47 @@ class SalesReturnServiceTest {
     }
 
     @Test
-    void setStatus_refunded_withoutProof_returns400() {
+    void refund_cashWithoutProof_isAllowedWithNote() {
+        order.setPaymentStatus(PaymentStatus.PAID);
+        SalesReturn row = pendingReturn(null);
+        row.setStatus(ReturnStatus.RECEIVED);
+        when(salesReturnRepository.findWithDetailsById(50L)).thenReturn(Optional.of(row));
+        when(paymentService.netPaid(100L)).thenReturn(new BigDecimal("200000.00"));
+        stubRefundPayment();
+
+        service.refund(50L, 100L, PaymentMethod.CASH, null, null, "Trả chị Lan tại quầy", 7L);
+
+        assertThat(row.getStatus()).isEqualTo(ReturnStatus.REFUNDED);
+        assertThat(row.getRefundProofUrl()).isNull();
+    }
+
+    @Test
+    void refund_bankTransferWithoutProof_returns400() {
         order.setPaymentStatus(PaymentStatus.PAID);
         order.setPaymentMethod(PaymentMethod.BANK_TRANSFER);
         SalesReturn row = pendingReturn(null);
         row.setStatus(ReturnStatus.RECEIVED);
         when(salesReturnRepository.findWithDetailsById(50L)).thenReturn(Optional.of(row));
 
-        assertThatThrownBy(() -> service.setStatus(50L, ReturnStatus.REFUNDED, null, null, 7L))
+        assertThatThrownBy(() -> service.refund(50L, 100L, PaymentMethod.BANK_TRANSFER, null, null, null, 7L))
                 .isInstanceOf(ApiException.class)
                 .hasMessageContaining("bill");
-        verify(paymentService, never()).recordRefundForSalesReturn(any(), any(), any(), any());
+        verify(paymentService, never()).recordRefundForSalesReturn(any(), any(), any(), any(), any(), any());
     }
 
     @Test
-    void attachRefundProof_onRefunded_savesUrl() {
+    void attachRefundProof_onRefunded_savesUrlAndSyncsPayment() {
         SalesReturn row = pendingReturn(null);
         row.setStatus(ReturnStatus.REFUNDED);
         when(salesReturnRepository.findWithDetailsById(50L)).thenReturn(Optional.of(row));
+        com.hbsisms.feature.payment.Payment refund = new com.hbsisms.feature.payment.Payment();
+        when(paymentRepository.findBySalesReturn_Id(50L)).thenReturn(List.of(refund));
 
         service.attachRefundProof(50L, "https://res.cloudinary.com/demo/image/upload/bill.jpg", 7L);
 
         assertThat(row.getRefundProofUrl())
+                .isEqualTo("https://res.cloudinary.com/demo/image/upload/bill.jpg");
+        assertThat(refund.getProofUrl())
                 .isEqualTo("https://res.cloudinary.com/demo/image/upload/bill.jpg");
         verify(salesReturnRepository).save(row);
     }

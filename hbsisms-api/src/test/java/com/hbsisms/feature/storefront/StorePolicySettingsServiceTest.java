@@ -43,6 +43,7 @@ class StorePolicySettingsServiceTest {
         when(appConfigService.depositPaymentHours()).thenReturn(24);
         when(appConfigService.largeOrderQtyThreshold()).thenReturn(50);
         when(appConfigService.largeOrderValueThreshold()).thenReturn(5_000_000);
+        when(appConfigService.deliveryFailRefundPercent()).thenReturn(70);
 
         DeliveryFeeRule band = new DeliveryFeeRule();
         band.setFromKm(new BigDecimal("0"));
@@ -60,6 +61,7 @@ class StorePolicySettingsServiceTest {
         assertThat(result.maxDeliveryKm()).isEqualTo(150);
         assertThat(result.depositPercent()).isEqualTo(30);
         assertThat(result.depositPaymentHours()).isEqualTo(24);
+        assertThat(result.deliveryFailRefundPercent()).isEqualTo(70);
         assertThat(result.feeBands()).hasSize(1);
         assertThat(result.feeBands().get(0).fee()).isEqualByComparingTo("15000");
         assertThat(result.feeBands().get(0).handler()).isEqualTo(DeliveryFeeHandler.SHOP);

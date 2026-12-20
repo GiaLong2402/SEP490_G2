@@ -4,8 +4,11 @@ import com.hbsisms.common.web.PageRequests;
 import com.hbsisms.common.web.PageResponse;
 import com.hbsisms.feature.payment.dto.PaymentInputRequest;
 import com.hbsisms.feature.payment.dto.PaymentListItemResponse;
+import com.hbsisms.feature.payment.dto.PaymentProofRequest;
 import com.hbsisms.feature.payment.dto.PaymentReconcileRequest;
 import com.hbsisms.feature.payment.dto.PaymentRefundRequest;
+import com.hbsisms.feature.sales.OrderRefundService;
+import com.hbsisms.feature.sales.dto.RefundContextResponse;
 import com.hbsisms.security.AuthUser;
 import jakarta.validation.Valid;
 import org.springframework.http.HttpStatus;
@@ -30,9 +33,11 @@ import org.springframework.web.bind.annotation.RestController;
 public class PaymentController {
 
     private final PaymentService paymentService;
+    private final OrderRefundService orderRefundService;
 
-    public PaymentController(PaymentService paymentService) {
+    public PaymentController(PaymentService paymentService, OrderRefundService orderRefundService) {
         this.paymentService = paymentService;
+        this.orderRefundService = orderRefundService;
     }
 
     @GetMapping
@@ -60,12 +65,29 @@ public class PaymentController {
         return paymentService.create(request, actor == null ? null : actor.id());
     }
 
+    /** Dữ liệu popup hoàn tiền: số đã thu / đã hoàn, phiếu trả cần hoàn, lý do chặn. */
+    @GetMapping("/refund-context")
+    @PreAuthorize("hasAuthority('approve')")
+    public RefundContextResponse refundContext(
+            @RequestParam Long orderId, @RequestParam(required = false) Long returnId) {
+        return orderRefundService.context(orderId, returnId);
+    }
+
     @PostMapping("/refund")
     @ResponseStatus(HttpStatus.CREATED)
     @PreAuthorize("hasAuthority('approve')")
     public PaymentListItemResponse refund(
             @Valid @RequestBody PaymentRefundRequest request, @AuthenticationPrincipal AuthUser actor) {
-        return paymentService.recordRefund(request, actor == null ? null : actor.id());
+        return orderRefundService.refund(request, actor == null ? null : actor.id());
+    }
+
+    @PatchMapping("/{id}/refund-proof")
+    @PreAuthorize("hasAuthority('approve')")
+    public PaymentListItemResponse attachRefundProof(
+            @PathVariable Long id,
+            @Valid @RequestBody PaymentProofRequest request,
+            @AuthenticationPrincipal AuthUser actor) {
+        return paymentService.attachRefundProof(id, request.proofUrl(), actor == null ? null : actor.id());
     }
 
     @PatchMapping("/{id}/reconcile")
