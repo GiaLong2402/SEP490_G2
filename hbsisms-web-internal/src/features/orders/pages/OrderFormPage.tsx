@@ -297,7 +297,7 @@ export default function OrderFormPage() {
           );
         } else {
           setShippingNotice(
-            q.waived ? `Miễn phí — cửa hàng chịu ${money(q.waivedAmount)}` : q.notice,
+            q.waived ? 'Miễn phí' : q.notice,
           );
         }
         setShippingFee(String(q.fee ?? 0));

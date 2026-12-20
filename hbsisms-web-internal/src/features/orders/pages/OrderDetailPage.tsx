@@ -561,7 +561,7 @@ export default function OrderDetailPage() {
                     ],
                   ] as [string, ReactNode][])
                 : order.shippingFeeWaived
-                  ? ([['Miễn phí (cửa hàng chịu)', money(order.shippingFeeWaived)]] as [string, string][])
+                  ? ([['Phí giao', 'Miễn phí']] as [string, string][])
                   : []),
             ]} />
             {(order.shipAddressText || order.address) && (
