@@ -79,6 +79,28 @@ public class BomExplosionService {
         return explodeLines(productId, physicalTrayCount, LineKind.COUNT);
     }
 
+    /**
+     * Tính lại tồn dùng được + đủ/thiếu cho snapshot NVL theo kg của lệnh nháp (sau nhập / xuất NVL
+     * khác, snapshot lúc lưu lệnh đã cũ). Chỉ cập nhật trên object; transaction readOnly không ghi DB.
+     */
+    public void refreshAvailability(List<ProductionOrderMaterialLine> lines) {
+        if (lines == null || lines.isEmpty()) {
+            return;
+        }
+        LocalDate today = LocalDate.now(clock.withZone(VN));
+        for (ProductionOrderMaterialLine line : lines) {
+            if (line.getRawMaterial() == null || line.getRequiredQty() == null) {
+                continue;
+            }
+            BigDecimal usable = rawMaterialLotRepository.sumUsableRemaining(line.getRawMaterial().getId(), today);
+            if (usable == null) {
+                usable = BigDecimal.ZERO;
+            }
+            line.setOnHandQty(usable);
+            line.setSufficient(usable.compareTo(line.getRequiredQty()) >= 0);
+        }
+    }
+
     private ExplosionResult explodeLines(Long productId, BigDecimal qty, LineKind kind) {
         if (qty == null || qty.compareTo(BigDecimal.ZERO) <= 0) {
             throw ApiException.badRequest(

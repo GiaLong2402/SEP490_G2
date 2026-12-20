@@ -175,7 +175,9 @@ public record ProductionOrderResponse(
                 variant == null ? null : PackSizes.weightKg(variant),
                 finished == null ? null : finished.getId(),
                 finished == null ? null : finished.getCode(),
-                order.allMaterialsSufficient(),
+                materials.isEmpty()
+                        ? order.allMaterialsSufficient()
+                        : materials.stream().allMatch(ProductionOrderMaterialLineResponse::sufficient),
                 materials.size(),
                 issue == null ? null : issue.getId(),
                 issue == null ? null : issue.getCode(),
