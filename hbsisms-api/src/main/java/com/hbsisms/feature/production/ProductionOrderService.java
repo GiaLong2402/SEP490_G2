@@ -1541,6 +1541,9 @@ public class ProductionOrderService {
         if (lines == null || lines.isEmpty()) {
             lines = materialLineRepository.findByProductionOrder_IdOrderBySortOrderAscIdAsc(order.getId());
         }
+        if (order.getStatus() == ProductionOrderStatus.DRAFT) {
+            bomExplosionService.refreshAvailability(lines);
+        }
         List<ProductionOrderMaterialLineResponse> materials =
                 lines.stream().map(ProductionOrderMaterialLineResponse::from).toList();
         List<ProductionLeftoverResponse> leftovers = leftoverRepository
