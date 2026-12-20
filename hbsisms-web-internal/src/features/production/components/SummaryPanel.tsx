@@ -5,7 +5,7 @@ import { Link } from 'react-router-dom';
 import { isOwnerOrAdmin, useAuth } from '@/features/auth';
 import { receiptsApi, useUnitLabel } from '@/features/receipts';
 import { date, money, num } from '@/shared/lib/format';
-import { InfoTip, LinkButton } from '@/shared/ui';
+import { Chip, InfoTip, LinkButton } from '@/shared/ui';
 import { useMaterialIssue } from '../hooks';
 import {
   actualPhysicalQty,
@@ -136,6 +136,11 @@ export function SummaryPanel({ order }: { order: ProductionOrder }) {
   const planTotal = Number(order.estimatedMaterialCost) || 0;
   const planPack = money2(Math.max(0, planTotal - planNvl));
   const showMoneyWhy = Math.abs(materialDiff) >= 0.01;
+  /** Không lệch gì so với kế hoạch → gắn nhãn "Khớp kế hoạch" lên bảng. */
+  const matchesPlan =
+    received - planQty === 0 &&
+    !showMoneyWhy &&
+    [unitDiff, unitOneDiff, unitHalfDiff].every((d) => d === null || d === 0);
 
   const rows: { k: string; plan: string; real: string; diff: string; cls: string; note?: string }[] = [
     {
@@ -147,7 +152,7 @@ export function SummaryPanel({ order }: { order: ProductionOrder }) {
       note: defectDisp ? `Hỏng ${num(defectDisp)} khay` : undefined,
     },
     {
-      k: 'Tiền NVL + VT',
+      k: 'Tiền nguyên liệu + vật tư đóng gói',
       plan: money(order.estimatedMaterialCost),
       real: money(order.actualMaterialCost),
       diff: signed(materialDiff, money),
@@ -263,8 +268,8 @@ export function SummaryPanel({ order }: { order: ProductionOrder }) {
           accent={!hasClosedCost}
           label={
             <>
-              Giá vốn tạm
-              <InfoTip label="Ghi chú giá vốn tạm">
+              {hasClosedCost ? 'Giá vốn tạm' : 'Giá vốn'}
+              <InfoTip label="Ghi chú giá vốn">
                 {mixed
                   ? 'Tạm = NVL theo ĐG WAC lúc xuất ÷ kg quy đổi (khay = × cân). Chốt = định giá lại theo ĐG NVL bình quân kỳ khi khóa sổ — có thể lệch nhẹ, không gồm điện–nước–gas.'
                   : 'Tạm = NVL theo ĐG WAC lúc xuất ÷ số khay đạt. Chốt = định giá lại theo ĐG NVL bình quân kỳ khi khóa sổ — có thể lệch nhẹ, không gồm điện–nước–gas.'}
@@ -295,7 +300,7 @@ export function SummaryPanel({ order }: { order: ProductionOrder }) {
           accent={hasClosedCost}
           label={
             <>
-              {hasClosedCost ? 'Giá vốn chốt' : 'Tổng chi phí NVL'}
+              {hasClosedCost ? 'Giá vốn chốt' : 'Tổng tiền nguyên liệu'}
               {hasClosedCost && (
                 <InfoTip label="Giá vốn chốt">
                   Tiền NVL chốt ÷ kg quy đổi — sau khóa sổ. Chi phí SX không cộng vào đây.
@@ -321,15 +326,15 @@ export function SummaryPanel({ order }: { order: ProductionOrder }) {
                 )}
                 <CostLine k="Tiền NVL chốt" v={money(order.materialCostFinal)} />
               </div>
-            ) : (
+            ) : leftover ? (
               <div className="mt-1 space-y-1">
                 <CostLine
                   k="Nguyên liệu"
                   v={money(order.actualMaterialCost)}
-                  note={leftover ? `đã trừ ${money(leftover)} dư trả lại` : undefined}
+                  note={`đã trừ ${money(leftover)} dư trả lại`}
                 />
               </div>
-            )
+            ) : undefined
           }
         />
       </div>
@@ -373,7 +378,18 @@ export function SummaryPanel({ order }: { order: ProductionOrder }) {
         </Section>
       )}
 
-      <Section flush title="Kế hoạch so với thực tế">
+      <Section
+        flush
+        title="Kế hoạch so với thực tế"
+        right={
+          matchesPlan ? (
+            <Chip tone="green">
+              <CheckCircle2 size={12} className="mr-1" aria-hidden />
+              Khớp kế hoạch
+            </Chip>
+          ) : undefined
+        }
+      >
         <div className="overflow-x-auto">
           <table className="w-full min-w-[560px] border-collapse text-body">
             <thead>
@@ -401,7 +417,7 @@ export function SummaryPanel({ order }: { order: ProductionOrder }) {
         </div>
         {showMoneyWhy && (
           <div className="border-t border-line px-4 py-3 text-small text-ink-muted">
-            <p className="font-medium text-ink">Vì sao lệch tiền NVL + VT?</p>
+            <p className="font-medium text-ink">Vì sao lệch tiền nguyên liệu và vật tư đóng gói?</p>
             <ul className="mt-1.5 list-disc space-y-1 pl-4">
               <li>
                 Kế hoạch lúc lập lệnh ≈ NVL {money(planNvl)}
@@ -432,14 +448,14 @@ export function SummaryPanel({ order }: { order: ProductionOrder }) {
 
       <Section title="Hàng đã nhập kho">
         <dl className="space-y-3 px-4 pb-2 pt-1">
-          <Row k="Mã lô" v={<span className="font-mono">{lotCode ?? '—'}</span>} />
+          <Row k="Lô thành phẩm" v={<span className="font-mono">{lotCode ?? '—'}</span>} />
           <Row
             k="Số khay"
             v={`${num(received)} khay`}
             sub={order.actualQty != null && order.actualQty !== received ? `Báo đạt ${num(order.actualQty)}, đếm lại khi nhập kho` : undefined}
           />
           <Row
-            k="Vốn / khay (lô)"
+            k="Giá vốn / khay"
             v={money(putAway?.unitCostFinal ?? putAway?.unitCost ?? (mixed ? null : unit))}
             sub={
               putAway?.unitCostFinal != null
@@ -447,7 +463,7 @@ export function SummaryPanel({ order }: { order: ProductionOrder }) {
                 : undefined
             }
           />
-          <Row k="Vị trí" v={locationMain} sub={putAway?.warehouseName ?? undefined} />
+          <Row k="Vị trí trong kho" v={locationMain} sub={putAway?.warehouseName ?? undefined} />
           <Row k="Hạn sử dụng" v={putAway?.expDate ? date(putAway.expDate) : '—'} />
           <Row
             k="Phiếu nhập"
