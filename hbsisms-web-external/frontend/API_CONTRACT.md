@@ -285,6 +285,16 @@ File FE: `src/api/payments.js`. Dùng ở màn quét QR (bước 4) và trang k�
   - Chi tiết đơn: `paidAmount > total` → khách thấy "Bạn đã chuyển …, nhiều hơn tiền đơn …, cửa hàng sẽ liên hệ hoàn lại phần thừa" (tự ẩn khi đã hoàn).
 - **Ghi nhận hoàn (#40):** nội bộ `POST /payments/refund` — tạo phiếu `direction=refund` (TM/CK), clear `needsRefund`, cập nhật `paymentStatus` đơn (`refunded` khi net=0). Không gọi PayOS refund API; không tự hủy đơn.
 
+## 6. Chính sách cửa hàng (khách chưa đăng nhập cũng đọc được)
+
+File FE: `src/api/policySettings.js` → `normalizePolicySettings` trong `src/content/storePolicies.js` (thiếu field → dùng `DEFAULT_POLICY_SETTINGS`). Dùng ở trang `/chinh-sach`, tóm tắt cọc, đăng ký.
+
+| Method | URL | Trả về |
+|---|---|---|
+| GET | `/storefront/policy-settings` | `{ alwaysFreeShipMaxKm, freeShipMaxKm, freeShipThreshold, busHandoffKm, maxDeliveryKm, busFeeNotice, depositPercent, depositPaymentHours, largeOrderQtyThreshold, largeOrderValueThreshold, deliveryFailRefundPercent, feeBands[] }` |
+
+- `deliveryFailRefundPercent` (int 1–100, mặc định 70) = cấu hình admin `delivery_fail_refund_percent`: % tiền hàng hoàn cho khách khi giao thất bại sau khi hàng đã gửi đi (cửa hàng tự giao hoặc gửi nhà xe). Cùng số Chủ dùng khi hoàn ở trang Hoàn hàng nội bộ. Hiện ở mục "Đổi trả".
+
 ---
 
 ## Trạng thái nối

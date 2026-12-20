@@ -34,6 +34,7 @@ export const DEFAULT_POLICY_SETTINGS = {
   depositPaymentHours: 24,
   largeOrderQtyThreshold: 50,
   largeOrderValueThreshold: 5_000_000,
+  deliveryFailRefundPercent: 70,
   feeBands: [],
 }
 
@@ -57,6 +58,7 @@ export function normalizePolicySettings(raw) {
     depositPaymentHours: n(raw.depositPaymentHours, d.depositPaymentHours),
     largeOrderQtyThreshold: n(raw.largeOrderQtyThreshold, d.largeOrderQtyThreshold),
     largeOrderValueThreshold: n(raw.largeOrderValueThreshold, d.largeOrderValueThreshold),
+    deliveryFailRefundPercent: n(raw.deliveryFailRefundPercent, d.deliveryFailRefundPercent),
     feeBands: Array.isArray(raw.feeBands) ? raw.feeBands : [],
   }
 }
@@ -182,6 +184,7 @@ export function buildStorePolicySections(s = DEFAULT_POLICY_SETTINGS) {
   const max = s.maxDeliveryKm
   const pct = s.depositPercent
   const hours = s.depositPaymentHours
+  const failRefundPct = s.deliveryFailRefundPercent
   const freeRadius = s.freeShipMaxKm
   const freeThreshold = s.freeShipThreshold
 
@@ -285,6 +288,8 @@ export function buildStorePolicySections(s = DEFAULT_POLICY_SETTINGS) {
       bullets: [
         'Hàng lỗi do cửa hàng: đổi hoặc trả sau khi kiểm nhận.',
         'Từ chối nhận không lý do hợp lệ / sai địa chỉ do bạn: xử lý như giao thất bại; có thể phát sinh phí giao lại.',
+        `Giao thất bại do bạn (từ chối nhận, sai địa chỉ, không liên lạc được…) sau khi hàng đã được gửi đi — cửa hàng tự giao hoặc gửi nhà xe: cửa hàng hoàn ${failRefundPct}% tiền hàng. Phí ship nhà xe không thuộc khoản hoàn.`,
+        'Giao thất bại do lỗi cửa hàng: hoàn đủ tiền đã thanh toán.',
       ],
     },
     {
