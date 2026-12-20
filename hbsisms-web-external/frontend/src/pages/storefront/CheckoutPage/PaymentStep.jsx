@@ -83,7 +83,9 @@ export default function PaymentStep({ order, payment }) {
   // Đếm hết 2 phút ân hạn (khớp "khoảng 2 phút" trong thông báo)
   const checkLeft = Math.max(0, Math.round((holdAt + PAYMENT_GRACE_SECONDS * 1000 - now) / 1000))
   const resultUrl = `${ROUTES.PAYMENT_RESULT}?orderCode=${payment.payosOrderCode}`
-  const showSimulate = import.meta.env.DEV && !lapsed
+  // Nút giả lập: luôn có khi chạy dev; trên bản deploy chỉ hiện khi bật VITE_SHOW_PAYOS_SIMULATE=true (demo).
+  const simulateEnabled = import.meta.env.DEV || import.meta.env.VITE_SHOW_PAYOS_SIMULATE === 'true'
+  const showSimulate = simulateEnabled && !lapsed
 
   async function handleSimulatePaid() {
     if (simulating) return
