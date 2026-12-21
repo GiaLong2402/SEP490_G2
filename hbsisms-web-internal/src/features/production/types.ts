@@ -143,6 +143,10 @@ export interface FinishedPutAway {
   unitCost?: number | null;
   /** Giá vốn / khay chốt sau khóa sổ. */
   unitCostFinal?: number | null;
+  /** Tổng số khay thực nhập kho (có thể khác số báo đạt). */
+  receivedQty?: number | null;
+  /** Tổng kg thực nhập = Σ khay × cân nặng khay. */
+  receivedKg?: number | null;
 }
 
 export interface ProductionLeftover {

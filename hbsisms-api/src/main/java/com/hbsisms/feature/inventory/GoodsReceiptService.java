@@ -1229,14 +1229,20 @@ public class GoodsReceiptService {
         if (receiptId == null) {
             return null;
         }
-        GoodsReceiptLine line = goodsReceiptLineRepository.findByReceipt_IdOrderByLineNoAsc(receiptId).stream()
+        List<GoodsReceiptLine> received = goodsReceiptLineRepository.findByReceipt_IdOrderByLineNoAsc(receiptId).stream()
                 .filter(l -> l.getProductVariant() != null
                         && l.getQtyReceived() != null
                         && l.getQtyReceived().signum() > 0)
-                .findFirst()
-                .orElse(null);
-        if (line == null) {
+                .toList();
+        if (received.isEmpty()) {
             return null;
+        }
+        GoodsReceiptLine line = received.get(0);
+        BigDecimal receivedQty = BigDecimal.ZERO;
+        BigDecimal receivedKg = BigDecimal.ZERO;
+        for (GoodsReceiptLine l : received) {
+            receivedQty = receivedQty.add(l.getQtyReceived());
+            receivedKg = receivedKg.add(l.getQtyReceived().multiply(PackSizes.trayWeightKg(l.getProductVariant())));
         }
         Location location = stockLedgerRepository.findByRefTypeAndRefIdForAllocation(REF_TYPE, receiptId).stream()
                 .filter(e -> e.getEntryType() == LedgerEntryType.IN && e.getLocation() != null)
@@ -1253,7 +1259,9 @@ public class GoodsReceiptService {
                 location == null ? null : location.getZone(),
                 location == null || location.getWarehouse() == null ? null : location.getWarehouse().getName(),
                 lot == null ? null : lot.getUnitCost(),
-                lot == null ? null : lot.getUnitCostFinal());
+                lot == null ? null : lot.getUnitCostFinal(),
+                receivedQty,
+                receivedKg.setScale(4, RoundingMode.HALF_UP));
     }
 
     /**

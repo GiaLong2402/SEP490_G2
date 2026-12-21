@@ -13,4 +13,8 @@ public record FinishedPutAwayResponse(
         /** Giá vốn / khay tạm lúc nhập TP. */
         BigDecimal unitCost,
         /** Giá vốn / khay chốt sau khóa sổ (null nếu chưa chốt). */
-        BigDecimal unitCostFinal) {}
+        BigDecimal unitCostFinal,
+        /** Tổng số khay thực nhập kho trên phiếu (có thể khác số báo đạt). */
+        BigDecimal receivedQty,
+        /** Tổng kg thực nhập = Σ số khay × cân nặng khay — mẫu số giá vốn / kg. */
+        BigDecimal receivedKg) {}
