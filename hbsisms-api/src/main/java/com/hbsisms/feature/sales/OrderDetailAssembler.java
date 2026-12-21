@@ -16,6 +16,7 @@ import com.hbsisms.feature.sales.dto.OrderListItemResponse;
 import com.hbsisms.feature.sales.dto.OrderReturnViewResponse;
 import com.hbsisms.feature.sales.dto.PaymentViewResponse;
 import com.hbsisms.feature.sales.dto.ShippingQuoteResponse;
+import com.hbsisms.feature.system.AppConfigService;
 import com.hbsisms.feature.system.AuditLogRepository;
 import java.math.BigDecimal;
 import java.math.RoundingMode;
@@ -40,6 +41,7 @@ public class OrderDetailAssembler {
     private final SalesReturnRepository salesReturnRepository;
     private final AuditLogRepository auditLogRepository;
     private final ShippingFeeService shippingFeeService;
+    private final AppConfigService appConfigService;
 
     public OrderDetailAssembler(
             DeliveryRepository deliveryRepository,
@@ -47,7 +49,9 @@ public class OrderDetailAssembler {
             OrderEventRepository orderEventRepository,
             SalesReturnRepository salesReturnRepository,
             AuditLogRepository auditLogRepository,
-            ShippingFeeService shippingFeeService) {
+            ShippingFeeService shippingFeeService,
+            AppConfigService appConfigService) {
+        this.appConfigService = appConfigService;
         this.deliveryRepository = deliveryRepository;
         this.paymentRepository = paymentRepository;
         this.orderEventRepository = orderEventRepository;
@@ -211,7 +215,8 @@ public class OrderDetailAssembler {
                 order.getShippingFeeWaived(),
                 order.getShippingFeeOverrideReason(),
                 shippingDisplay.feeReference(),
-                shippingDisplay.payOnDelivery());
+                shippingDisplay.payOnDelivery(),
+                appConfigService.quickReturnWindowHours());
     }
 
     /**

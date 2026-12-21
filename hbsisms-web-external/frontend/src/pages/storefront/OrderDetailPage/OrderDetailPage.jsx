@@ -31,6 +31,8 @@ import {
 } from '@/constants/orderStatus'
 import { ROUTES, orderReceiptPath, resumePaymentPath } from '@/constants/routes'
 import { useAsync } from '@/hooks/useAsync'
+import { useStorePolicySettings } from '@/hooks/useStorePolicySettings'
+import { storePhoneHref } from '@/content/storePolicies'
 import { useRealtimeSubscription } from '@/hooks/useCustomerRealtime'
 import { formatDateTime, formatSchedule } from '@/utils/date'
 import { formatPrice } from '@/utils/formatPrice'
@@ -128,8 +130,9 @@ function OrderDetail({ order, onChanged }) {
   const schedule = formatSchedule(order.schedule)
   const isBusOrder = Boolean(order.shippingPayOnDelivery || order.carrierPickup?.shipperType === 'carrier')
   const carrier = order.carrierPickup?.shipperType === 'carrier' ? order.carrierPickup : null
+  const { settings: store } = useStorePolicySettings()
   const shipTitle = !order.isDelivery
-    ? 'Nhận tại cửa hàng Hòa Bình'
+    ? `Nhận tại cửa hàng ${store.storeName}`
     : isBusOrder
       ? 'Giao qua nhà xe'
       : 'Nhân viên cửa hàng giao'
@@ -142,7 +145,8 @@ function OrderDetail({ order, onChanged }) {
   const waitingDriver = order.isDelivery && isBusOrder && !carrier && !['cancelled', 'expired'].includes(uiStatus)
   const awaitingPayment = uiStatus === 'awaiting_payment' && !checking
   const awaitingSettlement = uiStatus === 'awaiting_settlement'
-  const awaitingReceipt = uiStatus === 'awaiting_receipt' || order.canConfirmReceived
+  // Nhận tại cửa hàng: nhân viên chốt hoàn tất khi khách lấy tại quầy, khách không cần bấm «Đã nhận hàng».
+  const awaitingReceipt = order.isDelivery && (uiStatus === 'awaiting_receipt' || order.canConfirmReceived)
   const awaitingDeposit = awaitingPayment && order.isPreorder && order.paymentStatus === 'UNPAID'
   const canCancel = order.canCancel && !checking
   const depositCancelOutcome = String(order.depositCancelOutcome || 'NONE').toUpperCase()
@@ -327,6 +331,28 @@ function OrderDetail({ order, onChanged }) {
               </div>
             )}
             <dl className="od-facts">
+              {!order.isDelivery && (
+                <div>
+                  <dt>Địa chỉ</dt>
+                  <dd>{store.storeAddress}</dd>
+                </div>
+              )}
+              {!order.isDelivery && store.storePhone && (
+                <div>
+                  <dt>Điện thoại</dt>
+                  <dd className="is-strong">
+                    <a className="od-facts__call" href={storePhoneHref(store.storePhone)}>
+                      {store.storePhone}
+                    </a>
+                  </dd>
+                </div>
+              )}
+              {!order.isDelivery && store.storeOpeningHours && (
+                <div>
+                  <dt>Giờ mở cửa</dt>
+                  <dd>{store.storeOpeningHours}</dd>
+                </div>
+              )}
               {carrier && carrier.driverLicensePlate && (
                 <div>
                   <dt>Biển số</dt>

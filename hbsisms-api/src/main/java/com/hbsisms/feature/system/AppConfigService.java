@@ -51,6 +51,16 @@ public class AppConfigService {
     public static final String ORDER_DISCOUNT_APPROVE_PCT = "order_discount_approve_pct";
     public static final String SALES_UNPAID_HOLD_HOURS = "sales_unpaid_hold_hours";
     public static final String SALES_HOLD_WARN_MINUTES = "sales_hold_warn_minutes";
+    /**
+     * Số giờ (từ lúc giao thành công) nút «Hoàn hàng» còn hiện trên trang chi tiết đơn. 0 = luôn hiện.
+     * Chỉ ẩn nút — tạo phiếu hoàn ở màn Hoàn hàng không bị giới hạn thời gian.
+     */
+    public static final String QUICK_RETURN_WINDOW_HOURS = "quick_return_window_hours";
+    /** Thông tin cửa hàng — hiện ở trang thanh toán, đơn nhận tại quầy, biên lai. */
+    public static final String STORE_NAME = "store_name";
+    public static final String STORE_ADDRESS = "store_address";
+    public static final String STORE_PHONE = "store_phone";
+    public static final String STORE_OPENING_HOURS = "store_opening_hours";
     /** % markup trên giá vốn để gợi ý giá bán (Inter 1 dòng 53). */
     public static final String SELL_PRICE_MARKUP_PERCENT = "sell_price_markup_percent";
 
@@ -85,6 +95,11 @@ public class AppConfigService {
     public static final int DEFAULT_ORDER_DISCOUNT_APPROVE_PCT = 5;
     public static final int DEFAULT_SALES_UNPAID_HOLD_HOURS = 24;
     public static final int DEFAULT_SALES_HOLD_WARN_MINUTES = 60;
+    public static final int DEFAULT_QUICK_RETURN_WINDOW_HOURS = 24;
+    public static final String DEFAULT_STORE_NAME = "Hải sản Hòa Bình";
+    public static final String DEFAULT_STORE_ADDRESS = "Hải Phòng";
+    public static final String DEFAULT_STORE_PHONE = "";
+    public static final String DEFAULT_STORE_OPENING_HOURS = "7:00 – 20:00 hằng ngày";
     public static final int DEFAULT_SELL_PRICE_MARKUP_PERCENT = 30;
     /** SL khay mỗi dòng ≥ mức này → đặt trước có cọc (0 = tắt theo khay). */
     public static final int DEFAULT_LARGE_ORDER_QTY_THRESHOLD = 50;
@@ -340,6 +355,40 @@ public class AppConfigService {
         return set.stream().sorted().toList();
     }
 
+    public String storeName() {
+        return stringOr(STORE_NAME, DEFAULT_STORE_NAME);
+    }
+
+    public String storeAddress() {
+        return stringOr(STORE_ADDRESS, DEFAULT_STORE_ADDRESS);
+    }
+
+    /** Admin để trống = chưa có số (trả {@code null}). */
+    public String storePhone() {
+        return optionalString(STORE_PHONE, DEFAULT_STORE_PHONE);
+    }
+
+    /** Admin để trống = không hiển thị giờ mở cửa (trả {@code null}). */
+    public String storeOpeningHours() {
+        return optionalString(STORE_OPENING_HOURS, DEFAULT_STORE_OPENING_HOURS);
+    }
+
+    /** Có dòng cấu hình thì dùng đúng giá trị (kể cả trống → null); chưa có dòng → mặc định. */
+    private String optionalString(String key, String defaultValue) {
+        return appConfigRepository
+                .findById(key)
+                .map(row -> Strings.trimToNull(row.getValue()))
+                .orElseGet(() -> Strings.trimToNull(defaultValue));
+    }
+
+    private String stringOr(String key, String defaultValue) {
+        return appConfigRepository
+                .findById(key)
+                .map(AppConfig::getValue)
+                .map(Strings::trimToNull)
+                .orElse(defaultValue);
+    }
+
     /** Câu báo cước nhà xe cho khách. */
     public String busFeeNotice() {
         return appConfigRepository
@@ -379,6 +428,11 @@ public class AppConfigService {
      */
     public int salesUnpaidHoldHours() {
         return Math.max(1, getInt(SALES_UNPAID_HOLD_HOURS, DEFAULT_SALES_UNPAID_HOLD_HOURS));
+    }
+
+    /** Số giờ nút «Hoàn hàng» trên đơn còn hiện sau khi giao (mặc định 24; 0 = luôn hiện). */
+    public int quickReturnWindowHours() {
+        return Math.max(0, getInt(QUICK_RETURN_WINDOW_HOURS, DEFAULT_QUICK_RETURN_WINDOW_HOURS));
     }
 
     /** Báo Sales trước khi hết hạn giữ (phút, mặc định 60). */

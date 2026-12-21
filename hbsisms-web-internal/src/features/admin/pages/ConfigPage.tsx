@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useState, type FormEvent, type ReactNode } from 'react';
 import { useQuery } from '@tanstack/react-query';
-import { Boxes, CreditCard, PackageCheck, PiggyBank, RotateCcw, Settings2, ShoppingCart, Truck, type LucideIcon } from 'lucide-react';
+import { Boxes, CreditCard, PackageCheck, PiggyBank, RotateCcw, Settings2, ShoppingCart, Store, Truck, type LucideIcon } from 'lucide-react';
 import { isMockMode } from '@/shared/api/config';
 import { useAction } from '@/shared/api/useAction';
 import { resetMockData } from '../resetMockData';
@@ -30,6 +30,14 @@ type Group = { id: string; title: string; blurb: string; icon: LucideIcon; keys:
 
 const GROUPS: Group[] = [
   {
+    id: 'store',
+    title: 'Thông tin cửa hàng',
+    blurb: 'Hiện cho khách khi nhận tại cửa hàng và trên biên lai.',
+    icon: Store,
+    note: 'Đổi địa chỉ ở đây không đổi vị trí tính phí giao hàng — chuyển địa điểm cần báo kỹ thuật cập nhật tọa độ.',
+    keys: ['store_name', 'store_address', 'store_phone', 'store_opening_hours'],
+  },
+  {
     id: 'inventory',
     title: 'Kho & hạn dùng',
     blurb: 'Khi nào báo tồn thấp, sắp hết hạn và ngừng bán.',
@@ -48,7 +56,7 @@ const GROUPS: Group[] = [
     title: 'Bán hàng',
     blurb: 'Giữ hàng, duyệt giảm giá và gợi ý giá bán.',
     icon: ShoppingCart,
-    keys: ['sales_unpaid_hold_hours', 'sales_hold_warn_minutes', 'order_discount_approve_pct', 'sell_price_markup_percent'],
+    keys: ['sales_unpaid_hold_hours', 'sales_hold_warn_minutes', 'order_discount_approve_pct', 'sell_price_markup_percent', 'quick_return_window_hours'],
   },
   {
     id: 'payment',
@@ -94,6 +102,22 @@ const GROUPS: Group[] = [
 
 /** Câu hỏi ngắn cho người dùng; `tip` là chi tiết phụ hiện khi rê chuột vào (i). */
 const COPY: Record<string, { title: string; hint?: string; tip?: string }> = {
+  store_name: {
+    title: 'Tên cửa hàng',
+    hint: 'In trên đầu biên lai.',
+  },
+  store_address: {
+    title: 'Địa chỉ cửa hàng',
+    hint: 'Khách chọn nhận tại cửa hàng sẽ thấy địa chỉ này.',
+  },
+  store_phone: {
+    title: 'Số điện thoại cửa hàng',
+    hint: 'Để trống nếu chưa có.',
+  },
+  store_opening_hours: {
+    title: 'Giờ mở cửa',
+    hint: 'Ví dụ: 7:00 – 20:00 hằng ngày. Để trống để ẩn.',
+  },
   low_stock_threshold: {
     title: 'Báo tồn thấp khi còn dưới',
     hint: 'Chỉ đếm hàng còn bán được.',
@@ -128,6 +152,11 @@ const COPY: Record<string, { title: string; hint?: string; tip?: string }> = {
     title: 'Mức lãi gợi ý khi đặt giá bán',
     hint: 'Chỉ gợi ý, không tự đổi giá đang bán.',
     tip: 'Giá gợi ý = giá vốn mỗi khay × (1 + % này), hiện sau khi sản xuất xong.',
+  },
+  quick_return_window_hours: {
+    title: 'Nút “Hoàn hàng” trên đơn hiện trong',
+    hint: 'Tính từ lúc giao thành công. Nhập 0 để luôn hiện.',
+    tip: 'Quá hạn chỉ ẩn nút trên trang đơn. Khách khiếu nại muộn vẫn tạo phiếu ở menu Hoàn hàng.',
   },
   payment_hold_minutes: {
     title: 'Giữ hàng chờ quét QR',
@@ -242,7 +271,7 @@ function ValueInput({ row, field, label }: { row: AppConfig; field: ReturnType<t
         max={field.max}
         value={field.value}
         onChange={(e) => field.setValue(e.target.value)}
-        className={`text-right ${unit ? 'pr-14' : ''}`}
+        className={`${row.valueType === 'int' ? 'text-right' : ''} ${unit ? 'pr-14' : ''}`}
         aria-invalid={field.invalid || undefined}
       />
       {unit && (

@@ -12,6 +12,7 @@ import com.hbsisms.feature.payment.PaymentRepository;
 import com.hbsisms.feature.payment.PaymentStatus;
 import com.hbsisms.feature.payment.PayTxnStatus;
 import com.hbsisms.feature.sales.dto.OrderDetailResponse;
+import com.hbsisms.feature.system.AppConfigService;
 import com.hbsisms.feature.system.AuditLog;
 import com.hbsisms.feature.system.AuditLogRepository;
 import com.hbsisms.feature.user.AppUser;
@@ -44,6 +45,9 @@ class OrderDetailAssemblerTest {
 
     @Mock
     private ShippingFeeService shippingFeeService;
+
+    @Mock
+    private AppConfigService appConfigService;
 
     @InjectMocks
     private OrderDetailAssembler assembler;
@@ -123,6 +127,17 @@ class OrderDetailAssemblerTest {
         assertThat(detail.deliveries()).isEmpty();
         assertThat(detail.events()).isEmpty();
         assertThat(detail.canCancel()).isTrue();
+    }
+
+    @Test
+    void assemble_returnsConfiguredQuickReturnWindow() {
+        SalesOrder order = baseOrderForCancel(11L, OrderState.COMPLETED);
+        stubEmptyRelated(11L);
+        when(appConfigService.quickReturnWindowHours()).thenReturn(48);
+
+        OrderDetailResponse detail = assembler.assemble(order);
+
+        assertThat(detail.returnWindowHours()).isEqualTo(48);
     }
 
     @Test

@@ -16,6 +16,7 @@ import com.hbsisms.feature.system.AuditLogService;
 import com.hbsisms.feature.user.UserRepository;
 import java.math.BigDecimal;
 import java.time.Instant;
+import java.util.List;
 import java.util.Optional;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -29,6 +30,8 @@ class CounterFulfillmentServiceTest {
 
     @Mock
     private SalesOrderRepository salesOrderRepository;
+    @Mock
+    private DeliveryRepository deliveryRepository;
     @Mock
     private OrderEventRepository orderEventRepository;
     @Mock
@@ -46,6 +49,7 @@ class CounterFulfillmentServiceTest {
     void setUp() {
         service = new CounterFulfillmentService(
                 salesOrderRepository,
+                deliveryRepository,
                 orderEventRepository,
                 orderAllocationService,
                 salesOrderService,
@@ -68,6 +72,46 @@ class CounterFulfillmentServiceTest {
         verify(orderAllocationService).issueOutHeldForOrder(order, 1L);
         verify(salesOrderRepository).save(order);
         verify(orderEventRepository).save(any(OrderEvent.class));
+    }
+
+    @Test
+    void completeAtCounter_pickup_closesReadyDelivery() {
+        SalesOrder order = paidOrder(9L, OrderState.PREPARING);
+        order.setFulfillmentMethod(FulfillmentMethod.PICKUP);
+        Delivery ready = new Delivery();
+        ready.setOrder(order);
+        ready.setState(DeliveryState.READY);
+        Delivery failed = new Delivery();
+        failed.setOrder(order);
+        failed.setState(DeliveryState.FAILED);
+        when(salesOrderRepository.findWithDetailsById(9L)).thenReturn(Optional.of(order));
+        when(orderAllocationService.issueOutHeldForOrder(order, 1L)).thenReturn(1);
+        when(deliveryRepository.findByOrder_IdOrderByIdAsc(9L)).thenReturn(List.of(failed, ready));
+
+        service.completeAtCounter(9L, 1L);
+
+        assertThat(order.getState()).isEqualTo(OrderState.COMPLETED);
+        assertThat(ready.getState()).isEqualTo(DeliveryState.DELIVERED);
+        assertThat(ready.getDeliveredAt()).isNotNull();
+        assertThat(failed.getState()).isEqualTo(DeliveryState.FAILED);
+        verify(deliveryRepository).save(ready);
+        verify(deliveryRepository, never()).save(failed);
+    }
+
+    @Test
+    void completeAtCounter_toShip_returns409UseReceivedButton() {
+        SalesOrder order = paidOrder(9L, OrderState.TO_SHIP);
+        when(salesOrderRepository.findWithDetailsById(9L)).thenReturn(Optional.of(order));
+
+        assertThatThrownBy(() -> service.completeAtCounter(9L, 1L))
+                .isInstanceOf(ApiException.class)
+                .satisfies(ex -> {
+                    ApiException api = (ApiException) ex;
+                    assertThat(api.getStatus()).isEqualTo(HttpStatus.CONFLICT);
+                    assertThat(api.getMessage()).contains("Đã nhận");
+                });
+        verify(orderAllocationService, never()).issueOutHeldForOrder(any(), anyLong());
+        verify(salesOrderRepository, never()).save(any());
     }
 
     @Test

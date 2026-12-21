@@ -311,6 +311,9 @@ public class MeOrderService {
     @Transactional
     public MeOrderDetailResponse confirmReceivedMine(Customer customer, String code) {
         SalesOrder order = requireOwned(customer, code);
+        if (isPickup(order)) {
+            throw ApiException.conflict("Đơn nhận tại cửa hàng được hoàn tất khi bạn nhận hàng tại quầy");
+        }
         if (order.getState() != OrderState.DELIVERED) {
             throw ApiException.conflict("Chỉ xác nhận nhận hàng khi cửa hàng đã giao đủ (trạng thái Đã giao)");
         }
@@ -328,6 +331,11 @@ public class MeOrderService {
             realtimeEvents.orderUpdated(order);
         }
         return toMeDetail(requireDetailed(orderId));
+    }
+
+    private static boolean isPickup(SalesOrder order) {
+        return order.getFulfillmentMethod() == null
+                || order.getFulfillmentMethod().normalized() == FulfillmentMethod.PICKUP;
     }
 
     @Transactional
@@ -662,7 +670,7 @@ public class MeOrderService {
                 cancelReason(order, events),
                 portalCanCancel(order),
                 depositCancelOutcome(order, linkedPos),
-                order.getState() == OrderState.DELIVERED,
+                order.getState() == OrderState.DELIVERED && !isPickup(order),
                 customer == null ? null : customer.getName(),
                 meCustomer,
                 order.getShipAddress() == null ? null : AddressResponse.from(order.getShipAddress()),

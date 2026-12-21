@@ -599,7 +599,7 @@ class DeliveryServiceTest {
     }
 
     @Test
-    void delivered_webPickupWithoutItems_customerReceived_marksOrderDelivered() {
+    void delivered_webPickupWithoutItems_customerReceived_completesOrder() {
         SalesOrder order = order(73L, PaymentMethod.PAYOS, PaymentStatus.PAID, OrderState.TO_SHIP);
         order.setChannel(SaleChannel.WEB);
         order.setFulfillmentMethod(FulfillmentMethod.PICKUP);
@@ -614,12 +614,30 @@ class DeliveryServiceTest {
 
         service.update(81L, markDelivered(), 9L);
 
-        assertThat(order.getState()).isEqualTo(OrderState.DELIVERED);
+        assertThat(order.getState()).isEqualTo(OrderState.COMPLETED);
         verify(orderAllocationService).issueOutHeldForOrder(eq(order), eq(9L));
         assertThat(savedEventDescriptions())
                 .anyMatch(s -> s.startsWith("Khách đã nhận Đợt 1"))
-                .contains("Đã giao đủ hàng");
-        assertThat(savedEventDescriptions()).doesNotContain("Hoàn tất đơn");
+                .contains("Khách đã nhận tại quầy — hoàn tất đơn")
+                .doesNotContain("Đã giao đủ hàng");
+    }
+
+    @Test
+    void delivered_pickupWithoutProof_completesOrder() {
+        SalesOrder order = order(76L, PaymentMethod.CASH, PaymentStatus.PAID, OrderState.TO_SHIP);
+        order.setFulfillmentMethod(FulfillmentMethod.PICKUP);
+        Delivery delivery = delivery(84L, order, DeliveryState.READY);
+        delivery.setFulfillmentMethod(FulfillmentMethod.PICKUP);
+        when(deliveryRepository.findByIdForUpdate(84L)).thenReturn(Optional.of(delivery));
+        when(userRepository.findById(9L)).thenReturn(Optional.of(actor));
+        when(salesOrderLineRepository.findByOrder_IdOrderByIdAsc(76L)).thenReturn(List.of(line(40L, 1)));
+        when(deliveryRepository.findByOrder_IdOrderByIdAsc(76L)).thenReturn(List.of(delivery));
+        when(salesOrderRepository.findById(76L)).thenReturn(Optional.of(order));
+
+        service.update(84L, new DeliveryUpdateRequest(DeliveryState.DELIVERED, null), 9L);
+
+        assertThat(delivery.getState()).isEqualTo(DeliveryState.DELIVERED);
+        assertThat(order.getState()).isEqualTo(OrderState.COMPLETED);
     }
 
     @Test

@@ -76,5 +76,7 @@ public record OrderDetailResponse(
         String shippingFeeOverrideReason,
         /** Cước tham chiếu (bậc km / nhà xe) — không thu trên đơn khi {@link #shippingPayOnDelivery}. */
         BigDecimal shippingFeeReference,
-        boolean shippingPayOnDelivery) {
+        boolean shippingPayOnDelivery,
+        /** Số giờ (từ lúc giao) nút «Hoàn hàng» còn hiện trên đơn; 0 = luôn hiện. */
+        int returnWindowHours) {
 }

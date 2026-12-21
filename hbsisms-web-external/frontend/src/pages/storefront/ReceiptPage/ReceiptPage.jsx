@@ -5,17 +5,11 @@ import { ROUTES, orderDetailPath } from '@/constants/routes'
 import LoadState from '@/components/ui/LoadState'
 import { ordersApi } from '@/api/orders'
 import { useAsync } from '@/hooks/useAsync'
+import { useStorePolicySettings } from '@/hooks/useStorePolicySettings'
 import { formatDateTime, receiptDateText } from '@/utils/date'
 import { formatPrice } from '@/utils/formatPrice'
 import { moneyToWords } from '@/utils/numberToWords'
 import './ReceiptPage.css'
-
-// TODO: lấy thông tin cửa hàng thật (địa chỉ, số điện thoại) từ cấu hình hệ thống
-const STORE_INFO = {
-  name: 'HẢI SẢN HÒA BÌNH',
-  address: 'Hải Phòng',
-  phone: 'Đang cập nhật',
-}
 
 /**
  * Biên lai bán hàng — form chung, in / lưu PDF bằng hộp thoại in của trình duyệt.
@@ -23,6 +17,7 @@ const STORE_INFO = {
 export default function ReceiptPage() {
   const { code } = useParams()
   const { data: order, loading, error, reload } = useAsync((signal) => ordersApi.getMine(code, signal), [code])
+  const { settings: store } = useStorePolicySettings()
 
   const breadcrumbs = [
     { label: 'Trang chủ', to: ROUTES.HOME },
@@ -85,12 +80,12 @@ export default function ReceiptPage() {
         <article className="receipt" aria-label="Biên lai bán hàng">
           <header className="receipt__top">
             <div className="receipt__store">
-              <strong>{STORE_INFO.name}</strong>
+              <strong>{store.storeName.toLocaleUpperCase('vi-VN')}</strong>
               <span>
-                <b>Địa chỉ:</b> {STORE_INFO.address}
+                <b>Địa chỉ:</b> {store.storeAddress}
               </span>
               <span>
-                <b>ĐT:</b> {STORE_INFO.phone}
+                <b>ĐT:</b> {store.storePhone || 'Đang cập nhật'}
               </span>
             </div>
             <div className="receipt__title">
@@ -111,7 +106,7 @@ export default function ReceiptPage() {
             </div>
             <div>
               <dt>Địa chỉ:</dt>
-              <dd>{order.isDelivery ? order.receiver.address : 'Nhận tại cửa hàng'}</dd>
+              <dd>{order.isDelivery ? order.receiver.address : `Nhận tại cửa hàng: ${store.storeAddress}`}</dd>
             </div>
             <div>
               <dt>Thanh toán:</dt>

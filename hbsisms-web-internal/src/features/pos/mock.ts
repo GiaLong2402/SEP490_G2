@@ -1,6 +1,6 @@
 import { fail, mock } from '@/shared/api/mockServer';
 import { sellUnitLabels } from '@/shared/domain/enums';
-import { db, nextCode, nextId } from '@/shared/mock/db';
+import { db, mockStoreInfo, nextCode, nextId } from '@/shared/mock/db';
 import { addOrderEvent, audit, availableQty, priceLines, requireUser, sellFefo, variantLabel } from '@/shared/mock/services';
 
 const processed = new Map<string, unknown>();
@@ -73,6 +73,7 @@ mock('POST', '/pos/checkout', ({ body, userId }) => {
       return { variantId: l.variantId, productName: label.productName, packLabel: label.packLabel, qtyLabel: `${l.qty} ${sellUnitLabels[l.unit].toLowerCase()}`, unitPrice: l.unitPrice, lineTotal: l.lineTotal };
     }),
     subtotal, discountTotal, total, tendered, change: tendered === null ? null : tendered - total,
+    ...mockStoreInfo(),
   };
   if (body.clientRef) processed.set(body.clientRef, receipt);
   return receipt;

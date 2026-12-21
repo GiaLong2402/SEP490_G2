@@ -553,6 +553,7 @@ class CheckoutServiceTest {
                 BigDecimal.ZERO,
                 null,
                 BigDecimal.ZERO,
-                false);
+                false,
+                24);
     }
 }

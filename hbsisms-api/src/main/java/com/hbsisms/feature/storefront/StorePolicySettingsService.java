@@ -46,6 +46,10 @@ public class StorePolicySettingsService {
                 appConfigService.largeOrderQtyThreshold(),
                 appConfigService.largeOrderValueThreshold(),
                 appConfigService.deliveryFailRefundPercent(),
-                bands);
+                bands,
+                appConfigService.storeName(),
+                appConfigService.storeAddress(),
+                appConfigService.storePhone(),
+                appConfigService.storeOpeningHours());
     }
 }

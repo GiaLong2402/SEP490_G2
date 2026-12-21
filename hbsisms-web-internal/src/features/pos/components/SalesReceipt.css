@@ -117,9 +117,12 @@
   font-style: italic;
 }
 
+/* Canh giữa trên cột "Người bán hàng" (cột phải của .sales-receipt__sign, gap 12px). */
 .sales-receipt__date {
-  margin: 0 0 6px;
-  text-align: right;
+  width: calc((100% - 12px) / 2);
+  margin: 0 0 6px auto;
+  text-align: center;
+  font-style: italic;
 }
 
 .sales-receipt__sign {

@@ -30,4 +30,8 @@ public record OrderReceiptResponse(
         BigDecimal discountTotal,
         BigDecimal total,
         BigDecimal tendered,
-        BigDecimal change) {}
+        BigDecimal change,
+        /** Thông tin cửa hàng (cấu hình admin) tại thời điểm in. */
+        String storeName,
+        String storeAddress,
+        String storePhone) {}
