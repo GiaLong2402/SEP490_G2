@@ -745,7 +745,10 @@ public class SalesOrderService {
                 order.getDiscountTotal(),
                 order.getTotal(),
                 null,
-                null);
+                null,
+                appConfigService.storeName(),
+                appConfigService.storeAddress(),
+                appConfigService.storePhone());
     }
 
     @Transactional

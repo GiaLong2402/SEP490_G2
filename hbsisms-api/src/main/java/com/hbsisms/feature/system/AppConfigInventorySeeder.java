@@ -90,6 +90,17 @@ public class AppConfigInventorySeeder implements ApplicationRunner {
                 AppConfigService.SALES_HOLD_WARN_MINUTES,
                 String.valueOf(AppConfigService.DEFAULT_SALES_HOLD_WARN_MINUTES),
                 "Nhắc trước khi hết giữ hàng");
+        ensureString(AppConfigService.STORE_NAME, AppConfigService.DEFAULT_STORE_NAME, "Tên cửa hàng");
+        ensureString(AppConfigService.STORE_ADDRESS, AppConfigService.DEFAULT_STORE_ADDRESS, "Địa chỉ cửa hàng");
+        ensureString(AppConfigService.STORE_PHONE, AppConfigService.DEFAULT_STORE_PHONE, "Số điện thoại cửa hàng");
+        ensureString(
+                AppConfigService.STORE_OPENING_HOURS,
+                AppConfigService.DEFAULT_STORE_OPENING_HOURS,
+                "Giờ mở cửa (khách đến lấy hàng)");
+        ensure(
+                AppConfigService.QUICK_RETURN_WINDOW_HOURS,
+                String.valueOf(AppConfigService.DEFAULT_QUICK_RETURN_WINDOW_HOURS),
+                "Nút Hoàn hàng trên đơn hiện trong N giờ sau khi giao (0 = luôn hiện)");
         ensure(
                 AppConfigService.SELL_PRICE_MARKUP_PERCENT,
                 String.valueOf(AppConfigService.DEFAULT_SELL_PRICE_MARKUP_PERCENT),

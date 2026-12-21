@@ -44,6 +44,10 @@ class StorePolicySettingsServiceTest {
         when(appConfigService.largeOrderQtyThreshold()).thenReturn(50);
         when(appConfigService.largeOrderValueThreshold()).thenReturn(5_000_000);
         when(appConfigService.deliveryFailRefundPercent()).thenReturn(70);
+        when(appConfigService.storeName()).thenReturn("Hải sản Hòa Bình");
+        when(appConfigService.storeAddress()).thenReturn("12 Lạch Tray, Hải Phòng");
+        when(appConfigService.storePhone()).thenReturn("0901234567");
+        when(appConfigService.storeOpeningHours()).thenReturn(null);
 
         DeliveryFeeRule band = new DeliveryFeeRule();
         band.setFromKm(new BigDecimal("0"));
@@ -65,6 +69,9 @@ class StorePolicySettingsServiceTest {
         assertThat(result.feeBands()).hasSize(1);
         assertThat(result.feeBands().get(0).fee()).isEqualByComparingTo("15000");
         assertThat(result.feeBands().get(0).handler()).isEqualTo(DeliveryFeeHandler.SHOP);
+        assertThat(result.storeAddress()).isEqualTo("12 Lạch Tray, Hải Phòng");
+        assertThat(result.storePhone()).isEqualTo("0901234567");
+        assertThat(result.storeOpeningHours()).isNull();
     }
 
     @Test

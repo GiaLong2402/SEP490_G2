@@ -1080,8 +1080,13 @@ class SalesOrderServiceTest {
         order.setCustomerName("Anh Minh");
         order.setPlacedBy(actor);
         when(salesOrderRepository.findWithDetailsById(17L)).thenReturn(Optional.of(order));
+        when(appConfigService.storeAddress()).thenReturn("12 Lạch Tray, Hải Phòng");
+        when(appConfigService.storePhone()).thenReturn("0901234567");
 
         var receipt = service.receipt(17L, 9L);
+
+        assertThat(receipt.storeAddress()).isEqualTo("12 Lạch Tray, Hải Phòng");
+        assertThat(receipt.storePhone()).isEqualTo("0901234567");
 
         assertThat(receipt.code()).isEqualTo("SO-17");
         assertThat(receipt.customerName()).isEqualTo("Anh Minh");
@@ -1324,7 +1329,8 @@ class SalesOrderServiceTest {
                 order.getShippingFeeWaived(),
                 order.getShippingFeeOverrideReason(),
                 order.getShippingFee() == null ? BigDecimal.ZERO : order.getShippingFee(),
-                false);
+                false,
+                24);
     }
 
     private static void setId(Object entity, Long id) {

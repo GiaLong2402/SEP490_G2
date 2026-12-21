@@ -20,4 +20,10 @@ public record StorePolicySettingsResponse(
         int largeOrderValueThreshold,
         /** % tiền hàng hoàn cho khách khi giao thất bại sau khi đã đi giao (NV / xe khách). */
         int deliveryFailRefundPercent,
-        List<StorePolicyFeeBandResponse> feeBands) {}
+        List<StorePolicyFeeBandResponse> feeBands,
+        String storeName,
+        String storeAddress,
+        /** Null = chưa cấu hình. */
+        String storePhone,
+        /** Null = không hiển thị. */
+        String storeOpeningHours) {}

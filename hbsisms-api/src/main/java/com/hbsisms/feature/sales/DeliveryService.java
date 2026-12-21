@@ -561,13 +561,12 @@ public class DeliveryService {
         }
 
         if (target == DeliveryState.DELIVERED) {
-            if (proofUrls.isEmpty()) {
-                throw ApiException.badRequest(
-                        pickup
-                                ? "Vui lòng tải ảnh bằng chứng khách đã nhận hàng"
-                                : "Vui lòng tải ảnh bằng chứng đã giao hàng");
+            if (proofUrls.isEmpty() && !pickup) {
+                throw ApiException.badRequest("Vui lòng tải ảnh bằng chứng đã giao hàng");
             }
-            delivery.setProofImageUrls(proofUrls);
+            if (!proofUrls.isEmpty()) {
+                delivery.setProofImageUrls(proofUrls);
+            }
             if (request.actualCost() != null) {
                 delivery.setActualCost(request.actualCost().max(java.math.BigDecimal.ZERO));
             }
@@ -616,9 +615,7 @@ public class DeliveryService {
                     (pickup ? "Khách đã nhận " : "Đã giao ")
                             + leg
                             + costNote
-                            + " · "
-                            + proofUrls.size()
-                            + " ảnh bằng chứng",
+                            + (proofUrls.isEmpty() ? "" : " · " + proofUrls.size() + " ảnh bằng chứng"),
                     actor);
             syncOrderAfterDelivery(order, actor, actorId);
         }
@@ -815,6 +812,18 @@ public class DeliveryService {
             orderAllocationService.issueOutHeldForOrder(order, actorId);
             // clearAutomatically trong issueOutHeld detach order — reload trước khi set state.
             SalesOrder current = salesOrderRepository.findById(orderIdForSave).orElse(order);
+            // Nhận tại quầy: nhân viên đã giao tận tay → hoàn tất luôn, không chờ khách xác nhận trên web.
+            if (isPickup(current)) {
+                current.setState(OrderState.COMPLETED);
+                salesOrderRepository.save(current);
+                addEvent(current, "completed", "Khách đã nhận tại quầy — hoàn tất đơn", actor);
+                notifyCustomerDelivery(
+                        current,
+                        "order-completed",
+                        "Đơn hàng hoàn tất",
+                        "Đơn #" + codeOf(current) + " đã hoàn tất tại quầy. Cảm ơn bạn!");
+                return;
+            }
             // Giao đủ → Đã giao; khách (hoặc sale) xác nhận nhận hàng mới COMPLETED.
             current.setState(OrderState.DELIVERED);
             salesOrderRepository.save(current);
@@ -829,6 +838,11 @@ public class DeliveryService {
             order.setState(OrderState.PARTIAL);
             salesOrderRepository.save(order);
         }
+    }
+
+    private static boolean isPickup(SalesOrder order) {
+        return order.getFulfillmentMethod() == null
+                || order.getFulfillmentMethod().normalized() == FulfillmentMethod.PICKUP;
     }
 
     private static String codeOf(SalesOrder order) {
