@@ -16,9 +16,15 @@ import {
   Select,
 } from '@/shared/ui';
 import { maxReportYearMonth, previousYearMonth, reportsApi, type SalesReportQuery } from '../api';
-import { downloadSalesReportExcel } from '../exportSalesReport';
-import { completedOrdersHref, periodToDateRange, productionOverheadHref } from '../ordersLinks';
-import type { RankRow, ReportMode, VoidedBreakdown } from '../types';
+import { downloadSalesReportExcel, downloadYearlyReportExcel } from '../exportSalesReport';
+import {
+  completedOrdersHref,
+  periodToDateRange,
+  productionOverheadHref,
+  revenueOrdersHref,
+} from '../ordersLinks';
+import type { RankRow, ReportViewMode, VoidedBreakdown } from '../types';
+import YearlyReportView from './YearlyReportView';
 
 const DAY_RANGES = [7, 14, 30, 60];
 const toBars = (rows: RankRow[]) =>
@@ -29,9 +35,14 @@ const toBars = (rows: RankRow[]) =>
     href: r.href,
   }));
 
-function parseMode(raw: string | null): ReportMode {
-  if (raw === 'quarter' || raw === 'days' || raw === 'month') return raw;
+function parseMode(raw: string | null): ReportViewMode {
+  if (raw === 'quarter' || raw === 'days' || raw === 'month' || raw === 'year') return raw;
   return 'month';
+}
+
+function parseYear(raw: string | null): number {
+  const y = Number(raw);
+  return Number.isInteger(y) && y >= 2000 && y <= 2100 ? y : new Date().getFullYear();
 }
 
 function currentYear() {
@@ -307,16 +318,25 @@ export default function ReportsPage() {
   const navigate = useNavigate();
   const [params, setParams] = useSearchParams();
   const query = useMemo(() => buildQuery(params), [params]);
-  const mode = query.mode;
+  const isYear = params.get('mode') === 'year';
+  const reportYear = parseYear(params.get('year'));
+  const mode: ReportViewMode = isYear ? 'year' : query.mode;
   const [exporting, setExporting] = useState(false);
 
   const { data, isLoading, error, refetch } = useQuery({
     queryKey: ['report-sales', query],
     queryFn: () => reportsApi.sales(query),
+    enabled: !isYear,
+  });
+  const { data: yearly } = useQuery({
+    queryKey: ['report-yearly', reportYear],
+    queryFn: () => reportsApi.yearly(reportYear),
+    enabled: isYear,
   });
 
-  const setMode = (next: ReportMode) => {
-    if (next === 'month') setParams({ mode: 'month', ym: previousYearMonth() });
+  const setMode = (next: ReportViewMode) => {
+    if (next === 'year') setParams({ mode: 'year', year: String(currentYear()) });
+    else if (next === 'month') setParams({ mode: 'month', ym: previousYearMonth() });
     else if (next === 'quarter') {
       const now = new Date();
       const q = Math.ceil((now.getMonth() + 1) / 3) as 1 | 2 | 3 | 4;
@@ -334,10 +354,11 @@ export default function ReportsPage() {
     : '/orders?state=completed';
 
   const onExport = () => {
-    if (!data) return;
+    if (isYear ? !yearly : !data) return;
     setExporting(true);
     try {
-      downloadSalesReportExcel(data);
+      if (isYear) downloadYearlyReportExcel(yearly!);
+      else downloadSalesReportExcel(data!);
     } finally {
       setExporting(false);
     }
@@ -348,9 +369,11 @@ export default function ReportsPage() {
       <PageHeader
         title="Báo cáo bán hàng"
         subtitle={
-          data
-            ? `${data.label} · ${data.fromDate} → ${data.toDate}`
-            : 'Doanh thu, vốn hàng và lợi nhuận theo kỳ'
+          isYear
+            ? `Năm ${reportYear} · so sánh các tháng và so với năm ${reportYear - 1}`
+            : data
+              ? `${data.label} · ${data.fromDate} → ${data.toDate}`
+              : 'Doanh thu, vốn hàng và lợi nhuận theo kỳ'
         }
         actions={
           <div className="flex w-full flex-wrap items-center gap-2 sm:w-auto">
@@ -358,12 +381,27 @@ export default function ReportsPage() {
               aria-label="Kiểu kỳ"
               className="w-full min-w-0 sm:!w-[140px]"
               value={mode}
-              onChange={(e) => setMode(e.target.value as ReportMode)}
+              onChange={(e) => setMode(e.target.value as ReportViewMode)}
             >
               <option value="month">Theo tháng</option>
               <option value="quarter">Theo quý</option>
+              <option value="year">Theo năm</option>
               <option value="days">X ngày qua</option>
             </Select>
+            {isYear && (
+              <Select
+                aria-label="Năm"
+                className="w-full min-w-0 sm:!w-[110px]"
+                value={reportYear}
+                onChange={(e) => setParams({ mode: 'year', year: e.target.value })}
+              >
+                {Array.from({ length: 5 }, (_, i) => currentYear() - i).map((y) => (
+                  <option key={y} value={y}>
+                    {y}
+                  </option>
+                ))}
+              </Select>
+            )}
             {mode === 'month' && (
               <Input
                 type="month"
@@ -435,7 +473,7 @@ export default function ReportsPage() {
               className="w-full sm:w-auto"
               icon={<Download size={16} />}
               loading={exporting}
-              disabled={!data || exporting}
+              disabled={(isYear ? !yearly : !data) || exporting}
               onClick={onExport}
             >
               Xuất Excel
@@ -443,9 +481,10 @@ export default function ReportsPage() {
           </div>
         }
       />
-      {isLoading && <PageLoading />}
-      {!!error && <ErrorState error={error} onRetry={refetch} />}
-      {data && (
+      {isYear && <YearlyReportView year={reportYear} />}
+      {!isYear && isLoading && <PageLoading />}
+      {!isYear && !!error && <ErrorState error={error} onRetry={refetch} />}
+      {!isYear && data && (
         <div className="space-y-4">
           <section className="overflow-hidden rounded-md border border-line bg-card shadow-card">
             <header className="flex flex-col gap-2 border-b border-line px-4 py-2.5 sm:flex-row sm:flex-wrap sm:items-center sm:justify-between">
@@ -543,15 +582,20 @@ export default function ReportsPage() {
                 const period = data.series[i]?.date;
                 if (!period) return;
                 const range = periodToDateRange(period, data.groupBy);
-                navigate(completedOrdersHref(range));
+                navigate(revenueOrdersHref(range));
               }}
               data={data.series.map((p) => {
                 const range = periodToDateRange(p.date, data.groupBy);
+                const voidOrders = p.voidOrders ?? 0;
+                const counts =
+                  voidOrders > 0
+                    ? `${p.orders} đơn hoàn tất + ${voidOrders} đơn hủy giữ tiền (${money(p.voidRetained ?? 0)})`
+                    : `${p.orders} đơn`;
                 return {
                   label: seriesLabel(p.date, data.groupBy),
                   value: p.revenue,
-                  display: `${money(p.revenue)} · ${p.orders} đơn`,
-                  href: completedOrdersHref(range),
+                  display: `${money(p.revenue)} · ${counts}`,
+                  href: revenueOrdersHref(range),
                 };
               })}
             />

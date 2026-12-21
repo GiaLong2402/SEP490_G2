@@ -6,6 +6,7 @@ import com.hbsisms.feature.analytics.dto.OrderFunnelAnalyticsResponse;
 import com.hbsisms.feature.analytics.dto.RevenueAnalyticsResponse;
 import com.hbsisms.feature.analytics.dto.TopCustomerResponse;
 import com.hbsisms.feature.analytics.dto.TopProductResponse;
+import com.hbsisms.feature.analytics.dto.YearlyRevenueResponse;
 import java.time.LocalDate;
 import java.util.List;
 import org.springframework.format.annotation.DateTimeFormat;
@@ -59,6 +60,16 @@ public class AnalyticsController {
             throw ApiException.badRequest(ex.getMessage());
         }
         return revenueAnalyticsService.revenue(fromDate, toDate, bucket);
+    }
+
+    /**
+     * Báo cáo năm: 12 tháng theo chu kỳ 25→24 (cùng trang theo tháng) + cùng kỳ năm trước.
+     *
+     * @param year năm nhãn (vd. 2026: tháng 1 = 25/12/2025 → 24/01/2026)
+     */
+    @GetMapping("/revenue-yearly")
+    public YearlyRevenueResponse revenueYearly(@RequestParam int year) {
+        return revenueAnalyticsService.yearly(year);
     }
 
     /** Top sản phẩm/variant theo doanh thu / lợi nhuận / SL khay. */

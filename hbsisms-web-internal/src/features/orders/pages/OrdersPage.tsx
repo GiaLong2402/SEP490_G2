@@ -70,6 +70,10 @@ const VISIBLE_GROUPS_KEY = 'orders.visibleGroups';
 const VOID_OUTCOMES: Record<string, { group: string; label: string }> = {
   forfeit: { group: 'void_forfeit', label: 'Đơn hủy — khách mất cọc / không hoàn' },
   partial: { group: 'void_partial', label: 'Đơn hủy — hoàn một phần' },
+  revenue: {
+    group: 'revenue',
+    label: 'Đơn có doanh thu — hoàn tất + hủy giữ cọc / hoàn một phần',
+  },
 };
 
 function readVisibleGroups(): OrderListGroup[] {
@@ -142,6 +146,10 @@ export default function OrdersPage() {
   }, [list.filters.placedFrom, list.filters.placedTo]);
 
   const fromReport = list.filters.fromReport === '1' || list.filters.excludeRefunded === 'true';
+  // Link từ Báo cáo: nhóm đơn hủy giữ tiền (mất cọc / hoàn một phần) — ưu tiên hơn tab.
+  const voidOutcome = VOID_OUTCOMES[list.filters.voidOutcome ?? ''];
+  // Nhóm voidOutcome tự loại đơn hoàn hết; đơn hủy hoàn một phần có thể mang trạng thái "đã hoàn".
+  const hideRefunded = fromReport && !list.filters.paymentStatus && !voidOutcome;
 
   const sharedQuery = useMemo(
     () => ({
@@ -155,13 +163,11 @@ export default function OrdersPage() {
       variantId: list.filters.variantId || undefined,
       placedFrom: list.filters.placedFrom || undefined,
       placedTo: list.filters.placedTo || undefined,
-      excludeRefunded: fromReport && !list.filters.paymentStatus ? true : undefined,
+      excludeRefunded: hideRefunded ? true : undefined,
     }),
-    [list.q, list.filters, fromReport],
+    [list.q, list.filters, hideRefunded],
   );
 
-  // Link từ Báo cáo: nhóm đơn hủy giữ tiền (mất cọc / hoàn một phần) — ưu tiên hơn tab.
-  const voidOutcome = VOID_OUTCOMES[list.filters.voidOutcome ?? ''];
   const groupQuery = voidOutcome
     ? { group: voidOutcome.group, state: undefined }
     : {
@@ -242,7 +248,12 @@ export default function OrdersPage() {
             <div className="text-right">
               <div className="num whitespace-nowrap">{money(revenue)}</div>
               <div className="text-micro text-ink-muted">
-                {o.paymentStatus === 'deposited' ? 'Hủy — giữ cọc' : 'Hủy — không hoàn'} · Gốc {money(o.total)}
+                {refunded > 0.5
+                  ? 'Hủy — hoàn một phần'
+                  : o.paymentStatus === 'deposited'
+                    ? 'Hủy — giữ cọc'
+                    : 'Hủy — không hoàn'}{' '}
+                · Gốc {money(o.total)}
               </div>
             </div>
           );
@@ -347,7 +358,9 @@ export default function OrdersPage() {
       <PageHeader
         title="Đơn hàng"
         subtitle={
-          fromReport
+          voidOutcome
+            ? 'Đơn tạo doanh thu trong kỳ báo cáo'
+            : fromReport
             ? 'Đơn hoàn tất trong kỳ báo cáo'
             : 'Đơn bán lẻ, B2B và online'
         }
@@ -477,7 +490,7 @@ export default function OrdersPage() {
         <DataTable
           columns={columns}
           rows={
-            fromReport && !list.filters.paymentStatus
+            hideRefunded
               ? data?.items.filter((o) => o.paymentStatus !== 'refunded')
               : data?.items
           }

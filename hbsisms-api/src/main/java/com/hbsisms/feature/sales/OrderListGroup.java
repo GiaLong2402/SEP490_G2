@@ -19,7 +19,9 @@ public enum OrderListGroup {
     /** Đơn hủy/hết hạn giữ lại tiền, không hoàn đồng nào — khớp nhóm "mất cọc" trong báo cáo. */
     VOID_FORFEIT("void_forfeit"),
     /** Đơn hủy/hết hạn chỉ hoàn một phần — khớp nhóm "hoàn một phần" trong báo cáo. */
-    VOID_PARTIAL("void_partial");
+    VOID_PARTIAL("void_partial"),
+    /** Mọi đơn tạo doanh thu báo cáo: hoàn tất (trừ đã hoàn hết) + đơn hủy giữ cọc / hoàn một phần. */
+    REVENUE("revenue");
 
     private final String code;
 

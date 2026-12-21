@@ -1,4 +1,4 @@
-import type { SalesReport } from './types';
+import type { SalesReport, YearlyReport, YearMonthPoint } from './types';
 
 function escXml(value: string | number | null | undefined) {
   return String(value ?? '')
@@ -24,7 +24,10 @@ type Style =
   | 'totalLabel'
   | 'totalMoney'
   | 'muted'
-  | 'note';
+  | 'note'
+  | 'pct'
+  | 'pctAlt'
+  | 'totalPct';
 
 function cell(
   value: string | number | null | undefined,
@@ -193,6 +196,26 @@ const STYLES = `
    <Alignment ss:Horizontal="Right" ss:Vertical="Center"/>
    <Borders>${BORDER}</Borders>
   </Style>
+  <Style ss:ID="pct">
+   <Font ss:FontName="Calibri" ss:Size="11"/>
+   <NumberFormat ss:Format="+0.0%;-0.0%;0.0%"/>
+   <Alignment ss:Horizontal="Right" ss:Vertical="Center"/>
+   <Borders>${BORDER}</Borders>
+  </Style>
+  <Style ss:ID="pctAlt">
+   <Font ss:FontName="Calibri" ss:Size="11"/>
+   <NumberFormat ss:Format="+0.0%;-0.0%;0.0%"/>
+   <Interior ss:Color="#F8FAFC" ss:Pattern="Solid"/>
+   <Alignment ss:Horizontal="Right" ss:Vertical="Center"/>
+   <Borders>${BORDER}</Borders>
+  </Style>
+  <Style ss:ID="totalPct">
+   <Font ss:FontName="Calibri" ss:Size="11" ss:Bold="1"/>
+   <NumberFormat ss:Format="+0.0%;-0.0%;0.0%"/>
+   <Interior ss:Color="#ECFDF5" ss:Pattern="Solid"/>
+   <Alignment ss:Horizontal="Right" ss:Vertical="Center"/>
+   <Borders>${BORDER}</Borders>
+  </Style>
  </Styles>`;
 
 function kpiRow(label: string, value: number, emphasize = false) {
@@ -353,12 +376,231 @@ ${sheet('Theo san pham', col(36) + col(300) + col(130), productRows)}
 ${sheet('Theo khach hang', col(36) + col(300) + col(130), customerRows)}
 </Workbook>`;
 
+  const stamp = `${report.fromDate.replace(/-/g, '')}-${report.toDate.replace(/-/g, '')}`;
+  downloadXml(xml, `bao-cao-ban-hang-${stamp}.xls`);
+}
+
+function downloadXml(xml: string, filename: string) {
   const blob = new Blob([`\uFEFF${xml}`], { type: 'application/vnd.ms-excel;charset=utf-8' });
   const url = URL.createObjectURL(blob);
   const a = document.createElement('a');
-  const stamp = `${report.fromDate.replace(/-/g, '')}-${report.toDate.replace(/-/g, '')}`;
   a.href = url;
-  a.download = `bao-cao-ban-hang-${stamp}.xls`;
+  a.download = filename;
   a.click();
   URL.revokeObjectURL(url);
+}
+
+/** Tỉ lệ thay đổi (0.125 = +12,5%); null khi kỳ gốc chưa có số liệu. */
+function changeRatio(current: number, base: number | null | undefined): number | null {
+  if (base == null || base <= 0) return null;
+  return (current - base) / base;
+}
+
+/** Ô phần trăm — không làm tròn về số nguyên như cell(); "—" khi không so được. */
+function pctCell(ratio: number | null, style: 'pct' | 'pctAlt' | 'totalPct') {
+  if (ratio == null || !Number.isFinite(ratio)) {
+    const textStyle: Style = style === 'totalPct' ? 'totalLabel' : style === 'pctAlt' ? 'textAlt' : 'text';
+    return cell('—', textStyle);
+  }
+  return `<Cell ss:StyleID="${style}"><Data ss:Type="Number">${Math.round(ratio * 10000) / 10000}</Data></Cell>`;
+}
+
+function cycleLabel(p: YearMonthPoint) {
+  return `${fmtDate(p.fromDate).slice(0, 5)} → ${fmtDate(p.toDate).slice(0, 5)}`;
+}
+
+/** Xuất báo cáo năm: tổng quan so cùng kỳ, 12 tháng năm đang xem, 12 tháng năm trước. */
+export function downloadYearlyReportExcel(report: YearlyReport) {
+  const { year, months, previousMonths, total, previousTotal, elapsedMonths } = report;
+  const prevYear = year - 1;
+  const partial = elapsedMonths > 0 && elapsedMonths < 12;
+  const compareLabel = partial ? `${elapsedMonths} tháng đầu năm ${prevYear}` : `Năm ${prevYear}`;
+
+  const growth = (pct: number | null) => (pct == null ? null : pct / 100);
+  const kpi = (label: string, cur: number, prev: number, ratio: number | null, emphasize = false) =>
+    row(
+      cell(label, 'label') +
+        cell(cur, emphasize ? 'moneyBold' : 'money', 'Number') +
+        cell(prev, 'money', 'Number') +
+        pctCell(ratio, 'pct'),
+      20,
+    );
+
+  const overview = [
+    row(cell(`BÁO CÁO NĂM ${year}`, 'title', 'String', 3), 28),
+    row(cell('Hải sản Hòa Bình', 'subtitle', 'String', 3), 18),
+    blankRow(4),
+    row(cell('Thông tin kỳ', 'section', 'String', 3), 22),
+    row(cell('Năm báo cáo', 'label') + cell(String(year), 'text', 'String', 2), 20),
+    row(cell('Từ ngày', 'label') + cell(fmtDate(report.fromDate), 'text', 'String', 2), 20),
+    row(cell('Đến ngày', 'label') + cell(fmtDate(report.toDate), 'text', 'String', 2), 20),
+    row(cell('Cách chia tháng', 'label') + cell('Chu kỳ 25 → 24 (tháng 1 bắt đầu 25/12 năm trước)', 'text', 'String', 2), 20),
+    row(cell('Số tháng đã qua', 'label') + cell(`${elapsedMonths}/12`, 'text', 'String', 2), 20),
+    blankRow(4),
+    row(cell('So sánh cùng kỳ', 'section', 'String', 3), 22),
+    row(
+      cell('Chỉ tiêu', 'header') +
+        cell(partial ? `${elapsedMonths} tháng đầu ${year}` : `Năm ${year}`, 'header') +
+        cell(compareLabel, 'header') +
+        cell('Thay đổi', 'header'),
+      30,
+    ),
+    kpi('Doanh thu (₫)', total.revenue, previousTotal.revenue, growth(report.revenueGrowthPct), true),
+    kpi(
+      '  Trong đó: giữ lại từ đơn hủy (₫)',
+      total.retainedFromVoided,
+      previousTotal.retainedFromVoided,
+      changeRatio(total.retainedFromVoided, previousTotal.retainedFromVoided),
+    ),
+    kpi('Vốn hàng (₫)', total.cogs, previousTotal.cogs, changeRatio(total.cogs, previousTotal.cogs)),
+    kpi('Lợi nhuận gộp (₫)', total.profit, previousTotal.profit, growth(report.profitGrowthPct), true),
+    kpi('Chi phí sản xuất (₫)', total.overhead, previousTotal.overhead, changeRatio(total.overhead, previousTotal.overhead)),
+    kpi('Lợi nhuận ròng (₫)', total.netProfit, previousTotal.netProfit, growth(report.netProfitGrowthPct), true),
+    kpi('Số đơn hoàn tất', total.orderCount, previousTotal.orderCount, growth(report.orderCountGrowthPct)),
+    blankRow(4),
+    row(
+      cell(
+        `"—" = năm ${prevYear} chưa có số liệu để so. Lợi nhuận ròng = lợi nhuận gộp − chi phí SX − chi phí giao hàng thực tế. Số tiền làm tròn đến đồng.`,
+        'note',
+        'String',
+        3,
+      ),
+      36,
+    ),
+  ].join('');
+
+  const monthHeader = (withCompare: boolean) =>
+    row(
+      cell('Tháng', 'header') +
+        cell('Kỳ', 'header') +
+        cell('Doanh thu (₫)', 'header') +
+        (withCompare
+          ? cell('So tháng trước', 'header') + cell(`Cùng tháng ${prevYear} (₫)`, 'header') + cell('So năm trước', 'header')
+          : '') +
+        cell('Vốn hàng (₫)', 'header') +
+        cell('Lợi nhuận gộp (₫)', 'header') +
+        cell('Chi phí SX (₫)', 'header') +
+        cell('Lợi nhuận ròng (₫)', 'header') +
+        cell('Số đơn', 'header') +
+        cell('Giữ lại từ đơn hủy (₫)', 'header'),
+      32,
+    );
+
+  const monthRow = (p: YearMonthPoint, i: number, list: YearMonthPoint[], prevList: YearMonthPoint[] | null) => {
+    const odd = alt(i);
+    const money = odd ? 'moneyAlt' : 'money';
+    const int = odd ? 'intAlt' : 'int';
+    const text = odd ? 'textAlt' : 'text';
+    const pct = odd ? 'pctAlt' : 'pct';
+    const label = `Tháng ${p.month}/${year - (prevList ? 0 : 1)}`;
+    if (p.future) {
+      const mergeAcross = prevList ? 9 : 6;
+      return row(cell(label, text) + cell(cycleLabel(p), text) + cell('Chưa tới kỳ', text, 'String', mergeAcross), 20);
+    }
+    let compare = '';
+    if (prevList) {
+      const before = i === 0 ? prevList[11] : list[i - 1];
+      const same = prevList[i];
+      compare =
+        pctCell(changeRatio(p.revenue, before?.revenue), pct) +
+        (same && same.revenue > 0 ? cell(same.revenue, money, 'Number') : cell('—', text)) +
+        pctCell(changeRatio(p.revenue, same?.revenue), pct);
+    }
+    return row(
+      cell(label, text) +
+        cell(cycleLabel(p), text) +
+        cell(p.revenue, money, 'Number') +
+        compare +
+        cell(p.cogs, money, 'Number') +
+        cell(p.profit, money, 'Number') +
+        cell(p.overhead, money, 'Number') +
+        cell(p.netProfit, money, 'Number') +
+        cell(p.orderCount, int, 'Number') +
+        cell(p.retainedFromVoided, money, 'Number'),
+      20,
+    );
+  };
+
+  const totalRow = (label: string, t: YearMonthPoint, withCompare: boolean) =>
+    row(
+      cell(label, 'totalLabel') +
+        cell(withCompare && partial ? `${elapsedMonths} tháng` : '12 tháng', 'totalLabel') +
+        cell(t.revenue, 'totalMoney', 'Number') +
+        (withCompare
+          ? cell('', 'totalLabel') +
+            (previousTotal.revenue > 0 ? cell(previousTotal.revenue, 'totalMoney', 'Number') : cell('—', 'totalLabel')) +
+            pctCell(growth(report.revenueGrowthPct), 'totalPct')
+          : '') +
+        cell(t.cogs, 'totalMoney', 'Number') +
+        cell(t.profit, 'totalMoney', 'Number') +
+        cell(t.overhead, 'totalMoney', 'Number') +
+        cell(t.netProfit, 'totalMoney', 'Number') +
+        cell(t.orderCount, 'totalMoney', 'Number') +
+        cell(t.retainedFromVoided, 'totalMoney', 'Number'),
+      22,
+    );
+
+  const sumAll = (list: YearMonthPoint[]): YearMonthPoint =>
+    list.reduce(
+      (s, p) => ({
+        ...s,
+        revenue: s.revenue + p.revenue,
+        cogs: s.cogs + p.cogs,
+        profit: s.profit + p.profit,
+        overhead: s.overhead + p.overhead,
+        netProfit: s.netProfit + p.netProfit,
+        orderCount: s.orderCount + p.orderCount,
+        retainedFromVoided: s.retainedFromVoided + p.retainedFromVoided,
+      }),
+      { ...total, revenue: 0, cogs: 0, profit: 0, overhead: 0, netProfit: 0, orderCount: 0, retainedFromVoided: 0 },
+    );
+
+  const currentRows = [
+    row(cell(`Doanh thu theo tháng — năm ${year}`, 'title', 'String', 11), 26),
+    row(cell(`Chu kỳ 25 → 24 · so với tháng trước và cùng tháng năm ${prevYear}`, 'subtitle', 'String', 11), 18),
+    blankRow(12),
+    monthHeader(true),
+    ...months.map((p, i) => monthRow(p, i, months, previousMonths)),
+    totalRow(partial ? `Tổng ${elapsedMonths} tháng` : `Tổng năm ${year}`, total, true),
+  ].join('');
+
+  const previousRows = [
+    row(cell(`Doanh thu theo tháng — năm ${prevYear}`, 'title', 'String', 8), 26),
+    row(cell('Số liệu năm trước để đối chiếu', 'subtitle', 'String', 8), 18),
+    blankRow(9),
+    monthHeader(false),
+    ...previousMonths.map((p, i) => monthRow(p, i, previousMonths, null)),
+    totalRow(`Tổng năm ${prevYear}`, sumAll(previousMonths), false),
+  ].join('');
+
+  const monthCols = (withCompare: boolean) =>
+    col(90) +
+    col(100) +
+    col(120) +
+    (withCompare ? col(95) + col(130) + col(95) : '') +
+    col(120) +
+    col(120) +
+    col(110) +
+    col(120) +
+    col(70) +
+    col(130);
+
+  const xml = `<?xml version="1.0" encoding="UTF-8"?>
+<?mso-application progid="Excel.Sheet"?>
+<Workbook xmlns="urn:schemas-microsoft-com:office:spreadsheet"
+ xmlns:o="urn:schemas-microsoft-com:office:office"
+ xmlns:x="urn:schemas-microsoft-com:office:excel"
+ xmlns:ss="urn:schemas-microsoft-com:office:spreadsheet"
+ xmlns:html="http://www.w3.org/TR/REC-html40">
+ <DocumentProperties xmlns="urn:schemas-microsoft-com:office:office">
+  <Title>Bao cao nam ${year}</Title>
+  <Author>Hai san Hoa Binh</Author>
+ </DocumentProperties>
+${STYLES}
+${sheet('Tong quan', col(230) + col(150) + col(170) + col(90), overview)}
+${sheet(`Theo thang ${year}`, monthCols(true), currentRows)}
+${sheet(`Nam ${prevYear}`, monthCols(false), previousRows)}
+</Workbook>`;
+
+  downloadXml(xml, `bao-cao-nam-${year}.xls`);
 }

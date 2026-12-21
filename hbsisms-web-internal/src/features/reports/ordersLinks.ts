@@ -19,6 +19,16 @@ export function completedOrdersHref(opts: {
   return `/orders?${p.toString()}`;
 }
 
+/** Deep-link mọi đơn tạo doanh thu trong khoảng: hoàn tất + đơn hủy giữ cọc / hoàn một phần. */
+export function revenueOrdersHref(opts: { from: string; to: string }) {
+  const p = new URLSearchParams();
+  p.set('voidOutcome', 'revenue');
+  p.set('fromReport', '1');
+  p.set('placedFrom', opts.from);
+  p.set('placedTo', opts.to);
+  return `/orders?${p.toString()}`;
+}
+
 /** Chuỗi period API (yyyy-MM-dd | yyyy-MM) → khoảng ngày inclusive. */
 export function periodToDateRange(period: string, groupBy: 'day' | 'month') {
   if (groupBy === 'month' && /^\d{4}-\d{2}$/.test(period)) {
