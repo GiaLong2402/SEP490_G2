@@ -47,6 +47,8 @@ class CostingServiceAvgCostTest {
     private ProductVariantRepository productVariantRepository;
     @Mock
     private AuditLogService auditLogService;
+    @Mock
+    private CostMovementRefResolver refResolver;
 
     private CostingService costingService;
 
@@ -66,6 +68,7 @@ class CostingServiceAvgCostTest {
                 stockRepository,
                 productVariantRepository,
                 auditLogService,
+                refResolver,
                 java.time.Clock.systemUTC());
     }
 

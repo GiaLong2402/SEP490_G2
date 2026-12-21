@@ -253,6 +253,47 @@ class UserServiceTest {
                 .extracting("status").isEqualTo(HttpStatus.NOT_FOUND);
     }
 
+    @Test
+    void updateStaff_ownerCannotEditAdminAccountOrPassword() {
+        AppUser admin = TestFixtures.staff(1L, "admin", adminRole);
+        admin.setPhone("0901111111");
+        admin.setPasswordHash("old-hash");
+        when(userRepository.findWithRoleById(1L)).thenReturn(Optional.of(admin));
+
+        assertThatThrownBy(() -> userService.updateStaff(
+                        1L, request("admin", null, "0901111111", (short) 1, true, "NewPass12"), 7L, "owner"))
+                .isInstanceOf(ApiException.class)
+                .hasMessage(UserService.ADMIN_ONLY)
+                .extracting("status")
+                .isEqualTo(HttpStatus.FORBIDDEN);
+        assertThat(admin.getPasswordHash()).isEqualTo("old-hash");
+        verify(userRepository, never()).saveAndFlush(any());
+    }
+
+    @Test
+    void updateStaff_ownerCannotPromoteStaffToAdmin() {
+        AppUser sales = TestFixtures.staff(5L, "mai", salesRole);
+        sales.setPhone("0901234567");
+        when(userRepository.findWithRoleById(5L)).thenReturn(Optional.of(sales));
+        when(roleService.getAssignableStaffRole((short) 1)).thenReturn(adminRole);
+
+        assertThatThrownBy(() -> userService.updateStaff(
+                        5L, request("mai", null, "0901234567", (short) 1, true, null), 7L, "owner"))
+                .extracting("status")
+                .isEqualTo(HttpStatus.FORBIDDEN);
+    }
+
+    @Test
+    void createStaff_ownerCannotCreateAdmin() {
+        when(roleService.getAssignableStaffRole((short) 1)).thenReturn(adminRole);
+
+        assertThatThrownBy(() -> userService.createStaff(
+                        request("newadmin", null, "0901234567", (short) 1, true, "Passw0rd!"), "owner"))
+                .extracting("status")
+                .isEqualTo(HttpStatus.FORBIDDEN);
+        verify(userRepository, never()).save(any());
+    }
+
     private static UserRequest request(
             String username, String email, String phone, short roleId, boolean active, String password) {
         return new UserRequest(username, "Nguyễn Thị Mai", email, phone, roleId, "Kinh doanh", null, active, password);

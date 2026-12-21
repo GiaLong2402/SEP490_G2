@@ -65,6 +65,8 @@ export interface CostMovement {
   valueAfter: number | null;
   refType: string | null;
   refId: number | null;
+  refCode?: string | null;
+  refLink?: string | null;
   periodId: number | null;
 }
 

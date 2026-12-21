@@ -33,6 +33,7 @@ public class UserService {
     private static final Pattern VN_MOBILE = Pattern.compile("^0[3-9]\\d{8}$");
     static final String PHONE_REQUIRED = "Số điện thoại là bắt buộc với tài khoản nội bộ";
     static final String PHONE_INVALID = "Số điện thoại phải là di động Việt Nam (đầu 03–09, 10 số)";
+    static final String ADMIN_ONLY = "Chỉ Quản trị viên mới được tạo hoặc sửa tài khoản Quản trị viên";
 
     private final UserRepository userRepository;
     private final RoleService roleService;
@@ -59,8 +60,16 @@ public class UserService {
                 .map(UserResponse::from));
     }
 
+    UserResponse createStaff(UserRequest request) {
+        return createStaff(request, DefaultRoles.ADMIN);
+    }
+
+    /** Chỉ Quản trị viên được tạo tài khoản vai trò Quản trị viên. */
     @Transactional
-    public UserResponse createStaff(UserRequest request) {
+    public UserResponse createStaff(UserRequest request, String actorRoleCode) {
+        if (!isAdmin(actorRoleCode) && isAdminRoleId(request.roleId())) {
+            throw ApiException.forbidden(ADMIN_ONLY);
+        }
         String password = requirePassword(request.password(), true);
         AppUser user = new AppUser();
         user.setUserType(UserType.STAFF);
@@ -69,11 +78,19 @@ public class UserService {
         return UserResponse.from(userRepository.save(user));
     }
 
+    UserResponse updateStaff(Long id, UserRequest request, Long actorId) {
+        return updateStaff(id, request, actorId, DefaultRoles.ADMIN);
+    }
+
+    /** Người không phải Quản trị viên không sửa được tài khoản Quản trị viên, cũng không nâng ai lên Quản trị viên. */
     @Transactional
-    public UserResponse updateStaff(Long id, UserRequest request, Long actorId) {
+    public UserResponse updateStaff(Long id, UserRequest request, Long actorId, String actorRoleCode) {
         AppUser user = userRepository.findWithRoleById(id)
                 .filter(found -> found.getUserType() == UserType.STAFF)
                 .orElseThrow(() -> ApiException.notFound("Không tìm thấy người dùng"));
+        if (!isAdmin(actorRoleCode) && (isAdminUser(user) || isAdminRoleId(request.roleId()))) {
+            throw ApiException.forbidden(ADMIN_ONLY);
+        }
         boolean deactivating = user.isActive() && !request.isActive();
         if (id.equals(actorId) && (deactivating || !Objects.equals(roleIdOf(user), request.roleId()))) {
             throw ApiException.conflict("Không thể tự khóa hoặc đổi vai trò của chính mình");
@@ -103,7 +120,7 @@ public class UserService {
         AppUser user = userRepository.findWithRoleById(id)
                 .filter(found -> found.getUserType() == UserType.STAFF)
                 .orElseThrow(() -> ApiException.notFound("Không tìm thấy người dùng"));
-        if (user.getRole() != null && DefaultRoles.ADMIN.equals(user.getRole().getCode())) {
+        if (isAdminUser(user)) {
             throw ApiException.conflict("Không thể xóa tài khoản Quản trị viên");
         }
         authIdentityRepository.deleteByUser_Id(id);
@@ -210,5 +227,17 @@ public class UserService {
 
     private static Short roleIdOf(AppUser user) {
         return user.getRole() == null ? null : user.getRole().getId();
+    }
+
+    private static boolean isAdmin(String roleCode) {
+        return DefaultRoles.ADMIN.equals(roleCode);
+    }
+
+    private static boolean isAdminUser(AppUser user) {
+        return user.getRole() != null && isAdmin(user.getRole().getCode());
+    }
+
+    private boolean isAdminRoleId(Short roleId) {
+        return roleId != null && isAdmin(roleService.getAssignableStaffRole(roleId).getCode());
     }
 }

@@ -22,9 +22,15 @@ public record CostMovementResponse(
         BigDecimal valueAfter,
         String refType,
         Long refId,
+        String refCode,
+        String refLink,
         Long periodId) {
 
     public static CostMovementResponse from(CostMovement m) {
+        return from(m, null, null);
+    }
+
+    public static CostMovementResponse from(CostMovement m, String refCode, String refLink) {
         return new CostMovementResponse(
                 m.getId(),
                 m.getMovedAt(),
@@ -40,6 +46,8 @@ public record CostMovementResponse(
                 m.getValueAfter(),
                 m.getRefType(),
                 m.getRefId(),
+                refCode,
+                refLink,
                 m.getPeriodId());
     }
 }

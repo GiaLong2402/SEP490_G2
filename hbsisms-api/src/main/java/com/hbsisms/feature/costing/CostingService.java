@@ -27,6 +27,7 @@ import java.time.Clock;
 import java.time.Instant;
 import java.time.LocalDate;
 import java.time.YearMonth;
+import java.time.ZoneId;
 import java.time.format.DateTimeParseException;
 import java.util.ArrayList;
 import java.util.Comparator;
@@ -50,6 +51,7 @@ import org.springframework.transaction.annotation.Transactional;
 public class CostingService {
 
     public static final String REF_TYPE = "cost_period";
+    private static final ZoneId VN = ZoneId.of("Asia/Ho_Chi_Minh");
 
     private final CostPeriodRepository periodRepository;
     private final CostItemBalanceRepository balanceRepository;
@@ -64,6 +66,7 @@ public class CostingService {
     private final StockRepository stockRepository;
     private final ProductVariantRepository productVariantRepository;
     private final AuditLogService auditLogService;
+    private final CostMovementRefResolver refResolver;
     private final Clock clock;
 
     public CostingService(
@@ -80,6 +83,7 @@ public class CostingService {
             StockRepository stockRepository,
             ProductVariantRepository productVariantRepository,
             AuditLogService auditLogService,
+            CostMovementRefResolver refResolver,
             Clock clock) {
         this.periodRepository = periodRepository;
         this.balanceRepository = balanceRepository;
@@ -94,6 +98,7 @@ public class CostingService {
         this.stockRepository = stockRepository;
         this.productVariantRepository = productVariantRepository;
         this.auditLogService = auditLogService;
+        this.refResolver = refResolver;
         this.clock = clock;
     }
 
@@ -105,16 +110,24 @@ public class CostingService {
         if (itemType == null || itemId == null) {
             throw ApiException.badRequest("Cần itemType và itemId");
         }
-        LocalDate today = LocalDate.now(clock);
+        LocalDate today = LocalDate.now(clock.withZone(VN));
         LocalDate to = toDate == null ? today : toDate;
         LocalDate from = fromDate == null ? to.minusDays(90) : fromDate;
         if (from.isAfter(to)) {
             throw ApiException.badRequest("fromDate không được sau toDate");
         }
-        Instant fromInst = from.atStartOfDay(clock.getZone()).toInstant();
-        Instant toExclusive = to.plusDays(1).atStartOfDay(clock.getZone()).toInstant();
-        return movementRepository.findHistory(itemType, itemId, fromInst, toExclusive).stream()
-                .map(CostMovementResponse::from)
+        Instant fromInst = from.atStartOfDay(VN).toInstant();
+        Instant toExclusive = to.plusDays(1).atStartOfDay(VN).toInstant();
+        List<CostMovement> movements = movementRepository.findHistory(itemType, itemId, fromInst, toExclusive);
+        Map<String, CostMovementRefResolver.RefInfo> refs = refResolver.resolve(movements);
+        return movements.stream()
+                .map(m -> {
+                    CostMovementRefResolver.RefInfo ref =
+                            refs.get(CostMovementRefResolver.key(m.getRefType(), m.getRefId()));
+                    return ref == null
+                            ? CostMovementResponse.from(m)
+                            : CostMovementResponse.from(m, ref.code(), ref.link());
+                })
                 .toList();
     }
 

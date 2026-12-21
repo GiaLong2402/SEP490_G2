@@ -32,18 +32,21 @@ public class CostRunningWacService {
     private final CostItemBalanceRepository balanceRepository;
     private final RawMaterialLotRepository rawMaterialLotRepository;
     private final StockRepository stockRepository;
+    private final CostMovementRepository movementRepository;
 
     public CostRunningWacService(
             CostRunningBalanceRepository runningRepository,
             CostPeriodRepository periodRepository,
             CostItemBalanceRepository balanceRepository,
             RawMaterialLotRepository rawMaterialLotRepository,
-            StockRepository stockRepository) {
+            StockRepository stockRepository,
+            CostMovementRepository movementRepository) {
         this.runningRepository = runningRepository;
         this.periodRepository = periodRepository;
         this.balanceRepository = balanceRepository;
         this.rawMaterialLotRepository = rawMaterialLotRepository;
         this.stockRepository = stockRepository;
+        this.movementRepository = movementRepository;
     }
 
     public Optional<BigDecimal> currentAvgUnitCost(CostItemType itemType, Long itemId) {
@@ -91,6 +94,19 @@ public class CostRunningWacService {
         }
         row.setUpdatedAt(java.time.Instant.now());
         runningRepository.save(row);
+        alignLatestMovement(row);
+    }
+
+    /** Dòng sổ mới nhất phải khớp ĐG hiện hành sau khi căn theo tồn lô. */
+    private void alignLatestMovement(CostRunningBalance row) {
+        movementRepository
+                .findFirstByItemTypeAndItemIdOrderByMovedAtDescIdDesc(row.getItemType(), row.getItemId())
+                .ifPresent(mov -> {
+                    mov.setAvgAfter(row.getAvgUnitCost());
+                    mov.setQtyAfter(row.getQtyOnHand());
+                    mov.setValueAfter(row.getInventoryValue());
+                    movementRepository.save(mov);
+                });
     }
 
     public List<CostRunningBalance> listWithStock() {
