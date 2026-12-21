@@ -435,11 +435,11 @@ export function PlanEditor({ order }: { order: ProductionOrder | null }) {
             packLocked && lockedPhysical != null
               ? <Stacked main={`${num(lockedPhysical)} khay`} sub={lockedTrayLabel ?? undefined} />
               : packMode === 'SPLIT' && splitOk
-                ? <Stacked main={`${num(physicalTrays)} khay vật lý`} sub={`${num(nOne)}×1 kg + ${num(nHalf)}×0,5 kg · ${num(n)} kg quy đổi`} />
+                ? <Stacked main={`${num(physicalTrays)} khay`} sub={`${num(nOne)}×1 kg + ${num(nHalf)}×0,5 kg · ${num(n)} kg`} />
                 : physicalInput > 0 && packMode === 'HALF_KG'
-                  ? <Stacked main={`${num(physicalInput)} khay 0,5 kg`} sub={`${num(n)} kg quy đổi`} />
+                  ? <Stacked main={`${num(physicalInput)} khay 0,5 kg`} sub={`${num(n)} kg`} />
                   : physicalInput > 0
-                    ? <Stacked main={`${num(physicalInput)} khay 1 kg`} sub={`${num(n)} kg quy đổi`} />
+                    ? <Stacked main={`${num(physicalInput)} khay 1 kg`} sub={`${num(n)} kg`} />
                     : '—',
           ],
           ...(packLocked && order?.salesOrderCode
@@ -451,9 +451,9 @@ export function PlanEditor({ order }: { order: ProductionOrder | null }) {
                 ...(promised ? ([['Hẹn khách', date(promised)]] as [string, string][]) : []),
               ] as [string, string][])
             : []),
-          ['Tiền NVL theo kg (tạm)', money(materialTotal)],
+          ['Tiền nguyên liệu (tạm)', money(materialTotal)],
           ...(physicalTrays > 0
-            ? ([['Tiền VT đóng gói (tạm)', money(packTotal)]] as [string, string][])
+            ? ([['Tiền vật tư đóng gói (tạm)', money(packTotal)]] as [string, string][])
             : []),
         ]}
         footer={[
@@ -461,9 +461,9 @@ export function PlanEditor({ order }: { order: ProductionOrder | null }) {
             Giá vốn tạm
             <InfoTip label="Công thức giá vốn tạm">
               <p>
-                Theo khay đã chọn: (tiền NVL ÷ kg quy đổi) × cân nặng khay + (tiền VT ÷ số khay vật lý).
+                Theo từng loại khay: (tiền nguyên liệu ÷ tổng kg) × cân nặng khay + (tiền vật tư ÷ số khay).
               </p>
-              <p>Ví dụ khay 0,5 kg: NVL cho 0,5 kg + 1 suất VT — hoặc (NVL + VT) ÷ số khay khi chỉ làm 0,5 kg.</p>
+              <p>Ví dụ khay 0,5 kg: nguyên liệu cho 0,5 kg + 1 phần vật tư đóng gói.</p>
             </InfoTip>
           </>,
           n > 0 && (showUnitOneKg || showUnitHalfKg) ? (
@@ -486,7 +486,7 @@ export function PlanEditor({ order }: { order: ProductionOrder | null }) {
           ),
         ]}
       />
-      <HistoryCard events={orderHistory(order)} />
+      {order && <HistoryCard events={orderHistory(order)} />}
     </>
   );
 
@@ -654,8 +654,8 @@ export function PlanEditor({ order }: { order: ProductionOrder | null }) {
               </div>
               {splitOk && (
                 <p className="text-small text-ink-muted">
-                  = <b className="tabular-nums text-ink">{num(n)}</b> kg quy đổi (BOM) ·{' '}
-                  <b className="tabular-nums text-ink">{num(nOne + nHalf)}</b> khay vật lý (VT đóng gói)
+                  Tổng <b className="tabular-nums text-ink">{num(n)} kg</b> ·{' '}
+                  <b className="tabular-nums text-ink">{num(nOne + nHalf)} khay</b>
                 </p>
               )}
               {showQtyError && errors.qty ? (
@@ -710,8 +710,8 @@ export function PlanEditor({ order }: { order: ProductionOrder | null }) {
         subtitle={
           n > 0
             ? packMode === 'SPLIT'
-              ? `Định mức cho ${num(n)} kg quy đổi (= ${num(nOne)}×1 kg + ${num(nHalf)}×0,5 kg). VT đóng gói theo ${num(nOne + nHalf)} khay vật lý.`
-              : `Định mức cho ${num(n)} khay quy đổi 1 kg (đã cộng hao hụt). VT đóng gói kiểm tra bên dưới.`
+              ? `Cho ${num(n)} kg thành phẩm (${num(nOne)}×1 kg + ${num(nHalf)}×0,5 kg), đã cộng hao hụt.`
+              : `Cho ${num(n)} kg thành phẩm, đã cộng hao hụt.`
             : packMode === 'SPLIT'
               ? 'Nhập số khay 1 kg / 0,5 kg để tính nguyên liệu'
               : 'Nhập số lượng để tính nguyên liệu theo kg'
@@ -772,9 +772,7 @@ export function PlanEditor({ order }: { order: ProductionOrder | null }) {
                         />
                       </div>
                       <div className={`mt-1 text-small ${after < 0 ? 'text-red-fg' : 'text-ink-faint'}`}>
-                        {after < 0
-                          ? `Thiếu ${num(-after)} ${unitLabel(r.unit)}`
-                          : `Dùng xong còn ${num(after)} ${unitLabel(r.unit)}`}
+                        {after < 0 ? `Thiếu ${num(-after)} ${unitLabel(r.unit)}` : null}
                       </div>
                     </td>
                     <td className="px-3 py-3 text-right tabular-nums">{money(r.cost)}</td>
@@ -798,7 +796,7 @@ export function PlanEditor({ order }: { order: ProductionOrder | null }) {
           <span className="inline-flex items-center gap-1">
             {rows.length} nguyên liệu · Tạm tính <b className="tabular-nums text-ink">{money(materialTotal)}</b>
             <InfoTip label="Ghi chú tạm tính">
-              NVL theo kg (cá, mực…). VT đóng gói có bảng riêng bên dưới (định mức theo khay vật lý).
+              Nguyên liệu tính theo kg (cá, mực…). Vật tư đóng gói có bảng riêng bên dưới.
               Tiền tạm theo giá vốn bình quân / giá lô; xuất kho (bước 2): lô hạn gần trước + giá vốn bình quân.
             </InfoTip>
           </span>
@@ -809,7 +807,7 @@ export function PlanEditor({ order }: { order: ProductionOrder | null }) {
         <Section
           flush
           title="Vật tư đóng gói"
-          subtitle={`Theo ${num(physicalTrays)} khay vật lý đã khóa. Thiếu VT thì không lưu / duyệt được.`}
+          subtitle={`Cho ${num(physicalTrays)} khay. Thiếu vật tư thì không lưu / duyệt được.`}
         >
           {packPreview.isLoading && <p className="px-4 py-3 text-small text-ink-faint">Đang tính định mức đóng gói…</p>}
           {packPreview.error && (
@@ -861,9 +859,7 @@ export function PlanEditor({ order }: { order: ProductionOrder | null }) {
                               />
                             </div>
                             <div className={`mt-1 text-small ${after < 0 ? 'text-red-fg' : 'text-ink-faint'}`}>
-                              {after < 0
-                                ? `Thiếu ${num(-after)} ${unitLabel(m.unit)}`
-                                : `Dùng xong còn ${num(after)} ${unitLabel(m.unit)}`}
+                              {after < 0 ? `Thiếu ${num(-after)} ${unitLabel(m.unit)}` : null}
                             </div>
                           </td>
                           <td className="px-3 py-3 text-right tabular-nums">{money(m.lineEstimatedCost)}</td>
@@ -877,7 +873,7 @@ export function PlanEditor({ order }: { order: ProductionOrder | null }) {
                 </table>
               </div>
               <div className="flex flex-wrap items-center justify-between gap-2 border-t border-line px-4 py-2.5 text-small text-ink-muted">
-                <span>Định mức theo số khay vật lý đã khóa (không theo kg quy đổi).</span>
+                <span>Định mức tính theo số khay.</span>
                 <span className="inline-flex items-center gap-1">
                   {packMaterials.length} vật tư · Tạm tính{' '}
                   <b className="tabular-nums text-ink">{money(packTotal)}</b>
