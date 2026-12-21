@@ -94,6 +94,8 @@ export interface OrderDetail extends OrderListItem {
   /** Các trạng thái kế tiếp được phép chuyển bằng tay. */
   nextStates: OrderState[];
   canCancel: boolean;
+  /** Số giờ (từ lúc giao) nút «Hoàn hàng» còn hiện trên đơn; 0 = không giới hạn. Cấu hình `quick_return_window_hours`. */
+  returnWindowHours?: number;
 }
 
 /**

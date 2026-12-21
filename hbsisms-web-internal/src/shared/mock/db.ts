@@ -461,6 +461,11 @@ function seed(): MockDb {
     cfg('max_delivery_km', '150', 'string', 'Km tối đa giao tận nơi'),
     cfg('delivery_fail_refund_percent', '70', 'int', '% hoàn mặc định khi nhận về sau giao thất bại (NV)'),
     cfg('delivery_fail_refund_percent_options', '50,70,100', 'string', 'Các mức % hoàn (phẩy) khi nhận về sau giao thất bại'),
+    cfg('store_name', 'Hải sản Hòa Bình', 'string', 'Tên cửa hàng'),
+    cfg('store_address', 'Hải Phòng', 'string', 'Địa chỉ cửa hàng'),
+    cfg('store_phone', '', 'string', 'Số điện thoại cửa hàng'),
+    cfg('store_opening_hours', '7:00 – 20:00 hằng ngày', 'string', 'Giờ mở cửa (khách đến lấy hàng)'),
+    cfg('quick_return_window_hours', '24', 'int', 'Nút Hoàn hàng trên đơn hiện trong N giờ sau khi giao (0 = luôn hiện)'),
     cfg('currency', 'VND', 'string', 'Đơn vị tiền tệ'), cfg('integration.payos', '{"status":"connected","name":"PayOS — QR/chuyển khoản"}', 'json', 'Cổng thanh toán PayOS'),
     cfg('integration.einvoice', '{"status":"coming","name":"Kế toán / Hóa đơn điện tử"}', 'json', 'Hóa đơn điện tử'),
   ];
@@ -539,6 +544,16 @@ export function saveDb() {
 export function resetDb() {
   db = seed();
   saveDb();
+}
+
+/** Thông tin cửa hàng đang cấu hình, giống các trường store* backend gắn vào biên lai. */
+export function mockStoreInfo() {
+  const value = (key: string) => db.config.find((c) => c.key === key)?.value?.trim() || null;
+  return {
+    storeName: value('store_name') ?? 'Hải sản Hòa Bình',
+    storeAddress: value('store_address') ?? 'Hải Phòng',
+    storePhone: value('store_phone'),
+  };
 }
 
 export function nextId(rows: { id: number }[]) {

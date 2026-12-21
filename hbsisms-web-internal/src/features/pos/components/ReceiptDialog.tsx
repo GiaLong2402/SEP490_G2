@@ -6,11 +6,19 @@ import { Button, Modal } from '@/shared/ui';
 import { posPaymentLabels, type Receipt } from '../types';
 import './SalesReceipt.css';
 
-const STORE_INFO = {
-  name: 'HẢI SẢN HÒA BÌNH',
+const STORE_FALLBACK = {
+  name: 'Hải sản Hòa Bình',
   address: 'Hải Phòng',
   phone: 'Đang cập nhật',
 };
+
+function storeInfo(receipt: Receipt) {
+  return {
+    name: (receipt.storeName || STORE_FALLBACK.name).toLocaleUpperCase('vi-VN'),
+    address: receipt.storeAddress || STORE_FALLBACK.address,
+    phone: receipt.storePhone || STORE_FALLBACK.phone,
+  };
+}
 
 /** Giống formatPrice bên external: 165000 → "165.000đ" */
 function formatPrice(amount: number | null | undefined) {
@@ -37,7 +45,11 @@ function addressLine(receipt: Receipt) {
     const who = [receipt.shipRecipientName, receipt.shipPhone].filter(Boolean).join(' · ');
     return who ? `${receipt.shipAddressText} (${who})` : receipt.shipAddressText;
   }
-  return receipt.fulfillmentLabel || 'Nhận tại cửa hàng';
+  const label = receipt.fulfillmentLabel || 'Nhận tại cửa hàng';
+  if (receipt.fulfillmentMethod === 'pickup' && receipt.storeAddress) {
+    return `${label}: ${receipt.storeAddress}`;
+  }
+  return label;
 }
 
 export function ReceiptDialog({ receipt, onClose }: { receipt: Receipt | null; onClose: () => void }) {
@@ -57,6 +69,7 @@ export function ReceiptDialog({ receipt, onClose }: { receipt: Receipt | null; o
     ? [receipt.customerName, receipt.shipPhone].filter(Boolean).join(' · ')
     : '';
   const paidAt = receipt?.paidAt || receipt?.placedAt;
+  const store = receipt ? storeInfo(receipt) : STORE_FALLBACK;
   const payLine = receipt
     ? `${paymentLabel(receipt.paymentMethod)} · ${dateTime(paidAt)} · Đã xác minh`
     : '';
@@ -88,12 +101,12 @@ export function ReceiptDialog({ receipt, onClose }: { receipt: Receipt | null; o
           <article className="print-receipt sales-receipt" aria-label="Biên lai bán hàng">
             <header className="sales-receipt__top">
               <div className="sales-receipt__store">
-                <strong>{STORE_INFO.name}</strong>
+                <strong>{store.name}</strong>
                 <span>
-                  <b>Địa chỉ:</b> {STORE_INFO.address}
+                  <b>Địa chỉ:</b> {store.address}
                 </span>
                 <span>
-                  <b>ĐT:</b> {STORE_INFO.phone}
+                  <b>ĐT:</b> {store.phone}
                 </span>
               </div>
               <div className="sales-receipt__title">

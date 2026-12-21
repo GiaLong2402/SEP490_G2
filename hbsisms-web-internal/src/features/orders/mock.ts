@@ -1,7 +1,7 @@
 import { normalizeVnPhone } from '@/features/customers/customerValidation';
 import { fail, matches, mock, paginate } from '@/shared/api/mockServer';
 import type { OrderState } from '@/shared/domain/enums';
-import { db, nextCode, nextId } from '@/shared/mock/db';
+import { db, mockStoreInfo, nextCode, nextId } from '@/shared/mock/db';
 import { addOrderEvent, allocateOrder, audit, configInt, confirmOrder, priceLines, releaseOrder, userName, variantLabel } from '@/shared/mock/services';
 import { isCollectOnDelivery, normalizePaymentForFulfillment } from './cod';
 
@@ -82,6 +82,7 @@ function toDetail(id: number) {
       !hasDelivered
       && !hasDeliveryGoing
       && !['delivered', 'completed', 'cancelled', 'partial'].includes(order.state),
+    returnWindowHours: Number(db.config.find((c) => c.key === 'quick_return_window_hours')?.value ?? 24),
   };
 }
 
@@ -499,6 +500,7 @@ mock('GET', '/orders/:id/receipt', ({ params, userId }) => {
     total: order.total,
     tendered: null,
     change: null,
+    ...mockStoreInfo(),
   };
 });
 

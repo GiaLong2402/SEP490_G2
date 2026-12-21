@@ -527,6 +527,7 @@ export function DeliveryStateActions({
   });
 
   const pickup = delivery.fulfillmentMethod === 'pickup';
+  const proofRequired = !pickup && proofUrls.length === 0;
   const savedProofs = delivery.proofImageUrls?.filter(Boolean) ?? [];
 
   // Đã giao: xem lại ảnh bằng chứng (nếu có).
@@ -676,8 +677,8 @@ export function DeliveryStateActions({
 
   const confirmDeliver = () => {
     setTouched(true);
-    if (proofUrls.length === 0 || uploadingProof) return;
-    update.mutate({ state: 'delivered', proofImageUrls: proofUrls });
+    if (proofRequired || uploadingProof) return;
+    update.mutate({ state: 'delivered', proofImageUrls: proofUrls.length ? proofUrls : undefined });
   };
 
   async function handleProofFiles(files: FileList | null) {
@@ -704,7 +705,7 @@ export function DeliveryStateActions({
     }
   }
 
-  const proofMissing = touched && proofUrls.length === 0;
+  const proofMissing = touched && proofRequired;
 
   return (
     <div className="flex justify-end gap-1.5">
@@ -746,7 +747,7 @@ export function DeliveryStateActions({
               type="submit"
               variant="primary"
               loading={update.isPending}
-              disabled={uploadingProof || proofUrls.length === 0}
+              disabled={uploadingProof || proofRequired}
             >
               {pickup ? 'Xác nhận đã nhận' : 'Xác nhận đã giao'}
             </Button>
@@ -755,11 +756,13 @@ export function DeliveryStateActions({
       >
         <div className="space-y-3">
           <p className="text-small text-ink-muted">
-            Tải ảnh bằng chứng lên Cloudinary (tối đa {MAX_PROOF_IMAGES} ảnh). Bắt buộc trước khi xác nhận.
+            {pickup
+              ? `Khách nhận tại quầy — xác nhận xong đơn sẽ hoàn tất. Ảnh bằng chứng không bắt buộc (tối đa ${MAX_PROOF_IMAGES} ảnh).`
+              : `Tải ảnh bằng chứng lên Cloudinary (tối đa ${MAX_PROOF_IMAGES} ảnh). Bắt buộc trước khi xác nhận.`}
           </p>
           <Field
             label="Ảnh bằng chứng"
-            required
+            required={!pickup}
             error={proofMissing ? 'Vui lòng tải ít nhất một ảnh bằng chứng' : undefined}
           >
             <input

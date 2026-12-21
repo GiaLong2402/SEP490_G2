@@ -1,4 +1,4 @@
-import { useState, type ReactNode } from 'react';
+import { useEffect, useState, type ReactNode } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { CheckCircle2, ClipboardList, CreditCard, Pencil, Printer, QrCode, RotateCcw, Truck, XCircle } from 'lucide-react';
 import { Link, useNavigate, useParams } from 'react-router-dom';
@@ -24,6 +24,44 @@ import type { Payment } from '@/shared/domain/entities';
 import type { OrderDeliveryView, OrderLineView } from '../types';
 
 const NEXT_LABEL: Partial<Record<OrderState, string>> = { confirmed: 'Xác nhận đơn', preparing: 'Bắt đầu chuẩn bị', to_ship: 'Sẵn sàng giao', completed: 'Hoàn tất đơn' };
+
+/**
+ * Nút «Hoàn hàng» trên đơn chỉ hiện trong N giờ sau khi giao (cấu hình `quick_return_window_hours`,
+ * backend trả về `returnWindowHours`; 0 = không giới hạn). Khiếu nại muộn vẫn tạo phiếu ở màn Hoàn hàng.
+ */
+const DEFAULT_QUICK_RETURN_WINDOW_HOURS = 24;
+const HANDOVER_EVENT_TYPES = ['delivered', 'completed', 'completed_counter'];
+
+/** Lúc giao xong: đợt giao thành công muộn nhất, không có đợt giao thì lấy sự kiện giao/hoàn tất muộn nhất. */
+function handedOverAt(order: { deliveries: OrderDeliveryView[]; events: { eventType: string; createdAt: string }[] }) {
+  const times = order.deliveries
+    .filter((d) => d.state === 'delivered' && d.deliveredAt)
+    .map((d) => Date.parse(d.deliveredAt!));
+  if (times.length === 0) {
+    times.push(
+      ...order.events
+        .filter((e) => HANDOVER_EVENT_TYPES.includes(e.eventType))
+        .map((e) => Date.parse(e.createdAt)),
+    );
+  }
+  const valid = times.filter((t) => !Number.isNaN(t));
+  return valid.length ? Math.max(...valid) : null;
+}
+
+/** Giờ hiện tại, tự cập nhật đúng lúc `expireAt` để nút ẩn ngay cả khi trang đang mở. */
+function useNowUntil(expireAt: number | null) {
+  const [now, setNow] = useState(() => Date.now());
+  useEffect(() => {
+    setNow(Date.now());
+    if (expireAt == null) return undefined;
+    const wait = expireAt - Date.now();
+    if (wait <= 0) return undefined;
+    // setTimeout tối đa ~24,8 ngày; nếu hạn xa hơn thì thôi, trang sẽ tải lại trước đó.
+    const timer = setTimeout(() => setNow(Date.now()), Math.min(wait + 500, 2_000_000_000));
+    return () => clearTimeout(timer);
+  }, [expireAt]);
+  return now;
+}
 
 /** "Khay 0,5 kg" / "Khay 1 kg" → "0,5 kg" / "1 kg". */
 function packWeightOnly(packLabel: string | null | undefined) {
@@ -100,6 +138,11 @@ export default function OrderDetailPage() {
     },
   });
 
+  const returnWindowMs = (order?.returnWindowHours ?? DEFAULT_QUICK_RETURN_WINDOW_HOURS) * 60 * 60 * 1000;
+  const handoverAt = order ? handedOverAt(order) : null;
+  const returnExpiresAt = handoverAt != null && returnWindowMs > 0 ? handoverAt + returnWindowMs : null;
+  const now = useNowUntil(returnExpiresAt);
+
   if (isLoading) return <PageLoading />;
   if (error || !order) return <ErrorState error={error} onRetry={refetch} />;
 
@@ -135,13 +178,13 @@ export default function OrderDetailPage() {
     && order.state !== 'expired'
     && outstanding > 0
     && !hasPendingPayos;
-  const canReturn = ['delivered', 'completed', 'partial'].includes(order.state);
+  const canReturn =
+    ['delivered', 'completed', 'partial'].includes(order.state)
+    && (returnExpiresAt == null || now < returnExpiresAt);
+  const isPickup = order.fulfillmentMethod === 'pickup';
   const canCompleteCounter =
-    order.fulfillmentMethod === 'pickup'
-    && order.state !== 'completed'
-    && order.state !== 'cancelled'
-    && order.state !== 'expired'
-    && order.state !== 'pending'
+    isPickup
+    && ['confirmed', 'awaiting_settlement', 'preparing'].includes(order.state)
     && order.paymentStatus === 'paid';
   const canEdit = ['pending', 'confirmed'].includes(order.state) && !['paid', 'partial'].includes(order.paymentStatus);
   const canPrintReceipt = order.paymentStatus === 'paid';
@@ -407,7 +450,7 @@ export default function OrderDetailPage() {
               </Button>
             )}
             {order.nextStates.map((state) => (
-              <Button key={state} variant="primary" loading={transition.isPending} onClick={() => transition.mutate(state)}>{NEXT_LABEL[state] ?? state}</Button>
+              <Button key={state} variant="primary" loading={transition.isPending} onClick={() => transition.mutate(state)}>{(isPickup && state === 'to_ship' ? 'Sẵn sàng cho khách lấy' : NEXT_LABEL[state]) ?? state}</Button>
             ))}
           </>
         }
@@ -457,7 +500,7 @@ export default function OrderDetailPage() {
           </Alert>
         </div>
       )}
-      <OrderProgress state={order.state} />
+      <OrderProgress state={order.state} pickup={isPickup} />
 
       <div className="grid items-start gap-4 xl:grid-cols-[minmax(0,1fr)_300px]">
         <div className="min-w-0 space-y-4">

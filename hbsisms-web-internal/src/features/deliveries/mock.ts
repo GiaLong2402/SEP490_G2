@@ -182,7 +182,7 @@ mock('PATCH', '/deliveries/:id', ({ params, body, userId }) => {
     }
     if (body.state === 'delivered') {
       const proofs = (row as { proofImageUrls?: string[] }).proofImageUrls ?? [];
-      if (proofs.length === 0) fail(400, 'Vui lòng tải ảnh bằng chứng đã giao hàng');
+      if (proofs.length === 0 && row.fulfillmentMethod !== 'pickup') fail(400, 'Vui lòng tải ảnh bằng chứng đã giao hàng');
     }
     row.state = body.state;
     if (body.state === 'delivered') {

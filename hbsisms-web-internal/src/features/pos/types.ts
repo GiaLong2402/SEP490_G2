@@ -76,4 +76,7 @@ export interface Receipt {
   total: number;
   tendered: number | null;
   change: number | null;
+  storeName?: string | null;
+  storeAddress?: string | null;
+  storePhone?: string | null;
 }
