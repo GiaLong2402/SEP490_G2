@@ -2,7 +2,15 @@ import { api } from '@/shared/api/client';
 import { API_PATHS } from '@/shared/api/httpPaths';
 import { todayISO } from '@/shared/lib/format';
 import { completedOrdersHref } from './ordersLinks';
-import type { DailyPoint, RankRow, ReportMode, SalesReport, VoidedBreakdown } from './types';
+import type {
+  DailyPoint,
+  RankRow,
+  ReportMode,
+  SalesReport,
+  VoidedBreakdown,
+  YearlyReport,
+  YearMonthPoint,
+} from './types';
 
 type RevenueDto = {
   fromDate: string;
@@ -28,7 +36,14 @@ type RevenueDto = {
   previousOrderCount?: number | null;
   previousOverhead?: number | null;
   previousNetProfit?: number | null;
-  series: { period: string; revenue: number; profit: number; orderCount: number }[];
+  series: {
+    period: string;
+    revenue: number;
+    profit: number;
+    orderCount: number;
+    voidRetained?: number;
+    voidOrderCount?: number;
+  }[];
 };
 
 type TopProductDto = {
@@ -135,7 +150,53 @@ function customerLabel(c: TopCustomerDto) {
   return `${c.customerName}${type}`;
 }
 
+type YearMonthDto = Partial<Record<keyof YearMonthPoint, unknown>>;
+
+function toYearMonth(p: YearMonthDto | null | undefined): YearMonthPoint {
+  return {
+    month: Number(p?.month ?? 0),
+    fromDate: String(p?.fromDate ?? ''),
+    toDate: String(p?.toDate ?? ''),
+    future: Boolean(p?.future),
+    revenue: Number(p?.revenue ?? 0),
+    cogs: Number(p?.cogs ?? 0),
+    profit: Number(p?.profit ?? 0),
+    overhead: Number(p?.overhead ?? 0),
+    netProfit: Number(p?.netProfit ?? 0),
+    orderCount: Number(p?.orderCount ?? 0),
+    retainedFromVoided: Number(p?.retainedFromVoided ?? 0),
+  };
+}
+
+const pctOrNull = (v: unknown) => (v == null ? null : Number(v));
+
 export const reportsApi = {
+  /** 12 tháng theo chu kỳ 25→24 + cùng kỳ năm trước. */
+  async yearly(year: number): Promise<YearlyReport> {
+    const dto = await api.get<
+      Omit<Partial<YearlyReport>, 'months' | 'previousMonths' | 'total' | 'previousTotal'> & {
+        months?: YearMonthDto[];
+        previousMonths?: YearMonthDto[];
+        total?: YearMonthDto;
+        previousTotal?: YearMonthDto;
+      }
+    >(API_PATHS.analytics.revenueYearly, { year });
+    return {
+      year: Number(dto.year ?? year),
+      fromDate: String(dto.fromDate ?? ''),
+      toDate: String(dto.toDate ?? ''),
+      months: (dto.months ?? []).map(toYearMonth),
+      previousMonths: (dto.previousMonths ?? []).map(toYearMonth),
+      total: toYearMonth(dto.total),
+      previousTotal: toYearMonth(dto.previousTotal),
+      elapsedMonths: Number(dto.elapsedMonths ?? 0),
+      revenueGrowthPct: pctOrNull(dto.revenueGrowthPct),
+      profitGrowthPct: pctOrNull(dto.profitGrowthPct),
+      netProfitGrowthPct: pctOrNull(dto.netProfitGrowthPct),
+      orderCountGrowthPct: pctOrNull(dto.orderCountGrowthPct),
+    };
+  },
+
   async sales(query: SalesReportQuery): Promise<SalesReport> {
     const range = resolveReportRange(query);
     const apiQuery = { fromDate: range.fromDate, toDate: range.toDate };
@@ -150,6 +211,8 @@ export const reportsApi = {
       revenue: Number(p.revenue ?? 0),
       orders: Number(p.orderCount ?? 0),
       profit: Number(p.profit ?? 0),
+      voidRetained: Number(p.voidRetained ?? 0),
+      voidOrders: Number(p.voidOrderCount ?? 0),
     }));
 
     const fromDate = rev.fromDate ?? range.fromDate;

@@ -154,6 +154,10 @@ function orderInGroup(o: (typeof db.orders)[number], group: string) {
         && (o.paymentStatus === 'deposited' || o.paymentStatus === 'paid');
     case 'void_partial':
       return (o.state === 'cancelled' || o.state === 'expired') && o.paymentStatus === 'partial';
+    case 'revenue':
+      return (o.state === 'completed' && o.paymentStatus !== 'refunded')
+        || ((o.state === 'cancelled' || o.state === 'expired')
+          && (o.paymentStatus === 'deposited' || o.paymentStatus === 'paid' || o.paymentStatus === 'partial'));
     default:
       return true;
   }

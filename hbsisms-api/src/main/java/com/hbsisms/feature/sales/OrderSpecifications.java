@@ -175,6 +175,11 @@ final class OrderSpecifications {
             case CANCELLED -> (root, query, cb) -> cb.equal(root.get("state"), OrderState.CANCELLED);
             case VOID_FORFEIT -> voidRetained(false);
             case VOID_PARTIAL -> voidRetained(true);
+            case REVENUE -> (root, query, cb) -> cb.or(
+                    cb.and(
+                            cb.equal(root.get("state"), OrderState.COMPLETED),
+                            cb.notEqual(root.get("paymentStatus"), PaymentStatus.REFUNDED)),
+                    voidRetainedPredicate(root, query, cb, null));
         };
     }
 
@@ -184,22 +189,32 @@ final class OrderSpecifications {
      * {@code REFUND_PENDING} coi như giữ 0. {@code partial} = đã hoàn một phần, ngược lại = chưa hoàn đồng nào.
      */
     private static Specification<SalesOrder> voidRetained(boolean partial) {
-        return (root, query, cb) -> {
-            Subquery<BigDecimal> paidIn = paymentSum(query, cb, root, PayDirection.IN);
-            Subquery<BigDecimal> refunded = paymentSum(query, cb, root, PayDirection.REFUND);
-            var paidInOrZero = cb.coalesce(paidIn, BigDecimal.ZERO);
-            var collected = cb.<BigDecimal>selectCase()
-                    .when(cb.greaterThan(paidInOrZero, BigDecimal.ZERO), paidInOrZero)
-                    .otherwise(cb.coalesce(root.<BigDecimal>get("paidAmount"), BigDecimal.ZERO));
-            var refundedOrZero = cb.coalesce(refunded, BigDecimal.ZERO);
-            return cb.and(
-                    root.get("state").in(OrderState.CANCELLED, OrderState.EXPIRED),
-                    cb.notEqual(root.get("paymentStatus"), PaymentStatus.REFUND_PENDING),
-                    cb.greaterThan(collected, refundedOrZero),
-                    partial
-                            ? cb.greaterThan(refundedOrZero, BigDecimal.ZERO)
-                            : cb.lessThanOrEqualTo(refundedOrZero, BigDecimal.ZERO));
-        };
+        return (root, query, cb) -> voidRetainedPredicate(root, query, cb, partial);
+    }
+
+    /** {@code partial == null}: mọi đơn hủy còn giữ tiền (mất cọc + hoàn một phần). */
+    private static Predicate voidRetainedPredicate(
+            Root<SalesOrder> root,
+            jakarta.persistence.criteria.CriteriaQuery<?> query,
+            jakarta.persistence.criteria.CriteriaBuilder cb,
+            Boolean partial) {
+        Subquery<BigDecimal> paidIn = paymentSum(query, cb, root, PayDirection.IN);
+        Subquery<BigDecimal> refunded = paymentSum(query, cb, root, PayDirection.REFUND);
+        var paidInOrZero = cb.coalesce(paidIn, BigDecimal.ZERO);
+        var collected = cb.<BigDecimal>selectCase()
+                .when(cb.greaterThan(paidInOrZero, BigDecimal.ZERO), paidInOrZero)
+                .otherwise(cb.coalesce(root.<BigDecimal>get("paidAmount"), BigDecimal.ZERO));
+        var refundedOrZero = cb.coalesce(refunded, BigDecimal.ZERO);
+        List<Predicate> preds = new ArrayList<>(List.of(
+                root.get("state").in(OrderState.CANCELLED, OrderState.EXPIRED),
+                cb.notEqual(root.get("paymentStatus"), PaymentStatus.REFUND_PENDING),
+                cb.greaterThan(collected, refundedOrZero)));
+        if (partial != null) {
+            preds.add(partial
+                    ? cb.greaterThan(refundedOrZero, BigDecimal.ZERO)
+                    : cb.lessThanOrEqualTo(refundedOrZero, BigDecimal.ZERO));
+        }
+        return cb.and(preds.toArray(Predicate[]::new));
     }
 
     private static Subquery<BigDecimal> paymentSum(

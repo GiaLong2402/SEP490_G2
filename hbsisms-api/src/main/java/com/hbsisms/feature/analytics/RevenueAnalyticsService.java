@@ -4,6 +4,7 @@ import com.hbsisms.common.exception.ApiException;
 import com.hbsisms.feature.analytics.dto.RevenueAnalyticsResponse;
 import com.hbsisms.feature.analytics.dto.RevenueSeriesPointResponse;
 import com.hbsisms.feature.analytics.dto.VoidedOrderBreakdown;
+import com.hbsisms.feature.analytics.dto.YearlyRevenueResponse;
 import com.hbsisms.feature.costing.CostPeriod;
 import com.hbsisms.feature.costing.CostPeriodRepository;
 import com.hbsisms.feature.costing.CostPeriodStatus;
@@ -99,6 +100,121 @@ public class RevenueAnalyticsService {
                 current.voidedBreakdown());
     }
 
+    /**
+     * Báo cáo năm: 12 tháng theo chu kỳ 25→24 + cùng kỳ năm trước. Mỗi năm chỉ 1 truy vấn doanh thu
+     * (gom theo ngày rồi chia vào chu kỳ), chi phí giao hàng thực tế tính riêng từng chu kỳ.
+     */
+    @Transactional(readOnly = true)
+    public YearlyRevenueResponse yearly(int year) {
+        if (year < 2000 || year > 2100) {
+            throw ApiException.badRequest("Năm không hợp lệ");
+        }
+        LocalDate today = LocalDate.now(AnalyticsDateSupport.VN);
+        List<YearlyRevenueResponse.MonthPoint> months = loadYearMonths(year, today);
+        List<YearlyRevenueResponse.MonthPoint> previousMonths = loadYearMonths(year - 1, LocalDate.of(year - 1, 12, 31));
+
+        int elapsed = (int) months.stream().filter(m -> !m.future()).count();
+        YearlyRevenueResponse.MonthPoint total = sumMonths(months, elapsed);
+        YearlyRevenueResponse.MonthPoint previousTotal = sumMonths(previousMonths, elapsed);
+
+        return new YearlyRevenueResponse(
+                year,
+                ProductionOverheadService.cycleStart(YearMonth.of(year, 1)),
+                ProductionOverheadService.cycleEndInclusive(YearMonth.of(year, 12)),
+                months,
+                previousMonths,
+                total,
+                previousTotal,
+                elapsed,
+                growthPct(total.revenue(), previousTotal.revenue()),
+                growthPct(total.profit(), previousTotal.profit()),
+                growthPct(total.netProfit(), previousTotal.netProfit()),
+                growthPct(total.orderCount(), previousTotal.orderCount()));
+    }
+
+    private List<YearlyRevenueResponse.MonthPoint> loadYearMonths(int year, LocalDate today) {
+        LocalDate rangeFrom = ProductionOverheadService.cycleStart(YearMonth.of(year, 1));
+        LocalDate rangeTo = ProductionOverheadService.cycleEndInclusive(YearMonth.of(year, 12));
+        Instant from = AnalyticsDateSupport.startInclusive(rangeFrom);
+        Instant toExclusive = AnalyticsDateSupport.endExclusive(rangeTo);
+
+        Map<Integer, BigDecimal[]> sums = new HashMap<>();
+        Map<Integer, Long> orders = new HashMap<>();
+        for (RevenueBucketRow row : salesOrderRepository.aggregateCompletedRevenue(from, toExclusive, "day")) {
+            if (row.getBucketStart() == null) {
+                continue;
+            }
+            LocalDate day = row.getBucketStart().atZone(AnalyticsDateSupport.VN).toLocalDate();
+            YearMonth label = ProductionOverheadService.billingLabelFor(day);
+            if (label.getYear() != year) {
+                continue;
+            }
+            BigDecimal[] acc = sums.computeIfAbsent(
+                    label.getMonthValue(),
+                    k -> new BigDecimal[] {BigDecimal.ZERO, BigDecimal.ZERO, BigDecimal.ZERO});
+            acc[0] = acc[0].add(nz(row.getRevenue()));
+            acc[1] = acc[1].add(nz(row.getCogs()));
+            acc[2] = acc[2].add(nz(row.getVoidRetained()));
+            orders.merge(label.getMonthValue(), row.getOrderCount(), Long::sum);
+        }
+        Map<String, BigDecimal> overhead = productionOverheadService.prorateByBucket(
+                rangeFrom, rangeTo, day -> ProductionOverheadService.billingLabelFor(day).toString());
+
+        List<YearlyRevenueResponse.MonthPoint> points = new ArrayList<>();
+        for (int m = 1; m <= 12; m++) {
+            YearMonth label = YearMonth.of(year, m);
+            LocalDate mFrom = ProductionOverheadService.cycleStart(label);
+            LocalDate mTo = ProductionOverheadService.cycleEndInclusive(label);
+            boolean future = mFrom.isAfter(today);
+            BigDecimal[] acc = sums.getOrDefault(
+                    m, new BigDecimal[] {BigDecimal.ZERO, BigDecimal.ZERO, BigDecimal.ZERO});
+            BigDecimal oh = future ? BigDecimal.ZERO : nz(overhead.get(label.toString()));
+            BigDecimal delivery = future
+                    ? BigDecimal.ZERO
+                    : nz(deliveryRepository.sumActualCostDeliveredBetween(
+                            AnalyticsDateSupport.startInclusive(mFrom), AnalyticsDateSupport.endExclusive(mTo)));
+            BigDecimal profit = acc[0].subtract(acc[1]);
+            points.add(new YearlyRevenueResponse.MonthPoint(
+                    m,
+                    mFrom,
+                    mTo,
+                    future,
+                    acc[0],
+                    acc[1],
+                    profit,
+                    oh,
+                    profit.subtract(oh).subtract(delivery),
+                    orders.getOrDefault(m, 0L),
+                    acc[2]));
+        }
+        return List.copyOf(points);
+    }
+
+    /** Tổng {@code count} tháng đầu (tháng 0 = tổng). */
+    private static YearlyRevenueResponse.MonthPoint sumMonths(
+            List<YearlyRevenueResponse.MonthPoint> months, int count) {
+        BigDecimal revenue = BigDecimal.ZERO;
+        BigDecimal cogs = BigDecimal.ZERO;
+        BigDecimal profit = BigDecimal.ZERO;
+        BigDecimal overhead = BigDecimal.ZERO;
+        BigDecimal net = BigDecimal.ZERO;
+        BigDecimal retained = BigDecimal.ZERO;
+        long orders = 0L;
+        for (int i = 0; i < Math.min(count, months.size()); i++) {
+            YearlyRevenueResponse.MonthPoint p = months.get(i);
+            revenue = revenue.add(p.revenue());
+            cogs = cogs.add(p.cogs());
+            profit = profit.add(p.profit());
+            overhead = overhead.add(p.overhead());
+            net = net.add(p.netProfit());
+            retained = retained.add(p.retainedFromVoided());
+            orders += p.orderCount();
+        }
+        LocalDate from = months.isEmpty() ? null : months.get(0).fromDate();
+        LocalDate to = months.isEmpty() ? null : months.get(Math.max(0, Math.min(count, months.size()) - 1)).toDate();
+        return new YearlyRevenueResponse.MonthPoint(0, from, to, false, revenue, cogs, profit, overhead, net, orders, retained);
+    }
+
     private PeriodTotals loadTotals(LocalDate fromDate, LocalDate toDate, AnalyticsGroupBy bucket) {
         Instant from = AnalyticsDateSupport.startInclusive(fromDate);
         Instant toExclusive = AnalyticsDateSupport.endExclusive(toDate);
@@ -123,7 +239,12 @@ public class RevenueAnalyticsService {
             BigDecimal revenue = nz(row.getRevenue());
             BigDecimal cogs = nz(row.getCogs());
             long orderCount = row.getOrderCount();
-            byPeriod.put(period, new OrderBucket(revenue, cogs, orderCount));
+            byPeriod.put(period, new OrderBucket(
+                    revenue,
+                    cogs,
+                    orderCount,
+                    nz(row.getVoidRetained()),
+                    row.getVoidForfeitCount() + row.getVoidPartialCount()));
             totalRevenue = totalRevenue.add(revenue);
             totalCogs = totalCogs.add(cogs);
             totalOrders += orderCount;
@@ -153,7 +274,9 @@ public class RevenueAnalyticsService {
                     order.orderCount(),
                     overhead,
                     netProfit,
-                    marginPct(order.revenue(), netProfit)));
+                    marginPct(order.revenue(), netProfit),
+                    order.voidRetained(),
+                    order.voidOrderCount()));
         }
 
         BigDecimal totalProfit = totalRevenue.subtract(totalCogs);
@@ -239,8 +362,10 @@ public class RevenueAnalyticsService {
         return List.copyOf(periods.keySet());
     }
 
-    private record OrderBucket(BigDecimal revenue, BigDecimal cogs, long orderCount) {
-        static final OrderBucket EMPTY = new OrderBucket(BigDecimal.ZERO, BigDecimal.ZERO, 0L);
+    private record OrderBucket(
+            BigDecimal revenue, BigDecimal cogs, long orderCount, BigDecimal voidRetained, long voidOrderCount) {
+        static final OrderBucket EMPTY =
+                new OrderBucket(BigDecimal.ZERO, BigDecimal.ZERO, 0L, BigDecimal.ZERO, 0L);
     }
 
     /**

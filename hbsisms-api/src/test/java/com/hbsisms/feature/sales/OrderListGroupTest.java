@@ -14,6 +14,7 @@ class OrderListGroupTest {
         assertThat(OrderListGroup.fromCode("delivery_failed")).isEqualTo(OrderListGroup.DELIVERY_FAILED);
         assertThat(OrderListGroup.fromCode("void_forfeit")).isEqualTo(OrderListGroup.VOID_FORFEIT);
         assertThat(OrderListGroup.fromCode("void_partial")).isEqualTo(OrderListGroup.VOID_PARTIAL);
+        assertThat(OrderListGroup.fromCode("revenue")).isEqualTo(OrderListGroup.REVENUE);
         assertThat(OrderListGroup.fromCode(null)).isNull();
         assertThat(OrderListGroup.fromCode("  ")).isNull();
     }

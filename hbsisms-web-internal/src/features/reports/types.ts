@@ -1,8 +1,12 @@
 export interface DailyPoint {
   date: string;
   revenue: number;
+  /** Chỉ đơn hoàn tất. */
   orders: number;
   profit?: number;
+  /** Phần doanh thu từ đơn hủy còn giữ tiền (đã nằm trong revenue). */
+  voidRetained?: number;
+  voidOrders?: number;
 }
 
 export interface RankRow {
@@ -16,6 +20,41 @@ export interface RankRow {
 }
 
 export type ReportMode = 'month' | 'quarter' | 'days';
+
+/** Kiểu xem trên trang Báo cáo: các kỳ ngắn + xem cả năm theo 12 chu kỳ tháng. */
+export type ReportViewMode = ReportMode | 'year';
+
+/** Một tháng (chu kỳ 25→24) trong báo cáo năm; {@code month = 0} là dòng tổng. */
+export interface YearMonthPoint {
+  month: number;
+  fromDate: string;
+  toDate: string;
+  /** Chu kỳ chưa bắt đầu — chưa có số liệu. */
+  future: boolean;
+  revenue: number;
+  cogs: number;
+  profit: number;
+  overhead: number;
+  netProfit: number;
+  orderCount: number;
+  retainedFromVoided: number;
+}
+
+export interface YearlyReport {
+  year: number;
+  fromDate: string;
+  toDate: string;
+  months: YearMonthPoint[];
+  previousMonths: YearMonthPoint[];
+  total: YearMonthPoint;
+  /** Năm trước trên cùng số tháng đã qua của năm đang xem. */
+  previousTotal: YearMonthPoint;
+  elapsedMonths: number;
+  revenueGrowthPct: number | null;
+  profitGrowthPct: number | null;
+  netProfitGrowthPct: number | null;
+  orderCountGrowthPct: number | null;
+}
 
 export interface VoidedBreakdown {
   /** Đơn hủy giữ lại tiền, không hoàn đồng nào (khách mất cọc / không hoàn). */

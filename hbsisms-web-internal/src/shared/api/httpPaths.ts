@@ -59,6 +59,7 @@ export const API_PATHS = {
   },
   analytics: {
     revenue: '/analytics/revenue',
+    revenueYearly: '/analytics/revenue-yearly',
     topProducts: '/analytics/top-products',
     topCustomers: '/analytics/top-customers',
   },
