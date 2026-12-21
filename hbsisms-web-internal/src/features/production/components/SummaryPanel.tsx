@@ -87,9 +87,13 @@ export function SummaryPanel({ order }: { order: ProductionOrder }) {
   });
 
   const planQty = plannedPhysicalQty(order);
+  const putAway = order.finishedPutAway ?? null;
+  /** Số khay báo đạt lúc báo làm xong (quy từ kg). Kho có thể đếm lại và nhập ít/nhiều hơn. */
+  const reported = actualPhysicalQty(order, order.actualQty);
   const received =
-    order.receivedQty
-    ?? actualPhysicalQty(order, order.actualQty)
+    (putAway?.receivedQty != null ? Number(putAway.receivedQty) : null)
+    ?? order.receivedQty
+    ?? reported
     ?? 0;
   const defectDisp = actualPhysicalQty(order, order.defectQty) ?? 0;
   const packHint = order.packLocked ? ` · ${packLabelOf(order)}` : '';
@@ -98,7 +102,6 @@ export function SummaryPanel({ order }: { order: ProductionOrder }) {
   const est = estimatedUnitCost(order);
   const estPerKg = estimatedCostPerKg(order);
   const total = actualTotalCost(order);
-  const putAway = order.finishedPutAway ?? null;
   const costPerKg =
     order.unitCost
     ?? (total !== null && order.actualQty != null && order.actualQty > 0
@@ -452,7 +455,7 @@ export function SummaryPanel({ order }: { order: ProductionOrder }) {
           <Row
             k="Số khay"
             v={`${num(received)} khay`}
-            sub={order.actualQty != null && order.actualQty !== received ? `Báo đạt ${num(order.actualQty)}, đếm lại khi nhập kho` : undefined}
+            sub={reported != null && reported !== received ? `Báo đạt ${num(reported)} khay, kho đếm lại và nhập ${num(received)} khay` : undefined}
           />
           <Row
             k="Giá vốn / khay"

@@ -1567,8 +1567,10 @@ public class ProductionOrderService {
             putAway = finished == null ? null : goodsReceiptService.finishedPutAway(finished.getId());
             BigDecimal material =
                     order.getActualMaterialCost() == null ? BigDecimal.ZERO : order.getActualMaterialCost();
-            // unitCost lệnh = vốn / kg (cùng đơn vị actualQty quy đổi 1 kg). Đ/khay = × trayKg lúc hiện / ghi lô.
-            BigDecimal qtyKg = order.getActualQty();
+            // unitCost lệnh = vốn / kg. Ưu tiên kg thực nhập kho (khớp giá lô) — kho có thể nhập ít hơn số báo đạt.
+            BigDecimal qtyKg = putAway != null && putAway.receivedKg() != null && putAway.receivedKg().signum() > 0
+                    ? putAway.receivedKg()
+                    : order.getActualQty();
             if (qtyKg != null && qtyKg.signum() > 0) {
                 unitCost = material.divide(qtyKg, 2, RoundingMode.HALF_UP);
                 markupPercent = appConfigService.sellPriceMarkupPercent();
