@@ -35,6 +35,8 @@ class CostRunningWacServiceResyncTest {
     private RawMaterialLotRepository rawMaterialLotRepository;
     @Mock
     private StockRepository stockRepository;
+    @Mock
+    private CostMovementRepository movementRepository;
 
     private CostRunningWacService service;
 
@@ -45,7 +47,8 @@ class CostRunningWacServiceResyncTest {
                 periodRepository,
                 balanceRepository,
                 rawMaterialLotRepository,
-                stockRepository);
+                stockRepository,
+                movementRepository);
     }
 
     @Test
@@ -110,5 +113,25 @@ class CostRunningWacServiceResyncTest {
         assertThat(cap.getValue().getInventoryValue()).isEqualByComparingTo("1000.00");
         assertThat(cap.getValue().getAvgUnitCost()).isEqualByComparingTo("100.00");
         verify(rawMaterialLotRepository).findAllUsableRemaining(any());
+    }
+
+    @Test
+    void replaceSnapshot_alignsLatestMovementWithRunningBalance() {
+        CostRunningBalance row = CostRunningBalance.of(
+                CostItemType.FINISHED, 9L, new BigDecimal("226"), new BigDecimal("14844358.00"));
+        when(runningRepository.findForUpdate(eq(CostItemType.FINISHED), eq(9L)))
+                .thenReturn(Optional.of(row));
+        CostMovement latest = new CostMovement();
+        latest.setAvgAfter(new BigDecimal("65683.00"));
+        when(movementRepository.findFirstByItemTypeAndItemIdOrderByMovedAtDescIdDesc(CostItemType.FINISHED, 9L))
+                .thenReturn(Optional.of(latest));
+
+        service.replaceSnapshot(
+                CostItemType.FINISHED, 9L, new BigDecimal("225"), new BigDecimal("14791403.00"), null);
+
+        verify(movementRepository).save(latest);
+        assertThat(latest.getAvgAfter()).isEqualByComparingTo(row.getAvgUnitCost());
+        assertThat(latest.getQtyAfter()).isEqualByComparingTo("225");
+        assertThat(latest.getValueAfter()).isEqualByComparingTo("14791403.00");
     }
 }

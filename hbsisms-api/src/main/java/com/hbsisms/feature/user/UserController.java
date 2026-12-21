@@ -42,8 +42,8 @@ public class UserController {
 
     @PostMapping
     @ResponseStatus(HttpStatus.CREATED)
-    public UserResponse create(@Valid @RequestBody UserRequest request) {
-        return userService.createStaff(request);
+    public UserResponse create(@Valid @RequestBody UserRequest request, @AuthenticationPrincipal AuthUser actor) {
+        return userService.createStaff(request, actor.roleCode());
     }
 
     @PutMapping("/{id}")
@@ -51,7 +51,7 @@ public class UserController {
             @PathVariable Long id,
             @Valid @RequestBody UserRequest request,
             @AuthenticationPrincipal AuthUser actor) {
-        return userService.updateStaff(id, request, actor.id());
+        return userService.updateStaff(id, request, actor.id(), actor.roleCode());
     }
 
     @DeleteMapping("/{id}")

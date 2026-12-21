@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
+import { useAuth } from '@/features/auth';
 import { useAction } from '@/shared/api/useAction';
 import { permissionLabels, type Permission } from '@/shared/domain/enums';
 import { Alert, Button, Card, ErrorState, PageHeader, PageLoading } from '@/shared/ui';
@@ -8,6 +9,9 @@ import { adminApi } from '../api';
 const PERMISSIONS = Object.keys(permissionLabels) as Permission[];
 
 export default function RolesPage() {
+  const { user: me } = useAuth();
+  /** API chặn người không phải Quản trị viên đổi quyền vai trò Quản trị viên. */
+  const meIsAdmin = me?.roleCode === 'admin';
   const { data: roles, isLoading, error, refetch } = useQuery({ queryKey: ['admin-roles'], queryFn: adminApi.roles });
   const [draft, setDraft] = useState<Record<number, Permission[]>>({});
   useEffect(() => {
@@ -36,7 +40,7 @@ export default function RolesPage() {
         actions={<Button variant="primary" disabled={!dirtyIds.length} loading={save.isPending} onClick={() => save.mutate()}>Lưu thay đổi</Button>}
       />
       <div className="mb-4">
-        <Alert tone="info">Thay đổi có hiệu lực từ lần đăng nhập kế tiếp của nhân viên. Vai trò Quản trị luôn giữ quyền quản trị.</Alert>
+        <Alert tone="info">Thay đổi có hiệu lực từ lần đăng nhập kế tiếp của nhân viên. Vai trò Quản trị luôn giữ quyền quản trị.{!meIsAdmin && ' Chỉ Quản trị viên mới được đổi quyền của vai trò Quản trị.'}</Alert>
       </div>
       <Card flush>
         <div className="overflow-x-auto">
@@ -62,7 +66,7 @@ export default function RolesPage() {
                     <div className="num font-normal text-ink-faint">{p}</div>
                   </th>
                   {roles.map((role) => {
-                    const locked = role.code === 'admin' && p === 'admin';
+                    const locked = role.code === 'admin' && (p === 'admin' || !meIsAdmin);
                     return (
                       <td key={role.id} className="text-center">
                         <input

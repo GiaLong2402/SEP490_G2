@@ -1,5 +1,6 @@
 ﻿import { useEffect, useMemo, useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
+import { Link } from 'react-router-dom';
 import { date, dateTime, money, num } from '@/shared/lib/format';
 import {
   Card,
@@ -33,12 +34,20 @@ const refTypeLabel: Record<string, string> = {
   material_issue: 'Xuất NVL sản xuất',
   production_leftover: 'Trả dư NVL',
   production_order: 'Lệnh sản xuất',
+  raw_lot_discard: 'Bỏ lô NVL',
+  piece_fraction_scrap: 'Hủy phần lẻ',
+  stocktake: 'Kiểm kê',
+  sales_return: 'Trả hàng',
+  damage_report: 'Báo hỏng',
+  expire_job: 'Hết hạn',
+  opening_balance: 'Tồn đầu kỳ',
 };
 
-function labelRef(refType: string | null, refId: number | null) {
-  if (!refType && refId == null) return '—';
-  const name = refType ? (refTypeLabel[refType] ?? refType) : 'Chứng từ';
-  return refId != null ? `${name} #${refId}` : name;
+function labelRef(m: CostMovement) {
+  if (!m.refType && m.refId == null) return '—';
+  const name = m.refType ? (refTypeLabel[m.refType] ?? m.refType) : 'Chứng từ';
+  if (m.refCode) return `${name} ${m.refCode}`;
+  return m.refId != null ? `${name} #${m.refId}` : name;
 }
 
 function unitOf(r: CostRunningBalance) {
@@ -47,14 +56,21 @@ function unitOf(r: CostRunningBalance) {
   return r.itemType === 'FINISHED' ? 'khay' : '';
 }
 
+/** yyyy-MM-dd theo giờ máy (VN) — toISOString() là UTC, lệch 1 ngày trước 7h sáng. */
+function localIso(d: Date) {
+  const mm = String(d.getMonth() + 1).padStart(2, '0');
+  const dd = String(d.getDate()).padStart(2, '0');
+  return `${d.getFullYear()}-${mm}-${dd}`;
+}
+
 function isoDaysAgo(days: number) {
   const d = new Date();
   d.setDate(d.getDate() - days);
-  return d.toISOString().slice(0, 10);
+  return localIso(d);
 }
 
 function todayIso() {
-  return new Date().toISOString().slice(0, 10);
+  return localIso(new Date());
 }
 
 export default function WacRunningPage() {
@@ -255,7 +271,14 @@ export default function WacRunningPage() {
     {
       key: 'ref',
       header: 'Chứng từ',
-      cell: (m) => <span className="text-small text-ink-muted">{labelRef(m.refType, m.refId)}</span>,
+      cell: (m) =>
+        m.refLink ? (
+          <Link to={m.refLink} className="text-small text-primary hover:underline">
+            {labelRef(m)}
+          </Link>
+        ) : (
+          <span className="text-small text-ink-muted">{labelRef(m)}</span>
+        ),
     },
   ];
 
@@ -327,7 +350,7 @@ export default function WacRunningPage() {
                   </div>
                 </div>
               </div>
-              <div className="mt-3 grid grid-cols-2 gap-3 border-t border-line pt-3 sm:grid-cols-3">
+              <div className="mt-3 grid grid-cols-2 gap-3 border-t border-line pt-3">
                 <div>
                   <div className="text-micro text-ink-muted">SL tồn</div>
                   <div className="tabular-nums font-medium text-ink">
@@ -338,10 +361,6 @@ export default function WacRunningPage() {
                 <div>
                   <div className="text-micro text-ink-muted">GT tồn</div>
                   <div className="tabular-nums font-medium text-ink">{money(selected.inventoryValue)}</div>
-                </div>
-                <div className="col-span-2 sm:col-span-1">
-                  <div className="text-micro text-ink-muted">Cập nhật gần nhất</div>
-                  <div className="text-small text-ink">{dateTime(selected.updatedAt)}</div>
                 </div>
               </div>
             </div>

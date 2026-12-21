@@ -54,19 +54,42 @@ public class SellPriceReviewService {
         this.ownerNotifier = ownerNotifier;
     }
 
-    /** listPrice &lt; vốn khay hoặc &lt; giá gợi ý (cùng quy cách). */
-    public static boolean needsReview(BigDecimal listPrice, BigDecimal unitCost, BigDecimal suggested) {
-        BigDecimal list = nz(listPrice);
+    /**
+     * Chỉ nhắc khi giá đang bán thấp hơn giá vốn bình quân (bán lỗ). Giá bán còn lãi nhưng thấp hơn mức
+     * lãi mong muốn thì không nhắc — Owner vẫn tự mở "Gợi ý giá bán" khi cần.
+     */
+    public static boolean needsReview(BigDecimal listPrice, BigDecimal unitCost) {
         BigDecimal cost = nz(unitCost);
-        BigDecimal suggest = nz(suggested);
-        if (cost.signum() > 0 && list.compareTo(cost) < 0) {
-            return true;
+        return cost.signum() > 0 && nz(listPrice).compareTo(cost) < 0;
+    }
+
+    /** ĐG bình quân thành phẩm quy đổi 1 kg hiện hành (null nếu chưa có) — gọi TRƯỚC khi nhập lô mới. */
+    public BigDecimal currentWacOneKg(Long variantId) {
+        if (variantId == null) {
+            return null;
         }
-        return suggest.signum() > 0 && list.compareTo(suggest) < 0;
+        try {
+            return sellPriceSuggestionService
+                    .suggest(variantId, SellPriceCostSource.WAC)
+                    .unitCost();
+        } catch (RuntimeException ex) {
+            return null;
+        }
+    }
+
+    private static String percentChange(BigDecimal before, BigDecimal after) {
+        if (before == null || after == null || before.signum() <= 0) {
+            return "";
+        }
+        BigDecimal pct = after.subtract(before)
+                .multiply(new BigDecimal("100"))
+                .divide(before, 1, RoundingMode.HALF_UP);
+        return " (" + (pct.signum() >= 0 ? "+" : "") + pct.toPlainString().replace('.', ',') + "%)";
     }
 
     /**
-     * Sau nhập TP: nếu giá đang bán thấp hơn vốn/gợi ý → thông báo Chủ/Admin.
+     * Sau nhập TP: so giá đang bán với gợi ý theo ĐG bình quân tồn kho (cùng nguồn với modal
+     * "Gợi ý giá bán" và inbox). Chỉ nhắc khi giá bán thấp hơn vốn BQ; còn lãi thì không nhắc.
      * Truyền sẵn productId/name/code — tránh lazy sau {@code clearAutomatically} khi đóng LSX.
      */
     public void notifyAfterFinishedReceipt(
@@ -74,52 +97,84 @@ public class SellPriceReviewService {
             String productName,
             String orderCode,
             List<ProductVariant> variants,
-            List<BigDecimal> trayUnitCosts,
-            BigDecimal suggestedOneKg) {
+            BigDecimal wacOneKgBefore) {
         if (productId == null || variants == null || variants.isEmpty()) {
             return;
         }
-        boolean review = false;
-        BigDecimal worstList = null;
-        BigDecimal worstCost = null;
-        BigDecimal worstSuggest = null;
-        for (int i = 0; i < variants.size(); i++) {
-            ProductVariant variant = variants.get(i);
+        ProductVariant anchor = variants.stream().filter(v -> v != null).findFirst().orElse(null);
+        if (anchor == null) {
+            return;
+        }
+        var wac = sellPriceSuggestionService.suggest(anchor.getId(), SellPriceCostSource.WAC);
+        BigDecimal wacOneKg = wac.unitCost();
+        BigDecimal suggestedOneKg = wac.suggestedListPrice();
+
+        ProductVariant reviewVariant = null;
+        BigDecimal reviewSuggest = null;
+        BigDecimal reviewWacTray = null;
+        for (ProductVariant variant : variants) {
             if (variant == null) {
                 continue;
             }
-            BigDecimal trayCost = i < trayUnitCosts.size() ? trayUnitCosts.get(i) : null;
-            BigDecimal suggested = suggestedForTray(variant, suggestedOneKg);
-            if (needsReview(variant.getListPrice(), trayCost, suggested)) {
-                review = true;
-                worstList = variant.getListPrice();
-                worstCost = trayCost;
-                worstSuggest = suggested;
+            BigDecimal wacTray = trayCost(variant, wacOneKg);
+            if (needsReview(variant.getListPrice(), wacTray)) {
+                reviewVariant = variant;
+                reviewSuggest = suggestedForTray(variant, suggestedOneKg);
+                reviewWacTray = wacTray;
             }
         }
-        if (!review) {
-            return;
-        }
+
         String name = productName == null || productName.isBlank() ? "sản phẩm" : productName;
         String code = orderCode == null ? "" : orderCode;
-        String body = "Lệnh "
-                + code
-                + " đã nhập TP. Giá đang bán "
-                + money(worstList)
-                + " thấp hơn vốn "
-                + money(worstCost)
-                + (worstSuggest != null && worstSuggest.signum() > 0
-                        ? " (gợi ý " + money(worstSuggest) + ")"
-                        : "")
-                + ". Mở sản phẩm để Áp dụng giá mới.";
-        ownerNotifier.notifyOwners(
-                INBOX_TYPE,
-                "Cần xem lại giá bán · " + name,
-                body,
-                productLink(productId));
+        if (reviewVariant != null) {
+            BigDecimal wacTrayBefore = trayCost(reviewVariant, wacOneKgBefore);
+            String movement;
+            if (wacTrayBefore != null && wacTrayBefore.compareTo(reviewWacTray) != 0) {
+                movement = (reviewWacTray.compareTo(wacTrayBefore) > 0 ? "tăng" : "giảm")
+                        + " từ "
+                        + money(wacTrayBefore)
+                        + " lên "
+                        + money(reviewWacTray)
+                        + percentChange(wacTrayBefore, reviewWacTray);
+            } else {
+                movement = "hiện " + money(reviewWacTray);
+            }
+            String body = "Giá vốn bình quân "
+                    + name
+                    + " · "
+                    + packName(reviewVariant)
+                    + " "
+                    + movement
+                    + " sau lệnh "
+                    + code
+                    + ", cao hơn giá đang bán "
+                    + money(reviewVariant.getListPrice())
+                    + ". Giá gợi ý với lãi "
+                    + wac.markupPercent()
+                    + "% là "
+                    + money(reviewSuggest)
+                    + ". Mở sản phẩm để xem và Áp dụng nếu cần.";
+            ownerNotifier.notifyOwners(INBOX_TYPE, "Cần xem lại giá bán · " + name, body, productLink(productId));
+        }
     }
 
-    /** Việc inbox: mỗi sản phẩm gần đây có LSX xong mà giá niêm yết vẫn thấp hơn gợi ý/vốn. */
+    private static BigDecimal trayCost(ProductVariant variant, BigDecimal oneKgCost) {
+        if (oneKgCost == null) {
+            return null;
+        }
+        BigDecimal kg = PackSizes.trayWeightKg(variant);
+        if (kg == null || kg.signum() <= 0) {
+            return oneKgCost;
+        }
+        return oneKgCost.multiply(kg).setScale(2, RoundingMode.HALF_UP);
+    }
+
+    private static String packName(ProductVariant variant) {
+        String label = variant.getPackLabel();
+        return label == null || label.isBlank() ? variant.getSku() : label;
+    }
+
+    /** Việc inbox: mỗi sản phẩm gần đây có LSX xong mà giá niêm yết thấp hơn giá vốn bình quân. */
     public List<OwnerInboxItemResponse> inboxItems() {
         List<ProductionOrder> recent = productionOrderRepository
                 .findByStatusOrderByIdDesc(ProductionOrderStatus.COMPLETED, PageRequest.of(0, INBOX_SCAN))
@@ -142,8 +197,7 @@ public class SellPriceReviewService {
                 var suggestion = sellPriceSuggestionService.suggest(anchor.getId(), SellPriceCostSource.WAC);
                 BigDecimal list = suggestion.currentListPrice();
                 BigDecimal cost = suggestion.unitCost();
-                BigDecimal suggested = suggestion.suggestedListPrice();
-                if (!needsReview(list, cost, suggested)) {
+                if (!needsReview(list, cost)) {
                     continue;
                 }
                 String name = order.getProduct().getName() == null
@@ -154,7 +208,7 @@ public class SellPriceReviewService {
                         productId,
                         new OwnerInboxItemResponse(
                                 INBOX_TYPE,
-                                "Giá bán thấp hơn vốn/gợi ý · " + name,
+                                "Giá bán thấp hơn giá vốn · " + name,
                                 null,
                                 order.getCode(),
                                 productId,

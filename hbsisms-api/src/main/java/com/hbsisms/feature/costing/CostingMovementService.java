@@ -6,6 +6,7 @@ import java.math.RoundingMode;
 import java.time.Clock;
 import java.time.Instant;
 import java.time.LocalDate;
+import java.time.ZoneId;
 import java.util.Optional;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -23,6 +24,7 @@ public class CostingMovementService {
     private static final Logger log = LoggerFactory.getLogger(CostingMovementService.class);
     private static final int MONEY_SCALE = 2;
     private static final int QTY_SCALE = 3;
+    private static final ZoneId VN = ZoneId.of("Asia/Ho_Chi_Minh");
 
     private final CostPeriodRepository periodRepository;
     private final CostItemBalanceRepository balanceRepository;
@@ -140,7 +142,7 @@ public class CostingMovementService {
         Instant now = Instant.now(clock);
         CostMovement mov = new CostMovement();
         mov.setMovedAt(now);
-        mov.setDocDate(LocalDate.ofInstant(now, clock.getZone()));
+        mov.setDocDate(LocalDate.ofInstant(now, VN));
         mov.setItemType(itemType);
         mov.setItemId(itemId);
         mov.setDirection(direction);

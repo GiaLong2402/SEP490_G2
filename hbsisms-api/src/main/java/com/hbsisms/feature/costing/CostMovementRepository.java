@@ -2,6 +2,7 @@ package com.hbsisms.feature.costing;
 
 import java.time.Instant;
 import java.util.List;
+import java.util.Optional;
 import org.springframework.data.jpa.repository.JpaRepository;
 import org.springframework.data.jpa.repository.Query;
 import org.springframework.data.repository.query.Param;
@@ -22,4 +23,7 @@ public interface CostMovementRepository extends JpaRepository<CostMovement, Long
             @Param("itemId") Long itemId,
             @Param("from") Instant from,
             @Param("toExclusive") Instant toExclusive);
+
+    Optional<CostMovement> findFirstByItemTypeAndItemIdOrderByMovedAtDescIdDesc(
+            CostItemType itemType, Long itemId);
 }

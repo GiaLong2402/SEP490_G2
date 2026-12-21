@@ -34,7 +34,24 @@ public class CostingSchemaRunner implements ApplicationRunner {
         ensureCostRunningBalanceTable();
         ensureCostMovementTable();
         patchCostMovementDirectionCheck();
+        alignCostMovementDocDateToVn();
         ensureProductionOverheadTables();
+    }
+
+    /** Dòng cũ ghi doc_date theo UTC → lệch 1 ngày cho giao dịch 00:00–07:00 giờ VN. */
+    private void alignCostMovementDocDateToVn() {
+        try {
+            int n = jdbc.update(
+                    "update "
+                            + T
+                            + "cost_movement set doc_date = (moved_at at time zone 'Asia/Ho_Chi_Minh')::date "
+                            + "where doc_date <> (moved_at at time zone 'Asia/Ho_Chi_Minh')::date");
+            if (n > 0) {
+                log.info("Aligned {} cost_movement.doc_date row(s) to Asia/Ho_Chi_Minh", n);
+            }
+        } catch (Exception ex) {
+            log.warn("Could not align cost_movement.doc_date: {}", ex.getMessage());
+        }
     }
 
     /** Lịch sử từng giao dịch WAC (hội đồng). */

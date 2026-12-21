@@ -1407,6 +1407,10 @@ public class GoodsReceiptService {
         if (totalWeightKg.signum() <= 0) {
             throw ApiException.badRequest("Tổng khối lượng thành phẩm không hợp lệ");
         }
+        // ĐG bình quân TP trước khi nhập lô mới — để thông báo giá nêu "từ … lên …".
+        BigDecimal wacOneKgBefore = sellPriceReviewService == null || variants.isEmpty()
+                ? null
+                : sellPriceReviewService.currentWacOneKg(variants.get(0).getId());
         BigDecimal costPerKg = totalCost.divide(totalWeightKg, 4, RoundingMode.HALF_UP);
         // Giá vốn quy đổi khay 1 kg — gợi ý bán (Task 59: không tự đổi listPrice).
         BigDecimal unitCostOneKg = costPerKg.setScale(2, RoundingMode.HALF_UP);
@@ -1419,7 +1423,6 @@ public class GoodsReceiptService {
         AppUser actor = actorId == null ? null : userRepository.findById(actorId).orElse(null);
         String baseLot = Strings.trimToNull(request.lotCode());
         List<ReceiptItemResponse> items = new ArrayList<>();
-        List<BigDecimal> trayUnitCosts = new ArrayList<>();
         BigDecimal totalAmount = BigDecimal.ZERO;
         int totalQty = 0;
 
@@ -1430,7 +1433,6 @@ public class GoodsReceiptService {
             BigDecimal unitCost = costPerKg
                     .multiply(PackSizes.trayWeightKg(variant))
                     .setScale(2, RoundingMode.HALF_UP);
-            trayUnitCosts.add(unitCost);
             String lotCode = baseLot;
             if (lotCode != null && fgLines.size() > 1) {
                 lotCode = lotCode + "-" + (i + 1);
@@ -1530,7 +1532,7 @@ public class GoodsReceiptService {
         if (sellPriceReviewService != null) {
             try {
                 sellPriceReviewService.notifyAfterFinishedReceipt(
-                        productId, productName, productionCode, variants, trayUnitCosts, priceOneKg);
+                        productId, productName, productionCode, variants, wacOneKgBefore);
             } catch (RuntimeException ex) {
                 log.warn("sell-price review notify after {} failed: {}", receiptCode, ex.getMessage());
             }

@@ -31,11 +31,15 @@ public class RoleService {
                 .orElseThrow(() -> ApiException.badRequest("Vai trò không tồn tại"));
     }
 
+    /** Chỉ Quản trị viên được đổi quyền của vai trò Quản trị viên. */
     @Transactional
-    public void updatePermissions(Short id, Collection<Permission> permissions) {
+    public void updatePermissions(Short id, Collection<Permission> permissions, String actorRoleCode) {
         AppRole role = roleRepository.findById(id)
                 .filter(RoleService::isStaffRole)
                 .orElseThrow(() -> ApiException.notFound("Không tìm thấy vai trò"));
+        if (DefaultRoles.ADMIN.equals(role.getCode()) && !DefaultRoles.ADMIN.equals(actorRoleCode)) {
+            throw ApiException.forbidden("Chỉ Quản trị viên mới được đổi quyền của vai trò Quản trị viên");
+        }
         if (DefaultRoles.ADMIN.equals(role.getCode()) && !permissions.contains(Permission.ADMIN)) {
             throw ApiException.conflict("Vai trò Quản trị viên phải giữ quyền quản trị");
         }

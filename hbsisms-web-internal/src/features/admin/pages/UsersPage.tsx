@@ -45,6 +45,11 @@ export default function UsersPage() {
   const query = { q: list.q, page: list.page, roleId: list.filters.roleId };
   const { data, isLoading, error, refetch } = useQuery({ queryKey: ['admin-users', query], queryFn: ({ signal }) => adminApi.users(query, signal), placeholderData: keepPreviousData });
   const roles = useQuery({ queryKey: ['admin-roles'], queryFn: adminApi.roles }).data ?? [];
+  /** API chặn người không phải Quản trị viên sửa / tạo tài khoản Quản trị viên. */
+  const meIsAdmin = me?.roleCode === 'admin';
+  const adminRoleIds = new Set(roles.filter((r) => r.code === 'admin').map((r) => r.id));
+  const assignableRoles = meIsAdmin ? roles : roles.filter((r) => !adminRoleIds.has(r.id));
+  const lockedForMe = (u: UserListItem) => !meIsAdmin && u.roleId != null && adminRoleIds.has(u.roleId);
   const [editing, setEditing] = useState<UserListItem | 'new' | null>(null);
   const [form, setForm] = useState(empty);
   const [touched, setTouched] = useState(false);
@@ -110,7 +115,12 @@ export default function UsersPage() {
     { key: 'role', header: 'Vai trò', cell: (u) => u.roleName ?? '—' },
     { key: 'login', header: 'Đăng nhập gần nhất', cell: (u) => dateTime(u.lastLoginAt) },
     { key: 'active', header: 'Trạng thái', cell: (u) => <Chip tone={u.isActive ? 'green' : 'neutral'}>{u.isActive ? 'Hoạt động' : 'Đã khóa'}</Chip> },
-    { key: 'edit', header: '', align: 'right', cell: (u) => <IconButton label={`Sửa ${u.fullName}`} onClick={() => openForm(u)}><Pencil size={14} /></IconButton> },
+    { key: 'edit', header: '', align: 'right', cell: (u) =>
+        lockedForMe(u) ? (
+          <IconButton label="Chỉ Quản trị viên mới sửa được tài khoản này" disabled><Pencil size={14} /></IconButton>
+        ) : (
+          <IconButton label={`Sửa ${u.fullName}`} onClick={() => openForm(u)}><Pencil size={14} /></IconButton>
+        ) },
   ];
 
   return (
@@ -194,7 +204,7 @@ export default function UsersPage() {
               onBlur={() => see('roleId')}
             >
               <option value="">Chọn...</option>
-              {roles.map((r) => <option key={r.id} value={r.id}>{r.name}</option>)}
+              {assignableRoles.map((r) => <option key={r.id} value={r.id}>{r.name}</option>)}
             </Select>
           </Field>
           <Field label="Mã nhân viên" error={show('employeeCode') ? errors.employeeCode : undefined}>
