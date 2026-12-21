@@ -34,6 +34,11 @@ import { RefundFormModal } from '../components/RefundFormModal';
 import { RefundProofModal } from '../components/RefundProofModal';
 import type { PaymentListItem } from '../types';
 
+/** COD / công nợ chỉ còn ở đơn cũ — không đưa vào bộ lọc. */
+const FILTER_METHOD_LABELS = Object.fromEntries(
+  Object.entries(paymentMethodLabels).filter(([key]) => key !== 'cod' && key !== 'credit_net'),
+);
+
 type RefundTarget = {
   orderId: number;
   source: PaymentListItem | null;
@@ -210,7 +215,7 @@ export default function PaymentsPage() {
         <FilterBar>
           <SearchBox value={list.q} onChange={list.setQ} placeholder="Tìm mã, đơn, khách, tham chiếu..." />
           <FilterSelect label="Phương thức" value={list.filters.method} onChange={(v) => list.setFilter('method', v)}>
-            {enumOptions(paymentMethodLabels)}
+            {enumOptions(FILTER_METHOD_LABELS)}
           </FilterSelect>
           <FilterSelect label="Loại" value={list.filters.direction} onChange={(v) => list.setFilter('direction', v)}>
             {enumOptions(payDirectionLabels)}
