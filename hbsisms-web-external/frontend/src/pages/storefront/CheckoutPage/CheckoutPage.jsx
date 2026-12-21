@@ -28,17 +28,17 @@ import { ROUTES } from '@/constants/routes'
 import { useAuth } from '@/context/AuthContext'
 import { useCart } from '@/context/CartContext'
 import { useAsync } from '@/hooks/useAsync'
+import { useStorePolicySettings } from '@/hooks/useStorePolicySettings'
+import { storePhoneHref } from '@/content/storePolicies'
 import { formatPrice, formatTrayLabel } from '@/utils/formatPrice'
 import PaymentStep from './PaymentStep'
 import MobilePayBar from '@/components/storefront/MobilePayBar/MobilePayBar'
 import StockShortageDialog from './StockShortageDialog'
 import './CheckoutPage.css'
 
-// TODO: thay bằng địa chỉ thật của cửa hàng
-const STORE_ADDRESS = 'Cửa hàng Hải sản Hòa Bình, Hải Phòng'
-
 export default function CheckoutPage() {
   const navigate = useNavigate()
+  const { settings: store } = useStorePolicySettings()
   const { user, isLoggedIn } = useAuth()
   const { items, totalItems, totalAmount, clearCart, updateQuantity, removeItem } = useCart()
 
@@ -331,7 +331,16 @@ export default function CheckoutPage() {
                 </h2>
                 <div className="checkout-address is-active">
                   <span className="checkout-address__text">
-                    <strong>{STORE_ADDRESS}</strong>
+                    <strong>{store.storeName}</strong>
+                    <span className="checkout-address__line">{store.storeAddress}</span>
+                    {store.storePhone && (
+                      <span className="checkout-address__line">
+                        Điện thoại: <a href={storePhoneHref(store.storePhone)}>{store.storePhone}</a>
+                      </span>
+                    )}
+                    {store.storeOpeningHours && (
+                      <span className="checkout-address__line">Giờ mở cửa: {store.storeOpeningHours}</span>
+                    )}
                     <span>Cửa hàng sẽ báo khi hàng sẵn sàng để bạn đến lấy.</span>
                   </span>
                 </div>

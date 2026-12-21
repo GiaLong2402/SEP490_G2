@@ -36,11 +36,28 @@ export const DEFAULT_POLICY_SETTINGS = {
   largeOrderValueThreshold: 5_000_000,
   deliveryFailRefundPercent: 70,
   feeBands: [],
+  storeName: 'Hải sản Hòa Bình',
+  storeAddress: 'Hải Phòng',
+  /** null = admin chưa cấu hình */
+  storePhone: null,
+  /** null = không hiển thị */
+  storeOpeningHours: '7:00 – 20:00 hằng ngày',
 }
 
 function n(v, fallback) {
   const x = Number(v)
   return Number.isFinite(x) ? x : fallback
+}
+
+function text(v) {
+  const s = v == null ? '' : String(v).trim()
+  return s || null
+}
+
+/** "0901 234 567" → "tel:0901234567"; không có số → null. */
+export function storePhoneHref(phone) {
+  const digits = String(phone || '').replace(/[^\d+]/g, '')
+  return digits ? `tel:${digits}` : null
 }
 
 /** Chuẩn hoá response API → object dùng build (có default). */
@@ -60,6 +77,10 @@ export function normalizePolicySettings(raw) {
     largeOrderValueThreshold: n(raw.largeOrderValueThreshold, d.largeOrderValueThreshold),
     deliveryFailRefundPercent: n(raw.deliveryFailRefundPercent, d.deliveryFailRefundPercent),
     feeBands: Array.isArray(raw.feeBands) ? raw.feeBands : [],
+    storeName: text(raw.storeName) || d.storeName,
+    storeAddress: text(raw.storeAddress) || d.storeAddress,
+    storePhone: text(raw.storePhone),
+    storeOpeningHours: 'storeOpeningHours' in raw ? text(raw.storeOpeningHours) : d.storeOpeningHours,
   }
 }
 
@@ -304,7 +325,10 @@ export function buildStorePolicySections(s = DEFAULT_POLICY_SETTINGS) {
       id: POLICY_ANCHORS.contact,
       title: 'Liên hệ',
       paragraphs: [
-        'Mọi thắc mắc về đơn hàng, cọc, giao hàng hoặc chính sách — vui lòng liên hệ cửa hàng qua trang Liên hệ trên website.',
+        'Mọi thắc mắc về đơn hàng, cọc, giao hàng hoặc chính sách — vui lòng liên hệ cửa hàng.',
+        `Địa chỉ: ${s.storeAddress}.`,
+        ...(s.storePhone ? [`Điện thoại: ${s.storePhone}.`] : []),
+        ...(s.storeOpeningHours ? [`Giờ mở cửa: ${s.storeOpeningHours}.`] : []),
       ],
     },
   ]

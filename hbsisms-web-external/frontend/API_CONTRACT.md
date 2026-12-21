@@ -127,7 +127,7 @@ File FE: `src/api/orders.js`, mapper `mappers/order.js`. Dùng ở Đơn & Yêu 
 | GET | `/me/orders?page=1&pageSize=100` | `PageResponse<MeOrderDetailResponse>` (có `lines`) |
 | GET | `/me/orders/{code}` | `MeOrderDetailResponse` (theo **mã đơn**, không theo id) |
 | POST | `/me/orders/{code}/cancel` | Body `{ reason }`; `MeOrderDetailResponse` sau khi hủy; thiếu lý do → 400; không hủy được → 409 |
-| POST | `/me/orders/{code}/confirm-received` | `MeOrderDetailResponse`; `DELIVERED` → `COMPLETED`; sai trạng thái → 409 |
+| POST | `/me/orders/{code}/confirm-received` | `MeOrderDetailResponse`; `DELIVERED` → `COMPLETED`; sai trạng thái → 409. Đơn `PICKUP` → 409 (nhân viên hoàn tất khi khách lấy tại quầy; `canConfirmReceived` luôn `false`) |
 
 Field FE đọc: `id, code, state, paymentStatus, fulfillmentMethod, subtotal, discountTotal, shippingFee, shippingFeeReference, shippingPayOnDelivery, total, paidAmount, placedAt, holdExpiresAt, isPreorder, depositAmount, depositPercent, depositDueAt, note, cancelReason, canCancel, depositCancelOutcome, canConfirmReceived, customer{name,phone}, address, deliveries[]{scheduledDate,timeWindow,state,shipperType,shipperName,carrierPhone,driverName,driverPhone,driverLicensePlate,pickupStopName,pickupStopAddressText,pickupStopDistanceKm}, payments[]{method,direction,status,paidAt,checkoutUrl,payosOrderCode}, events[]{id,eventType,description,createdAt}, lines[]{productName,qtyKhay,unitPrice,lineTotal,imageUrl?}`.
 
@@ -291,7 +291,9 @@ File FE: `src/api/policySettings.js` → `normalizePolicySettings` trong `src/co
 
 | Method | URL | Trả về |
 |---|---|---|
-| GET | `/storefront/policy-settings` | `{ alwaysFreeShipMaxKm, freeShipMaxKm, freeShipThreshold, busHandoffKm, maxDeliveryKm, busFeeNotice, depositPercent, depositPaymentHours, largeOrderQtyThreshold, largeOrderValueThreshold, deliveryFailRefundPercent, feeBands[] }` |
+| GET | `/storefront/policy-settings` | `{ alwaysFreeShipMaxKm, freeShipMaxKm, freeShipThreshold, busHandoffKm, maxDeliveryKm, busFeeNotice, depositPercent, depositPaymentHours, largeOrderQtyThreshold, largeOrderValueThreshold, deliveryFailRefundPercent, feeBands[], storeName, storeAddress, storePhone, storeOpeningHours }` |
+
+- `storeName`, `storeAddress`, `storePhone`, `storeOpeningHours` = cấu hình admin `store_name`, `store_address`, `store_phone`, `store_opening_hours` (Quản trị → Cấu hình → Thông tin cửa hàng). `storePhone` / `storeOpeningHours` = `null` khi admin để trống → FE ẩn dòng đó. Dùng ở trang thanh toán (nhận tại cửa hàng), chi tiết đơn nhận tại cửa hàng, biên lai, trang Liên hệ, mục "Liên hệ" của trang chính sách.
 
 - `deliveryFailRefundPercent` (int 1–100, mặc định 70) = cấu hình admin `delivery_fail_refund_percent`: % tiền hàng hoàn cho khách khi giao thất bại sau khi hàng đã gửi đi (cửa hàng tự giao hoặc gửi nhà xe). Cùng số Chủ dùng khi hoàn ở trang Hoàn hàng nội bộ. Hiện ở mục "Đổi trả".
 

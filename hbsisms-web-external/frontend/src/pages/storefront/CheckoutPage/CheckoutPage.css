@@ -202,6 +202,11 @@
   line-height: 1.5;
 }
 
+.checkout-address__line a {
+  color: var(--color-brand);
+  font-weight: 600;
+}
+
 .checkout-address:not(.is-active):hover {
   border-color: var(--color-accent);
 }
