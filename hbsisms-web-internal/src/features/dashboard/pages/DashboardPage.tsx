@@ -12,20 +12,17 @@ import { StockAlertsCard } from '../components/StockAlertsCard';
 
 function greeting() {
   const hour = new Date().getHours();
+  // 0h–4h59 vẫn là đêm hôm trước, không chào "buổi sáng".
+  if (hour < 5) return 'Chào buổi tối';
   if (hour < 11) return 'Chào buổi sáng';
   if (hour < 14) return 'Chào buổi trưa';
   if (hour < 18) return 'Chào buổi chiều';
   return 'Chào buổi tối';
 }
 
-/** Tên gọi thân mật: tên người Việt = từ cuối; tránh cắt nhầm chức danh / role. */
+/** Họ tên đầy đủ; thiếu thì dùng tên đăng nhập. */
 function greetName(fullName: string | undefined, username: string | undefined, roleName: string | undefined) {
-  const name = fullName?.trim();
-  if (!name || /nhân viên|quản trị|chủ cửa|khách hàng/i.test(name) || (roleName && name === roleName)) {
-    return username?.trim() || roleName || 'bạn';
-  }
-  const parts = name.split(/\s+/).filter(Boolean);
-  return parts[parts.length - 1] ?? name;
+  return fullName?.trim() || username?.trim() || roleName || 'bạn';
 }
 
 /** % so với hôm qua — ẩn khi base quá nhỏ (tránh +44900%). */
