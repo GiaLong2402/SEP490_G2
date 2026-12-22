@@ -143,7 +143,7 @@ export default function PaymentsPage() {
       header: 'Đối soát',
       cell: (p) => (
         <div className="flex min-w-[8.5rem] flex-col gap-1">
-          {p.needsRefund ? <Chip tone="amber">Cần hoàn</Chip> : null}
+          {p.needsRefund && p.orderPaymentStatus !== 'refunded' ? <Chip tone="amber">Cần hoàn</Chip> : null}
           <Select
             aria-label={`Đối soát ${p.code}`}
             value={p.reconcileFlag ?? 'none'}
@@ -197,7 +197,7 @@ export default function PaymentsPage() {
           <Button variant="ghost" onClick={() => setProofTarget(p)}>
             Minh chứng
           </Button>
-        ) : canApprovePayments && p.orderId && p.status === 'success' ? (
+        ) : canApprovePayments && p.orderId && p.status === 'success' && p.orderPaymentStatus !== 'refunded' ? (
           <Button variant={p.needsRefund ? 'primary' : 'ghost'} onClick={() => openRefund(p)}>
             Hoàn tiền
           </Button>

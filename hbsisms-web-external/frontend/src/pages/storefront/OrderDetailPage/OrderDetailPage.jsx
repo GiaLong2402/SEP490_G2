@@ -148,7 +148,7 @@ function OrderDetail({ order, onChanged }) {
   // Nhận tại cửa hàng: nhân viên chốt hoàn tất khi khách lấy tại quầy, khách không cần bấm «Đã nhận hàng».
   const awaitingReceipt = order.isDelivery && (uiStatus === 'awaiting_receipt' || order.canConfirmReceived)
   const awaitingDeposit = awaitingPayment && order.isPreorder && order.paymentStatus === 'UNPAID'
-  const canCancel = order.canCancel && !checking
+  const canCancel = order.canCancel && !checking && !(order.isPreorder && order.isPaid)
   const depositCancelOutcome = String(order.depositCancelOutcome || 'NONE').toUpperCase()
   const showCancelInPay =
     canCancel &&

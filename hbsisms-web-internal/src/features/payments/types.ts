@@ -1,5 +1,5 @@
 import type { ID, Payment } from '@/shared/domain/entities';
-import type { PaymentMethod, PaymentReconcileFlag, PayTxnStatus, SaleChannel } from '@/shared/domain/enums';
+import type { PaymentMethod, PaymentReconcileFlag, PaymentStatus, PayTxnStatus, SaleChannel } from '@/shared/domain/enums';
 import type { ReturnListItem } from '@/features/returns/types';
 
 export interface PaymentListItem extends Payment {
@@ -9,6 +9,8 @@ export interface PaymentListItem extends Payment {
   channel: SaleChannel | null;
   reconcileFlag: PaymentReconcileFlag;
   needsRefund: boolean;
+  /** Trạng thái thanh toán của đơn; `refunded` → đã hoàn hết, ẩn nút hoàn tiền. */
+  orderPaymentStatus?: PaymentStatus | null;
   /** Tiền khách chuyển thừa (giao dịch gắn "thừa"); null nếu không thừa. */
   excessAmount?: number | null;
   /** Tài khoản người chuyển do PayOS gửi kèm (có thể trống). */

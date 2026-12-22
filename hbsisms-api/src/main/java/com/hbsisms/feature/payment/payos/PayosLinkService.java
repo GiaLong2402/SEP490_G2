@@ -54,7 +54,11 @@ public class PayosLinkService {
         this.clock = clock;
     }
 
-    @Transactional
+    // noRollbackFor = ApiException: mọi bước kiểm tra + gọi HTTP PayOS nằm trước paymentRepository.save,
+    // nên nếu nơi gọi (vd. createFromQuote) chủ động bắt ApiException để hoãn tạo link thì không bị
+    // đánh dấu rollback-only gây UnexpectedRollbackException (500). Nơi không bắt thì ApiException vẫn
+    // thoát ra ngoài @Transactional của caller và rollback như cũ.
+    @Transactional(noRollbackFor = ApiException.class)
     public Payment createForCheckout(SalesOrder order, Customer customer, Instant holdExpires) {
         requireEnabled();
         if (order.getTotal() == null) {
@@ -70,7 +74,6 @@ public class PayosLinkService {
             throw ApiException.badRequest("Số tiền thanh toán phải lớn hơn 0");
         }
 
-        long orderCode = businessCodeService.nextPayosOrderCode();
         String description = shortDescription(order.getCode());
         // Link PayOS sống thêm thời gian ân hạn: khách quét QR sát giờ vẫn kịp chuyển khoản.
         // Khách vẫn chỉ thấy đếm ngược tới holdExpires (web che QR khi còn 10 giây).
@@ -78,8 +81,8 @@ public class PayosLinkService {
                 .plusSeconds(appConfigService.paymentGraceMinutes() * 60L)
                 .getEpochSecond();
 
-        PayosPaymentLinkResult link =
-                payosClient.createPaymentRequest(orderCode, amount, description, expiredAtEpoch);
+        CreatedLink created = createLinkWithOrderCodeRetry(amount, description, expiredAtEpoch);
+        PayosPaymentLinkResult link = created.link();
 
         Payment payment = new Payment();
         // Unique mỗi lần tạo — sửa đơn hủy QR cũ rồi tạo lại không được tái dùng PAY-{orderCode}.
@@ -92,7 +95,7 @@ public class PayosLinkService {
         payment.setStatus(PayTxnStatus.PENDING);
         payment.setReconcileFlag(PaymentReconcileFlag.NONE);
         payment.setGateway("payos");
-        payment.setPayosOrderCode(link.orderCode() == 0 ? orderCode : link.orderCode());
+        payment.setPayosOrderCode(link.orderCode() == 0 ? created.orderCode() : link.orderCode());
         payment.setCheckoutUrl(link.checkoutUrl());
         payment.setPaidAt(null);
         payment.setPurpose(PaymentPurpose.ORDER);
@@ -102,7 +105,7 @@ public class PayosLinkService {
     }
 
     /** Link PayOS đúng số tiền cọc cho đơn đặt trước (DEP-04). */
-    @Transactional
+    @Transactional(noRollbackFor = ApiException.class)
     public Payment createDepositLink(SalesOrder order) {
         requireEnabled();
         if (!order.isPreorder()) {
@@ -127,11 +130,10 @@ public class PayosLinkService {
                 ? order.getDepositDueAt()
                 : Instant.now(clock).plusSeconds(appConfigService.depositPaymentHours() * 3600L);
         long expiredAtEpoch = due.getEpochSecond();
-        long orderCode = businessCodeService.nextPayosOrderCode();
         String description = shortDescription("C" + order.getCode());
 
-        PayosPaymentLinkResult link =
-                payosClient.createPaymentRequest(orderCode, amount, description, expiredAtEpoch);
+        CreatedLink created = createLinkWithOrderCodeRetry(amount, description, expiredAtEpoch);
+        PayosPaymentLinkResult link = created.link();
 
         Payment payment = new Payment();
         // Unique mỗi lần tạo — tránh trùng khi hủy/tạo lại link cọc.
@@ -145,7 +147,7 @@ public class PayosLinkService {
         payment.setStatus(PayTxnStatus.PENDING);
         payment.setReconcileFlag(PaymentReconcileFlag.NONE);
         payment.setGateway("payos");
-        payment.setPayosOrderCode(link.orderCode() == 0 ? orderCode : link.orderCode());
+        payment.setPayosOrderCode(link.orderCode() == 0 ? created.orderCode() : link.orderCode());
         payment.setCheckoutUrl(link.checkoutUrl());
         payment.setPaidAt(null);
         payment.setNote("PayOS cọc đặt trước");
@@ -157,7 +159,7 @@ public class PayosLinkService {
      * Link PayOS tất toán phần còn lại sau khi đơn đặt trước đủ hàng
      * ({@link OrderState#AWAITING_SETTLEMENT} / đã cọc).
      */
-    @Transactional
+    @Transactional(noRollbackFor = ApiException.class)
     public Payment createBalanceLink(SalesOrder order, BigDecimal outstanding) {
         requireEnabled();
         if (!order.isPreorder()) {
@@ -184,11 +186,10 @@ public class PayosLinkService {
 
         Instant due = Instant.now(clock).plusSeconds(appConfigService.paymentHoldMinutes() * 60L);
         long expiredAtEpoch = due.plusSeconds(appConfigService.paymentGraceMinutes() * 60L).getEpochSecond();
-        long orderCode = businessCodeService.nextPayosOrderCode();
         String description = shortDescription("T" + order.getCode());
 
-        PayosPaymentLinkResult link =
-                payosClient.createPaymentRequest(orderCode, amount, description, expiredAtEpoch);
+        CreatedLink created = createLinkWithOrderCodeRetry(amount, description, expiredAtEpoch);
+        PayosPaymentLinkResult link = created.link();
 
         Payment payment = new Payment();
         payment.setCode(businessCodeService.nextPaymentCode());
@@ -201,7 +202,7 @@ public class PayosLinkService {
         payment.setStatus(PayTxnStatus.PENDING);
         payment.setReconcileFlag(PaymentReconcileFlag.NONE);
         payment.setGateway("payos");
-        payment.setPayosOrderCode(link.orderCode() == 0 ? orderCode : link.orderCode());
+        payment.setPayosOrderCode(link.orderCode() == 0 ? created.orderCode() : link.orderCode());
         payment.setCheckoutUrl(link.checkoutUrl());
         payment.setPaidAt(null);
         payment.setNote("PayOS tất toán đặt trước");
@@ -213,7 +214,7 @@ public class PayosLinkService {
      * Sales nội bộ: lấy lại link QR đang chờ, hoặc tạo mới nếu còn trong cửa sổ {@code holdExpiresAt}.
      * Không kiểm tra ownership khách (nhân viên gửi QR qua Zalo/Facebook).
      */
-    @Transactional
+    @Transactional(noRollbackFor = ApiException.class)
     public PayosLinkResponse createOrGetForSalesOrder(SalesOrder order, Customer customer) {
         requireEnabled();
         if (order.getPaymentStatus() == PaymentStatus.PAID) {
@@ -328,6 +329,35 @@ public class PayosLinkService {
             throw new ApiException(HttpStatus.SERVICE_UNAVAILABLE, "PayOS chưa cấu hình");
         }
     }
+
+    /**
+     * Ưu tiên {@code seq_payos_order_code}. Nếu trùng trên PayOS ({@code code = "231"} — thường do DB local
+     * và VPS dùng chung tài khoản PayOS nhưng lệch sequence sau khi dump/restore), tự chuyển sang mã
+     * epoch-millis 13 chữ số để không bị kẹt.
+     */
+    private CreatedLink createLinkWithOrderCodeRetry(int amount, String description, long expiredAtEpoch) {
+        long orderCode = businessCodeService.nextPayosOrderCode();
+        try {
+            return new CreatedLink(
+                    orderCode, payosClient.createPaymentRequest(orderCode, amount, description, expiredAtEpoch));
+        } catch (PayosDuplicateOrderCodeException first) {
+            long base = System.currentTimeMillis();
+            PayosDuplicateOrderCodeException last = first;
+            for (int attempt = 0; attempt < 3; attempt++) {
+                long retryCode = base + attempt;
+                try {
+                    return new CreatedLink(
+                            retryCode,
+                            payosClient.createPaymentRequest(retryCode, amount, description, expiredAtEpoch));
+                } catch (PayosDuplicateOrderCodeException dup) {
+                    last = dup;
+                }
+            }
+            throw last;
+        }
+    }
+
+    private record CreatedLink(long orderCode, PayosPaymentLinkResult link) {}
 
     private PayosLinkResponse toLinkResponse(Payment payment, Instant fallbackExpires) {
         Instant expires = resolveExpiresAt(payment);

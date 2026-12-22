@@ -159,10 +159,10 @@ public class MeOrderService {
                         && !p.getCheckoutUrl().isBlank())
                 .reduce((first, second) -> second)
                 .orElse(null);
-        if (existing != null && existing.getPayosOrderCode() != null) {
-            return payosLinkService.getActiveLink(existing.getPayosOrderCode(), customer.getAccountUser() == null
-                    ? null
-                    : customer.getAccountUser().getId());
+        if (existing != null
+                && existing.getPayosOrderCode() != null
+                && payosLinkService.isCheckoutLinkActive(existing)) {
+            return payosLinkService.toActiveLinkResponse(existing);
         }
         Payment payment = payosLinkService.createDepositLink(order);
         if (order.getPaymentStatus() != PaymentStatus.WAITING) {
@@ -521,6 +521,10 @@ public class MeOrderService {
             return false;
         }
         PaymentStatus pay = order.getPaymentStatus();
+        // Đơn đặt trước đã cọc rồi tất toán đủ: hàng đã sản xuất riêng cho khách, không cho khách tự hủy.
+        if (order.isPreorder() && pay == PaymentStatus.PAID) {
+            return false;
+        }
         if (pay == PaymentStatus.PAID || pay == PaymentStatus.PARTIAL) {
             return state == OrderState.PENDING
                     || state == OrderState.CONFIRMED
