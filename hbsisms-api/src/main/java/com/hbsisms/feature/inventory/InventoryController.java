@@ -3,6 +3,7 @@ package com.hbsisms.feature.inventory;
 import com.hbsisms.common.web.PageRequests;
 import com.hbsisms.common.web.PageResponse;
 import com.hbsisms.feature.inventory.dto.AdjustStockRequest;
+import com.hbsisms.feature.inventory.dto.AdjustStockResponse;
 import com.hbsisms.feature.inventory.dto.ExpiryWarningsResponse;
 import com.hbsisms.feature.inventory.dto.InventoryAlertsResponse;
 import com.hbsisms.feature.inventory.dto.InventorySummaryResponse;
@@ -12,14 +13,12 @@ import com.hbsisms.feature.inventory.dto.LotStockRowResponse;
 import com.hbsisms.feature.inventory.dto.MoveStockRequest;
 import com.hbsisms.feature.inventory.dto.ReceiveStockRequest;
 import com.hbsisms.feature.inventory.dto.VariantStockRowResponse;
-import com.hbsisms.feature.system.AuditLogService;
 import com.hbsisms.security.AuthUser;
 import jakarta.validation.Valid;
 import java.time.LocalDate;
-import java.util.LinkedHashMap;
 import java.util.List;
-import java.util.Map;
 import org.springframework.http.HttpStatus;
+import org.springframework.http.ResponseEntity;
 import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.security.core.annotation.AuthenticationPrincipal;
 import org.springframework.web.bind.annotation.GetMapping;
@@ -36,17 +35,17 @@ public class InventoryController {
     private final InventoryQueryService inventoryQueryService;
     private final StockService stockService;
     private final InventoryReceiveService inventoryReceiveService;
-    private final AuditLogService auditLogService;
+    private final StockAdjustService stockAdjustService;
 
     public InventoryController(
             InventoryQueryService inventoryQueryService,
             StockService stockService,
             InventoryReceiveService inventoryReceiveService,
-            AuditLogService auditLogService) {
+            StockAdjustService stockAdjustService) {
         this.inventoryQueryService = inventoryQueryService;
         this.stockService = stockService;
         this.inventoryReceiveService = inventoryReceiveService;
-        this.auditLogService = auditLogService;
+        this.stockAdjustService = stockAdjustService;
     }
 
     @GetMapping("/inventory/summary")
@@ -126,16 +125,14 @@ public class InventoryController {
                 request.stockId(), request.toLocationId(), request.qty(), actor == null ? null : actor.id());
     }
 
+    /** 204 = đã điều chỉnh ngay (người có quyền duyệt); 202 = đã gửi yêu cầu, chờ Chủ duyệt. */
     @PostMapping("/inventory/adjusts")
-    @ResponseStatus(HttpStatus.NO_CONTENT)
-    public void adjust(
+    public ResponseEntity<AdjustStockResponse> adjust(
             @Valid @RequestBody AdjustStockRequest request, @AuthenticationPrincipal AuthUser actor) {
-        Long actorId = actor == null ? null : actor.id();
-        stockService.adjustByStockId(request.stockId(), request.qtyDelta(), request.note(), actorId);
-        Map<String, Object> detail = new LinkedHashMap<>();
-        detail.put("qtyDelta", request.qtyDelta());
-        detail.put("note", request.note());
-        auditLogService.record(actorId, "adjust", "stock", request.stockId(), detail);
+        AdjustStockResponse pending = stockAdjustService.submit(request, actor);
+        return pending == null
+                ? ResponseEntity.noContent().build()
+                : ResponseEntity.status(HttpStatus.ACCEPTED).body(pending);
     }
 
     @PostMapping("/inventory/receives")

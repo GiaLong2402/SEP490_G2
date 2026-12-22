@@ -15,6 +15,12 @@ public enum ApprovalType {
     /** Bật mua nợ hoặc tăng hạn mức khách — task 72. */
     CREDIT_TERMS,
     STOCKTAKE,
+    /** Nhân viên kho điều chỉnh tồn một lô — chỉ cộng/trừ sau khi Chủ duyệt. */
+    STOCK_ADJUST,
+    /** Nhân viên kho bỏ lô nguyên liệu (hết hạn / hư hỏng) — chỉ trừ tồn sau khi Chủ duyệt. */
+    RAW_LOT_DISCARD,
+    /** Nhân viên kho nhập kho phiếu nguyên liệu — chỉ cộng tồn sau khi Chủ duyệt. */
+    RAW_RECEIPT,
     OTHER;
 
     @JsonValue

@@ -9,6 +9,8 @@ import com.hbsisms.feature.inventory.dto.FinishedReceiptCompleteRequest;
 import com.hbsisms.feature.inventory.dto.GoodsReceiptRequest;
 import com.hbsisms.feature.inventory.dto.GoodsReceiptResponse;
 import com.hbsisms.feature.inventory.dto.RawReceiptCompleteRequest;
+import com.hbsisms.feature.inventory.dto.RawReceiptCompletionRequestResponse;
+import com.hbsisms.feature.inventory.dto.RawReceiptReviewRequest;
 import com.hbsisms.feature.inventory.dto.ReceiptCancelRequest;
 import com.hbsisms.feature.inventory.dto.NextLotCodesResponse;
 import com.hbsisms.feature.inventory.dto.ReceiptDetailResponse;
@@ -26,6 +28,7 @@ import java.util.stream.Collectors;
 import java.util.List;
 import org.springframework.format.annotation.DateTimeFormat;
 import org.springframework.http.HttpStatus;
+import org.springframework.http.ResponseEntity;
 import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.security.core.annotation.AuthenticationPrincipal;
 import org.springframework.web.bind.annotation.GetMapping;
@@ -43,16 +46,19 @@ import org.springframework.web.bind.annotation.RestController;
 public class GoodsReceiptController {
 
     private final GoodsReceiptService goodsReceiptService;
+    private final RawReceiptApprovalService rawReceiptApprovalService;
     private final AppConfigService appConfigService;
     private final ObjectMapper objectMapper;
     private final Validator validator;
 
     public GoodsReceiptController(
             GoodsReceiptService goodsReceiptService,
+            RawReceiptApprovalService rawReceiptApprovalService,
             AppConfigService appConfigService,
             ObjectMapper objectMapper,
             Validator validator) {
         this.goodsReceiptService = goodsReceiptService;
+        this.rawReceiptApprovalService = rawReceiptApprovalService;
         this.appConfigService = appConfigService;
         this.objectMapper = objectMapper;
         this.validator = validator;
@@ -148,20 +154,39 @@ public class GoodsReceiptController {
      * body lô/vị trí/SL — khớp FE).
      */
     @PostMapping("/{id}/complete")
-    public GoodsReceiptResponse complete(
+    public ResponseEntity<GoodsReceiptResponse> complete(
             @PathVariable Long id,
             @RequestBody JsonNode body,
             @AuthenticationPrincipal AuthUser actor) {
         Long actorId = actor == null ? null : actor.id();
         ReceiptType type = goodsReceiptService.requireType(id);
         if (type == ReceiptType.RAW) {
-            return goodsReceiptService.complete(id, read(body, RawReceiptCompleteRequest.class), actorId);
+            // Nhân viên kho: 202 — đã gửi Chủ duyệt, tồn chưa cộng.
+            GoodsReceiptResponse result =
+                    rawReceiptApprovalService.submit(id, read(body, RawReceiptCompleteRequest.class), actor);
+            return ResponseEntity.status(result.completionPending() ? HttpStatus.ACCEPTED : HttpStatus.OK)
+                    .body(result);
         }
         if (type == ReceiptType.FINISHED) {
-            return goodsReceiptService.completeFinished(
-                    id, read(body, FinishedReceiptCompleteRequest.class), actorId);
+            return ResponseEntity.ok(goodsReceiptService.completeFinished(
+                    id, read(body, FinishedReceiptCompleteRequest.class), actorId));
         }
         throw ApiException.conflict("Loại phiếu không hỗ trợ xác nhận nhập kho");
+    }
+
+    /** Dữ liệu nhân viên kho đã khai của phiếu NVL đang chờ Chủ duyệt nhập kho. */
+    @GetMapping("/{id}/completion-request")
+    public RawReceiptCompletionRequestResponse completionRequest(@PathVariable Long id) {
+        return rawReceiptApprovalService.pendingRequest(id);
+    }
+
+    /** Chủ duyệt / từ chối nhập kho, khi duyệt thì quyết luôn phần giao dư / thiếu vượt mức. */
+    @PostMapping("/{id}/completion-request/review")
+    public GoodsReceiptResponse reviewCompletion(
+            @PathVariable Long id,
+            @Valid @RequestBody RawReceiptReviewRequest request,
+            @AuthenticationPrincipal AuthUser actor) {
+        return rawReceiptApprovalService.review(id, request, actor);
     }
 
     /** Hủy phiếu còn chờ nhập. */

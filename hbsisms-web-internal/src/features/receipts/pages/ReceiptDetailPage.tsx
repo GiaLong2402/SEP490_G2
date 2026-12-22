@@ -1,14 +1,16 @@
 import { useState, type ReactNode } from 'react';
 import { PackageCheck, PackagePlus, Plus, XCircle } from 'lucide-react';
 import { Link, useParams } from 'react-router-dom';
+import { useAuth } from '@/features/auth';
 import { receiptStatusMeta, receiptTypeLabels } from '@/shared/domain/enums';
 import { date, dateTimeFull, money, num } from '@/shared/lib/format';
-import { Button, Card, ErrorState, LinkButton, PageHeader, PageLoading } from '@/shared/ui';
+import { Button, Card, Chip, ErrorState, LinkButton, PageHeader, PageLoading } from '@/shared/ui';
 import { AcceptShortDialog } from '../components/AcceptShortDialog';
 import { CancelReceiptModal } from '../components/CancelReceiptModal';
 import { deliveryBadge } from '../components/DeliveryInfo';
 import { FinishedReceiptCompleteModal } from '../components/FinishedReceiptCompleteModal';
 import { RawReceiptCompleteModal } from '../components/RawReceiptCompleteModal';
+import { PendingCompletionCard, RawReceiptReviewModal } from '../components/RawReceiptReviewModal';
 import { ReceiptExcessModal } from '../components/ReceiptExcessModal';
 import { RejectExcessDialog } from '../components/RejectExcessDialog';
 import { compensationUrl, deliveredOf, excessLines, overLabel, shortLines } from '../variance';
@@ -19,6 +21,9 @@ import type { ReceiptDetail, ReceiptEventType, ReceiptLineView, ReceiptLink, Rec
 
 const EVENT_LABELS: Record<ReceiptEventType, string> = {
   created: 'Lập phiếu',
+  completion_requested: 'Gửi Chủ duyệt nhập kho',
+  completion_approved: 'Chủ duyệt nhập kho',
+  completion_rejected: 'Chủ từ chối nhập kho',
   completed: 'Nhập kho',
   excess: 'Nhập thêm phần dư',
   excess_rejected: 'Không lấy phần dư, trả nhà cung cấp',
@@ -27,6 +32,9 @@ const EVENT_LABELS: Record<ReceiptEventType, string> = {
   short_accepted: 'Chấp nhận thiếu, không nhập bù',
   cancelled: 'Hủy phiếu',
 };
+
+/** Các bước mà ghi chú là lý do (từ chối, không lấy dư, chấp nhận thiếu, hủy phiếu) nên hiện kèm chữ "Lý do:". */
+const REASON_EVENTS = new Set<ReceiptEventType>(['completion_rejected', 'excess_rejected', 'short_accepted', 'cancelled']);
 
 const round3 = (n: number) => Math.round(n * 1000) / 1000;
 
@@ -301,7 +309,11 @@ function History({ events }: { events: ReceiptDetail['history'] }) {
             <div className="min-w-0">
               <div className="font-medium leading-5 text-ink">{EVENT_LABELS[e.type]}</div>
               {e.items && <div className="text-small text-ink-muted">{e.items}</div>}
-              {e.note && <div className="whitespace-pre-line break-words text-small text-ink-muted">{e.note}</div>}
+              {e.note && (
+                <div className="whitespace-pre-line break-words text-small text-ink-muted">
+                  {REASON_EVENTS.has(e.type) ? `Lý do: ${e.note}` : e.note}
+                </div>
+              )}
               <div className="mt-0.5 text-small tabular-nums text-ink-faint">{[e.actorName, e.at && dateTimeFull(e.at)].filter(Boolean).join(' · ') || '-'}</div>
             </div>
           </li>
@@ -311,7 +323,7 @@ function History({ events }: { events: ReceiptDetail['history'] }) {
   );
 }
 
-type Dialog = { kind: 'complete' | 'cancel' | 'excess' | 'reject' | 'accept'; receipt: ReceiptListItem };
+type Dialog = { kind: 'complete' | 'review' | 'cancel' | 'excess' | 'reject' | 'accept'; receipt: ReceiptListItem };
 
 /** Chi tiết một phiếu nhập: mở từ danh sách Nhập kho và từ thông báo; các nút dùng chung hộp thoại với danh sách. */
 export default function ReceiptDetailPage() {
@@ -319,6 +331,7 @@ export default function ReceiptDetailPage() {
   const { data, isLoading, error, refetch } = useReceiptDetail(id);
   const canCancel = useCanCancelReceipt();
   const canDecide = useCanDecideExcess();
+  const canApprove = useAuth().can('approve');
   const unitLabel = useUnitLabel();
   /** Giữ phiếu lúc bấm nút: trang tự tải lại thì số đang gõ trong hộp thoại không bị xóa. */
   const [dialog, setDialog] = useState<Dialog | null>(null);
@@ -354,10 +367,20 @@ export default function ReceiptDetailPage() {
         }
         actions={
           <>
-            {r.status === 'pending' && canCancel(r) && (
+            {r.status === 'pending' && r.completionPending && (
+              <span className="self-center">
+                <Chip tone="amber">Chờ Chủ duyệt nhập kho</Chip>
+              </span>
+            )}
+            {r.status === 'pending' && r.completionPending && canApprove && (
+              <Button variant="primary" icon={<PackageCheck size={15} aria-hidden />} onClick={() => setDialog({ kind: 'review', receipt: r })}>
+                Duyệt nhập kho
+              </Button>
+            )}
+            {r.status === 'pending' && !r.completionPending && canCancel(r) && (
               <Button variant="danger" icon={<XCircle size={15} aria-hidden />} onClick={() => setDialog({ kind: 'cancel', receipt: r })}>Hủy phiếu</Button>
             )}
-            {r.status === 'pending' && (
+            {r.status === 'pending' && !r.completionPending && (
               <Button variant="primary" icon={<PackageCheck size={15} aria-hidden />} onClick={() => setDialog({ kind: 'complete', receipt: r })}>Nhập kho</Button>
             )}
           </>
@@ -367,6 +390,7 @@ export default function ReceiptDetailPage() {
         <div className="min-w-0 space-y-4">
           {needsDecision && advice}
           <GeneralInfo detail={data} />
+          {r.status === 'pending' && r.completionPending && <PendingCompletionCard receipt={r} />}
           <Card title="Hàng nhập" flush><LinesTable detail={data} /></Card>
           {!needsDecision && advice}
         </div>
@@ -374,6 +398,7 @@ export default function ReceiptDetailPage() {
       </div>
 
       <RawReceiptCompleteModal receipt={raw ? opened('complete') : null} onClose={close} />
+      <RawReceiptReviewModal receipt={opened('review')} onClose={close} />
       <FinishedReceiptCompleteModal receipt={raw ? null : opened('complete')} context={null} onClose={close} />
       <CancelReceiptModal receipt={opened('cancel')} onClose={close} />
       <ReceiptExcessModal receipt={opened('excess')} onClose={close} />

@@ -1,10 +1,10 @@
 package com.hbsisms.feature.inventory;
 
 import com.hbsisms.feature.inventory.dto.RawLotDiscardRequest;
-import com.hbsisms.feature.inventory.dto.RawMaterialLotResponse;
-import com.hbsisms.feature.user.AppUser;
-import com.hbsisms.feature.user.UserRepository;
+import com.hbsisms.feature.inventory.dto.RawLotDiscardResponse;
 import com.hbsisms.security.AuthUser;
+import org.springframework.http.HttpStatus;
+import org.springframework.http.ResponseEntity;
 import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.security.core.annotation.AuthenticationPrincipal;
 import org.springframework.web.bind.annotation.PathVariable;
@@ -19,22 +19,20 @@ import org.springframework.web.bind.annotation.RestController;
 @PreAuthorize("hasAuthority('inventory')")
 public class RawMaterialLotController {
 
-    private final RawMaterialStockService rawMaterialStockService;
-    private final UserRepository userRepository;
+    private final RawLotDiscardService rawLotDiscardService;
 
-    public RawMaterialLotController(RawMaterialStockService rawMaterialStockService, UserRepository userRepository) {
-        this.rawMaterialStockService = rawMaterialStockService;
-        this.userRepository = userRepository;
+    public RawMaterialLotController(RawLotDiscardService rawLotDiscardService) {
+        this.rawLotDiscardService = rawLotDiscardService;
     }
 
-    /** Bỏ phần còn lại của lô: số còn về 0, trừ tồn NVL, ghi sổ. Thủ kho / Chủ / Admin, không cần duyệt. */
+    /**
+     * Bỏ lô (Thủ kho / Chủ / Admin). Chủ / Admin: bỏ ngay → 200. Nhân viên kho: tạo yêu cầu chờ Chủ duyệt → 202.
+     */
     @PostMapping("/{id}/discard")
     @PreAuthorize("hasAuthority('inventory') and @roles.warehouseOps()")
-    public RawMaterialLotResponse discard(
+    public ResponseEntity<RawLotDiscardResponse> discard(
             @PathVariable Long id, @RequestBody RawLotDiscardRequest request, @AuthenticationPrincipal AuthUser actor) {
-        AppUser user = actor == null ? null : userRepository.findById(actor.id()).orElse(null);
-        RawMaterialLot lot = rawMaterialStockService.discard(
-                id, request == null ? null : request.reason(), request == null ? null : request.note(), user);
-        return RawMaterialLotResponse.from(lot);
+        RawLotDiscardResponse result = rawLotDiscardService.submit(id, request, actor);
+        return ResponseEntity.status(result.pendingApproval() ? HttpStatus.ACCEPTED : HttpStatus.OK).body(result);
     }
 }

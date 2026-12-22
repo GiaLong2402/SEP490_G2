@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react';
 import { CalendarClock, Plus, Truck, UserRound, X } from 'lucide-react';
+import { useAuth } from '@/features/auth';
 import { ALLOW_DELIVERED_BEFORE_CREATED, qtyToleranceRules } from '@/features/suppliers/policy';
 import { useAction } from '@/shared/api/useAction';
 import { date, dateTimeFull, formatThousands, money, num, parseThousands, todayISO } from '@/shared/lib/format';
@@ -146,6 +147,7 @@ export function RawReceiptCompleteModal({ receipt, onClose }: { receipt: Receipt
   const showErr = (id: string) => touched || seen.has(id);
   const unitLabel = useUnitLabel();
   const rules = useReceivingRules();
+  const canApprove = useAuth().can('approve');
   // Phiếu bù phần thiếu: tra giá, NSX, HSD đã nhập ở phiếu gốc để so với hàng lần này. Chưa tải xong hoặc lỗi thì chỉ không hiện.
   const originalId = useReceiptDetail(receipt?.id ?? 0).data?.compensates?.id ?? 0;
   const originalLines = useReceiptDetail(receipt ? originalId : 0).data?.receipt.lines ?? [];
@@ -233,6 +235,7 @@ export function RawReceiptCompleteModal({ receipt, onClose }: { receipt: Receipt
         note: note.trim() || null,
         deliveredOn,
       });
+      if (saved.completionPending) return { code: saved.code, changed: [], pending: true };
       // Có người vừa nhập cùng nguyên liệu thì mã thật khác mã đã hiện → báo lại. Không tra được thì thôi, phiếu đã lưu xong.
       const lots = await receiptsApi.detail(saved.id).then((d) => d.lots, () => []);
       const changed = [...new Map(lines.map((l) => [l.rawMaterialId, l.rawMaterialName]))].flatMap(([id, name]) => {
@@ -240,10 +243,13 @@ export function RawReceiptCompleteModal({ receipt, onClose }: { receipt: Receipt
         const after = lots.filter((l) => l.rawMaterialId === id).map((l) => l.lotCode);
         return after.length && before.every(Boolean) && before.join() !== after.join() ? [`${name}: ${after.join(', ')}`] : [];
       });
-      return { code: saved.code, changed };
+      return { code: saved.code, changed, pending: false };
     },
     {
-      success: (r) => `Đã nhập kho ${r.code}${r.changed.length ? `. Có người vừa nhập cùng nguyên liệu nên mã lô đổi thành ${r.changed.join('; ')}` : ''}`,
+      success: (r) =>
+        r.pending
+          ? `Đã gửi Chủ cửa hàng duyệt nhập kho ${r.code}. Tồn kho chỉ cộng sau khi được duyệt`
+          : `Đã nhập kho ${r.code}${r.changed.length ? `. Có người vừa nhập cùng nguyên liệu nên mã lô đổi thành ${r.changed.join('; ')}` : ''}`,
       onDone: onClose,
     },
   );
@@ -266,7 +272,9 @@ export function RawReceiptCompleteModal({ receipt, onClose }: { receipt: Receipt
             <span className="block text-red-fg" aria-live="polite">{nothingReceived && 'Không có món nào được nhận. Hãy hủy phiếu.'}</span>
           </span>
           <Button onClick={onClose}>Hủy bỏ</Button>
-          <Button type="submit" variant="primary" disabled={blocked || nothingReceived} loading={complete.isPending}>Xác nhận nhập kho</Button>
+          <Button type="submit" variant="primary" disabled={blocked || nothingReceived} loading={complete.isPending}>
+            {canApprove ? 'Xác nhận nhập kho' : 'Gửi Chủ duyệt'}
+          </Button>
         </>
       }
     >

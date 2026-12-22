@@ -40,13 +40,15 @@ public record GoodsReceiptResponse(
         String supplierCode,
         Long forProductionOrderId,
         String forProductionOrderCode,
-        ReceiptDeliveryResponse delivery) {
+        ReceiptDeliveryResponse delivery,
+        /** Phiếu NVL đã khai nhập kho, đang chờ Chủ duyệt (tồn chưa cộng). */
+        boolean completionPending) {
 
     /** Bản sao kèm tình trạng giao hàng (service tính, cần ngày hôm nay). */
     public GoodsReceiptResponse withDelivery(ReceiptDeliveryResponse value) {
         return new GoodsReceiptResponse(id, code, receiptType, source, receivedBy, receivedAt, note, receiverName,
                 supplierName, items, status, expectedDate, completedAt, completerName, totalAmount, lines, supplierId,
-                supplierCode, forProductionOrderId, forProductionOrderCode, value);
+                supplierCode, forProductionOrderId, forProductionOrderCode, value, completionPending);
     }
 
     public static GoodsReceiptResponse from(GoodsReceipt receipt, List<ReceiptItemResponse> items) {
@@ -101,6 +103,7 @@ public record GoodsReceiptResponse(
                 supplier == null ? null : supplier.getCode(),
                 receipt.getForProductionOrderId(),
                 receipt.getForProductionOrderCode(),
-                null);
+                null,
+                Boolean.TRUE.equals(receipt.getCompletionPending()));
     }
 }

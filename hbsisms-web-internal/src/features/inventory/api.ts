@@ -1,5 +1,5 @@
 import { api, type ListQuery, type Page } from '@/shared/api/client';
-import type { AdjustInput, ExpiryWarnings, InventoryAlerts, InventorySummary, LedgerRow, LocationOption, LotStockRow, MoveInput, VariantStockRow } from './types';
+import type { AdjustInput, AdjustResult, ExpiryWarnings, InventoryAlerts, InventorySummary, LedgerRow, LocationOption, LotStockRow, MoveInput, VariantStockRow } from './types';
 
 export interface InventoryQuery extends ListQuery {
   locationId?: string;
@@ -32,7 +32,7 @@ export const inventoryApi = {
   /** API returns 204 No Content. */
   move: (body: MoveInput) => api.post<void>('/inventory/moves', body),
   /** API returns 204 No Content; writes ledger + audit. */
-  adjust: (body: AdjustInput) => api.post<void>('/inventory/adjusts', body),
+  adjust: (body: AdjustInput) => api.post<AdjustResult | undefined>('/inventory/adjusts', body),
   /** Manual trigger for the daily past-HSD job (task 38). */
   runExpireJob: () => api.post<LotExpireJobResult>('/inventory/jobs/expire-lots'),
 };

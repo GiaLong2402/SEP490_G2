@@ -106,6 +106,9 @@ public class GoodsReceiptService {
     static final String AUDIT_COMPENSATE = "compensate";
     static final String AUDIT_COMPENSATION_COMPLETED = "compensation_completed";
     static final String AUDIT_ACCEPT_SHORT = "accept_short";
+    static final String AUDIT_REQUEST_COMPLETE = "request_complete";
+    static final String AUDIT_APPROVE_COMPLETE = "approve_complete";
+    static final String AUDIT_REJECT_COMPLETE = "reject_complete";
 
     /** Theo mã phiếu: mã sinh tăng dần theo id nên sắp theo id = sắp theo mã (không lệch khi số mã vượt 4 chữ số). */
     private static final Sort LIST_SORT_NEWEST = Sort.by(Sort.Direction.DESC, "id");
@@ -576,13 +579,33 @@ public class GoodsReceiptService {
                 createdAt,
                 null,
                 createNote));
+        // Nhân viên kho gửi duyệt rồi Chủ duyệt / từ chối: nằm giữa lúc lập phiếu và lúc nhập kho.
+        boolean viaApproval = false;
+        for (AuditLog entry : logs) {
+            String type = AUDIT_REQUEST_COMPLETE.equals(entry.getAction())
+                    ? "completion_requested"
+                    : AUDIT_APPROVE_COMPLETE.equals(entry.getAction())
+                            ? "completion_approved"
+                            : AUDIT_REJECT_COMPLETE.equals(entry.getAction()) ? "completion_rejected" : null;
+            if (type == null) {
+                continue;
+            }
+            viaApproval = true;
+            events.add(new ReceiptDetailResponse.Event(
+                    type,
+                    fullName(entry.getUser()),
+                    entry.getCreatedAt(),
+                    detailText(entry, "items"),
+                    detailText(entry, "note")));
+        }
         if (receipt.getStatus() == ReceiptStatus.COMPLETED) {
             events.add(new ReceiptDetailResponse.Event(
                     "completed",
                     fullName(receipt.getCompletedBy()),
                     receipt.getCompletedAt(),
                     excessItems == null ? null : "Giao dư " + excessItems,
-                    completeNote));
+                    // Nhập qua duyệt thì ghi chú của kho đã hiện ở dòng "Gửi Chủ duyệt".
+                    viaApproval ? null : completeNote));
         }
         for (AuditLog entry : logs) {
             if (AUDIT_EXCESS.equals(entry.getAction()) || AUDIT_REJECT_EXCESS.equals(entry.getAction())) {
@@ -851,6 +874,43 @@ public class GoodsReceiptService {
      */
     @Transactional
     public GoodsReceiptResponse complete(Long id, RawReceiptCompleteRequest request, Long actorId) {
+        return completeRaw(id, request, actorId, false);
+    }
+
+    /**
+     * Chủ duyệt yêu cầu nhập kho của nhân viên kho: nhập đúng dữ liệu đã khai, người nhập kho vẫn là nhân viên đã khai.
+     * Duyệt sang ngày sau thì không bắt ghi lại lý do nhập muộn.
+     */
+    @Transactional
+    public GoodsReceiptResponse completeApproved(Long id, RawReceiptCompleteRequest request, Long requesterId) {
+        return completeRaw(id, request, requesterId, true);
+    }
+
+    /**
+     * Nhân viên kho gửi duyệt nhập kho: kiểm tra như lúc nhập thật nhưng không cộng tồn.
+     *
+     * @return yêu cầu đã chốt ngày hàng về (để Chủ duyệt hôm sau vẫn đúng ngày)
+     */
+    @Transactional
+    public RawReceiptCompleteRequest validateForApproval(Long id, RawReceiptCompleteRequest request) {
+        GoodsReceipt receipt = lockPendingRaw(id, false);
+        List<GoodsReceiptLine> lines = goodsReceiptLineRepository.findByReceipt_IdOrderByLineNoAsc(id);
+        Map<Long, RawReceiptCompleteLineRequest> inputs = indexCompleteLines(request, lines);
+        RawCompletionCheck check = checkRawCompletion(receipt, lines, inputs, request, false);
+        return new RawReceiptCompleteRequest(request.lines(), request.note(), check.deliveredOn());
+    }
+
+    /** Đánh dấu / bỏ đánh dấu phiếu đang chờ Chủ duyệt nhập kho. */
+    @Transactional
+    public void markCompletionPending(Long id, boolean pending) {
+        GoodsReceipt receipt = goodsReceiptRepository
+                .findByIdForUpdate(id)
+                .orElseThrow(() -> ApiException.notFound("Không tìm thấy phiếu nhập"));
+        receipt.setCompletionPending(pending ? Boolean.TRUE : null);
+        goodsReceiptRepository.save(receipt);
+    }
+
+    private GoodsReceipt lockPendingRaw(Long id, boolean fromApproval) {
         GoodsReceipt receipt = goodsReceiptRepository
                 .findByIdForUpdate(id)
                 .orElseThrow(() -> ApiException.notFound("Không tìm thấy phiếu nhập"));
@@ -858,9 +918,33 @@ public class GoodsReceiptService {
             throw ApiException.conflict("Chỉ phiếu nhập nguyên liệu mới xác nhận nhập kho theo bước này");
         }
         assertPending(receipt);
+        if (!fromApproval && Boolean.TRUE.equals(receipt.getCompletionPending())) {
+            throw ApiException.conflict("Phiếu " + receipt.getCode() + " đang chờ Chủ cửa hàng duyệt nhập kho");
+        }
+        return receipt;
+    }
 
+    private record RawCompletionCheck(BigDecimal totalReceived, LocalDate deliveredOn, String note) {}
+
+    private GoodsReceiptResponse completeRaw(
+            Long id, RawReceiptCompleteRequest request, Long actorId, boolean fromApproval) {
+        GoodsReceipt receipt = lockPendingRaw(id, fromApproval);
         List<GoodsReceiptLine> lines = goodsReceiptLineRepository.findByReceipt_IdOrderByLineNoAsc(id);
         Map<Long, RawReceiptCompleteLineRequest> inputs = indexCompleteLines(request, lines);
+        RawCompletionCheck check = checkRawCompletion(receipt, lines, inputs, request, fromApproval);
+        BigDecimal totalReceived = check.totalReceived();
+        LocalDate deliveredOn = check.deliveredOn();
+        String note = check.note();
+        receipt.setCompletionPending(null);
+        return applyRawCompletion(receipt, lines, inputs, actorId, totalReceived, deliveredOn, note);
+    }
+
+    private RawCompletionCheck checkRawCompletion(
+            GoodsReceipt receipt,
+            List<GoodsReceiptLine> lines,
+            Map<Long, RawReceiptCompleteLineRequest> inputs,
+            RawReceiptCompleteRequest request,
+            boolean fromApproval) {
         // Chốt mức lệch cho phép và hạn sử dụng tối thiểu ngay lúc nhập: sau này đổi Cấu hình thì phiếu này giữ nguyên kết quả.
         QtyTolerance tolerance = appConfigService.rawReceiptTolerance();
         MinShelfLife minShelfLife = appConfigService.rawReceiptMinShelfLife();
@@ -923,10 +1007,20 @@ public class GoodsReceiptService {
             }
         }
         String note = Strings.trimToNull(request.note());
-        if (deliveredOn.isBefore(today) && note == null) {
+        if (!fromApproval && deliveredOn.isBefore(today) && note == null) {
             throw ApiException.badRequest("Hàng về trước hôm nay - vui lòng ghi lý do nhập kho muộn");
         }
+        return new RawCompletionCheck(totalReceived, deliveredOn, note);
+    }
 
+    private GoodsReceiptResponse applyRawCompletion(
+            GoodsReceipt receipt,
+            List<GoodsReceiptLine> lines,
+            Map<Long, RawReceiptCompleteLineRequest> inputs,
+            Long actorId,
+            BigDecimal totalReceived,
+            LocalDate deliveredOn,
+            String note) {
         AppUser actor = actorId == null ? null : userRepository.findById(actorId).orElse(null);
         // Khóa NVL theo thứ tự id để 2 phiếu cùng NVL không khóa chéo nhau.
         Map<Long, RawMaterial> locked = new HashMap<>();
@@ -1562,7 +1656,8 @@ public class GoodsReceiptService {
                 null,
                 null,
                 null,
-                null);
+                null,
+                false);
     }
 
     /**
@@ -1582,6 +1677,10 @@ public class GoodsReceiptService {
                 .findByIdForUpdate(id)
                 .orElseThrow(() -> ApiException.notFound("Không tìm thấy phiếu nhập"));
         assertPending(receipt);
+        if (Boolean.TRUE.equals(receipt.getCompletionPending())) {
+            throw ApiException.conflict("Phiếu " + receipt.getCode()
+                    + " đang chờ Chủ cửa hàng duyệt nhập kho — Chủ từ chối yêu cầu trước rồi mới hủy phiếu");
+        }
         AppUser actor = actorId == null ? null : userRepository.findById(actorId).orElse(null);
         if (receipt.getReceiptType() == ReceiptType.RAW && !canCancelRaw(receipt, actor)) {
             throw ApiException.forbidden("Bạn chỉ hủy được phiếu do chính mình tạo. Phiếu " + receipt.getCode()

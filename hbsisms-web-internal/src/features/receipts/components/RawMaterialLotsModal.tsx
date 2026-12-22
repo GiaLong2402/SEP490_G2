@@ -16,7 +16,7 @@ type LotSort = 'fefo' | 'newest';
 /** Lô của 1 NVL theo FEFO (HSD gần nhất trước) — nguồn cho xuất NVL sản xuất và tính tiền NVL. */
 export type LotsModalMaterial = Pick<RawMaterial, 'id' | 'name' | 'unit' | 'qtyOnHand'> & { code?: string };
 
-export function RawMaterialLotsModal({ material, onClose }: { material: LotsModalMaterial | null; onClose: () => void }) {
+export function RawMaterialLotsModal({ material, focusLotId = null, onClose }: { material: LotsModalMaterial | null; focusLotId?: number | null; onClose: () => void }) {
   const { user } = useAuth();
   /** Dòng 54: Thủ kho / Chủ / Admin bỏ phần còn lại của lô — lô hết hạn (nút đỏ) hoặc lô còn hạn bị hỏng. */
   const canDiscard = canWarehouseOps(user?.roleCode);
@@ -24,14 +24,30 @@ export function RawMaterialLotsModal({ material, onClose }: { material: LotsModa
   const unit = useUnitLabel()(material?.unit);
   const [discarding, setDiscarding] = useState<RawMaterialLot | null>(null);
   const [sort, setSort] = useState<LotSort>('fefo');
+  /** Mặc định ẩn lô đã dùng hết / đã bỏ (Còn = 0); lô quá hạn mà còn hàng vẫn hiện để nhắc bỏ lô. */
+  const [showEmpty, setShowEmpty] = useState(false);
   const expiredQty = (lots.data ?? []).filter(isLotExpired).reduce((sum, l) => sum + l.qtyRemaining, 0);
+  const emptyCount = (lots.data ?? []).filter((l) => l.qtyRemaining <= 0).length;
 
   useEffect(() => {
     setSort('fefo');
+    setShowEmpty(false);
   }, [material?.id]);
 
+  // Mở từ việc duyệt bỏ lô: lô đã bỏ hết vẫn phải hiện, và cuộn tới lô đó.
+  const focused = focusLotId ? (lots.data ?? []).find((l) => l.id === focusLotId) : undefined;
+  useEffect(() => {
+    if (!focused) return;
+    if (focused.qtyRemaining <= 0) setShowEmpty(true);
+    const timer = window.setTimeout(
+      () => document.querySelector(`[data-lot-row="${focused.id}"]`)?.scrollIntoView({ behavior: 'smooth', block: 'center' }),
+      150,
+    );
+    return () => window.clearTimeout(timer);
+  }, [focused]);
+
   const rows = useMemo(() => {
-    const list = lots.data ?? [];
+    const list = (lots.data ?? []).filter((l) => showEmpty || l.qtyRemaining > 0);
     if (sort !== 'newest') return list;
     return [...list].sort((a, b) => {
       const ta = a.receivedAt ? Date.parse(a.receivedAt) : 0;
@@ -39,7 +55,7 @@ export function RawMaterialLotsModal({ material, onClose }: { material: LotsModa
       if (tb !== ta) return tb - ta;
       return b.id - a.id;
     });
-  }, [lots.data, sort]);
+  }, [lots.data, sort, showEmpty]);
 
   const columns: Column<RawMaterialLot>[] = [
     {
@@ -49,7 +65,7 @@ export function RawMaterialLotsModal({ material, onClose }: { material: LotsModa
       cell: (l) => {
         const from = returnedFrom(l);
         return (
-          <div className="min-w-0">
+          <div className="min-w-0" data-lot-row={l.id}>
             <div className="num break-all">{l.lotCode}</div>
             {from ? <div className="text-micro text-ink-faint">Trả lại · {from}</div> : l.receiptCode && <div className="text-micro text-ink-faint">{l.receiptCode}</div>}
           </div>
@@ -112,7 +128,11 @@ export function RawMaterialLotsModal({ material, onClose }: { material: LotsModa
       width: '12%',
       align: 'right',
       cell: (l) =>
-        canDiscard && l.qtyRemaining > 0 ? (
+        (l.pendingDiscardQty ?? 0) > 0 ? (
+          <span title={`Đang chờ Chủ duyệt bỏ ${num(l.pendingDiscardQty ?? 0)} ${unit}`}>
+            <Chip tone="amber">Chờ duyệt bỏ</Chip>
+          </span>
+        ) : canDiscard && l.qtyRemaining > 0 ? (
           <Button variant={isLotExpired(l) ? 'danger' : 'secondary'} className="!h-7 !px-2.5 text-small" onClick={() => setDiscarding(l)}>
             Bỏ lô
           </Button>
@@ -133,6 +153,7 @@ export function RawMaterialLotsModal({ material, onClose }: { material: LotsModa
                 <span className="block">Mặc định sắp theo hạn dùng (FEFO) — đúng thứ tự xuất sản xuất.</span>
                 <span className="block">Bấm «Nhập gần nhất» để xem lô vừa nhập lên đầu (chỉ xem; xuất SX vẫn theo FEFO).</span>
                 <span className="block">Lô đã quá hạn không được xuất cho sản xuất. Nếu đã vứt thì bấm Bỏ lô để trừ khỏi tồn.</span>
+                <span className="block">Bỏ lô cần Chủ cửa hàng duyệt: lô hết hạn bỏ toàn bộ, lô còn hạn nhập số lượng bỏ.</span>
               </InfoTip>
             </p>
             <div className="ml-auto flex flex-wrap gap-1">
@@ -152,9 +173,23 @@ export function RawMaterialLotsModal({ material, onClose }: { material: LotsModa
               >
                 Nhập gần nhất
               </Button>
+              {emptyCount > 0 && (
+                <Button
+                  variant={showEmpty ? 'secondary' : 'ghost'}
+                  className="!h-7 !px-2.5 text-small"
+                  onClick={() => setShowEmpty((v) => !v)}
+                >
+                  {showEmpty ? 'Ẩn lô đã hết' : `Hiện lô đã hết (${emptyCount})`}
+                </Button>
+              )}
             </div>
           </div>
-          <DataTable fit columns={columns} rows={rows} rowKey={(l) => l.id} loading={lots.isLoading} error={lots.error} onRetry={lots.refetch} emptyText="Chưa có lô nào" />
+          <DataTable
+            fit
+            columns={columns}
+            rows={rows}
+            rowKey={(l) => l.id}
+            rowClassName={(l) => (l.id === focusLotId ? '!bg-amber-bg' : '')} loading={lots.isLoading} error={lots.error} onRetry={lots.refetch} emptyText={emptyCount > 0 ? 'Không còn lô nào có hàng — bấm «Hiện lô đã hết» để xem lịch sử' : 'Chưa có lô nào'} />
         </>
       )}
       <DiscardLotDialog lot={discarding} materialName={material?.name ?? ''} unit={unit} qtyOnHand={material?.qtyOnHand} onClose={() => setDiscarding(null)} />

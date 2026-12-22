@@ -118,6 +118,10 @@ public class GoodsReceipt {
     @Column(name = "short_pending")
     private Boolean shortPending;
 
+    /** Nhân viên kho đã khai nhập kho, đang chờ Chủ duyệt — tồn chưa cộng. Trống = không có yêu cầu chờ. */
+    @Column(name = "completion_pending")
+    private Boolean completionPending;
+
     /**
      * true = phiếu hủy vì hàng không đạt hạn dùng: tính là một phiếu giao thiếu của nhà cung cấp, không tính vào tỷ lệ
      * đúng hẹn. Trống = không phải trường hợp này.

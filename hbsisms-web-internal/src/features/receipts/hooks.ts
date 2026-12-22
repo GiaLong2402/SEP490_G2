@@ -19,6 +19,14 @@ export const useReceipts = (query: ReceiptQuery) =>
   useQuery({ queryKey: ['receipts', query], queryFn: ({ signal }) => receiptsApi.list(query, signal), placeholderData: keepPreviousData });
 export const useReceiptDetail = (id: number) =>
   useQuery({ queryKey: ['receipts', 'detail', id], queryFn: ({ signal }) => receiptsApi.detail(id, signal), enabled: id > 0 });
+/** Dữ liệu nhân viên kho đã khai của phiếu đang chờ Chủ duyệt nhập kho. */
+export const useCompletionRequest = (id: number) =>
+  useQuery({
+    queryKey: ['receipts', 'completion-request', id],
+    queryFn: ({ signal }) => receiptsApi.completionRequest(id, signal),
+    enabled: id > 0,
+    staleTime: 0,
+  });
 /** Các phiếu còn phần giao thiếu / giao dư chờ Chủ quyết, cho danh sách Chờ duyệt. */
 export const usePendingVariance = (kind: 'short_pending' | 'excess_pending', q: string, enabled: boolean) =>
   useQuery({
