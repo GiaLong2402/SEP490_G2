@@ -18,6 +18,7 @@ const toItem = (p: (typeof db.payments)[number]) => {
     channel: order?.channel ?? null,
     reconcileFlag: (p.reconcileFlag ?? 'none') as PaymentReconcileFlag,
     needsRefund: Boolean(p.needsRefund),
+    orderPaymentStatus: order?.paymentStatus ?? null,
   };
 };
 

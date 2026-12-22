@@ -4,6 +4,7 @@ import com.hbsisms.feature.payment.PayDirection;
 import com.hbsisms.feature.payment.Payment;
 import com.hbsisms.feature.payment.PaymentMethod;
 import com.hbsisms.feature.payment.PaymentReconcileFlag;
+import com.hbsisms.feature.payment.PaymentStatus;
 import com.hbsisms.feature.payment.PayTxnStatus;
 import com.hbsisms.feature.sales.SaleChannel;
 import java.math.BigDecimal;
@@ -44,7 +45,9 @@ public record PaymentListItemResponse(
         String payerBank,
         String proofUrl,
         Long salesReturnId,
-        String salesReturnCode) {
+        String salesReturnCode,
+        /** Trạng thái thanh toán của đơn (vd. REFUNDED) — để UI ẩn nút hoàn khi đơn đã hoàn hết. */
+        PaymentStatus orderPaymentStatus) {
 
     public static PaymentListItemResponse from(Payment payment) {
         var order = payment.getOrder();
@@ -81,7 +84,8 @@ public record PaymentListItemResponse(
                 webhookText(payment.getRawPayload(), "counterAccountBankName"),
                 payment.getProofUrl(),
                 salesReturn == null ? null : salesReturn.getId(),
-                salesReturn == null ? null : salesReturn.getCode());
+                salesReturn == null ? null : salesReturn.getCode(),
+                order == null ? null : order.getPaymentStatus());
     }
 
     private static BigDecimal excess(Map<String, Object> rawPayload) {

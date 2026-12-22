@@ -69,8 +69,19 @@ public class PayosClient {
 
             return parseCreateResponse(raw);
         } catch (RestClientResponseException ex) {
+            log.warn(
+                    "PayOS create payment-request HTTP {} for orderCode={} amount={} body={}",
+                    ex.getStatusCode().value(),
+                    orderCode,
+                    amount,
+                    ex.getResponseBodyAsString());
             throw ApiException.badRequest("PayOS từ chối tạo link: HTTP " + ex.getStatusCode().value());
         } catch (RestClientException ex) {
+            log.warn(
+                    "PayOS create payment-request unreachable for orderCode={} amount={}: {}",
+                    orderCode,
+                    amount,
+                    ex.getMessage());
             throw new ApiException(HttpStatus.BAD_GATEWAY, "Không gọi được PayOS: " + ex.getMessage());
         }
     }
@@ -175,9 +186,13 @@ public class PayosClient {
             String code = text(root, "code");
             if (!"00".equals(code)) {
                 String desc = text(root, "desc");
-                throw ApiException.badRequest(
-                        "PayOS tạo link thất bại"
-                                + (desc == null || desc.isBlank() ? "" : ": " + desc));
+                log.warn("PayOS create payment-request rejected code={} desc={}", code, desc);
+                String message = "PayOS tạo link thất bại"
+                        + (desc == null || desc.isBlank() ? "" : ": " + desc);
+                if ("231".equals(code)) {
+                    throw new PayosDuplicateOrderCodeException(message);
+                }
+                throw ApiException.badRequest(message);
             }
             JsonNode data = root.path("data");
             if (data.isMissingNode() || data.isNull()) {

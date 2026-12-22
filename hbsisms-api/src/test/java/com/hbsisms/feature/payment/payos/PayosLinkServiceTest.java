@@ -301,6 +301,53 @@ class PayosLinkServiceTest {
         assertThat(PayosLinkService.shortDescription("ABCDEFGHIJK")).isEqualTo("ABCDEFGHI");
     }
 
+    @Test
+    void createDepositLink_retriesWithFreshOrderCodeWhenPayosReportsDuplicate() {
+        SalesOrder order = new SalesOrder();
+        order.setCode("SO-2026-0471");
+        order.setPreorder(true);
+        order.setPaymentStatus(com.hbsisms.feature.payment.PaymentStatus.UNPAID);
+        order.setDepositAmount(new BigDecimal("3855000.00"));
+        order.setDepositDueAt(NOW.plusSeconds(86400));
+
+        when(businessCodeService.nextPayosOrderCode()).thenReturn(130045L);
+        when(businessCodeService.nextPaymentCode()).thenReturn("TT-0200");
+        when(payosClient.createPaymentRequest(eq(130045L), eq(3855000), anyString(), anyLong()))
+                .thenThrow(new PayosDuplicateOrderCodeException("PayOS tạo link thất bại: Đơn thanh toán đã tồn tại"));
+        when(payosClient.createPaymentRequest(
+                        org.mockito.ArgumentMatchers.longThat(code -> code > 1_000_000_000_000L),
+                        eq(3855000),
+                        anyString(),
+                        anyLong()))
+                .thenAnswer(inv -> new PayosPaymentLinkResult(
+                        inv.getArgument(0, Long.class),
+                        3855000,
+                        "https://pay.payos.vn/web/dep",
+                        "000201DEP",
+                        "dep-id",
+                        "PENDING"));
+        when(paymentRepository.save(any(Payment.class))).thenAnswer(inv -> inv.getArgument(0));
+
+        Payment saved = service.createDepositLink(order);
+
+        assertThat(saved.getPayosOrderCode()).isGreaterThan(1_000_000_000_000L);
+        assertThat(saved.getAmount()).isEqualByComparingTo("3855000.00");
+        assertThat(saved.getCheckoutUrl()).isEqualTo("https://pay.payos.vn/web/dep");
+    }
+
+    @Test
+    void createMethods_doNotMarkOuterTransactionRollbackOnlyOnApiException() throws NoSuchMethodException {
+        for (var method : new java.lang.reflect.Method[] {
+            PayosLinkService.class.getMethod("createDepositLink", SalesOrder.class),
+            PayosLinkService.class.getMethod("createForCheckout", SalesOrder.class, Customer.class, Instant.class),
+            PayosLinkService.class.getMethod("createBalanceLink", SalesOrder.class, BigDecimal.class)
+        }) {
+            var tx = method.getAnnotation(org.springframework.transaction.annotation.Transactional.class);
+            assertThat(tx).isNotNull();
+            assertThat(tx.noRollbackFor()).contains(ApiException.class);
+        }
+    }
+
     private static SalesOrder orderWithTotal(String code, BigDecimal total) {
         SalesOrder order = new SalesOrder();
         order.setCode(code);

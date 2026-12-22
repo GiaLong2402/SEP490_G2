@@ -1326,11 +1326,17 @@ public class SalesOrderService {
         boolean largeOrder = depositPolicy.isLargeOrder(maxLineQtyKhay, quote.getTotal());
         OrderType orderType = OrderType.RETAIL;
 
-        CustomerAddress shipAddress = customerAddressRepository
-                .findByCustomerIdOrderByDefaultAddressDescIdAsc(customer.getId())
-                .stream()
-                .findFirst()
-                .orElse(null);
+        List<CustomerAddress> customerAddresses =
+                customerAddressRepository.findByCustomerIdOrderByDefaultAddressDescIdAsc(customer.getId());
+        Long requestedAddressId =
+                quote.getRequest() == null ? null : quote.getRequest().getShipAddressId();
+        CustomerAddress shipAddress = requestedAddressId == null
+                ? customerAddresses.stream().findFirst().orElse(null)
+                : customerAddresses.stream()
+                        .filter(a -> requestedAddressId.equals(a.getId()))
+                        .findFirst()
+                        .or(() -> customerAddresses.stream().findFirst())
+                        .orElse(null);
         // Một cách giao tận nơi — không còn auto PARTNER ngoài bán kính.
         FulfillmentMethod fulfillment =
                 shipAddress == null ? FulfillmentMethod.PICKUP : FulfillmentMethod.SHOP_DELIVERY;
@@ -1441,7 +1447,7 @@ public class SalesOrderService {
                 payosLinkService.createDepositLink(order);
                 order.setPaymentStatus(PaymentStatus.WAITING);
                 salesOrderRepository.save(order);
-            } catch (RuntimeException ex) {
+            } catch (ApiException ex) {
                 addEvent(
                         order,
                         "payos_deferred",
@@ -1468,7 +1474,18 @@ public class SalesOrderService {
                     "held",
                     "Giữ " + held + " khay (FEFO) — chờ PayOS từ báo giá " + quote.getCode(),
                     placedBy);
-            payosLinkService.createForCheckout(fresh, customer, fresh.getHoldExpiresAt());
+            try {
+                payosLinkService.createForCheckout(fresh, customer, fresh.getHoldExpiresAt());
+            } catch (ApiException ex) {
+                fresh.setPaymentStatus(PaymentStatus.UNPAID);
+                salesOrderRepository.save(fresh);
+                addEvent(
+                        fresh,
+                        "payos_deferred",
+                        "Chưa tạo được link PayOS khi chốt báo giá — khách tạo lại trên trang thanh toán. "
+                                + (ex.getMessage() == null ? "" : ex.getMessage()),
+                        placedBy);
+            }
         }
         notifyCustomerOrderCreatedByStaff(order, placedBy);
 

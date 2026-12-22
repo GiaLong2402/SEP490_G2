@@ -410,6 +410,15 @@ class MeOrderServiceCancelTest {
     }
 
     @Test
+    void portalCanCancel_preorderSettledPaid_false() {
+        SalesOrder order = unpaidOrder(1L, "SO-x", customer(1L));
+        order.setPreorder(true);
+        order.setState(OrderState.PREPARING);
+        order.setPaymentStatus(PaymentStatus.PAID);
+        assertThat(MeOrderService.portalCanCancel(order)).isFalse();
+    }
+
+    @Test
     void portalCanCancel_toShipPaid_false() {
         SalesOrder order = unpaidOrder(1L, "SO-x", customer(1L));
         order.setState(OrderState.TO_SHIP);

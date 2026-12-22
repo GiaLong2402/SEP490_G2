@@ -253,6 +253,23 @@ class PayosClientMockTest {
         server.verify(); // không có request nào
     }
 
+    @Test
+    void createPaymentRequest_code231_throwsDuplicateOrderCodeApiException() {
+        server.expect(requestTo("https://api-merchant.payos.vn/v2/payment-requests"))
+                .andExpect(method(HttpMethod.POST))
+                .andRespond(withSuccess(
+                        """
+                        {"code":"231","desc":"Đơn thanh toán đã tồn tại"}
+                        """,
+                        MediaType.APPLICATION_JSON));
+
+        assertThatThrownBy(() -> client.createPaymentRequest(130001L, 3855000, "CSO202601", InstantEpoch.nowPlus15()))
+                .isInstanceOf(PayosDuplicateOrderCodeException.class)
+                .isInstanceOf(ApiException.class)
+                .hasMessage("PayOS tạo link thất bại: Đơn thanh toán đã tồn tại");
+        server.verify();
+    }
+
     /** Avoid Instant import noise in expect — epoch only. */
     private static final class InstantEpoch {
         static long nowPlus15() {

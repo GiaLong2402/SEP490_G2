@@ -355,6 +355,10 @@ public class PaymentService {
 
         applyOrderPaymentStatus(order);
         salesOrderRepository.save(order);
+        if (order.getPaymentStatus() == PaymentStatus.REFUNDED) {
+            // Đã hoàn hết: không dòng thu nào của đơn còn cờ "Cần hoàn" (kể cả dòng không phải nguồn).
+            clearNeedsRefund(order.getId(), null);
+        }
 
         OrderEvent event = new OrderEvent();
         event.setOrder(order);
