@@ -9,7 +9,7 @@ import {
   Card,
   ErrorState,
   InfoTip,
-  Input,
+  MonthInput,
   PageHeader,
   PageLoading,
   RankBars,
@@ -403,14 +403,12 @@ export default function ReportsPage() {
               </Select>
             )}
             {mode === 'month' && (
-              <Input
-                type="month"
+              <MonthInput
                 aria-label="Tháng báo cáo"
                 className="w-full min-w-0 sm:!w-[160px]"
                 max={maxReportYearMonth()}
                 value={query.mode === 'month' ? query.yearMonth : previousYearMonth()}
-                onChange={(e) => {
-                  const ym = e.target.value;
+                onChange={(ym) => {
                   if (ym && ym <= maxReportYearMonth()) setParams({ mode: 'month', ym });
                 }}
               />

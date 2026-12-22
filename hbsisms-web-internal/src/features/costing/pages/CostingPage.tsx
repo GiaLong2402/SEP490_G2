@@ -15,7 +15,7 @@ import {
   Field,
   FilterBar,
   FilterSelect,
-  Input,
+  MonthInput,
   Modal,
   PageHeader,
   Pagination,
@@ -647,7 +647,7 @@ export default function CostingPage() {
           required
           hint="Tồn đầu ưu tiên từ giá vốn tồn kho hiện hành; không có thì kỳ trước đã khóa hoặc snapshot kho."
         >
-          <Input type="month" value={yearMonth} onChange={(e) => setYearMonth(e.target.value)} required />
+          <MonthInput value={yearMonth} onChange={setYearMonth} />
         </Field>
       </Modal>
 
