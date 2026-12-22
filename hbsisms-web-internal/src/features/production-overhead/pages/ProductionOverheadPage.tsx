@@ -16,6 +16,7 @@ import {
   Drawer,
   Field,
   Input,
+  MonthInput,
   PageHeader,
   PageLoading,
   Select,
@@ -474,11 +475,10 @@ export default function ProductionOverheadPage() {
               error={touched ? ymError : undefined}
               tip="Nhãn tháng = hóa đơn từ ngày 25 tháng trước đến hết ngày 24 tháng này (vd. 2026-11 = 25/10→24/11). Không chọn tháng tương lai."
             >
-              <Input
-                type="month"
+              <MonthInput
                 max={maxYm}
                 value={yearMonth}
-                onChange={(e) => requestYearMonthChange(e.target.value)}
+                onChange={requestYearMonthChange}
               />
             </Field>
             <p className="text-small text-ink-muted">

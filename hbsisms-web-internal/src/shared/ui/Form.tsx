@@ -1,5 +1,5 @@
-import { cloneElement, useEffect, useId, useRef, useState, type CSSProperties, type InputHTMLAttributes, type ReactElement, type ReactNode, type SelectHTMLAttributes, type TextareaHTMLAttributes } from 'react';
-import { CalendarDays, Check, Eye, EyeOff, Info } from 'lucide-react';
+import { cloneElement, useEffect, useId, useRef, useState, type ButtonHTMLAttributes, type CSSProperties, type InputHTMLAttributes, type ReactElement, type ReactNode, type SelectHTMLAttributes, type TextareaHTMLAttributes } from 'react';
+import { CalendarDays, Check, ChevronLeft, ChevronRight, Eye, EyeOff, Info } from 'lucide-react';
 
 const TIP_MAX_WIDTH = 320;
 
@@ -230,6 +230,130 @@ export function DateInput({ value, onChange, min, max, disabled, className = '',
         max={max}
         onChange={(e) => onChange(e.target.value)}
       />
+    </div>
+  );
+}
+
+type MonthInputProps = Omit<ButtonHTMLAttributes<HTMLButtonElement>, 'value' | 'onChange' | 'type'> & {
+  /** yyyy-mm hoặc '' */
+  value: string;
+  onChange: (yearMonth: string) => void;
+  min?: string;
+  max?: string;
+};
+
+const MONTH_RE = /^(\d{4})-(\d{2})$/;
+
+/**
+ * Ô chọn tháng bằng tiếng Việt (ô month gốc của trình duyệt hiện tên tháng tiếng Anh theo ngôn ngữ máy).
+ * Giá trị vào/ra vẫn là yyyy-mm như ô month gốc; tháng ngoài [min, max] bị khóa.
+ */
+export function MonthInput({ value, onChange, min, max, disabled, className = '', ...rest }: MonthInputProps) {
+  const rootRef = useRef<HTMLDivElement>(null);
+  const [open, setOpen] = useState(false);
+  const current = MONTH_RE.exec(value);
+  const [year, setYear] = useState(() => (current ? Number(current[1]) : new Date().getFullYear()));
+
+  useEffect(() => {
+    if (!open) return;
+    const onDown = (e: MouseEvent) => {
+      if (!rootRef.current?.contains(e.target as Node)) setOpen(false);
+    };
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key !== 'Escape') return;
+      // Esc đóng bảng chọn trước, không đóng luôn modal chứa nó.
+      e.stopPropagation();
+      setOpen(false);
+    };
+    document.addEventListener('mousedown', onDown);
+    document.addEventListener('keydown', onKey, true);
+    return () => {
+      document.removeEventListener('mousedown', onDown);
+      document.removeEventListener('keydown', onKey, true);
+    };
+  }, [open]);
+
+  const ym = (y: number, m: number) => `${y}-${String(m).padStart(2, '0')}`;
+  const blocked = (y: number, m: number) => (!!max && ym(y, m) > max) || (!!min && ym(y, m) < min);
+  const now = new Date();
+  const thisMonth = ym(now.getFullYear(), now.getMonth() + 1);
+  const pick = (y: number, m: number) => {
+    if (blocked(y, m)) return;
+    onChange(ym(y, m));
+    setOpen(false);
+  };
+  const maxYear = max && MONTH_RE.test(max) ? Number(max.slice(0, 4)) : null;
+  const minYear = min && MONTH_RE.test(min) ? Number(min.slice(0, 4)) : null;
+
+  return (
+    <div ref={rootRef} className={`relative ${className}`}>
+      <button
+        {...rest}
+        type="button"
+        disabled={disabled}
+        aria-haspopup="dialog"
+        aria-expanded={open}
+        className="field-control flex w-full items-center justify-between gap-2 text-left tabular-nums disabled:cursor-not-allowed"
+        onClick={() => {
+          if (!open && current) setYear(Number(current[1]));
+          setOpen((v) => !v);
+        }}
+      >
+        <span className={current ? '' : 'text-ink-faint'}>{current ? `Tháng ${Number(current[2])}/${current[1]}` : 'Chọn tháng'}</span>
+        <CalendarDays size={15} aria-hidden className="shrink-0 text-ink-faint" />
+      </button>
+      {open && (
+        <div role="dialog" aria-label="Chọn tháng" className="absolute left-0 top-full z-30 mt-1 w-56 rounded-md border border-line bg-card p-2 shadow-pop">
+          <div className="mb-2 flex items-center justify-between">
+            <button
+              type="button"
+              aria-label="Năm trước"
+              disabled={minYear !== null && year <= minYear}
+              onClick={() => setYear((y) => y - 1)}
+              className="flex h-7 w-7 items-center justify-center rounded text-ink-muted hover:bg-rowalt disabled:pointer-events-none disabled:opacity-40"
+            >
+              <ChevronLeft size={16} aria-hidden />
+            </button>
+            <span className="text-body font-semibold tabular-nums">Năm {year}</span>
+            <button
+              type="button"
+              aria-label="Năm sau"
+              disabled={maxYear !== null && year >= maxYear}
+              onClick={() => setYear((y) => y + 1)}
+              className="flex h-7 w-7 items-center justify-center rounded text-ink-muted hover:bg-rowalt disabled:pointer-events-none disabled:opacity-40"
+            >
+              <ChevronRight size={16} aria-hidden />
+            </button>
+          </div>
+          <div className="grid grid-cols-3 gap-1">
+            {Array.from({ length: 12 }, (_, i) => i + 1).map((m) => {
+              const selected = ym(year, m) === value;
+              return (
+                <button
+                  key={m}
+                  type="button"
+                  disabled={blocked(year, m)}
+                  aria-pressed={selected}
+                  onClick={() => pick(year, m)}
+                  className={`h-8 rounded text-body ${selected ? 'bg-primary font-medium text-white' : 'text-ink hover:bg-rowalt'} disabled:pointer-events-none disabled:opacity-35`}
+                >
+                  Tháng {m}
+                </button>
+              );
+            })}
+          </div>
+          <div className="mt-2 border-t border-line pt-2 text-right">
+            <button
+              type="button"
+              disabled={blocked(now.getFullYear(), now.getMonth() + 1)}
+              onClick={() => pick(now.getFullYear(), now.getMonth() + 1)}
+              className="text-small font-medium text-primary hover:underline disabled:pointer-events-none disabled:opacity-40"
+            >
+              Tháng này ({thisMonth.slice(5)}/{thisMonth.slice(0, 4)})
+            </button>
+          </div>
+        </div>
+      )}
     </div>
   );
 }
