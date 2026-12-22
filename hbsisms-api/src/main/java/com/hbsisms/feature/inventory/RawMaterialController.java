@@ -1,12 +1,16 @@
 package com.hbsisms.feature.inventory;
 
+import com.hbsisms.feature.approval.ApprovalStatus;
 import com.hbsisms.feature.costing.CostingService;
 import com.hbsisms.feature.inventory.dto.RawMaterialAvgCostResponse;
 import com.hbsisms.feature.inventory.dto.RawMaterialLotResponse;
 import com.hbsisms.feature.inventory.dto.RawMaterialRequest;
 import com.hbsisms.feature.inventory.dto.RawMaterialResponse;
 import jakarta.validation.Valid;
+import java.math.BigDecimal;
 import java.util.List;
+import java.util.Map;
+import java.util.stream.Collectors;
 import org.springframework.http.HttpStatus;
 import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.web.bind.annotation.GetMapping;
@@ -27,14 +31,17 @@ public class RawMaterialController {
     private final RawMaterialService rawMaterialService;
     private final RawMaterialStockService rawMaterialStockService;
     private final CostingService costingService;
+    private final RawLotDiscardApprovalRepository discardApprovalRepository;
 
     public RawMaterialController(
             RawMaterialService rawMaterialService,
             RawMaterialStockService rawMaterialStockService,
-            CostingService costingService) {
+            CostingService costingService,
+            RawLotDiscardApprovalRepository discardApprovalRepository) {
         this.rawMaterialService = rawMaterialService;
         this.rawMaterialStockService = rawMaterialStockService;
         this.costingService = costingService;
+        this.discardApprovalRepository = discardApprovalRepository;
     }
 
     @GetMapping
@@ -55,7 +62,14 @@ public class RawMaterialController {
     @GetMapping("/{id}/lots")
     public List<RawMaterialLotResponse> lots(
             @PathVariable Long id, @RequestParam(defaultValue = "false") boolean availableOnly) {
-        return rawMaterialStockService.lots(id, availableOnly).stream().map(RawMaterialLotResponse::from).toList();
+        List<RawMaterialLot> lots = rawMaterialStockService.lots(id, availableOnly);
+        Map<Long, BigDecimal> pending = lots.isEmpty()
+                ? Map.of()
+                : discardApprovalRepository
+                        .findByLotIdsAndStatus(lots.stream().map(RawMaterialLot::getId).toList(), ApprovalStatus.PENDING)
+                        .stream()
+                        .collect(Collectors.toMap(r -> r.getLot().getId(), RawLotDiscardApproval::getQty, BigDecimal::add));
+        return lots.stream().map(l -> RawMaterialLotResponse.from(l, pending.get(l.getId()))).toList();
     }
 
     /** ĐG WAC liên hoàn NVL (xuất SX định giá theo số này; chưa có → avgUnitCost null). */

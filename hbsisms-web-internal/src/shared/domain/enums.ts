@@ -277,7 +277,7 @@ export const stocktakeStatusMeta: Meta<StocktakeStatus> = {
 export type ReviewStatus = 'approved' | 'pending' | 'rejected';
 export const reviewStatusMeta: Meta<ReviewStatus> = { approved: { label: 'Đã duyệt', tone: 'green' }, pending: { label: 'Chờ duyệt', tone: 'amber' }, rejected: { label: 'Đã ẩn', tone: 'neutral' } };
 
-export type ApprovalType = 'over_limit_order' | 'order_price_override' | 'damage_report' | 'price_list' | 'credit_terms' | 'stocktake' | 'other';
+export type ApprovalType = 'over_limit_order' | 'order_price_override' | 'damage_report' | 'price_list' | 'credit_terms' | 'stocktake' | 'stock_adjust' | 'raw_lot_discard' | 'raw_receipt' | 'other';
 export const approvalTypeLabels: Record<ApprovalType, string> = {
   over_limit_order: 'Đơn vượt hạn mức',
   order_price_override: 'Giảm giá / giá tay',
@@ -285,6 +285,9 @@ export const approvalTypeLabels: Record<ApprovalType, string> = {
   price_list: 'Giá riêng',
   credit_terms: 'Hạn mức / mua nợ',
   stocktake: 'Kiểm kê',
+  stock_adjust: 'Điều chỉnh tồn',
+  raw_lot_discard: 'Bỏ lô nguyên liệu',
+  raw_receipt: 'Nhập kho nguyên liệu',
   other: 'Khác',
 };
 

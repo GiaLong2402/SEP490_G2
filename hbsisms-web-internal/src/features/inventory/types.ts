@@ -90,6 +90,12 @@ export interface AdjustInput {
   note: string;
 }
 
+/** API trả 204 (không body) khi điều chỉnh ngay; có body khi nhân viên kho gửi yêu cầu chờ Chủ duyệt. */
+export interface AdjustResult {
+  pendingApproval: boolean;
+  requestId: ID;
+}
+
 /** Vị trí kèm nhãn sẵn để hiển thị trong ô chọn. */
 export interface LocationOption extends Location {
   label: string;

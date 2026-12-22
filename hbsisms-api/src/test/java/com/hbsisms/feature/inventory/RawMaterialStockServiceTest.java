@@ -317,6 +317,50 @@ class RawMaterialStockServiceTest {
     }
 
     @Test
+    void discard_inDateLot_partialQty_keepsRest() {
+        RawMaterialLot lot = lot(35L, ice, "NVL-261124-05", new BigDecimal("3"), new BigDecimal("100000"));
+        lot.setExpDate(LocalDate.of(2026, 12, 24));
+        when(rawMaterialLotRepository.findByIdForUpdate(35L)).thenReturn(Optional.of(lot));
+        when(rawMaterialRepository.findByIdForUpdate(3L)).thenReturn(Optional.of(ice));
+
+        service.discard(35L, "damaged", "Rã đông", new BigDecimal("1.5"), null);
+
+        assertThat(lot.getQtyRemaining()).isEqualByComparingTo("1.5");
+        assertThat(ice.getQtyOnHand()).isEqualByComparingTo("3.5");
+        ArgumentCaptor<RawMaterialLedger> ledger = ArgumentCaptor.forClass(RawMaterialLedger.class);
+        verify(rawMaterialLedgerRepository).save(ledger.capture());
+        assertThat(ledger.getValue().getQtyDelta()).isEqualByComparingTo("-1.5");
+    }
+
+    @Test
+    void discard_expiredLot_ignoresQty_andDiscardsAllRemaining() {
+        RawMaterialLot lot = lot(36L, ice, "NVL-261120-01", new BigDecimal("2"), new BigDecimal("100000"));
+        lot.setExpDate(LocalDate.of(2026, 11, 20));
+        when(rawMaterialLotRepository.findByIdForUpdate(36L)).thenReturn(Optional.of(lot));
+        when(rawMaterialRepository.findByIdForUpdate(3L)).thenReturn(Optional.of(ice));
+
+        service.discard(36L, "expired", null, new BigDecimal("0.5"), null);
+
+        assertThat(lot.getQtyRemaining()).isEqualByComparingTo("0");
+        assertThat(ice.getQtyOnHand()).isEqualByComparingTo("3");
+    }
+
+    @Test
+    void discard_inDateLot_rejectsQtyAboveRemaining_andZero() {
+        RawMaterialLot lot = lot(37L, ice, "NVL-261124-07", new BigDecimal("2"), BigDecimal.ONE);
+        lot.setExpDate(LocalDate.of(2026, 12, 24));
+        when(rawMaterialLotRepository.findByIdForUpdate(37L)).thenReturn(Optional.of(lot));
+
+        assertThatThrownBy(() -> service.discard(37L, "damaged", null, new BigDecimal("3"), null))
+                .isInstanceOf(ApiException.class)
+                .satisfies(ex -> assertThat(((ApiException) ex).getStatus()).isEqualTo(HttpStatus.CONFLICT));
+        assertThatThrownBy(() -> service.discard(37L, "damaged", null, BigDecimal.ZERO, null))
+                .isInstanceOf(ApiException.class)
+                .satisfies(ex -> assertThat(((ApiException) ex).getStatus()).isEqualTo(HttpStatus.BAD_REQUEST));
+        verify(rawMaterialLedgerRepository, never()).save(any());
+    }
+
+    @Test
     void discard_rejectsEmptyLot_otherWithoutNote_expiredReasonOnInDateLot_andBadReason() {
         RawMaterialLot empty = lot(33L, ice, "L-EMPTY", BigDecimal.ZERO, BigDecimal.ONE);
         RawMaterialLot inDate = lot(34L, ice, "L-OK", BigDecimal.ONE, BigDecimal.ONE);

@@ -32,6 +32,12 @@ const ACTION_LABEL: Record<string, string> = {
   reject: 'Từ chối',
   login: 'Đăng nhập',
   adjust: 'Điều chỉnh tồn',
+  request_adjust: 'Gửi duyệt điều chỉnh tồn',
+  discard: 'Bỏ lô nguyên liệu',
+  request_discard: 'Gửi duyệt bỏ lô',
+  request_complete: 'Gửi duyệt nhập kho',
+  approve_complete: 'Duyệt nhập kho',
+  reject_complete: 'Từ chối nhập kho',
   convert: 'Chuyển thành đơn',
   complete: 'Hoàn thành',
   submit_defect: 'Gửi duyệt hàng hỏng',
@@ -82,6 +88,12 @@ const ACTION_VERB: Record<string, string> = {
   reject: 'đã từ chối',
   login: 'đã đăng nhập',
   adjust: 'đã điều chỉnh',
+  request_adjust: 'đã gửi duyệt điều chỉnh',
+  discard: 'đã bỏ lô',
+  request_discard: 'đã gửi duyệt bỏ lô',
+  request_complete: 'đã gửi duyệt nhập kho',
+  approve_complete: 'đã duyệt nhập kho',
+  reject_complete: 'đã từ chối nhập kho',
   convert: 'đã chuyển',
   complete: 'đã hoàn thành',
   submit_defect: 'đã gửi duyệt hàng hỏng',
@@ -112,6 +124,7 @@ const ENTITY_LABEL: Record<string, string> = {
   sales_order: 'Đơn hàng',
   quote: 'Báo giá',
   stock: 'Tồn kho',
+  raw_material_lot: 'Lô nguyên liệu',
   damage_report: 'Báo hỏng',
   stocktake: 'Kiểm kê',
   customer_price: 'Giá riêng',
@@ -152,6 +165,12 @@ const ACTION_TONE: Record<string, 'green' | 'amber' | 'red' | 'blue' | 'neutral'
   reject: 'red',
   login: 'neutral',
   adjust: 'amber',
+  request_adjust: 'amber',
+  discard: 'red',
+  request_discard: 'amber',
+  request_complete: 'amber',
+  approve_complete: 'green',
+  reject_complete: 'red',
   convert: 'blue',
   complete: 'green',
   submit_defect: 'amber',
@@ -299,6 +318,8 @@ function entityHref(row: AuditRow): string | null {
       return '/damage';
     case 'stock':
       return '/inventory';
+    case 'raw_material_lot':
+      return '/receipts';
     case 'app_config':
       return '/admin/config';
     case 'app_user':
@@ -647,11 +668,13 @@ export default function AuditLogPage() {
                     const who = row.userName?.trim() || 'Hệ thống';
                     const verb = ACTION_VERB[row.action] ?? `đã ${humanizeCode(row.action)}`;
                     const caption = detailCaption(row.detail);
-                    const time = dateTime(row.createdAt).split(' ').pop() ?? dateTime(row.createdAt);
+                    const time = dateTime(row.createdAt).split(' · ')[0];
                     return (
                       <li key={row.id} className="relative flex gap-3 px-4 py-3.5 hover:bg-rowalt/40">
                         <div className="w-12 shrink-0 pt-0.5 text-right">
-                          <div className="tabular-nums text-small font-medium text-ink-muted">{time}</div>
+                          <div className="tabular-nums text-small font-medium text-ink-muted" title={dateTime(row.createdAt)}>
+                            {time}
+                          </div>
                         </div>
                         <div className="relative flex w-4 shrink-0 justify-center">
                           <span className={`mt-1.5 h-2.5 w-2.5 rounded-full ${DOT_CLASS[tone]}`} aria-hidden />

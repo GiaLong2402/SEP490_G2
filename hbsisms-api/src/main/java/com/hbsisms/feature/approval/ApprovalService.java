@@ -10,6 +10,9 @@ import com.hbsisms.feature.catalog.CustomerPrice;
 import com.hbsisms.feature.catalog.CustomerPriceRepository;
 import com.hbsisms.feature.customer.CustomerPriceService;
 import com.hbsisms.feature.inventory.DamageReportService;
+import com.hbsisms.feature.inventory.RawLotDiscardService;
+import com.hbsisms.feature.inventory.RawReceiptApprovalService;
+import com.hbsisms.feature.inventory.StockAdjustService;
 import com.hbsisms.feature.inventory.StocktakeService;
 import com.hbsisms.feature.sales.SalesOrderService;
 import com.hbsisms.feature.user.AppUser;
@@ -32,6 +35,9 @@ public class ApprovalService {
     private final UserRepository userRepository;
     private final DamageReportService damageReportService;
     private final SalesOrderService salesOrderService;
+    private final StockAdjustService stockAdjustService;
+    private final RawLotDiscardService rawLotDiscardService;
+    private final RawReceiptApprovalService rawReceiptApprovalService;
 
     public ApprovalService(
             ApprovalTaskRepository approvalTaskRepository,
@@ -39,13 +45,19 @@ public class ApprovalService {
             StocktakeService stocktakeService,
             UserRepository userRepository,
             DamageReportService damageReportService,
-            SalesOrderService salesOrderService) {
+            SalesOrderService salesOrderService,
+            StockAdjustService stockAdjustService,
+            RawLotDiscardService rawLotDiscardService,
+            RawReceiptApprovalService rawReceiptApprovalService) {
+        this.rawReceiptApprovalService = rawReceiptApprovalService;
         this.approvalTaskRepository = approvalTaskRepository;
         this.customerPriceRepository = customerPriceRepository;
         this.stocktakeService = stocktakeService;
         this.userRepository = userRepository;
         this.damageReportService = damageReportService;
         this.salesOrderService = salesOrderService;
+        this.stockAdjustService = stockAdjustService;
+        this.rawLotDiscardService = rawLotDiscardService;
     }
 
     public PageResponse<ApprovalListItemResponse> search(
@@ -85,6 +97,10 @@ public class ApprovalService {
         // Chỉ admin/owner (quyền approve) vào được đây; được tự duyệt yêu cầu do chính mình tạo.
 
         boolean approved = request.decision() == ApprovalStatus.APPROVED;
+        if (approved && RawReceiptApprovalService.REF_TYPE.equals(task.getRefType())) {
+            throw ApiException.badRequest(
+                    "Mở phiếu nhập để duyệt nhập kho — cần xem số thực nhận và chọn cách xử lý phần dư / thiếu");
+        }
         if (CustomerPriceService.REF_TYPE_CUSTOMER_PRICE.equals(task.getRefType())) {
             applyCustomerPrice(task.getRefId(), approved, actor);
         } else if (StocktakeService.REF_TYPE.equals(task.getRefType())) {
@@ -96,6 +112,12 @@ public class ApprovalService {
                     Boolean.TRUE.equals(request.closeWithoutAdjust()));
         } else if (DamageReportService.REF_TYPE.equals(task.getRefType())) {
             damageReportService.applyDecision(task.getRefId(), approved, actor, request.note());
+        } else if (StockAdjustService.REF_TYPE.equals(task.getRefType())) {
+            stockAdjustService.applyDecision(task.getRefId(), approved, actor, request.note());
+        } else if (RawLotDiscardService.REF_TYPE.equals(task.getRefType())) {
+            rawLotDiscardService.applyDecision(task.getRefId(), approved, actor, request.note());
+        } else if (RawReceiptApprovalService.REF_TYPE.equals(task.getRefType())) {
+            rawReceiptApprovalService.applyDecision(task.getRefId(), approved, actor, request.note());
         } else if (SalesOrderService.REF_TYPE.equals(task.getRefType())) {
             if (task.getApprovalType() == ApprovalType.ORDER_PRICE_OVERRIDE) {
                 salesOrderService.applyPriceOverrideDecision(task.getRefId(), approved, actor, request.note());
@@ -155,6 +177,16 @@ public class ApprovalService {
         }
         if (DamageReportService.REF_TYPE.equals(task.getRefType())) {
             return "/damage";
+        }
+        if (StockAdjustService.REF_TYPE.equals(task.getRefType())) {
+            return "/inventory";
+        }
+        if (RawLotDiscardService.REF_TYPE.equals(task.getRefType())) {
+            return rawLotDiscardService.linkOf(task.getRefId());
+        }
+        if (RawReceiptApprovalService.REF_TYPE.equals(task.getRefType())) {
+            Long receiptId = rawReceiptApprovalService.receiptIdOf(task.getRefId());
+            return receiptId == null ? "/receipts" : "/receipts/" + receiptId;
         }
         if (SalesOrderService.REF_TYPE.equals(task.getRefType())) {
             return "/orders/" + task.getRefId();

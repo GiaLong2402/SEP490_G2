@@ -130,6 +130,19 @@ export default function ReceiptsPage() {
   const [completingFinished, setCompletingFinished] = useState<ReceiptListItem | null>(null);
   const [cancelling, setCancelling] = useState<ReceiptListItem | null>(null);
   const [lotsOf, setLotsOf] = useState<RawMaterial | null>(null);
+  const [focusLotId, setFocusLotId] = useState<number | null>(null);
+  /** Chờ danh sách nguyên liệu tải xong rồi mới mở popup lô (link từ màn Phê duyệt). */
+  const [openLots, setOpenLots] = useState<{ materialId: number; lotId: number | null } | null>(null);
+  useEffect(() => {
+    if (!openLots || !raw.data) return;
+    const material = raw.data.find((m) => m.id === openLots.materialId);
+    if (!material && raw.isFetching) return;
+    if (material) {
+      setLotsOf(material);
+      setFocusLotId(openLots.lotId);
+    }
+    setOpenLots(null);
+  }, [openLots, raw.data, raw.isFetching]);
   /** Highlight phiếu khi nhảy từ Nhật ký (?id= / ?q= mã PN). */
   const [focusCode, setFocusCode] = useState<string | null>(params.get('q') || null);
 
@@ -149,6 +162,9 @@ export default function ReceiptsPage() {
       // Từ chuông nguyên liệu sắp hết: /receipts?tab=raw&q=<mã nguyên liệu>.
       setRawQ(params.get('q') ?? '');
       setRawStatus('');
+      // Từ việc duyệt bỏ lô: &material=<id>&lot=<id> → mở sẵn danh sách lô, tô sáng lô đó.
+      const materialId = Number(params.get('material'));
+      if (materialId > 0) setOpenLots({ materialId, lotId: Number(params.get('lot')) || null });
       setParams({}, { replace: true });
       return;
     }
@@ -450,7 +466,11 @@ export default function ReceiptsPage() {
     {
       key: 'actions', header: '', align: 'right',
       cell: (r) =>
-        r.status === 'pending' ? (
+        r.status === 'pending' && r.completionPending ? (
+          <Link to={`/receipts/${r.id}`} title="Mở phiếu để xem và duyệt nhập kho">
+            <Chip tone="amber">Chờ Chủ duyệt nhập kho</Chip>
+          </Link>
+        ) : r.status === 'pending' ? (
           <div className="flex justify-end gap-1">
             <RowAction primary label="Nhập kho" aria-label={`Nhập kho phiếu ${r.code}`} onClick={() => (r.receiptType === 'raw' ? setCompleting(r) : setCompletingFinished(r))}>
               <PackageCheck size={15} aria-hidden />
@@ -475,7 +495,7 @@ export default function ReceiptsPage() {
       key: 'edit', header: '', align: 'right',
       cell: (m) => (
         <div className="flex justify-end gap-1">
-          <RowAction label="Xem lô" aria-label={`Lô của ${m.name}`} onClick={() => setLotsOf(m)}><Layers size={15} aria-hidden /></RowAction>
+          <RowAction label="Xem lô" aria-label={`Lô của ${m.name}`} onClick={() => { setFocusLotId(null); setLotsOf(m); }}><Layers size={15} aria-hidden /></RowAction>
           <RowAction label="Sửa" aria-label={`Sửa ${m.name}`} onClick={() => setMaterialForm({ material: m })}><Pencil size={15} aria-hidden /></RowAction>
         </div>
       ),
@@ -919,7 +939,14 @@ export default function ReceiptsPage() {
       />
       <RawReceiptCompleteModal receipt={completing} onClose={() => setCompleting(null)} />
       <FinishedReceiptCompleteModal receipt={completingFinished} context={null} onClose={() => setCompletingFinished(null)} />
-      <RawMaterialLotsModal material={lotsOf} onClose={() => setLotsOf(null)} />
+      <RawMaterialLotsModal
+        material={lotsOf}
+        focusLotId={focusLotId}
+        onClose={() => {
+          setLotsOf(null);
+          setFocusLotId(null);
+        }}
+      />
       <CancelReceiptModal receipt={cancelling} onClose={() => setCancelling(null)} />
 
       <RawMaterialFormModal

@@ -3,12 +3,15 @@ import type { ReceivingRules } from '@/features/suppliers/policy';
 import type { ID } from '@/shared/domain/entities';
 import type {
   DiscardLotInput,
+  DiscardLotResult,
   FinishedReceiptCompleteInput,
   NextLotCodes,
   RawMaterial,
   RawMaterialInput,
   RawMaterialLot,
   RawReceiptCompleteInput,
+  RawReceiptCompletionRequest,
+  RawReceiptReviewInput,
   ReceiptDetail,
   ReceiptExcessInput,
   ReceiptInput,
@@ -58,6 +61,12 @@ export const receiptsApi = {
   rejectExcess: (id: ID, note: string | null) => api.post<ReceiptListItem>(`/goods-receipts/${id}/excess/reject`, { note }),
   /** Xác nhận nhập kho phiếu NVL chờ nhập → cộng tồn theo lô. */
   complete: (id: ID, body: RawReceiptCompleteInput) => api.post<ReceiptListItem>(`/goods-receipts/${id}/complete`, body),
+  /** Dữ liệu nhân viên kho đã khai, phiếu đang chờ Chủ duyệt nhập kho. */
+  completionRequest: (id: ID, signal?: AbortSignal) =>
+    api.get<RawReceiptCompletionRequest>(`/goods-receipts/${id}/completion-request`, undefined, signal),
+  /** Chủ duyệt / từ chối nhập kho, kèm cách xử lý phần dư / thiếu. */
+  reviewCompletion: (id: ID, body: RawReceiptReviewInput) =>
+    api.post<ReceiptListItem>(`/goods-receipts/${id}/completion-request/review`, body),
   /**
    * Nhập kho phiếu thành phẩm sinh từ lệnh sản xuất (dòng 52, đã chốt 24/11/2026 — backend chưa nhận phiếu thành phẩm).
    * Xong thì lệnh tự chuyển Hoàn thành; giá vốn / khay lưu vào đơn giá dòng phiếu.
@@ -78,7 +87,7 @@ export const receiptsApi = {
       signal,
     ),
   /** Bỏ phần còn lại của lô NVL (hết hạn / hư) — đã chốt, backend chưa có. Thủ kho / Chủ, không cần duyệt. */
-  discardRawLot: (lotId: ID, body: DiscardLotInput) => api.post<RawMaterialLot>(`/raw-material-lots/${lotId}/discard`, body),
+  discardRawLot: (lotId: ID, body: DiscardLotInput) => api.post<DiscardLotResult>(`/raw-material-lots/${lotId}/discard`, body),
   rawMaterials: (query: RawMaterialQuery = {}, signal?: AbortSignal) => api.get<RawMaterial[]>('/raw-materials', query, signal),
   getRawMaterial: (id: ID, signal?: AbortSignal) => api.get<RawMaterial>(`/raw-materials/${id}`, undefined, signal),
   createRawMaterial: (body: RawMaterialInput) => api.post<RawMaterial>('/raw-materials', body),

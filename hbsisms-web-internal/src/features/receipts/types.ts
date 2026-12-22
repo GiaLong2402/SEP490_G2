@@ -89,6 +89,8 @@ export interface ReceiptListItem extends GoodsReceipt {
   lines: ReceiptLineView[];
   /** Phiếu nguyên liệu: tình trạng giao hàng; phiếu thành phẩm: null. */
   delivery: ReceiptDelivery | null;
+  /** Nhân viên kho đã khai nhập kho, đang chờ Chủ duyệt — tồn chưa cộng. */
+  completionPending?: boolean;
 }
 
 export interface FinishedLineInput {
@@ -150,13 +152,30 @@ export interface RawReceiptCompleteInput {
   deliveredOn?: ISODate | null;
 }
 
+/** Yêu cầu nhập kho phiếu NVL đang chờ Chủ duyệt: dữ liệu nhân viên kho đã khai. */
+export interface RawReceiptCompletionRequest {
+  requestId: ID;
+  requestedByName: string | null;
+  requestedAt: string;
+  totalAmount: number | null;
+  declared: RawReceiptCompleteInput;
+}
+
+/** Chủ duyệt / từ chối nhập kho; duyệt thì chọn luôn cách xử lý phần dư / thiếu vượt mức. */
+export interface RawReceiptReviewInput {
+  approved: boolean;
+  note: string | null;
+  excessAction: 'receive' | 'reject' | null;
+  shortAction: 'accept' | 'compensate' | null;
+}
+
 /** Chủ nhập thêm phần giao dư đang chờ; phần không nhập trong lượt này coi như không lấy. */
 export interface ReceiptExcessInput {
   lines: { lineId: ID; qty: number; unitPrice: number; mfgDate: ISODate | null; expDate: ISODate | null }[];
   note: string | null;
 }
 
-export type ReceiptEventType = 'created' | 'completed' | 'excess' | 'excess_rejected' | 'compensated' | 'compensation_completed' | 'short_accepted' | 'cancelled';
+export type ReceiptEventType = 'created' | 'completion_requested' | 'completion_approved' | 'completion_rejected' | 'completed' | 'excess' | 'excess_rejected' | 'compensated' | 'compensation_completed' | 'short_accepted' | 'cancelled';
 
 export interface ReceiptLink {
   id: ID;
@@ -203,6 +222,15 @@ export type DiscardReason = 'expired' | 'damaged' | 'other';
 export interface DiscardLotInput {
   reason: DiscardReason;
   note: string | null;
+  /** Bắt buộc với lô còn hạn (bỏ một phần); lô hết hạn bỏ toàn bộ phần còn. */
+  qty?: number | null;
+}
+
+/** POST /raw-material-lots/:id/discard — Chủ bỏ ngay (lot), nhân viên kho chờ Chủ duyệt (requestId). */
+export interface DiscardLotResult {
+  pendingApproval: boolean;
+  requestId: ID | null;
+  lot: RawMaterialLot | null;
 }
 
 /** Lô NVL (FEFO: HSD gần nhất trước). */
@@ -219,6 +247,8 @@ export interface RawMaterialLot {
   receiptCode: string | null;
   receivedAt: ISODateTime;
   note: string | null;
+  /** Số lượng đang chờ Chủ duyệt bỏ; null khi không có yêu cầu chờ. */
+  pendingDiscardQty?: number | null;
 }
 
 export interface RawMaterialInput {

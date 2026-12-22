@@ -1,6 +1,7 @@
 ﻿import { useState, type ReactNode } from 'react';
-import { ArrowRightLeft, Factory, PackagePlus, PackageX, SlidersHorizontal, TimerReset } from 'lucide-react';
+import { AlertTriangle, ArrowRightLeft, Factory, PackagePlus, PackageX, SlidersHorizontal, TimerReset } from 'lucide-react';
 import { useNavigate, useSearchParams } from 'react-router-dom';
+import { useAuth } from '@/features/auth';
 import { useAction } from '@/shared/api/useAction';
 import { ledgerEntryMeta } from '@/shared/domain/enums';
 import { date, dateTime, money, num } from '@/shared/lib/format';
@@ -94,6 +95,8 @@ function firstFefoStockId(lots: LotStockRow[]) {
 
 export default function InventoryPage() {
   const navigate = useNavigate();
+  const { can } = useAuth();
+  const adjustNeedsApproval = !can('approve');
   const [params, setParams] = useSearchParams();
   const tab = (params.get('tab') as Tab) ?? 'variants';
   const lowOnly = params.get('lowOnly') === '1' || params.get('lowOnly') === 'true';
@@ -137,7 +140,10 @@ export default function InventoryPage() {
   const adjustValid = adjusting && isAdjustQtyValid(adjustForm.qtyDelta, adjusting.available) && adjustForm.note.trim().length > 0;
   const adjust = useAction(
     () => inventoryApi.adjust({ stockId: adjusting!.stockId, qtyDelta: Number(adjustForm.qtyDelta), note: adjustForm.note.trim() }),
-    { success: 'Đã điều chỉnh tồn', onDone: () => setAdjusting(null) },
+    {
+      success: (r) => (r?.pendingApproval ? 'Đã gửi yêu cầu điều chỉnh, chờ Chủ cửa hàng duyệt' : 'Đã điều chỉnh tồn'),
+      onDone: () => setAdjusting(null),
+    },
   );
 
   const openMove = (row: LotStockRow) => {
@@ -220,7 +226,23 @@ export default function InventoryPage() {
       cell: (l) => <span className={`num font-medium ${l.available <= 0 ? 'text-ink-faint' : ''}`}>{num(l.available)}</span>,
     },
     { key: 'cost', header: 'Vốn / khay', align: 'right', cell: unitCostCell },
-    { key: 'held', header: 'Đang giữ', align: 'right', cell: (l) => <span className="num">{num(l.held)}</span> },
+    {
+      key: 'held',
+      header: 'Đang giữ',
+      align: 'right',
+      cell: (l) =>
+        l.held > 0 && l.daysLeft != null && l.daysLeft < 0 ? (
+          <span
+            className="num inline-flex items-center justify-end gap-1 font-semibold text-amber-fg"
+            title="Lô đã quá hạn nhưng vẫn đang giữ cho đơn — cần đổi lô hoặc hủy giữ"
+          >
+            <AlertTriangle size={13} aria-hidden />
+            {num(l.held)}
+          </span>
+        ) : (
+          <span className="num">{num(l.held)}</span>
+        ),
+    },
     {
       key: 'expQty',
       header: 'Hết hạn',
@@ -743,7 +765,7 @@ export default function InventoryPage() {
           <>
             <Button onClick={() => setAdjusting(null)}>Hủy bỏ</Button>
             <Button type="submit" variant="primary" loading={adjust.isPending}>
-              Điều chỉnh
+              {adjustNeedsApproval ? 'Gửi duyệt' : 'Điều chỉnh'}
             </Button>
           </>
         }
@@ -754,6 +776,11 @@ export default function InventoryPage() {
               {adjusting.productName} ({adjusting.sku}), vị trí <span className="num">{adjusting.locationCode}</span>, khả dụng{' '}
               {num(adjusting.available)} khay. Nhập số âm để trừ, số dương để cộng.
             </p>
+            {adjustNeedsApproval && (
+              <p className="rounded-md border border-amber-fg/25 bg-amber-bg px-3 py-2 text-small text-amber-fg">
+                Điều chỉnh cần Chủ cửa hàng duyệt — tồn chỉ thay đổi sau khi được duyệt.
+              </p>
+            )}
             <Field
               label="Số khay (+/−)"
               required

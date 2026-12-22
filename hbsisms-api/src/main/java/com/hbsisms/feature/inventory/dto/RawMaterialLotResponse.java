@@ -18,9 +18,15 @@ public record RawMaterialLotResponse(
         Long receiptId,
         String receiptCode,
         Instant receivedAt,
-        String note) {
+        String note,
+        /** Số lượng đang chờ Chủ duyệt bỏ; {@code null} khi không có yêu cầu chờ. */
+        BigDecimal pendingDiscardQty) {
 
     public static RawMaterialLotResponse from(RawMaterialLot lot) {
+        return from(lot, null);
+    }
+
+    public static RawMaterialLotResponse from(RawMaterialLot lot, BigDecimal pendingDiscardQty) {
         GoodsReceipt receipt = lot.getReceipt();
         return new RawMaterialLotResponse(
                 lot.getId(),
@@ -33,6 +39,7 @@ public record RawMaterialLotResponse(
                 receipt == null ? null : receipt.getId(),
                 receipt == null ? null : receipt.getCode(),
                 lot.getReceivedAt(),
-                lot.getNote());
+                lot.getNote(),
+                pendingDiscardQty);
     }
 }

@@ -9,7 +9,7 @@ import { fetchAllPages } from '@/shared/api/fetchAllPages';
 import { useAction } from '@/shared/api/useAction';
 import { approvalStatusMeta, approvalTypeLabels } from '@/shared/domain/enums';
 import { dateTime } from '@/shared/lib/format';
-import { Button, Card, Chip, ConfirmDialog, DataTable, FilterBar, FilterSelect, PageHeader, Pagination, SearchBox, StatusChip, Tabs, enumOptions, useListParams, type Column } from '@/shared/ui';
+import { Button, Card, Chip, ConfirmDialog, DataTable, LinkButton, FilterBar, FilterSelect, PageHeader, Pagination, SearchBox, StatusChip, Tabs, enumOptions, useListParams, type Column } from '@/shared/ui';
 import { approvalsApi } from '../api';
 import { formatApprovalNote } from '../formatNote';
 import type { ApprovalListItem } from '../types';
@@ -156,6 +156,15 @@ export default function ApprovalsPage() {
                     <Button variant="primary" icon={<Check size={14} />} onClick={() => setDeciding({ task: a, kind: 'approved' })}>
                       Duyệt
                     </Button>
+                  </div>
+                );
+              }
+              if (a.approvalType === 'raw_receipt' && a.refLink) {
+                // Duyệt nhập kho phải xem số thực nhận và chọn cách xử lý dư / thiếu ngay trên phiếu.
+                return (
+                  <div className="flex justify-end gap-1.5">
+                    <Button variant="danger" icon={<X size={14} />} onClick={() => setDeciding({ task: a, kind: 'rejected' })}>Từ chối</Button>
+                    <LinkButton to={a.refLink} variant="primary" icon={<Check size={14} />}>Xem và duyệt</LinkButton>
                   </div>
                 );
               }

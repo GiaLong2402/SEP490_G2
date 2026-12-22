@@ -225,37 +225,33 @@ public class RawMaterialStockService {
     }
 
     /**
-     * Dòng 54 — bỏ phần còn lại của lô (hết hạn / hư hỏng / khác): số còn về 0, trừ tồn NVL, ghi sổ DISCARD. Không cần duyệt.
+     * Dòng 54 — bỏ phần còn lại của lô (hết hạn / hư hỏng / khác): số còn về 0, trừ tồn NVL, ghi sổ DISCARD.
+     * Kiểm soát duyệt nằm ở {@link RawLotDiscardService}; hàm này chỉ thực hiện.
      */
     @Transactional
     public RawMaterialLot discard(Long lotId, String reasonCode, String note, AppUser actor) {
-        RawLotDiscardReason reason;
-        try {
-            reason = RawLotDiscardReason.fromCode(reasonCode);
-        } catch (IllegalArgumentException ex) {
-            throw ApiException.badRequest(ex.getMessage());
-        }
+        return discard(lotId, reasonCode, note, null, actor);
+    }
+
+    /**
+     * Như {@link #discard(Long, String, String, AppUser)} nhưng bỏ một phần: lô còn hạn bỏ {@code requestedQty};
+     * lô đã hết hạn (hoặc {@code requestedQty} trống) luôn bỏ hết phần còn lại.
+     */
+    @Transactional
+    public RawMaterialLot discard(Long lotId, String reasonCode, String note, BigDecimal requestedQty, AppUser actor) {
+        RawLotDiscardReason reason = parseDiscardReason(reasonCode, note);
         String cleanNote = Strings.trimToNull(note);
-        if (reason == RawLotDiscardReason.OTHER && cleanNote == null) {
-            throw ApiException.badRequest("Ghi rõ lý do khi chọn \"Khác\"");
-        }
         RawMaterialLot lot = rawMaterialLotRepository
                 .findByIdForUpdate(lotId)
                 .orElseThrow(() -> ApiException.notFound("Không tìm thấy lô nguyên liệu"));
-        BigDecimal qty = lot.getQtyRemaining();
-        if (qty == null || qty.signum() <= 0) {
-            throw ApiException.conflict("Lô " + lot.getLotCode() + " đã hết, không còn gì để bỏ");
-        }
         LocalDate today = LocalDate.now(clock.withZone(VN));
-        if (reason == RawLotDiscardReason.EXPIRED && (lot.getExpDate() == null || !lot.getExpDate().isBefore(today))) {
-            throw ApiException.badRequest("Lô " + lot.getLotCode() + " chưa hết hạn, chọn Hư hỏng hoặc Khác");
-        }
+        BigDecimal qty = discardQty(lot, reason, requestedQty, today);
         RawMaterial material = rawMaterialRepository
                 .findByIdForUpdate(lot.getRawMaterial().getId())
                 .orElseThrow(() -> ApiException.notFound("Không tìm thấy nguyên liệu"));
 
         Instant now = Instant.now(clock);
-        lot.setQtyRemaining(BigDecimal.ZERO);
+        lot.setQtyRemaining(lot.getQtyRemaining().subtract(qty).max(BigDecimal.ZERO));
         rawMaterialLotRepository.save(lot);
 
         BigDecimal before = material.getQtyOnHand();
@@ -280,6 +276,49 @@ public class RawMaterialStockService {
             receipt.getCode();
         }
         return lot;
+    }
+
+    static RawLotDiscardReason parseDiscardReason(String reasonCode, String note) {
+        RawLotDiscardReason reason;
+        try {
+            reason = RawLotDiscardReason.fromCode(reasonCode);
+        } catch (IllegalArgumentException ex) {
+            throw ApiException.badRequest(ex.getMessage());
+        }
+        if (reason == RawLotDiscardReason.OTHER && Strings.trimToNull(note) == null) {
+            throw ApiException.badRequest("Ghi rõ lý do khi chọn \"Khác\"");
+        }
+        return reason;
+    }
+
+    static boolean isLotExpired(RawMaterialLot lot, LocalDate today) {
+        return lot.getExpDate() != null && lot.getExpDate().isBefore(today);
+    }
+
+    /** Số lượng sẽ bỏ: lô hết hạn → toàn bộ phần còn; lô còn hạn → {@code requestedQty} (0 &lt; qty ≤ còn). */
+    static BigDecimal discardQty(
+            RawMaterialLot lot, RawLotDiscardReason reason, BigDecimal requestedQty, LocalDate today) {
+        BigDecimal remaining = lot.getQtyRemaining();
+        if (remaining == null || remaining.signum() <= 0) {
+            throw ApiException.conflict("Lô " + lot.getLotCode() + " đã hết, không còn gì để bỏ");
+        }
+        boolean expired = isLotExpired(lot, today);
+        if (reason == RawLotDiscardReason.EXPIRED && !expired) {
+            throw ApiException.badRequest("Lô " + lot.getLotCode() + " chưa hết hạn, chọn Hư hỏng hoặc Khác");
+        }
+        if (expired || requestedQty == null) {
+            return remaining;
+        }
+        if (requestedQty.signum() <= 0) {
+            throw ApiException.badRequest("Số lượng bỏ phải lớn hơn 0");
+        }
+        if (requestedQty.compareTo(remaining) > 0) {
+            throw ApiException.conflict("Lô " + lot.getLotCode() + " chỉ còn " + remaining.stripTrailingZeros().toPlainString()
+                    + ", không bỏ quá số còn");
+        }
+        RawMaterial material = lot.getRawMaterial();
+        RawQuantityRules.requireWholeIfPiece(material.getUnit(), requestedQty, material.getName());
+        return requestedQty;
     }
 
     private void writeLedger(
